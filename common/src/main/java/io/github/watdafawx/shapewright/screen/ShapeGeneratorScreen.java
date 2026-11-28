@@ -961,7 +961,18 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
                         if (minecraft != null) minecraft.setScreen(new PixelArtScreen(this, name -> setCurrent(current().withSchematic(name))));
                     })));
         } else {
-            if (type == ShapeType.TEXT) {
+            if (type == ShapeType.EQUATION) {
+                list.add(new Row(Section.DESIGN, I18n.get("shapewright.shape.param.equation"), "shapewright.shape.param.equation.description", () -> {
+                    TextBoxComponent box = Components.textBox(Sizing.fixed(fieldW));
+                    w(box).verticalSizing(Sizing.fixed(CONTROL_H));
+                    box.setMaxLength(120);
+                    box.text(current().text());
+                    box.onChanged().subscribe(text -> setCurrent(current().withSchematic(text)));
+                    return w(box);
+                }));
+                list.add(new Row(Section.DESIGN, I18n.get(sizeLabelKey(type)), null,
+                        () -> number(current().size(), 1, true, v -> setCurrent(current().withSize((int) v)))));
+            } else if (type == ShapeType.TEXT) {
                 list.add(new Row(Section.DESIGN, I18n.get("shapewright.shape.param.text"), "shapewright.shape.param.text.description", () -> {
                     TextBoxComponent box = Components.textBox(Sizing.fixed(fieldW));
                     w(box).verticalSizing(Sizing.fixed(CONTROL_H));

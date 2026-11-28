@@ -358,6 +358,9 @@ public final class ShapeGenerator {
             case CATENARY -> catenary(p, local);
             case RING -> ring(p, local);
             case QUARTER_PIPE -> quarterPipe(p, local);
+            case ELLIPSE -> ellipse(p, local);
+            case BEZIER_TUBE -> bezierTube(p, local);
+            case EQUATION -> equation(p, local);
             case SCHEMATIC -> { }
         }
         if (p.hollow() && shellIn3D(p.type())) local = shell(local);
@@ -929,7 +932,7 @@ public final class ShapeGenerator {
         return type == ShapeType.TORUS || type == ShapeType.ELLIPSOID || type == ShapeType.CONE
                 || type == ShapeType.PYRAMID || type == ShapeType.BOX || type == ShapeType.SPHERE
                 || type == ShapeType.CYLINDER || type == ShapeType.WEDGE || type == ShapeType.CAPSULE
-                || type == ShapeType.OCTAHEDRON;
+                || type == ShapeType.OCTAHEDRON || type == ShapeType.BEZIER_TUBE;
     }
 
     /** Keeps the cells with at least one empty face neighbor. */
@@ -1068,6 +1071,124 @@ public final class ShapeGenerator {
                 if (d < r + 0.5 && d >= r + 0.5 - width)
                     for (int w = 0; w < height; w++) out.add(new Cell(u, v, w));
             }
+    }
+
+    /** Ellipse of half-width {@code size} and half-length {@code radius_z}; outline keeps {@code wall} blocks inside the edge. */
+    private static void ellipse(ShapeParams p, Set<Cell> out) {
+        int a = p.size(), b = p.getInt("radius_z"), wall = p.getInt("wall"), height = p.getInt("height");
+        boolean outline = p.getInt("ellipse_mode") == 1;
+        double rx = a + 0.5, ry = b + 0.5, ix = rx - wall, iy = ry - wall;
+        for (int u = -a; u <= a; u++)
+            for (int v = -b; v <= b; v++) {
+                if (!inEllipse(u, v, rx, ry)) continue;
+                if (outline && ix > 0 && iy > 0 && inEllipse(u, v, ix, iy)) continue;
+                for (int w = 0; w < height; w++) out.add(new Cell(u, v, w));
+            }
+    }
+
+    /**
+     * Round tube along a cubic Bezier from the origin to the end point, bent toward the two control points.
+     * Balls of radius {@code size} are stamped along the curve at sub-block spacing, so the tube is solid.
+     */
+    private static void bezierTube(ShapeParams p, Set<Cell> out) {
+        double[][] pt = {{0, 0, 0},
+                {p.get("bz1_x"), p.get("bz1_y"), p.get("bz1_z")},
+                {p.get("bz2_x"), p.get("bz2_y"), p.get("bz2_z")},
+                {p.get("bz_end_x"), p.get("bz_end_y"), p.get("bz_end_z")}};
+        double r = Math.max(0, p.size() - 0.5) + 0.5;
+        double polygon = 0;
+        for (int i = 0; i < 3; i++) polygon += Math.sqrt(Math.pow(pt[i + 1][0] - pt[i][0], 2) + Math.pow(pt[i + 1][1] - pt[i][1], 2) + Math.pow(pt[i + 1][2] - pt[i][2], 2));
+        int steps = (int) Math.min(4000, Math.max(16, Math.ceil(polygon * 3)));
+        int reach = (int) Math.ceil(r);
+        for (int s = 0; s <= steps; s++) {
+            double t = s / (double) steps, m = 1 - t;
+            double[] c = new double[3];
+            for (int a = 0; a < 3; a++)
+                c[a] = m * m * m * pt[0][a] + 3 * m * m * t * pt[1][a] + 3 * m * t * t * pt[2][a] + t * t * t * pt[3][a];
+            int cu = (int) Math.round(c[0]), cv = (int) Math.round(c[1]), cw = (int) Math.round(c[2]);
+            for (int du = -reach; du <= reach; du++)
+                for (int dv = -reach; dv <= reach; dv++)
+                    for (int dw = -reach; dw <= reach; dw++) {
+                        int u = cu + du, v = cv + dv, w = cw + dw;
+                        double d2 = (u - c[0]) * (u - c[0]) + (v - c[1]) * (v - c[1]) + (w - c[2]) * (w - c[2]);
+                        if (d2 < r * r) out.add(new Cell(u, v, w));
+                    }
+        }
+    }
+
+    /**
+     * Formula shape (see {@link ShapeType#EQUATION}). Curve modes treat the text as a relation in x, y (block position
+     * over {@code eq_scale}) and extrude it {@code height} blocks; surface modes read it as z = f(x, y).
+     * Unparseable text builds nothing.
+     */
+    private static void equation(ShapeParams p, Set<Cell> out) {
+        int mode = p.getInt("eq_mode");
+        boolean surface = mode >= 3;
+        Expr.Parsed parsed;
+        try {
+            parsed = Expr.parse(p.text(), surface);
+        } catch (Expr.ParseException e) {
+            return;
+        }
+        int rx = p.size(), rv = p.getInt("length"), height = p.getInt("height"), thick = p.getInt("thickness");
+        double scale = p.get("eq_scale");
+        if (surface) {
+            int[][] top = new int[2 * rx + 3][2 * rv + 3];
+            boolean[][] ok = new boolean[2 * rx + 3][2 * rv + 3];
+            for (int u = -rx - 1; u <= rx + 1; u++)
+                for (int v = -rv - 1; v <= rv + 1; v++) {
+                    double h = parsed.rhs().eval(u / scale, v / scale, 0) * scale;
+                    if (Double.isNaN(h) || Double.isInfinite(h)) continue;
+                    ok[u + rx + 1][v + rv + 1] = true;
+                    top[u + rx + 1][v + rv + 1] = (int) Math.round(Math.max(-256, Math.min(256, h)));
+                }
+            int[][] around = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            for (int u = -rx; u <= rx; u++)
+                for (int v = -rv; v <= rv; v++) {
+                    if (!ok[u + rx + 1][v + rv + 1]) continue;
+                    int tp = top[u + rx + 1][v + rv + 1];
+                    // Solid fills down to the lowest point of the formula; surface is a shell thick blocks deep
+                    int bottom = mode == 4 ? -256 : tp - thick + 1;
+                    if (mode == 3) {
+                        // Reach down to lower neighbours so steep slopes have no gaps
+                        for (int[] d : around) {
+                            int nu = u + d[0] + rx + 1, nv = v + d[1] + rv + 1;
+                            if (ok[nu][nv]) bottom = Math.min(bottom, top[nu][nv] + 1);
+                        }
+                        bottom = Math.min(bottom, tp);
+                    } else {
+                        bottom = lowest(top, ok);
+                    }
+                    for (int w = bottom; w <= tp; w++) out.add(new Cell(u, v, w));
+                }
+            return;
+        }
+        double half = Math.max(0.5, thick / 2.0);
+        for (int u = -rx; u <= rx; u++)
+            for (int v = -rv; v <= rv; v++) {
+                double g = parsed.diff().eval(u / scale, v / scale, 0);
+                if (Double.isNaN(g)) continue;
+                boolean in;
+                if (mode == 1 && !parsed.relation().equals(">")) in = g <= 0;
+                else if (mode == 2 || (mode == 1 && parsed.relation().equals(">"))) in = g >= 0;
+                else if (parsed.relation().equals("<") && mode == 0) in = g <= 0;
+                else if (parsed.relation().equals(">") && mode == 0) in = g >= 0;
+                else {
+                    // Distance to the curve in blocks: |g| over the slope of g measured in block steps
+                    double gx = (parsed.diff().eval((u + 0.5) / scale, v / scale, 0) - parsed.diff().eval((u - 0.5) / scale, v / scale, 0));
+                    double gy = (parsed.diff().eval(u / scale, (v + 0.5) / scale, 0) - parsed.diff().eval(u / scale, (v - 0.5) / scale, 0));
+                    double slope = Math.hypot(gx, gy);
+                    in = !Double.isNaN(slope) && (slope < 1e-12 ? Math.abs(g) < 1e-9 : Math.abs(g) / slope <= half);
+                }
+                if (in) for (int w = 0; w < height; w++) out.add(new Cell(u, v, w));
+            }
+    }
+
+    private static int lowest(int[][] top, boolean[][] ok) {
+        int low = Integer.MAX_VALUE;
+        for (int i = 0; i < top.length; i++)
+            for (int j = 0; j < top[i].length; j++) if (ok[i][j]) low = Math.min(low, top[i][j]);
+        return low == Integer.MAX_VALUE ? 0 : low;
     }
 
     /** Concave quarter round: full height against the -v end, easing down to one block at the +v end. */

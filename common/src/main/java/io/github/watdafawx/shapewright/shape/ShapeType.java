@@ -182,7 +182,32 @@ public enum ShapeType {
     /** Concave fillet / skate ramp: a wall on the -v side curving down to flat on the +v side. */
     QUARTER_PIPE(4, false, ShapeParams.Orientation.FLAT, List.of(
             ParamSpec.length("length", 6, 0),
-            ParamSpec.length("height", 6, 1)));
+            ParamSpec.length("height", 6, 1))),
+    /** Ellipse in the face plane: size is the half-width, radius_z the half-length; filled or just an outline. */
+    ELLIPSE(8, false, ShapeParams.Orientation.FLAT, List.of(
+            ParamSpec.length("radius_z", 5, 1),
+            ParamSpec.choice("ellipse_mode", 0, "filled", "outline"),
+            ParamSpec.length("wall", 1, 1),
+            ParamSpec.length("height", 1, 1))),
+    /**
+     * Round tube along a cubic Bezier curve. Starts at the origin, ends at (bz_end_x, bz_end_y, bz_end_z), pulled
+     * toward the two control points; size is the tube radius. Idea from the curvegen mod (MIT, Neil-001).
+     */
+    BEZIER_TUBE(2, true, ShapeParams.Orientation.FLAT, List.of(
+            ParamSpec.offset("bz1_x"), ParamSpec.offset("bz1_y"), new ParamSpec("bz1_z", 10, -256, 256, true, true, 1, List.of()),
+            ParamSpec.offset("bz2_x"), ParamSpec.offset("bz2_y"), new ParamSpec("bz2_z", 10, -256, 256, true, true, 1, List.of()),
+            new ParamSpec("bz_end_x", 10, -256, 256, true, true, 1, List.of()), ParamSpec.offset("bz_end_y"), ParamSpec.offset("bz_end_z"))),
+    /**
+     * A shape from a formula typed in the text box, like {@code y = 2sin(x)} or {@code x^2 + y^2 = 36} (curve, below,
+     * above) or {@code z = sin(x) cos(y)} (surface, solid). x and y are the block position divided by eq_scale.
+     * Idea from the curvegen mod (MIT, Neil-001).
+     */
+    EQUATION(10, false, ShapeParams.Orientation.FLAT, List.of(
+            ParamSpec.length("length", 10, 0),
+            ParamSpec.ratio("eq_scale", 1, 0.1, 64),
+            ParamSpec.choice("eq_mode", 0, "curve", "below", "above", "surface", "solid"),
+            ParamSpec.length("thickness", 1, 1),
+            ParamSpec.length("height", 1, 1)));
 
     /** Size (main radius in blocks) the parameter defaults are designed for. */
     public final int defaultSize;

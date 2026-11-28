@@ -162,7 +162,7 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
 
     public static ShapeParams defaults(ShapeType type) {
         return new ShapeParams(type, Math.max(1, type.defaultSize), Map.of(), type.defaultOrientation,
-                false, Sizing.SCREEN, type == ShapeType.TEXT ? "Hello" : "");
+                false, Sizing.SCREEN, type == ShapeType.TEXT ? "Hello" : type == ShapeType.EQUATION ? "y = 2sin(x)" : "");
     }
 
     public double get(String key) {
