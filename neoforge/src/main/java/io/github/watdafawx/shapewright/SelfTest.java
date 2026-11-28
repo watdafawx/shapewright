@@ -612,9 +612,10 @@ public final class SelfTest {
                 })
                 .run(() -> {
                     anchorBefore = BuildPipelineClient.getAnchorBlocks();
-                    // ROTATE is the tool before MOVE in the list (VIEW, ROTATE are at the end): cycle up twice
+                    // Tool order is MOVE, SLIDE, LIFT, ROTATE, EDIT, VIEW; scrolling up steps back, so three steps from MOVE
                     BuildPipelineClient.cycleAnchorTool(1);           // MOVE -> VIEW
-                    BuildPipelineClient.cycleAnchorTool(1);           // VIEW -> ROTATE
+                    BuildPipelineClient.cycleAnchorTool(1);           // VIEW -> EDIT
+                    BuildPipelineClient.cycleAnchorTool(1);           // EDIT -> ROTATE
                     BuildPipelineClient.useAnchorTool(1, false);
                 })
                 .check("rotate-tool-quarter-turn", () -> {
