@@ -379,10 +379,15 @@ public final class ShapeGenerator {
         LinkedHashMap<Cell, ShapeFit.Piece> pieces = ShapeFit.fit(new Cell(lo[0], lo[1], lo[2]), new Cell(hi[0], hi[1], hi[2]), world, stairs);
         if (p.hollow()) ShapeFit.hollow(pieces);
 
+        // Like every shape, stand on the anchor: a fitted shape can reach a half block lower than the cells did
+        int lowest = Integer.MAX_VALUE;
+        for (Cell c : pieces.keySet()) lowest = Math.min(lowest, c.y());
+        int lift = lowest == Integer.MAX_VALUE ? 0 : -lowest;
+
         int half = (maxAxis - 1) / 2;
         LinkedHashMap<Cell, ShapeFit.Piece> out = new LinkedHashMap<>();
         for (Map.Entry<Cell, ShapeFit.Piece> e : pieces.entrySet()) {
-            Cell c = e.getKey();
+            Cell c = new Cell(e.getKey().x(), e.getKey().y() + lift, e.getKey().z());
             if (Math.abs(c.x()) <= half && c.y() >= -half && c.y() < maxAxis && Math.abs(c.z()) <= half) out.put(c, e.getValue());
         }
         return out;

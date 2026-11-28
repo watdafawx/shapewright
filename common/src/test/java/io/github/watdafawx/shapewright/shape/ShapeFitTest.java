@@ -68,6 +68,8 @@ class ShapeFitTest {
     void fittedShapeStandsOnTheGround() {
         Map<Cell, Piece> pieces = fit(ShapeParams.defaults(ShapeType.ELLIPSOID).withSize(5), true);
         int minY = pieces.keySet().stream().mapToInt(Cell::y).min().orElse(99);
-        assertTrue(minY == 0 || minY == -1, "min y " + minY);
+        assertEquals(0, minY);
+        int tubeMin = fit(ShapeParams.defaults(ShapeType.BEZIER_TUBE).withSize(2), true).keySet().stream().mapToInt(Cell::y).min().orElse(99);
+        assertEquals(0, tubeMin);
     }
 }

@@ -104,6 +104,7 @@ public final class SelfTest {
     private static void suite(List<Seq> out) {
         out.add(floorAnchorScenario());
         out.add(roofWorldScenario());
+        out.add(smoothFitScenario());
         out.add(scrollGestureScenario());
         if (io.github.watdafawx.shapewright.compat.FramedCompat.isAvailable()) {
             out.add(framedCamoScenario());
@@ -231,6 +232,81 @@ public final class SelfTest {
                         });
                         if (!missing.isEmpty()) f.add(missing.size() + " previewed blocks missing on the server, e.g. " + missing.iterator().next());
                         if (stray[0] > 0) f.add(stray[0] + " stone blocks the preview never showed");
+                        return f;
+                    });
+        }
+        return seq;
+    }
+
+    // ---- Smooth fit (slabs / stairs) --------------------------------------------------------------
+
+    /**
+     * Smooth fit on: the preview must contain slabs (and stairs), and the server world must hold exactly
+     * the preview's block states, so the fitted result survives the packet round trip.
+     */
+    private static Seq smoothFitScenario() {
+        Seq seq = new Seq("smooth-fit");
+        String[] names = {"wedge", "sphere", "tube", "equation"};
+        ShapeParams[] shapes = {
+                ShapeParams.defaults(ShapeType.WEDGE).withSize(2).with("length", 6).with("height", 7).with(ShapeType.FIT, 2),
+                ShapeParams.defaults(ShapeType.SPHERE).withSize(5).with(ShapeType.FIT, 2),
+                ShapeParams.defaults(ShapeType.BEZIER_TUBE).withSize(2).with(ShapeType.FIT, 2),
+                ShapeParams.defaults(ShapeType.EQUATION).withSize(10).with("length", 6).with("eq_mode", 3)
+                        .withSchematic("z = 2 + 2sin(x/2)").with("thickness", 2).with(ShapeType.FIT, 2)};
+        for (int i = 0; i < shapes.length; i++) {
+            String name = names[i];
+            ShapeParams params = shapes[i];
+            double x = 600.5 + i * 40;
+            seq.onServerRun(p -> {
+                        if (name.equals("wedge")) {
+                            clearPlayer(p);
+                            p.setGameMode(GameType.CREATIVE);
+                            p.getInventory().setItem(0, new ItemStack(Items.STONE, 64));
+                        }
+                        p.teleportTo(x, -60, 0.5);
+                    })
+                    .waitTicks(30)
+                    .run(() -> {
+                        Minecraft.getInstance().player.setXRot(60);
+                        holdStone();
+                        BuildModes.CLIENT.setBuildMode(BuildModeEnum.SHAPE);
+                        ShapeClientState.setActive(params);
+                    })
+                    .waitTicks(SETTLE)
+                    .run(BuildPipelineClient::togglePreviewLock)
+                    .check("smooth-fit-" + name + "-locked", () -> {
+                        BlockSet blocks = BuildPipelineClient.getAnchorBlocks();
+                        if (!BuildPipelineClient.previewLocked || blocks == null) return List.of("preview did not lock");
+                        anchorBefore = blocks;
+                        List<String> f = new ArrayList<>();
+                        long slabs = blocks.validEntries().stream().filter(e -> e.getValue().blockState != null && e.getValue().blockState.is(Blocks.STONE_SLAB)).count();
+                        long stairs = blocks.validEntries().stream().filter(e -> e.getValue().blockState != null && e.getValue().blockState.is(Blocks.STONE_STAIRS)).count();
+                        log("smooth-fit " + name + ": " + blocks.validCount() + " blocks, " + slabs + " slabs, " + stairs + " stairs");
+                        if (slabs + stairs == 0) f.add("no slabs or stairs in the preview: fit did nothing");
+                        return f;
+                    })
+                    .run(() -> {
+                        anchorBefore = BuildPipelineClient.getAnchorBlocks();
+                        BuildPipelineClient.buildAnchor();
+                    })
+                    .waitTicks(SETTLE)
+                    .check("smooth-fit-" + name + "-built", () -> {
+                        List<String> f = new ArrayList<>();
+                        int[] wrong = {0};
+                        String[] example = {""};
+                        onServer(p -> {
+                            var level = p.serverLevel();
+                            for (var entry : anchorBefore.validEntries()) {
+                                var e = entry.getValue();
+                                var actual = level.getBlockState(e.blockPos);
+                                var wanted = e.blockState != null ? e.blockState : Blocks.STONE.defaultBlockState();
+                                if (actual != wanted) {
+                                    if (wrong[0]++ == 0) example[0] = e.blockPos + " wanted " + wanted + " got " + actual;
+                                }
+                            }
+                            return null;
+                        });
+                        if (wrong[0] > 0) f.add(wrong[0] + " blocks differ from the preview, e.g. " + example[0]);
                         return f;
                     });
         }
