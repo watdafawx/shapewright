@@ -123,6 +123,7 @@ Needs JDK 21. See `AGENTS.md` for architecture notes.
 * **Effortless Building** by [Requios](https://github.com/Requios): the original mod this is based on. Thanks to everyone who ported it: Grimmauld (1.16), Dashos (fake player fixes) and manapart (1.19).
 * Radial Menu inspired by [Chisels & Bits](https://www.curseforge.com/minecraft/mc-mods/chisels-bits) by AlgorithmX2.
 * Build Modes inspired by [Linear](https://www.curseforge.com/minecraft/mc-mods/linear) by Tschipp.
+* Ellipse, Bezier Tube and Equation shapes and the slab/stair block fitting are new implementations of ideas from [curvegen](https://github.com/Neil-001/curvegen) by Neil-001 (MIT).
 * Shapewright by [watdafawx](https://github.com/watdafawx).
 
 ## License

@@ -1,3 +1,13 @@
+## 5.9.2
+
+New:
+- **Ring** and **Quarter Pipe** basic shapes.
+- **Ellipse** (flat or hollow, own radii), **Bezier Tube** (a hollowable tube along a 3-point curve) and **Equation** shapes: type `y = 2sin(x)`, `x^2 + z^2 < 25` and the like, and build the curve, the area below or above it, or the surface.
+- **Smooth fit** build setting (`Fit`: off / slabs / slabs + stairs): curved shapes use slabs and stairs of the held block, picked by sampling each block 8x8x8 and choosing the best match. Idea credited to curvegen (MIT) by Neil-001.
+
+Fixed:
+- Fitted shapes no longer extend below the anchor.
+
 ## 5.7.0
 
 New:
