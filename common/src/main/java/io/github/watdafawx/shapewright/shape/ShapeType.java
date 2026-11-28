@@ -174,7 +174,15 @@ public enum ShapeType {
     CATENARY(10, false, ShapeParams.Orientation.UPRIGHT_NS, List.of(
             ParamSpec.length("sag", 4, 0),
             ParamSpec.length("thickness", 1, 1),
-            ParamSpec.offset("end_drop")));
+            ParamSpec.offset("end_drop"))),
+    /** Circle outline / washer / short pipe: outer radius is the size, {@code ring_width} thick, {@code height} tall. */
+    RING(8, false, ShapeParams.Orientation.FLAT, List.of(
+            ParamSpec.length("ring_width", 2, 1),
+            ParamSpec.length("height", 1, 1))),
+    /** Concave fillet / skate ramp: a wall on the -v side curving down to flat on the +v side. */
+    QUARTER_PIPE(4, false, ShapeParams.Orientation.FLAT, List.of(
+            ParamSpec.length("length", 6, 0),
+            ParamSpec.length("height", 6, 1)));
 
     /** Size (main radius in blocks) the parameter defaults are designed for. */
     public final int defaultSize;

@@ -356,6 +356,8 @@ public final class ShapeGenerator {
             case FRUSTUM -> frustum(p, local);
             case ROOF -> roof(p, local);
             case CATENARY -> catenary(p, local);
+            case RING -> ring(p, local);
+            case QUARTER_PIPE -> quarterPipe(p, local);
             case SCHEMATIC -> { }
         }
         if (p.hollow() && shellIn3D(p.type())) local = shell(local);
@@ -1055,6 +1057,30 @@ public final class ShapeGenerator {
                     int along = high >= low ? Math.max(low, Math.min(high, w)) : (low + high) / 2;
                     if (Math.sqrt(u * u + v * v + (w - along) * (w - along)) < r + 0.5) out.add(new Cell(u, v, w));
                 }
+    }
+
+    /** Circle outline: blocks between the outer radius {@code size} and {@code ring_width} inside it, {@code height} tall. */
+    private static void ring(ShapeParams p, Set<Cell> out) {
+        int r = p.size(), width = p.getInt("ring_width"), height = p.getInt("height");
+        for (int u = -r; u <= r; u++)
+            for (int v = -r; v <= r; v++) {
+                double d = Math.hypot(u, v);
+                if (d < r + 0.5 && d >= r + 0.5 - width)
+                    for (int w = 0; w < height; w++) out.add(new Cell(u, v, w));
+            }
+    }
+
+    /** Concave quarter round: full height against the -v end, easing down to one block at the +v end. */
+    private static void quarterPipe(ShapeParams p, Set<Cell> out) {
+        int rx = p.size(), rv = p.getInt("length"), height = p.getInt("height");
+        double span = Math.max(1, 2.0 * rv);
+        for (int v = -rv; v <= rv; v++) {
+            double x = (v + rv) / span; // 0 at the wall (full height), 1 at the flat end
+            double rise = 1 - Math.sqrt(Math.max(0, 1 - (1 - x) * (1 - x)));
+            int columnHeight = Math.max(1, (int) Math.ceil(height * rise - 1e-9));
+            for (int u = -rx; u <= rx; u++)
+                for (int w = 0; w < columnHeight; w++) out.add(new Cell(u, v, w));
+        }
     }
 
     /** Two pyramids base to base: every block within {@code size} steps (taxicab) of the middle. */

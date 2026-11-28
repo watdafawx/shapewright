@@ -33,6 +33,26 @@ class BasicSolidsTest {
     }
 
     @Test
+    void ringIsAHollowCircleOfTheGivenWidth() {
+        List<Cell> ring = cells(ShapeParams.defaults(ShapeType.RING).withSize(6).with("ring_width", 2).with("height", 3));
+        assertFalse(ring.isEmpty());
+        assertEquals(2, bounds(ring)[4]);
+        assertTrue(ring.stream().noneMatch(c -> Math.hypot(c.x(), c.z()) < 4.5 - 1e-9 || Math.hypot(c.x(), c.z()) >= 6.5));
+        assertTrue(ring.contains(new Cell(6, 0, 0)) && !ring.contains(new Cell(0, 0, 0)));
+    }
+
+    @Test
+    void quarterPipeIsTallAtTheWallAndOneBlockAtTheFlatEnd() {
+        List<Cell> pipe = cells(ShapeParams.defaults(ShapeType.QUARTER_PIPE).withSize(2).with("length", 5).with("height", 8));
+        int[] b = bounds(pipe);
+        assertEquals(7, b[4]);
+        long wall = pipe.stream().filter(c -> c.x() == 0 && c.z() == b[2]).count();
+        long flat = pipe.stream().filter(c -> c.x() == 0 && c.z() == b[5]).count();
+        assertEquals(8, wall);
+        assertEquals(1, flat);
+    }
+
+    @Test
     void sphereIsSymmetricAndStandsOnTheGround() {
         List<Cell> sphere = cells(ShapeParams.defaults(ShapeType.SPHERE).withSize(5));
         int[] b = bounds(sphere);
