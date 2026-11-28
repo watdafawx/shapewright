@@ -24,7 +24,7 @@ public final class Expr {
      * @param diff lhs - rhs: zero on the curve, negative on the "lhs below rhs" side. With no relation the text is
      *             read as {@code dependent = text}.
      * @param rhs  the right-hand side alone (the whole text when there is no relation or the left side is just y / z)
-     * @param relation "" (none), "=", "<" or ">" (inclusive forms map to the same)
+     * @param relation "" (none), "=", "&lt;" or "&gt;" (inclusive forms map to the same)
      */
     public record Parsed(Fn diff, Fn rhs, String relation) {}
 
