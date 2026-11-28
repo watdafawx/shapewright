@@ -246,6 +246,7 @@ public enum ShapeType {
         // Main shape only: follow the terrain, and path settings (shown when sizing is Path)
         all.add(ParamSpec.choice(FOLLOW_GROUND, 0, "off", "on"));
         all.add(ParamSpec.choice(SMOOTH, 0, "off", "stairs", "slabs", "slopes"));
+        all.add(ParamSpec.choice(FIT, 0, "off", "slabs", "slabs_stairs"));
         all.add(ParamSpec.count(PATH_SPACING, 8, 1, 64));
         all.add(ParamSpec.choice(PATH_ALIGN, 1, "off", "on"));
         // Main shape only: which point of the shape sits on the placement point, and a shift from there
@@ -266,12 +267,17 @@ public enum ShapeType {
     public static final String FOLLOW_GROUND = "follow_ground";
     /** Soften one-block steps on the top of the shape: 0 off, 1 stairs (slabs at corners), 2 slabs only, 3 Framed Blocks slopes (slabs at corners). */
     public static final String SMOOTH = "smooth";
+    /**
+     * Fit smooth shapes with slabs (1) or slabs and stairs (2) where a block is only partly covered, instead of
+     * whole blocks. Only for plain shapes with a formula (sphere, ellipsoid, torus, ellipse, tube, equation ...).
+     */
+    public static final String FIT = "fit";
     /** Path sizing: blocks between copies, and whether copies turn to face along the path. */
     public static final String PATH_SPACING = "path_spacing", PATH_ALIGN = "path_align";
 
     /** Settings that belong to the whole build, never to a part. */
     public static boolean isBuildSetting(String key) {
-        return key.equals(SUPER_GLUE) || key.equals(BEARING) || key.equals(FOLLOW_GROUND) || key.equals(SMOOTH)
+        return key.equals(SUPER_GLUE) || key.equals(BEARING) || key.equals(FOLLOW_GROUND) || key.equals(SMOOTH) || key.equals(FIT)
                 || key.equals(PATH_SPACING) || key.equals(PATH_ALIGN)
                 || key.equals(ANCHOR) || key.equals(ANCHOR_X) || key.equals(ANCHOR_Y) || key.equals(ANCHOR_Z);
     }

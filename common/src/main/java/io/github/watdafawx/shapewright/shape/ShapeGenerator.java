@@ -324,8 +324,81 @@ public final class ShapeGenerator {
         return o;
     }
 
+    /**
+     * The shape with block pieces: full blocks, slabs and (optionally) stairs wherever a smooth shape only half
+     * covers a block. Null when the shape cannot be fitted: it has no formula field, or has parts, a tilt,
+     * modifiers or a moved anchor, which all change the blocks after the formula.
+     * Pieces are anchored like {@link #generate}; the cells come out bottom layer first.
+     */
+    public static LinkedHashMap<Cell, ShapeFit.Piece> generateFitted(ShapeParams p, int maxAxis, boolean stairs) {
+        if (!p.parts().isEmpty() || p.type() == ShapeType.SCHEMATIC || ShapeModifiers.active(p)
+                || p.get(ShapeType.ROTATE_X) % 360 != 0 || p.get(ShapeType.ROTATE_Y) % 360 != 0 || p.get(ShapeType.ROTATE_Z) % 360 != 0
+                || p.getInt(ShapeType.ANCHOR) != 0 || p.getInt(ShapeType.ANCHOR_X) != 0
+                || p.getInt(ShapeType.ANCHOR_Y) != 0 || p.getInt(ShapeType.ANCHOR_Z) != 0) return null;
+        if (p.hollow() && !shellIn3D(p.type())) return null;
+        ShapeFields.Sampler field = ShapeFields.of(p);
+        if (field == null) return null;
+        Set<Cell> local = localCells(p);
+        if (local.isEmpty()) return null;
+
+        // Which local axis each world axis is (the inverse of orient), and the shifts orient applied
+        int minV = Integer.MAX_VALUE, minW = Integer.MAX_VALUE, maxW = Integer.MIN_VALUE;
+        for (Cell c : local) {
+            minV = Math.min(minV, c.y());
+            minW = Math.min(minW, c.z());
+            maxW = Math.max(maxW, c.z());
+        }
+        int midW = Math.floorDiv(minW + maxW, 2);
+        ShapeParams.Orientation orientation = p.orientation();
+        // local (u, v, w) as world (x, y, z) picks, plus offsets
+        int pu, pv, pw;
+        double ou, ov, ow;
+        switch (orientation) {
+            case FLAT -> { pu = 0; pv = 2; pw = 1; ou = 0; ov = 0; ow = minW; }
+            case UPRIGHT_NS -> { pu = 0; pv = 1; pw = 2; ou = 0; ov = minV; ow = midW; }
+            default -> { pu = 2; pv = 1; pw = 0; ou = 0; ov = minV; ow = midW; }
+        }
+        final int fu = pu, fv = pv, fw = pw;
+        final double fou = ou, fov = ov, fow = ow;
+        ShapeFields.Sampler world = new ShapeFields.Sampler() {
+            @Override
+            public boolean in(double x, double y, double z) {
+                return field.in(pick(fu, x, y, z) + fou, pick(fv, x, y, z) + fov, pick(fw, x, y, z) + fow);
+            }
+
+            @Override
+            public ShapeFields.Sampler around(double x, double y, double z) {
+                ShapeFields.Sampler near = field.around(pick(fu, x, y, z) + fou, pick(fv, x, y, z) + fov, pick(fw, x, y, z) + fow);
+                return (a, b, c) -> near.in(pick(fu, a, b, c) + fou, pick(fv, a, b, c) + fov, pick(fw, a, b, c) + fow);
+            }
+        };
+
+        List<Cell> cells = orient(local, orientation);
+        int[] lo = minCorner(cells), hi = new int[]{Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+        for (Cell c : cells) { hi[0] = Math.max(hi[0], c.x()); hi[1] = Math.max(hi[1], c.y()); hi[2] = Math.max(hi[2], c.z()); }
+        LinkedHashMap<Cell, ShapeFit.Piece> pieces = ShapeFit.fit(new Cell(lo[0], lo[1], lo[2]), new Cell(hi[0], hi[1], hi[2]), world, stairs);
+        if (p.hollow()) ShapeFit.hollow(pieces);
+
+        int half = (maxAxis - 1) / 2;
+        LinkedHashMap<Cell, ShapeFit.Piece> out = new LinkedHashMap<>();
+        for (Map.Entry<Cell, ShapeFit.Piece> e : pieces.entrySet()) {
+            Cell c = e.getKey();
+            if (Math.abs(c.x()) <= half && c.y() >= -half && c.y() < maxAxis && Math.abs(c.z()) <= half) out.put(c, e.getValue());
+        }
+        return out;
+    }
+
+    private static double pick(int axis, double x, double y, double z) {
+        return axis == 0 ? x : axis == 1 ? y : z;
+    }
+
     private static Collection<Cell> oriented(ShapeParams p, Function<String, List<Cell>> schematics) {
         if (p.type() == ShapeType.SCHEMATIC) return schematics.apply(p.schematic());
+        return orient(localCells(p), p.orientation());
+    }
+
+    /** The shape in its own frame (u, v face plane, w depth), before {@link #orient}. */
+    private static Set<Cell> localCells(ShapeParams p) {
         Set<Cell> local = new HashSet<>();
         switch (p.type()) {
             case GEAR -> gear(p, local);
@@ -364,7 +437,7 @@ public final class ShapeGenerator {
             case SCHEMATIC -> { }
         }
         if (p.hollow() && shellIn3D(p.type())) local = shell(local);
-        return orient(local, p.orientation());
+        return local;
     }
 
     private static int[] minCorner(Collection<Cell> cells) {

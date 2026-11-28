@@ -13,6 +13,8 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.levelgen.Heightmap;
 import io.github.watdafawx.shapewright.buildmode.BaseBuildMode;
 import io.github.watdafawx.shapewright.config.ServerConfig;
@@ -44,7 +46,7 @@ public class ShapeMode extends BaseBuildMode {
     private ShapeParams cachedParams;
     private int cachedAxis;
     private List<Long> cachedVersions;
-    private Built cachedBuilt = new Built(List.of(), Set.of(), Map.of(), Set.of(), null, null);
+    private Built cachedBuilt = new Built(List.of(), Set.of(), Map.of(), Set.of(), null, null, null);
 
     /** Path sizing: the points clicked after the start (client side, while placing). */
     private final List<BlockPos> waypoints = new ArrayList<>();
@@ -159,6 +161,8 @@ public class ShapeMode extends BaseBuildMode {
         if (centerId != null && BuiltInRegistries.ITEM.get(centerId) instanceof BlockItem item) centerState = item.getBlock().defaultBlockState();
 
         Map<BlockPos, BlockState> out = new LinkedHashMap<>();
+        boolean fitted = false;
+        BlockState held = player.getMainHandItem().getItem() instanceof BlockItem heldItem ? heldItem.getBlock().defaultBlockState() : null;
         for (Placement placement : placements(first, second, params)) {
             Built built = cells(placement.params(), maxAxis);
             Map<Cell, BlockState> saved = ShapeMaterials.of(placement.params());
@@ -181,6 +185,11 @@ public class ShapeMode extends BaseBuildMode {
                     own = saved.get(c);
                     if (!(own.getBlock().asItem() instanceof BlockItem)) continue; // water, portals: left out
                 }
+                if (built.pieces() != null) {
+                    fitted = true;
+                    BlockState piece = pieceState(built.pieces().get(c), own != null ? own : held);
+                    if (piece != null) own = piece;
+                }
                 out.put(pos, own);
                 Integer label = built.labels().get(c);
                 if (camoOut != null && label != null && label >= 0 && label < placement.params().parts().size()) {
@@ -190,7 +199,7 @@ public class ShapeMode extends BaseBuildMode {
             }
         }
         if (params.getInt(ShapeType.FOLLOW_GROUND) == 1) out = followGround(player.level(), out, camoOut);
-        if (params.getInt(ShapeType.SMOOTH) != 0) smooth(player, out, params.getInt(ShapeType.SMOOTH), camoOut);
+        if (params.getInt(ShapeType.SMOOTH) != 0 && !fitted) smooth(player, out, params.getInt(ShapeType.SMOOTH), camoOut);
         return out;
     }
 
@@ -241,6 +250,27 @@ public class ShapeMode extends BaseBuildMode {
         }
         layout.putAll(changes);
         if (camos != null) camos.putAll(newCamos);
+    }
+
+    private static final Direction[] FIT_FACINGS = {Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
+
+    /**
+     * The slab or stair made from {@code base} for a fitted piece, or null to keep the block as it is: full
+     * pieces, and blocks that have no slab or stair version (those stay whole).
+     */
+    private static @Nullable BlockState pieceState(@Nullable ShapeFit.Piece piece, @Nullable BlockState base) {
+        if (piece == null || base == null || piece.kind() == ShapeFit.Kind.FULL) return null;
+        if (piece.kind() == ShapeFit.Kind.STAIR) {
+            Block stair = variant(base.getBlock(), "_stairs");
+            return stair instanceof StairBlock
+                    ? stair.defaultBlockState().setValue(StairBlock.FACING, FIT_FACINGS[piece.facing()])
+                            .setValue(StairBlock.HALF, piece.top() ? Half.TOP : Half.BOTTOM)
+                    : null;
+        }
+        Block slab = variant(base.getBlock(), "_slab");
+        return slab instanceof SlabBlock
+                ? slab.defaultBlockState().setValue(SlabBlock.TYPE, piece.kind() == ShapeFit.Kind.SLAB_TOP ? SlabType.TOP : SlabType.BOTTOM)
+                : null;
     }
 
     /** {@link ShapeType#SMOOTH} choice index for Framed Blocks slopes. */
@@ -346,13 +376,22 @@ public class ShapeMode extends BaseBuildMode {
      * and where a Create bearing goes, facing the shape (null without one).
      */
     private record Built(List<Cell> cells, Set<Cell> cellSet, Map<Cell, Integer> labels, Set<Cell> axle,
-                         @Nullable Cell bearing, @Nullable Direction bearingFacing) {}
+                         @Nullable Cell bearing, @Nullable Direction bearingFacing,
+                         @Nullable Map<Cell, ShapeFit.Piece> pieces) {}
 
     private synchronized Built cells(ShapeParams params, int maxAxis) {
         // Schematic versions: a re-uploaded or edited schematic with the same name must not reuse old cells
         List<Long> versions = SchematicLibrary.namesIn(params).stream().map(SchematicLibrary::version).toList();
         if (!Objects.equals(params, cachedParams) || maxAxis != cachedAxis || !versions.equals(cachedVersions)) {
-            Map<Cell, Integer> labels = ShapeGenerator.generateLabeled(params, maxAxis, SchematicLibrary::cells);
+            int fit = params.getInt(ShapeType.FIT);
+            Map<Cell, ShapeFit.Piece> pieces = fit == 0 ? null : ShapeGenerator.generateFitted(params, maxAxis, fit == 2);
+            Map<Cell, Integer> labels;
+            if (pieces != null) {
+                labels = new LinkedHashMap<>();
+                for (Cell c : pieces.keySet()) labels.put(c, ShapeGenerator.MAIN);
+            } else {
+                labels = ShapeGenerator.generateLabeled(params, maxAxis, SchematicLibrary::cells);
+            }
             List<Cell> cells = new ArrayList<>(labels.keySet());
             int bearingEnd = CreateGlue.isAvailable() && params.getInt(ShapeType.SUPER_GLUE) == 1
                     ? params.getInt(ShapeType.BEARING) : 0;
@@ -377,7 +416,7 @@ public class ShapeMode extends BaseBuildMode {
                 facing = Direction.fromAxisAndDirection(axis, atStart ? Direction.AxisDirection.POSITIVE : Direction.AxisDirection.NEGATIVE);
                 bearing = new Cell(end.x() - facing.getStepX(), end.y() - facing.getStepY(), end.z() - facing.getStepZ());
             }
-            cachedBuilt = new Built(cells, new HashSet<>(cells), labels, axle, bearing, facing);
+            cachedBuilt = new Built(cells, new HashSet<>(cells), labels, axle, bearing, facing, pieces);
             cachedParams = params;
             cachedAxis = maxAxis;
             cachedVersions = versions;
