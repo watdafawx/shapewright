@@ -461,6 +461,12 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
         row.child(w(minus).sizing(Sizing.fixed(13), Sizing.fixed(15)));
         row.child(valLabel.margins(Insets.horizontal(2)));
         row.child(w(plus).sizing(Sizing.fixed(13), Sizing.fixed(15)));
+        row.mouseScroll().subscribe((mx, my, amount) -> {
+            double mult = (Screen.hasShiftDown() || Screen.hasAltDown()) ? 5 : 1;
+            cur[0] += (amount > 0 ? step : -step) * mult;
+            apply.run();
+            return true;
+        });
         return row;
     }
 
@@ -602,7 +608,13 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
         }
 
         @Override
+        public boolean canFocus(FocusSource source) {
+            return source == FocusSource.MOUSE_CLICK;
+        }
+
+        @Override
         public boolean onMouseDown(double mouseX, double mouseY, int button) {
+            super.onMouseDown(mouseX, mouseY, button);
             return button == 0 && preview.view == ShapePreview.View.THREE_D;
         }
 
@@ -665,7 +677,13 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
         }
 
         @Override
+        public boolean canFocus(FocusSource source) {
+            return source == FocusSource.MOUSE_CLICK;
+        }
+
+        @Override
         public boolean onMouseDown(double mouseX, double mouseY, int button) {
+            super.onMouseDown(mouseX, mouseY, button);
             if (button != 0) return false;
             dragging = true;
             setFromLocalX(mouseX);

@@ -1,3 +1,9 @@
+## 5.10.1
+
+Fixed:
+- **Equation Studio**: fixed drag-to-rotate on the 3D preview and dragging on parameter sliders (`canFocus` on mouse click for owo-ui drag routing).
+- **Equation Studio**: added scroll-wheel stepping on `Size` and `Scale` controls (Shift/Alt for 5× step).
+
 ## 5.10.0
 
 New:
