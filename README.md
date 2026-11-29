@@ -4,15 +4,36 @@ Shapewright is a building mod for Minecraft 1.21.1 (NeoForge and Fabric). Pick a
 
 > **Based on [Effortless Building](https://github.com/Requios/effortless-building-multi) by Requios** (LGPLv3). Shapewright is a fork that has grown into its own mod, with a new id, so it does not replace or conflict with the original.
 
-* Shape Generator with 30+ shapes, combine parts (unite, subtract, intersect), tilt and rotate
-* Modifiers: twist, taper, shear, wave, bend, grow/shrink, noise, decimate, with a movable origin
-* Preview with the real block textures of your palette and parts
-* 3D gizmo that shows the anchor and the modifier origin, in the editor and in the world
-* Place and break many blocks at once, mirror, array, undo and redo
-* Block palettes, schematics, pixel art, randomizer bag
-* Fully supported in survival mode
+* **Shape Generator** with 35+ parametric shapes (including **Roof**, **Frustum**, **Catenary Cable**, **Ring**, **Quarter Pipe**, **Ellipse**, **Bezier Tube**, and **Equation**), combine parts (unite, subtract, intersect, exclude), tilt and rotate
+* **Equation Studio**: visual 2D & 3D formula gallery with 14 built-in presets, Desmos-style tweak sliders, clickable math chips, live 3D preview, and syntax validation
+* **Unified Surface Designer (Floor / Wall / Ceiling)**: procedural multi-block patterns with 1–3 layer 3D relief depth, Smart Palette Generator (`Random Palette` & `Match Locked`), canvas paint tools, and JSON-extensible themes
+* **Smooth Fit**: automatically fits curved shapes with slabs and stairs of your held block (sampled 8×8×8 per block)
+* **Modifiers**: twist, taper, shear, wave, bend, grow/shrink, noise, decimate, with a movable origin
+* **Docked live-world editing**: lock a preview in the world, nudge/rotate with the anchor toolbar or docked side panel, and see real block textures + 3D gizmo
+* **Place and break** many blocks at once, mirror, array, radial mirror, undo and redo
+* **Block palettes**, schematics, pixel art, JSON-extensible designs/themes, randomizer bag
+* **Fully supported in survival mode** (with optional AE2 ME network integration)
 
 ## Screenshots
+
+### Equation Studio (2D & 3D)
+![Equation Studio 3D Water Ripple](docs/equation-studio-3d.png)
+*Equation Studio with 3D isometric preset thumbnails, live 3D Water Ripple preview, Desmos-style Amplitude/Frequency sliders, and clickable math chips.*
+
+![Equation Studio 2D Curves](docs/equation-studio-2d.png)
+*Browse 14 ready-made 2D curves and 3D surfaces (Sine Wave, Parabola, Heart, Four-Point Star, Infinity Loop, Water Ripple, Volcano Crater, Rolling Hills, and more) without memorizing formulas.*
+
+### Unified Surface Designer (Floor / Wall / Ceiling)
+![Surface Designer Floor tab](docs/surface-designer-floor.png)
+*Surface Designer Floor tab: visual style tiles, Brush/Fill/Erase/Pick/Mirror/Grid/Undo/Redo canvas tools, and 5-block palette with lockable swatches.*
+
+![Surface Designer Ceiling tab](docs/surface-designer-ceiling.png)
+*Ceiling tab with 2-layer 3D Coffered relief depth (also supports Ribbed Vault, Recessed Dome, Chandelier, Timber Beams, and Skylight).*
+
+### Roofs, Smooth Fit & Shape Modifiers
+![Gambrel Roof in the Shape Generator](docs/shapegen-roof.png)
+*Gambrel roof in the Shape Generator (supports Gable, Hip, Shed, and Gambrel styles with pitch, overhang, ridge length, and gable end toggles).*
+
 ![Twisted, tapered star in the Shape Generator](docs/shapegen-twist.png)
 *Star prism with twist 180 and taper, with the gizmo on.*
 
@@ -26,7 +47,15 @@ Shapewright is a building mod for Minecraft 1.21.1 (NeoForge and Fabric). Pick a
 *A palette (noisy gradient from deepslate bricks to grass) shown with its real blocks.*
 
 ## Shape Generator
-Open it from Shape mode in the radial menu (hold ALT). The left side lists saved templates, the middle shows a live 3D preview, the right side holds the settings, grouped into Design, Shape, Heights, Rotation, Modifiers and Build.
+Open it from Shape mode in the radial menu (hold ALT). The left side lists Shapes, Designs, and Saved templates; the middle holds settings grouped into Design, Shape, Heights, Rotation, Modifiers, and Build; the right side shows a live 3D/slice preview.
+
+**New parametric shapes & tools:**
+* **Equation & Equation Studio**: build 2D curves (`Curve`, `Below`, `Above`) or 3D height maps (`Surface`, `Solid`) from formulas like `y = 2sin(x)` or `z = 2cos(sqrt(x^2 + y^2))`. Open **Equation Studio** for a visual preset gallery, `a`/`b` tweak sliders, and clickable math chips, or pick directly from the inline **Examples** dropdown.
+* **Surface Designer** (opened from Floor or Box): design multi-block **Floors**, **Walls** (tiled bays, doorways, 3D depth), and **Ceilings** (1–3 layer 3D relief) with the **Smart Palette Generator** (`Random Palette` and `Match Locked` HSL color harmony).
+* **Architectural & curve shapes**: **Roof** (Gable, Hip, Shed, Gambrel), **Frustum**, **Catenary Cable**, **Ring / Circle**, **Quarter Pipe**, **Ellipse**, and **Bezier Tube**.
+* **Smooth Fit** (`Fit: Off / Slabs / Slabs + stairs`): replaces blocky curved edges with matching slabs and stairs of your held block (works on spheres, ellipsoids, tori, domes, cones, capsules, ramps, ellipses, tubes, and equations).
+* **Anchor toolbar & docked side panel**: lock a preview in the world, then `Ctrl+scroll` to pick a tool and `Shift+scroll` (`Shift+Ctrl` = 5 blocks) to move or rotate 90°, or dock the settings to a side panel with quick `X/Y/Z` nudge buttons.
+* **JSON-extensible Designs & Themes**: drop `.json` files in `config/shapewright/designs/` or edit `config/shapewright/floor_themes.json` (hot-reloaded when opening the screen).
 
 **Modifiers** reshape any shape (and every part of it) while keeping its layers, so walls stay solid:
 

@@ -49,6 +49,7 @@ final class ReadmeShots {
                 .waitTicks(20)
                 .run(() -> {
                     savedScale[0] = Minecraft.getInstance().options.guiScale().get();
+                    Minecraft.getInstance().getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE);
                     window(1920, 1080, 3);
                     ModifierSystem.CLIENT.clearModifiers();
                     BuildModes.CLIENT.setBuildMode(BuildModeEnum.SPHERE);
@@ -86,6 +87,27 @@ final class ReadmeShots {
                 .run(() -> Minecraft.getInstance().setScreen(new ClientConfigScreen()))
                 .waitTicks(10)
                 .check("readme-client-config", () -> open(ClientConfigScreen.class))
+                .run(() -> {
+                    Minecraft.getInstance().getToasts().clear();
+                    Minecraft.getInstance().setScreen(new io.github.watdafawx.shapewright.screen.FloorDesignerScreen(
+                            null, io.github.watdafawx.shapewright.screen.FloorDesignerScreen.Tab.FLOOR, name -> {}));
+                })
+                .waitTicks(10)
+                .check("readme-surface-floor", () -> open(io.github.watdafawx.shapewright.screen.FloorDesignerScreen.class))
+                .run(() -> {
+                    Minecraft.getInstance().getToasts().clear();
+                    Minecraft.getInstance().setScreen(new io.github.watdafawx.shapewright.screen.FloorDesignerScreen(
+                            null, io.github.watdafawx.shapewright.screen.FloorDesignerScreen.Tab.CEILING, name -> {}));
+                })
+                .waitTicks(10)
+                .check("readme-surface-ceiling", () -> open(io.github.watdafawx.shapewright.screen.FloorDesignerScreen.class))
+                .run(() -> {
+                    Minecraft.getInstance().getToasts().clear();
+                    ShapeClientState.setActive(ShapeParams.defaults(ShapeType.ROOF).with("roof_style", 3));
+                    Minecraft.getInstance().setScreen(new io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen());
+                })
+                .waitTicks(10)
+                .check("readme-roof", () -> open(io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen.class))
                 // In world: a pyramid mirrored and arrayed, preview locked
                 .onServerRun(p -> {
                     p.getAbilities().mayfly = true;
