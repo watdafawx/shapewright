@@ -1,3 +1,13 @@
+## 5.10.0
+
+New:
+- **Equation Studio** sub-screen (opened from `Equation -> Studio -> Open Studio`): visual 2D & 3D preset gallery with cached top-down and isometric height-shaded thumbnails (`All` / `2D` / `3D`), interactive 3D preview, Desmos-style tweak sliders, clickable math chips, and live syntax validation.
+- **14 built-in Equation presets** (also available inline via the `Examples` dropdown) plus a `?` formula quick-guide badge and live parse-error feedback.
+
+Fixed:
+- Fixed right-border clipping on text input boxes in the Shape Generator (Formula, Text, and number fields) caused by owo-ui's automatic `EditBox` margins.
+- Relabeled Equation size to `Half-width` and hid unused `Height`/`Thickness` controls in Surface/Solid modes.
+
 ## 5.9.3
 
 New:

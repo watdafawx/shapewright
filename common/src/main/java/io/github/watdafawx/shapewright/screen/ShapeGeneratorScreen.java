@@ -107,10 +107,19 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
     private static final Map<ShapeParams, int[]> THUMBNAILS = new HashMap<>();
 
     /** One settings row: its label, optional hover text, whether it differs from the default, and its control. */
-    private record Row(Section section, String label, @Nullable String tooltipKey, boolean changed,
+    private record Row(Section section, String label, @Nullable String tooltipKey, boolean changed, boolean fullWidth,
                        Supplier<io.wispforest.owo.ui.core.Component> control) {
+        Row(Section section, String label, @Nullable String tooltipKey, boolean changed,
+            Supplier<io.wispforest.owo.ui.core.Component> control) {
+            this(section, label, tooltipKey, changed, false, control);
+        }
+
         Row(Section section, String label, @Nullable String tooltipKey, Supplier<io.wispforest.owo.ui.core.Component> control) {
-            this(section, label, tooltipKey, false, control);
+            this(section, label, tooltipKey, false, false, control);
+        }
+
+        static Row full(Section section, Supplier<io.wispforest.owo.ui.core.Component> control) {
+            return new Row(section, "", null, false, true, control);
         }
     }
 
@@ -882,6 +891,11 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     private FlowLayout settingRow(Row row) {
+        if (row.fullWidth()) {
+            FlowLayout box = Containers.verticalFlow(Sizing.fixed(labelW + fieldW), Sizing.content());
+            box.child(row.control().get());
+            return box;
+        }
         FlowLayout line = Containers.horizontalFlow(Sizing.fixed(labelW + fieldW), Sizing.fixed(ROW_H));
         line.verticalAlignment(VerticalAlignment.CENTER);
         String shown = fit(row.label(), labelW - 6);
@@ -902,7 +916,9 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
      */
     private void measure(List<Row> rows) {
         labelW = MIN_LABEL_W;
-        for (Row row : rows) labelW = Math.max(labelW, font.width(row.label()) + 8);
+        for (Row row : rows) {
+            if (!row.fullWidth()) labelW = Math.max(labelW, font.width(row.label()) + 8);
+        }
         labelW = Math.min(labelW, MAX_LABEL_W);
         fieldW = MIN_FIELD_W;
         for (ShapeType.ParamSpec spec : current().type().params) {
@@ -962,20 +978,30 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
                     })));
         } else {
             if (type == ShapeType.EQUATION) {
-                list.add(new Row(Section.DESIGN, I18n.get("shapewright.shape.param.equation"), "shapewright.shape.param.equation.description", () -> {
-                    TextBoxComponent box = Components.textBox(Sizing.fixed(fieldW));
-                    w(box).verticalSizing(Sizing.fixed(CONTROL_H));
-                    box.setMaxLength(120);
-                    box.text(current().text());
-                    box.onChanged().subscribe(text -> setCurrent(current().withSchematic(text)));
-                    return w(box);
+                list.add(new Row(Section.DESIGN, I18n.get("shapewright.equation.studio.row"), "shapewright.equation.studio.row.description",
+                        () -> fixedButton(I18n.get("shapewright.equation.studio.open"), fieldW, () -> {
+                            if (minecraft != null) {
+                                minecraft.setScreen(new EquationStudioScreen(this, current(), updated -> {
+                                    setCurrent(updated);
+                                    preview.layer = -1;
+                                }));
+                            }
+                        })));
+                list.add(new Row(Section.DESIGN, I18n.get("shapewright.equation.examples"), "shapewright.equation.examples.description", () -> {
+                    String currentPreset = EquationPresets.match(current())
+                            .map(p -> I18n.get(p.nameKey()))
+                            .orElse(I18n.get("shapewright.equation.custom"));
+                    return choice(currentPreset, EquationPresets.ALL.toArray(EquationPresets.Preset[]::new),
+                            p -> I18n.get(p.nameKey()), p -> setCurrent(p.applyTo(current())));
                 }));
+                list.add(Row.full(Section.DESIGN, this::equationControl));
                 list.add(new Row(Section.DESIGN, I18n.get(sizeLabelKey(type)), null,
                         () -> number(current().size(), 1, true, v -> setCurrent(current().withSize((int) v)))));
             } else if (type == ShapeType.TEXT) {
                 list.add(new Row(Section.DESIGN, I18n.get("shapewright.shape.param.text"), "shapewright.shape.param.text.description", () -> {
-                    TextBoxComponent box = Components.textBox(Sizing.fixed(fieldW));
-                    w(box).verticalSizing(Sizing.fixed(CONTROL_H));
+                    // owo's TextBoxComponent adds 1px margins on every side, so inset by 2px to avoid clipping
+                    TextBoxComponent box = Components.textBox(Sizing.fixed(fieldW - 2));
+                    w(box).verticalSizing(Sizing.fixed(CONTROL_H - 2));
                     box.setMaxLength(200);
                     box.text(current().text());
                     box.onChanged().subscribe(text -> setCurrent(current().withSchematic(text)));
@@ -1078,7 +1104,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
     /** Per-shape label for the main size parameter so non-radial shapes aren't mislabelled as "Radius". */
     private static String sizeLabelKey(ShapeType type) {
         return switch (type) {
-            case FLOOR, BOX, WEDGE, ROOF, STAIRS, PYRAMID -> "shapewright.shape.param.size.half_width";
+            case FLOOR, BOX, WEDGE, ROOF, STAIRS, PYRAMID, EQUATION -> "shapewright.shape.param.size.half_width";
             case ARCH, CATENARY -> "shapewright.shape.param.size.half_span";
             case ELLIPSOID -> "shapewright.shape.param.size.radius_x";
             default -> "shapewright.shape.param.size";
@@ -1106,6 +1132,8 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             case FRUSTUM -> (key.equals("wall") || key.equals("caps")) && !cur.hollow();
             case PRISM, STAR -> key.equals("caps") && !cur.hollow();
             case FLOOR -> (key.equals("tile") || key.equals("invert")) && cur.getInt("pattern") == 0;
+            case EQUATION -> (key.equals("height") && cur.getInt("eq_mode") >= 3)
+                    || (key.equals("thickness") && cur.getInt("eq_mode") == 4);
             case GEAR -> (key.equals("rim_width") && !cur.hollow())
                     || (cur.hollow() && (key.startsWith("frame_") || key.startsWith("inner_") || key.startsWith("hub_")));
             default -> false;
@@ -1174,12 +1202,69 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         return flow;
     }
 
+    /**
+     * Full-width formula editor for {@link ShapeType#EQUATION}: a header with a hoverable syntax cheat-sheet
+     * badge and live parse-error feedback, plus a full-column text box inset by 2px for owo's EditBox margins.
+     */
+    private io.wispforest.owo.ui.core.Component equationControl() {
+        int fullW = labelW + fieldW;
+        FlowLayout wrap = Containers.verticalFlow(Sizing.fixed(fullW), Sizing.content());
+        wrap.gap(2).margins(Insets.bottom(2));
+
+        FlowLayout head = Containers.horizontalFlow(Sizing.fixed(fullW), Sizing.fixed(13));
+        head.gap(4).verticalAlignment(VerticalAlignment.CENTER);
+        String formulaLabel = I18n.get("shapewright.shape.param.equation");
+        LabelComponent title = Ui.label(Component.literal(formulaLabel), LABEL);
+        title.tooltip(wrapped(I18n.get("shapewright.shape.param.equation.description")));
+        head.child(title);
+
+        int errMaxW = Math.max(24, fullW - font.width(formulaLabel) - 24);
+        LabelComponent errLabel = Ui.label(Component.empty(), 0xFF7A7A);
+        head.child(errLabel);
+        head.child(Ui.hspace());
+
+        FlowLayout helpBadge = Containers.horizontalFlow(Sizing.fixed(13), Sizing.fixed(13));
+        helpBadge.horizontalAlignment(HorizontalAlignment.CENTER).verticalAlignment(VerticalAlignment.CENTER);
+        helpBadge.surface(PILL);
+        helpBadge.child(Ui.label(Component.literal("?"), ACCENT));
+        helpBadge.tooltip(wrapped(I18n.get("shapewright.equation.help.description")));
+        head.child(helpBadge);
+        wrap.child(head);
+
+        // owo's TextBoxComponent adds 1px margins on every side, so inset by 2px to keep all borders unclipped
+        TextBoxComponent box = Components.textBox(Sizing.fixed(fullW - 2));
+        w(box).verticalSizing(Sizing.fixed(CONTROL_H - 2));
+        box.setMaxLength(120);
+        box.text(current().text());
+        Consumer<String> validate = text -> {
+            try {
+                Expr.parse(text, current().getInt("eq_mode") >= 3);
+                box.setTextColor(0xE0E0E0);
+                errLabel.text(Component.empty());
+                errLabel.tooltip(List.<ClientTooltipComponent>of());
+            } catch (Expr.ParseException e) {
+                box.setTextColor(0xFF7A7A);
+                String msg = e.getMessage() != null ? e.getMessage() : "invalid";
+                errLabel.text(Component.literal(fit(msg, errMaxW)));
+                errLabel.tooltip(wrapped(I18n.get("shapewright.equation.error", msg)));
+            }
+        };
+        validate.accept(current().text());
+        box.onChanged().subscribe(text -> {
+            setCurrent(current().withSchematic(text));
+            validate.accept(text);
+        });
+        wrap.child(w(box));
+        return wrap;
+    }
+
     /** A number field with − and + buttons; scrolling over it steps too (Alt: 5 steps). */
     private io.wispforest.owo.ui.core.Component number(double value, double step, boolean integer, DoubleConsumer set) {
         FlowLayout flow = Containers.horizontalFlow(Sizing.fixed(fieldW), Sizing.content());
         flow.gap(2).verticalAlignment(VerticalAlignment.CENTER);
-        TextBoxComponent box = Components.textBox(Sizing.fixed(fieldW - 32));
-        w(box).verticalSizing(Sizing.fixed(CONTROL_H));
+        // 14 (-) + 2 gap + (fieldW - 34 + 2 owo EditBox margin) + 2 gap + 14 (+) == fieldW
+        TextBoxComponent box = Components.textBox(Sizing.fixed(fieldW - 34));
+        w(box).verticalSizing(Sizing.fixed(CONTROL_H - 2));
         box.text(format(value, integer));
         box.setFilter(s -> s.matches("-?\\d*" + (integer ? "" : "\\.?\\d*")));
         box.onChanged().subscribe(s -> {

@@ -98,4 +98,25 @@ class CurveShapesTest {
         assertTrue(top >= 5);
         assertTrue(cells(q.with("eq_mode", 4)).size() > sheet.size());
     }
+
+    @Test
+    void equationPresetsAllParseAndGenerateBlocks() throws Exception {
+        ShapeParams base = ShapeParams.defaults(ShapeType.EQUATION);
+        assertTrue(EquationPresets.ALL.size() >= 10);
+        for (EquationPresets.Preset preset : EquationPresets.ALL) {
+            Expr.parse(preset.formula(), preset.isSurface());
+            ShapeParams applied = preset.applyTo(base);
+            assertEquals(preset, EquationPresets.match(applied).orElseThrow(), "match failed for " + preset.id());
+            List<Cell> built = cells(applied);
+            assertTrue(built.size() >= 20, "preset " + preset.id() + " built too few blocks: " + built.size());
+            if (preset.paramA() != null) {
+                Expr.parse(preset.formula(preset.paramA().min(), preset.defaultB()), preset.isSurface());
+                Expr.parse(preset.formula(preset.paramA().max(), preset.defaultB()), preset.isSurface());
+            }
+            if (preset.paramB() != null) {
+                Expr.parse(preset.formula(preset.defaultA(), preset.paramB().min()), preset.isSurface());
+                Expr.parse(preset.formula(preset.defaultA(), preset.paramB().max()), preset.isSurface());
+            }
+        }
+    }
 }

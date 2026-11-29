@@ -112,6 +112,7 @@ public final class SelfTest {
         }
         out.add(ShapeUiShots.scenario());
         out.add(surfaceDesignerScenario());
+        out.add(equationStudioScenario());
         out.add(ReadmeShots.scenario());
         if (GhostBridgeTest.present()) out.add(GhostBridgeTest.scenario());
         // EB_SELFTEST_ONLY=shape-ui (comma separated) runs just those scenarios, for quick iteration
@@ -122,6 +123,50 @@ public final class SelfTest {
     /** Runs in the player's real world via the command: never destroy anything here. */
     private static void manualSuite(List<Seq> out) {
         out.add(new Seq("manual-ghost-scan").check("client-matches-server", SelfTest::ghostDiff));
+    }
+
+    // ---- EQUATION STUDIO ------------------------------------------------------------------------------
+
+    private static Seq equationStudioScenario() {
+        Seq seq = new Seq("equation-studio");
+        int[] savedScale = {0};
+        seq.run(() -> {
+            Minecraft mc = Minecraft.getInstance();
+            savedScale[0] = mc.options.guiScale().get();
+            mc.getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE);
+            mc.getToasts().clear();
+            mc.getWindow().setWindowed(1920, 1080);
+            mc.options.guiScale().set(3);
+            mc.resizeDisplay();
+            ShapeClientState.setActive(ShapeParams.defaults(ShapeType.EQUATION));
+            mc.setScreen(new io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen());
+        }).waitTicks(SHOT_DELAY + 6).check("equation-generator", () ->
+                Minecraft.getInstance().screen instanceof io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen
+                        ? List.of() : List.of("ShapeGeneratorScreen did not open"));
+
+        seq.run(() -> {
+            ShapeParams init = ShapeParams.defaults(ShapeType.EQUATION);
+            Minecraft.getInstance().setScreen(new io.github.watdafawx.shapewright.screen.EquationStudioScreen(null, init, p -> {}));
+        }).waitTicks(SHOT_DELAY + 6).check("equation-studio-2d", () ->
+                Minecraft.getInstance().screen instanceof io.github.watdafawx.shapewright.screen.EquationStudioScreen
+                        ? List.of() : List.of("EquationStudioScreen (2D) did not open"));
+
+        seq.run(() -> {
+            var ripple = io.github.watdafawx.shapewright.shape.EquationPresets.ALL.stream()
+                    .filter(p -> p.id().equals("ripple")).findFirst().orElseThrow();
+            ShapeParams init = ripple.applyTo(ShapeParams.defaults(ShapeType.EQUATION));
+            Minecraft.getInstance().setScreen(new io.github.watdafawx.shapewright.screen.EquationStudioScreen(null, init, p -> {}));
+        }).waitTicks(SHOT_DELAY + 6).check("equation-studio-3d", () ->
+                Minecraft.getInstance().screen instanceof io.github.watdafawx.shapewright.screen.EquationStudioScreen
+                        ? List.of() : List.of("EquationStudioScreen (3D) did not open"));
+
+        seq.run(() -> {
+            Minecraft mc = Minecraft.getInstance();
+            mc.setScreen(null);
+            mc.options.guiScale().set(savedScale[0]);
+            mc.resizeDisplay();
+        });
+        return seq;
     }
 
     // ---- SURFACE DESIGNER (Floor / Wall / Ceiling) ----------------------------------------------------
