@@ -439,6 +439,7 @@ public final class ShapeGenerator {
             case ELLIPSE -> ellipse(p, local);
             case BEZIER_TUBE -> bezierTube(p, local);
             case EQUATION -> equation(p, local);
+            case SHARD_RING -> shardRing(p, local);
             case SCHEMATIC -> { }
         }
         if (p.hollow() && shellIn3D(p.type())) local = shell(local);
@@ -1201,15 +1202,20 @@ public final class ShapeGenerator {
      */
     private static void equation(ShapeParams p, Set<Cell> out) {
         int mode = p.getInt("eq_mode");
-        boolean surface = mode >= 3;
+        boolean volume = mode == 5;
+        boolean surface = mode >= 3 && !volume;
         Expr.Parsed parsed;
         try {
-            parsed = Expr.parse(p.text(), surface);
+            parsed = Expr.parse(p.text(), surface || volume);
         } catch (Expr.ParseException e) {
             return;
         }
         int rx = p.size(), rv = p.getInt("length"), height = p.getInt("height"), thick = p.getInt("thickness");
         double scale = p.get("eq_scale");
+        if (volume) {
+            equationVolume(parsed, rx, rv, height, thick, scale, out);
+            return;
+        }
         if (surface) {
             int[][] top = new int[2 * rx + 3][2 * rv + 3];
             boolean[][] ok = new boolean[2 * rx + 3][2 * rv + 3];
@@ -1260,6 +1266,93 @@ public final class ShapeGenerator {
                 }
                 if (in) for (int w = 0; w < height; w++) out.add(new Cell(u, v, w));
             }
+    }
+
+    /**
+     * Volume mode: {@code f(x, y, z)} over a box of half-extents (size, length, height). {@code <} / {@code >} fill that
+     * side of the relation; {@code =} (or no relation) keeps a shell about {@code thick} blocks thick around the surface.
+     */
+    private static void equationVolume(Expr.Parsed parsed, int rx, int rv, int rz, int thick, double scale, Set<Cell> out) {
+        Expr.Fn f = parsed.diff();
+        String rel = parsed.relation();
+        double half = Math.max(0.6, thick / 2.0);
+        for (int u = -rx; u <= rx; u++)
+            for (int v = -rv; v <= rv; v++)
+                for (int w = -rz; w <= rz; w++) {
+                    double x = u / scale, y = v / scale, z = w / scale;
+                    double g = f.eval(x, y, z);
+                    if (Double.isNaN(g)) continue;
+                    boolean in;
+                    if (rel.equals("<")) in = g <= 0;
+                    else if (rel.equals(">")) in = g >= 0;
+                    else {
+                        // Distance to the surface in blocks: |g| over the gradient measured in block steps
+                        double gx = f.eval((u + 0.5) / scale, y, z) - f.eval((u - 0.5) / scale, y, z);
+                        double gy = f.eval(x, (v + 0.5) / scale, z) - f.eval(x, (v - 0.5) / scale, z);
+                        double gz = f.eval(x, y, (w + 0.5) / scale) - f.eval(x, y, (w - 0.5) / scale);
+                        double slope = Math.sqrt(gx * gx + gy * gy + gz * gz);
+                        in = !Double.isNaN(slope) && (slope < 1e-12 ? Math.abs(g) < 1e-9 : Math.abs(g) / slope <= half);
+                    }
+                    if (in) out.add(new Cell(u, v, w));
+                }
+    }
+
+    /**
+     * Floating crescent blades spaced around a ring (see {@link ShapeType#SHARD_RING}). Each shard gets its own random
+     * size, yaw, tilt and position from the seed; a shard is the part of a stretched disc outside a shifted disc,
+     * thick in the middle and thin at the horns.
+     */
+    private static void shardRing(ShapeParams p, Set<Cell> out) {
+        int count = p.getInt("shards");
+        double ringR = p.size(), baseSize = p.getInt("shard_size"), thick = p.getInt("shard_thickness");
+        double curl = p.get("curl"), jitter = p.get("size_jitter");
+        double tilt = Math.toRadians(p.get("tilt")), swirl = Math.toRadians(p.get("swirl"));
+        double scatter = p.getInt("scatter"), lift = p.getInt("lift");
+        long seed = p.getInt(ShapeModifiers.SEED);
+        final double stretch = 1.9;
+        for (int i = 0; i < count; i++) {
+            java.util.Random rng = new java.util.Random(seed * 1_000_003L + i * 7_919L + 17);
+            double ang = 2 * Math.PI * (i + (rng.nextDouble() - 0.5) * 0.6) / count;
+            double rad = ringR + (rng.nextDouble() * 2 - 1) * scatter;
+            double cx = rad * Math.cos(ang), cy = rad * Math.sin(ang), cz = (rng.nextDouble() * 2 - 1) * lift;
+            double s = Math.max(2, baseSize * (1 + (rng.nextDouble() * 2 - 1) * jitter));
+            double yaw = ang + Math.PI / 2 + swirl + (rng.nextDouble() - 0.5) * 0.5;
+            double pitch = tilt * (rng.nextDouble() * 2 - 1);
+            double roll = tilt * 0.6 * (rng.nextDouble() * 2 - 1);
+            double flip = rng.nextBoolean() ? 1 : -1;
+            // Local axes (a along the blade, b across, n normal) in world coordinates: R = Rz(yaw) Ry(pitch) Rx(roll)
+            double cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+            double cr = Math.cos(roll), sr = Math.sin(roll);
+            double[] ax = {cyw * cp, syw * cp, -sp};
+            double[] ay = {cyw * sp * sr - syw * cr, syw * sp * sr + cyw * cr, cp * sr};
+            double[] az = {cyw * sp * cr + syw * sr, syw * sp * cr - cyw * sr, cp * cr};
+            // A cut disc bigger than the outer one makes the horns sharp; centre thickness stays curl * s
+            double cutR = s * 1.45, cut = curl * s + cutR - s;
+            Set<Cell> shard = new HashSet<>();
+            int reach = (int) Math.ceil(s * stretch) + 2;
+            int ox = (int) Math.round(cx), oy = (int) Math.round(cy), oz = (int) Math.round(cz);
+            for (int dx = -reach; dx <= reach; dx++)
+                for (int dy = -reach; dy <= reach; dy++)
+                    for (int dz = -reach; dz <= reach; dz++) {
+                        double px = ox + dx - cx, py = oy + dy - cy, pz = oz + dz - cz;
+                        double a = (px * ax[0] + py * ax[1] + pz * ax[2]) / stretch;
+                        double b = flip * (px * ay[0] + py * ay[1] + pz * ay[2]);
+                        double n = px * az[0] + py * az[1] + pz * az[2];
+                        double inner = s - Math.hypot(a, b);
+                        double outer = Math.hypot(a, b - cut) - cutR;
+                        double depth = Math.min(inner, outer);
+                        if (depth < 0) continue;
+                        double half = Math.max(0.9, thick * 0.5 * Math.min(1, depth / Math.max(1, curl * s * 0.5)));
+                        if (Math.abs(n) <= half) shard.add(new Cell(ox + dx, oy + dy, oz + dz));
+                    }
+            // Drop stray single blocks where a thin tip aliased apart
+            for (Cell c : shard) {
+                int nb = 0;
+                for (int[] d : new int[][]{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}})
+                    if (shard.contains(new Cell(c.x() + d[0], c.y() + d[1], c.z() + d[2]))) nb++;
+                if (nb >= 2) out.add(c);
+            }
+        }
     }
 
     private static int lowest(int[][] top, boolean[][] ok) {

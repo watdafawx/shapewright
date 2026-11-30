@@ -205,9 +205,23 @@ public enum ShapeType {
     EQUATION(10, false, ShapeParams.Orientation.FLAT, List.of(
             ParamSpec.length("length", 10, 0),
             ParamSpec.ratio("eq_scale", 1, 0.1, 64),
-            ParamSpec.choice("eq_mode", 0, "curve", "below", "above", "surface", "solid"),
+            ParamSpec.choice("eq_mode", 0, "curve", "below", "above", "surface", "solid", "volume"),
             ParamSpec.length("thickness", 1, 1),
-            ParamSpec.length("height", 1, 1)));
+            ParamSpec.length("height", 1, 1))),
+    /**
+     * A ring of floating crescent blades like the shards around the End dragon fight arena: {@code size} is the ring
+     * radius, each shard is a crescent (one disc with a shifted disc cut out) tilted, swirled and scattered by seed.
+     */
+    SHARD_RING(24, false, ShapeParams.Orientation.FLAT, List.of(
+            ParamSpec.count("shards", 12, 1, 64),
+            ParamSpec.length("shard_size", 7, 2),
+            ParamSpec.length("shard_thickness", 2, 1),
+            ParamSpec.ratio("curl", 0.8, 0.1, 0.9),
+            new ParamSpec("tilt", 25, 0, 90, false, true, 5, List.of()),
+            new ParamSpec("swirl", 30, -90, 90, false, true, 5, List.of()),
+            ParamSpec.length("scatter", 5, 0),
+            ParamSpec.length("lift", 3, 0),
+            ParamSpec.ratio("size_jitter", 0.4, 0, 0.9)));
 
     /** Size (main radius in blocks) the parameter defaults are designed for. */
     public final int defaultSize;

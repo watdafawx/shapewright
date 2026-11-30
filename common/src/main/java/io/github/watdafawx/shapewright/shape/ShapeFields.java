@@ -159,6 +159,7 @@ final class ShapeFields {
     /** See {@link ShapeType#EQUATION}: curve modes in the u/v plane, surface modes a height map z = f(x, y). */
     private static Sampler equation(ShapeParams p) {
         int mode = p.getInt("eq_mode");
+        if (mode == 5) return null;
         boolean surface = mode >= 3;
         Expr.Parsed parsed;
         try {

@@ -59,7 +59,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
     private static final int THUMB_H = 38;
     private static final int TOOLTIP_W = 220;
 
-    private static final String[] MODE_KEYS = {"curve", "below", "above", "surface", "solid"};
+    private static final String[] MODE_KEYS = {"curve", "below", "above", "surface", "solid", "volume"};
     private static final String[] MATH_CHIPS = {
             "x", "y", "z", "^2", "sqrt(", "sin(", "cos(", "|x|", "floor(", "exp(", "pi"
     };
@@ -392,7 +392,8 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
         String clearLbl = I18n.get("shapewright.equation.studio.clear");
         ButtonComponent clearBtn = Ui.flatBtn(Component.literal(clearLbl).withColor(0xE58A8A), b -> {
             if (formulaBox != null) {
-                formulaBox.text(working.getInt("eq_mode") >= 3 ? "z = " : "y = ");
+                int clearMode = working.getInt("eq_mode");
+                formulaBox.text(clearMode == 5 ? "" : clearMode >= 3 ? "z = " : "y = ");
                 formulaBox.moveCursorToEnd(false);
             }
         });
@@ -426,7 +427,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
     private void validateFormula(String text, int maxW) {
         if (formulaBox == null || errorLabel == null) return;
         try {
-            Expr.parse(text, working.getInt("eq_mode") >= 3);
+            Expr.parse(text, working.getInt("eq_mode") >= 3 && working.getInt("eq_mode") != 5);
             formulaBox.setTextColor(0xE0E0E0);
             errorLabel.text(Component.empty());
             errorLabel.tooltip(List.<ClientTooltipComponent>of());

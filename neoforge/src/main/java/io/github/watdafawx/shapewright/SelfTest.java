@@ -113,6 +113,7 @@ public final class SelfTest {
         out.add(ShapeUiShots.scenario());
         out.add(surfaceDesignerScenario());
         out.add(equationStudioScenario());
+        out.add(shardRingScenario());
         out.add(ReadmeShots.scenario());
         if (GhostBridgeTest.present()) out.add(GhostBridgeTest.scenario());
         // EB_SELFTEST_ONLY=shape-ui (comma separated) runs just those scenarios, for quick iteration
@@ -166,6 +167,78 @@ public final class SelfTest {
             mc.options.guiScale().set(savedScale[0]);
             mc.resizeDisplay();
         });
+        return seq;
+    }
+
+    // ---- SHARD RING + volume presets ------------------------------------------------------------------
+
+    /** Studio shots of the volume presets, then the Shard Ring locked in the world and seen from above and from the side. */
+    private static Seq shardRingScenario() {
+        Seq seq = new Seq("shard-ring");
+        int[] savedScale = {0};
+        seq.run(() -> {
+            Minecraft mc = Minecraft.getInstance();
+            savedScale[0] = mc.options.guiScale().get();
+            mc.getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE);
+            mc.getToasts().clear();
+            mc.getWindow().setWindowed(1920, 1080);
+            mc.options.guiScale().set(3);
+            mc.resizeDisplay();
+        });
+        for (String id : List.of("crescent_shard", "ring_band", "crystal_cage")) {
+            seq.run(() -> {
+                var preset = io.github.watdafawx.shapewright.shape.EquationPresets.ALL.stream()
+                        .filter(p -> p.id().equals(id)).findFirst().orElseThrow();
+                ShapeParams init = preset.applyTo(ShapeParams.defaults(ShapeType.EQUATION));
+                Minecraft.getInstance().setScreen(new io.github.watdafawx.shapewright.screen.EquationStudioScreen(null, init, p -> {}));
+            }).waitTicks(SHOT_DELAY + 10).check("shard-studio-" + id, () ->
+                    Minecraft.getInstance().screen instanceof io.github.watdafawx.shapewright.screen.EquationStudioScreen
+                            ? List.of() : List.of("studio did not open for " + id));
+        }
+        seq.run(() -> {
+            ShapeClientState.setActive(ShapeParams.defaults(ShapeType.SHARD_RING));
+            Minecraft.getInstance().setScreen(new io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen());
+        }).waitTicks(SHOT_DELAY + 6).check("shard-ring-generator", () ->
+                Minecraft.getInstance().screen instanceof io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen
+                        ? List.of() : List.of("generator did not open"));
+        seq.run(() -> ((io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen) Minecraft.getInstance().screen)
+                .setPreviewView(io.github.watdafawx.shapewright.screen.ShapePreview.View.TOP))
+          .waitTicks(SHOT_DELAY + 6).check("shard-ring-generator-top", () -> List.of());
+        seq.run(() -> {
+            Minecraft mc = Minecraft.getInstance();
+            mc.setScreen(null);
+            mc.options.guiScale().set(savedScale[0]);
+            mc.resizeDisplay();
+        });
+        // In the world: look straight down, then from the side, at the locked ring
+        seq.onServerRun(p -> {
+                    clearPlayer(p);
+                    p.setGameMode(GameType.CREATIVE);
+                    p.getInventory().setItem(0, new ItemStack(Items.OBSIDIAN, 64));
+                    p.teleportTo(1000.5, -60, 0.5);
+                    p.setNoGravity(true);
+                })
+                .waitTicks(30)
+                .run(() -> {
+                    Minecraft.getInstance().player.setXRot(90);
+                    holdStone();
+                    BuildModes.CLIENT.setBuildMode(BuildModeEnum.SHAPE);
+                    ShapeClientState.setActive(ShapeParams.defaults(ShapeType.SHARD_RING));
+                })
+                .waitTicks(SETTLE)
+                .run(BuildPipelineClient::togglePreviewLock)
+                .check("shard-ring-world-locked", () -> {
+                    BlockSet blocks = BuildPipelineClient.getAnchorBlocks();
+                    if (!BuildPipelineClient.previewLocked || blocks == null) return List.of("preview did not lock");
+                    log("shard-ring: " + blocks.validCount() + " blocks");
+                    return blocks.validCount() > 200 ? List.of() : List.of("too few blocks: " + blocks.validCount());
+                })
+                .onServerRun(p -> p.teleportTo(1000.5, -40, 60.5))
+                .waitTicks(SETTLE)
+                .run(() -> Minecraft.getInstance().player.setXRot(35))
+                .waitTicks(SETTLE)
+                .check("shard-ring-world-side", () -> List.of())
+                .run(BuildPipelineClient::togglePreviewLock);
         return seq;
     }
 

@@ -131,6 +131,11 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
     private @Nullable String templateName;
     private String nameDraft;
     private final ShapePreview preview = new ShapePreview();
+
+    /** Switches the preview between 3D / top / front / side (used by the self-test screenshots). */
+    public void setPreviewView(ShapePreview.View view) {
+        preview.view = view;
+    }
     /** Library search text. */
     private String filter = "";
     /** Narrow screens: whether the shared panel shows the library (else the settings). */
@@ -1132,7 +1137,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             case FRUSTUM -> (key.equals("wall") || key.equals("caps")) && !cur.hollow();
             case PRISM, STAR -> key.equals("caps") && !cur.hollow();
             case FLOOR -> (key.equals("tile") || key.equals("invert")) && cur.getInt("pattern") == 0;
-            case EQUATION -> (key.equals("height") && cur.getInt("eq_mode") >= 3)
+            case EQUATION -> (key.equals("height") && cur.getInt("eq_mode") >= 3 && cur.getInt("eq_mode") != 5)
                     || (key.equals("thickness") && cur.getInt("eq_mode") == 4);
             case GEAR -> (key.equals("rim_width") && !cur.hollow())
                     || (cur.hollow() && (key.startsWith("frame_") || key.startsWith("inner_") || key.startsWith("hub_")));
@@ -1238,7 +1243,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         box.text(current().text());
         Consumer<String> validate = text -> {
             try {
-                Expr.parse(text, current().getInt("eq_mode") >= 3);
+                Expr.parse(text, current().getInt("eq_mode") >= 3 && current().getInt("eq_mode") != 5);
                 box.setTextColor(0xE0E0E0);
                 errLabel.text(Component.empty());
                 errLabel.tooltip(List.<ClientTooltipComponent>of());

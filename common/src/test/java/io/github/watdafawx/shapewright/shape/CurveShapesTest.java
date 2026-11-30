@@ -119,4 +119,36 @@ class CurveShapesTest {
             }
         }
     }
+
+    @Test
+    void noiseAndHashAreDeterministicAndBounded() throws Exception {
+        double a = Expr.parse("noise(1.3, 2.7, 0.4)", false).rhs().eval(0, 0, 0);
+        assertEquals(a, Expr.parse("noise(1.3, 2.7, 0.4)", false).rhs().eval(0, 0, 0), 0);
+        for (int i = 0; i < 200; i++) {
+            double n = Expr.parse("noise(x, y, z)", false).rhs().eval(i * 0.37, i * 0.91, i * 0.13);
+            assertTrue(n >= -1 && n <= 1);
+            double h = Expr.parse("hash(x)", false).rhs().eval(i, 0, 0);
+            assertTrue(h >= 0 && h < 1);
+        }
+    }
+
+    @Test
+    void volumeModeFillsAndShells() {
+        ShapeParams v = ShapeParams.defaults(ShapeType.EQUATION).withSchematic("x^2 + y^2 + z^2 < 64").withSize(9).with("length", 9)
+                .with("height", 9).with("eq_mode", 5);
+        List<Cell> solid = cells(v);
+        assertTrue(solid.size() > 1500);
+        List<Cell> shell = cells(v.withSchematic("x^2 + y^2 + z^2 = 64"));
+        assertTrue(shell.size() > 20 && shell.size() < solid.size());
+    }
+
+    @Test
+    void shardRingBuildsSeededShards() {
+        ShapeParams r = ShapeParams.defaults(ShapeType.SHARD_RING);
+        List<Cell> a = cells(r);
+        assertTrue(a.size() > 200, "built " + a.size());
+        assertEquals(a.size(), cells(r).size());
+        assertNotEquals(a.size(), cells(r.with("seed", 7)).size());
+        assertTrue(cells(r.with("shards", 4)).size() < a.size());
+    }
 }

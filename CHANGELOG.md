@@ -1,3 +1,14 @@
+## 5.11.0
+
+New:
+- **Shard Ring** shape: a ring of floating crescent blades (End-arena style). Sliders for shard count, size, thickness, curl, tilt, swirl, scatter, height spread and size variation; the Seed modifier picks the layout.
+- **Equation Volume mode** (`eq_mode` 5): full 3D formulas in x, y and z. `<` / `>` fill a side, `=` keeps a shell. `size` / `length` / `height` are the half-extents searched.
+- Equation functions `noise(x, y, z)` (smooth value noise, -1..1) and `hash(n)` (0..1).
+- Four volume presets: Rune Ring Band, Crescent Shard, Crystal Cage, Noisy Rock.
+
+Fixed:
+- `atan2` never parsed in formulas (the digit ended the function name).
+
 ## 5.10.1
 
 Fixed:

@@ -33,7 +33,7 @@ public final class Expr {
     }
 
     private static final Set<String> FUNCTIONS = Set.of("sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh",
-            "sqrt", "cbrt", "abs", "exp", "ln", "log", "floor", "ceil", "round", "sign", "mod", "min", "max", "atan2", "pow");
+            "sqrt", "cbrt", "abs", "exp", "ln", "log", "floor", "ceil", "round", "sign", "mod", "min", "max", "atan2", "pow", "noise", "hash");
     private static final Set<String> NAMES = Set.of("pi", "tau", "e", "x", "y", "z");
 
     private final String s;
@@ -181,6 +181,11 @@ public final class Expr {
     private Fn word() throws ParseException {
         int end = pos;
         while (end < s.length() && Character.isLetter(s.charAt(end))) end++;
+        // atan2 is the one function name with a digit in it
+        if (s.startsWith("atan2", pos)) {
+            pos += 5;
+            return function("atan2");
+        }
         String run = s.substring(pos, end);
         for (int n = run.length(); n >= 1; n--) {
             String name = run.substring(0, n);
@@ -203,6 +208,34 @@ public final class Expr {
         throw new ParseException("unknown '" + run + "'");
     }
 
+    /** Deterministic pseudo-random value in [0, 1) for an integer lattice point. */
+    static double hash01(double ix, double iy, double iz) {
+        long h = (long) ix * 374761393L + (long) iy * 668265263L + (long) iz * 2147483647L + 1274126177L;
+        h = (h ^ (h >>> 13)) * 1274126177L;
+        h ^= h >>> 16;
+        return (h & 0xFFFFFFL) / (double) 0x1000000L;
+    }
+
+    /** Smooth value noise in [-1, 1], trilinear over a smoothstepped lattice. */
+    static double valueNoise(double x, double y, double z) {
+        if (Double.isNaN(x) || Double.isNaN(y) || Double.isNaN(z) || Double.isInfinite(x) || Double.isInfinite(y) || Double.isInfinite(z))
+            return Double.NaN;
+        double fx = Math.floor(x), fy = Math.floor(y), fz = Math.floor(z);
+        double tx = smooth(x - fx), ty = smooth(y - fy), tz = smooth(z - fz);
+        double sum = 0;
+        for (int i = 0; i < 2; i++)
+            for (int j = 0; j < 2; j++)
+                for (int k = 0; k < 2; k++) {
+                    double w = (i == 0 ? 1 - tx : tx) * (j == 0 ? 1 - ty : ty) * (k == 0 ? 1 - tz : tz);
+                    sum += w * hash01(fx + i, fy + j, fz + k);
+                }
+        return sum * 2 - 1;
+    }
+
+    private static double smooth(double t) {
+        return t * t * (3 - 2 * t);
+    }
+
     private Fn function(String name) throws ParseException {
         List<Fn> args = new ArrayList<>();
         if (at('(')) {
@@ -217,9 +250,17 @@ public final class Expr {
         }
         boolean two = name.equals("mod") || name.equals("atan2") || name.equals("pow");
         boolean variadic = name.equals("min") || name.equals("max");
-        if (variadic ? args.isEmpty() : args.size() != (two ? 2 : 1)) throw new ParseException(name + " has the wrong number of values");
+        boolean noise = name.equals("noise");
+        if (noise ? args.isEmpty() || args.size() > 3 : variadic ? args.isEmpty() : args.size() != (two ? 2 : 1))
+            throw new ParseException(name + " has the wrong number of values");
         Fn a = args.get(0), b = args.size() > 1 ? args.get(1) : null;
+        Fn c3 = args.size() > 2 ? args.get(2) : (x, y, z) -> 0;
         return switch (name) {
+            case "noise" -> {
+                Fn bb = b != null ? b : (x, y, z) -> 0;
+                yield (x, y, z) -> valueNoise(a.eval(x, y, z), bb.eval(x, y, z), c3.eval(x, y, z));
+            }
+            case "hash" -> (x, y, z) -> hash01(Math.floor(a.eval(x, y, z)), 0, 0);
             case "sin" -> (x, y, z) -> Math.sin(a.eval(x, y, z));
             case "cos" -> (x, y, z) -> Math.cos(a.eval(x, y, z));
             case "tan" -> (x, y, z) -> Math.tan(a.eval(x, y, z));
