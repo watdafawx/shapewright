@@ -126,7 +126,7 @@ export class ExportPanel {
     const { store, client } = this.ctx;
     const s = store.state;
     const t0 = performance.now();
-    const r = await client.export(format, s.name || 'Shapewright', { params: s.params, palette: s.palette, seed: s.seed });
+    const r = await client.export(format, s.name || 'Shapewright', { params: s.params, palette: s.palette, seed: s.seed, fit: this.ctx.fit.args() });
     if (r.blocks === 0) { toast('Nothing to export: the shape is empty', 'info'); return; }
     download(`${this.fileBase()}.${format}`, r.bytes as Uint8Array<ArrayBuffer>);
     this.info.textContent = `Last export: ${r.blocks.toLocaleString()} blocks, ${r.size.join(' × ')}, ${(r.bytes.length / 1024).toFixed(0)} KB in ${Math.round(performance.now() - t0)} ms.`;

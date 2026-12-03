@@ -20,6 +20,74 @@ import java.util.Comparator;
 class WebFixtures {
 
     @Test
+    void dumpFit() throws Exception {
+        String dir = System.getenv("WEB_FIXTURES_DIR");
+        if (dir == null || dir.isEmpty()) return;
+        Path out = Path.of(dir);
+        if (!out.isAbsolute()) out = Path.of("..").resolve(out);
+        Files.createDirectories(out);
+        List<String> cases = new ArrayList<>();
+        ShapeType[] types = {ShapeType.SPHERE, ShapeType.ELLIPSOID, ShapeType.CONE, ShapeType.DOME,
+                ShapeType.TORUS, ShapeType.CYLINDER, ShapeType.BEZIER_TUBE, ShapeType.EQUATION};
+        for (ShapeType type : types) for (int size : new int[]{2, 3, 5}) {
+            for (ShapeParams.Orientation orientation : ShapeParams.Orientation.values()) {
+                ShapeParams p = small(type, size).withOrientation(orientation)
+                        .with("radius_z", size + 1).with("radius_y", size - 1).with("tube_radius", 1)
+                        .with("bz1_x", 2).with("bz1_y", 3).with("bz1_z", -2)
+                        .with("bz2_x", -2).with("bz2_y", 5).with("bz2_z", 3)
+                        .with("bz_end_x", 3).with("bz_end_y", 6).with("bz_end_z", 1);
+                if (type == ShapeType.EQUATION) {
+                    int mode = orientation == ShapeParams.Orientation.FLAT ? 0
+                            : orientation == ShapeParams.Orientation.UPRIGHT_NS ? 3 : 4;
+                    p = p.with("eq_mode", mode).withSchematic(mode >= 3 ? "z = sin(x) + y/2" : "y = 2sin(x)");
+                }
+                for (boolean stairs : new boolean[]{false, true}) cases.add(fitted(p, stairs));
+            }
+        }
+        for (ShapeType type : types) for (boolean stairs : new boolean[]{false, true})
+            cases.add(fitted(small(type, 3).with("radius_z", 2).with("radius_y", 4)
+                    .with("tube_radius", 1).withHollow(true), stairs));
+        // Settings without a continuous field must retain normal generation.
+        cases.add(fitted(small(ShapeType.SPHERE, 3).with("rotate_y", 45), true));
+        cases.add(fitted(small(ShapeType.BOX, 3), true));
+        cases.add(fitted(small(ShapeType.SPHERE, 3).with("anchor_x", 2), false));
+        cases.add(fitted(small(ShapeType.SPHERE, 3).with("twist", 20), true));
+        cases.add(fitted(small(ShapeType.CONE, 3).with("sides", 5), true));
+        cases.add(fitted(small(ShapeType.DOME, 3).with("flip", 1), true));
+        for (int mode : new int[]{1, 2, 5}) cases.add(fitted(small(ShapeType.EQUATION, 3).with("eq_mode", mode), true));
+        Files.writeString(out.resolve("fit.json"), "[\n" + String.join(",\n", cases) + "\n]\n");
+    }
+
+    private static String fitted(ShapeParams p, boolean stairs) {
+        Map<Cell, ShapeFit.Piece> pieces = ShapeGenerator.generateFitted(p, 10_000, stairs);
+        List<Cell> cells = pieces == null ? ShapeGenerator.generate(p, 10_000) : new ArrayList<>(pieces.keySet());
+        StringBuilder result = new StringBuilder("{\"mode\":").append(q(stairs ? "slabs+stairs" : "slabs")).append(',');
+        params(result, p);
+        result.append(",\"cells\":[");
+        boolean first = true;
+        for (Cell cell : cells) {
+            result.append(first ? "" : ",").append(cell.x()).append(',').append(cell.y()).append(',').append(cell.z());
+            first = false;
+        }
+        result.append("],\"states\":[");
+        first = true;
+        for (Cell cell : cells) {
+            ShapeFit.Piece piece = pieces == null ? ShapeFit.Piece.FULL : pieces.get(cell);
+            String state = switch (piece.kind()) {
+                case FULL -> "minecraft:stone_bricks";
+                case SLAB_BOTTOM -> "minecraft:stone_brick_slab[type=bottom]";
+                case SLAB_TOP -> "minecraft:stone_brick_slab[type=top]";
+                case STAIR -> "minecraft:stone_brick_stairs[facing="
+                        + new String[]{"north", "east", "south", "west"}[piece.facing()]
+                        + ",half=" + (piece.top() ? "top" : "bottom") + ",shape=straight]";
+            };
+            result.append(first ? "" : ",").append(q(state));
+            first = false;
+        }
+        return result.append("]}").toString();
+    }
+
+    @Test
     void dumpDesigners() throws Exception {
         String dir = System.getenv("WEB_FIXTURES_DIR");
         if (dir == null || dir.isEmpty()) return;

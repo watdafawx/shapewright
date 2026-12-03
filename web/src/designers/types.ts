@@ -1,7 +1,11 @@
-export const floorStyles = ['PROCEDURAL', 'MANDALA', 'FLORAL', 'SUNBURST', 'CRESCENT', 'COMPASS', 'ORNATE_TILE', 'MEDALLION', 'LABYRINTH', 'ROSE_WINDOW', 'GRADIENT', 'HERRINGBONE', 'PARQUET', 'RUG_RUNNER'] as const;
+export const floorStyles = ['PROCEDURAL', 'MANDALA', 'FLORAL', 'SUNBURST', 'CRESCENT', 'COMPASS', 'ORNATE_TILE', 'MEDALLION', 'LABYRINTH', 'ROSE_WINDOW', 'GRADIENT', 'HERRINGBONE', 'PARQUET', 'RUG_RUNNER',
+  // Added after the Java port (web-only): order is append-only, RNG seeds use the index.
+  'CHECKER_MARBLE', 'GREEK_KEY', 'CHEVRON', 'BASKETWEAVE', 'STARBURST_TILE', 'COMPASS_INLAY'] as const;
 export const floorOutlines = ['QUATREFOIL', 'CIRCLE', 'SQUARE', 'OCTAGON', 'DIAMOND', 'SCALLOPED'] as const;
-export const wallStyles = ['RANDOM', 'MEDIEVAL_BAY', 'GOTHIC_ARCH', 'CASTLE_WALL', 'CLASSICAL', 'TIMBER_FRAME'] as const;
-export const ceilingStyles = ['COFFERED', 'RIBBED_VAULT', 'DOME', 'CHANDELIER', 'TIMBER_BEAMS', 'SKYLIGHT'] as const;
+export const wallStyles = ['RANDOM', 'MEDIEVAL_BAY', 'GOTHIC_ARCH', 'CASTLE_WALL', 'CLASSICAL', 'TIMBER_FRAME',
+  'ARCHED_COLONNADE', 'BRICK_BOND', 'STAINED_WINDOW', 'TUDOR_HALF_TIMBER', 'SHOJI_SCREEN', 'ART_DECO', 'RUINED_WALL'] as const;
+export const ceilingStyles = ['COFFERED', 'RIBBED_VAULT', 'DOME', 'CHANDELIER', 'TIMBER_BEAMS', 'SKYLIGHT',
+  'GROIN_VAULT', 'STAR_VAULT', 'FAN_VAULT', 'OCTAGONAL_DOME', 'WAFFLE_GRID', 'SUNKEN_PANELS', 'STAINED_SKYLIGHT'] as const;
 export type FloorStyle = typeof floorStyles[number];
 export type FloorOutline = typeof floorOutlines[number];
 export type WallStyle = typeof wallStyles[number];
@@ -27,3 +31,9 @@ export interface Designed {
   relief: Uint8Array | null;
   depthLayers: number;
 }
+
+/** Styles added in the web port (no Java reference). They accept any width/height 5..129 (odd or even). */
+export const extraFloorStyles = floorStyles.slice(14) as readonly FloorStyle[];
+export const extraWallStyles = wallStyles.slice(6) as readonly WallStyle[];
+export const extraCeilingStyles = ceilingStyles.slice(6) as readonly CeilingStyle[];
+export type DesignerConfig = FloorConfig | WallConfig | CeilingConfig;

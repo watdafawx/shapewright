@@ -1,15 +1,18 @@
 // Document jobs: schematic tools, import/export, analysis and meshing. Pure (no DOM, no three): runs inside the
 // document worker and in node tests.
 
+import { generateAny, hashDesigned, mutate, variants as designVariants, type DesignerConfig } from '../designers';
+import { smoothGrid } from '../fit';
 import type { BlockGrid } from '../gen/types';
 import { exportLitematic, exportStructureNbt, importAny } from '../io';
 import { blocks, createPalette, getBlock, rgbOf } from '../palette';
 import { buildGridMesh, meshTransferables, type MeshData } from '../render/mesh';
 import { makePaletteTable, type BlockStyle } from '../render/style';
+import { composeBuilding, composeLayout, composeRoom, rowLayout } from '../rooms';
 import * as tools from '../tools';
 import type {
   AnalyzeResult, DocJob, DocOp, ExportJobResult, JobResult, JobResultMap, LayerMaterialsResult, MaterialsResult, OpResult,
-  SheetResult, V3, ViewData, ViewResult,
+  RoomBuild, RoomJobResult, SheetResult, V3, VariantsResult, ViewData, ViewResult,
 } from './docProtocol';
 import type { GenStats } from './protocol';
 
@@ -153,7 +156,42 @@ export function runOp(op: DocOp, grid: BlockGrid | null): OpResult {
       const g = tools.compact(grid);
       return done(g, solid(g), `palette ${grid.palette.length} → ${g.palette.length} entries`);
     }
+    case 'smooth': {
+      if (op.mode === 'off') throw new Error('Choose slabs or slabs + stairs');
+      const g = smoothGrid(grid, op.mode, op.family ?? 'auto');
+      let changed = 0;
+      for (let i = 0; i < g.voxels.length; i++) if (g.voxels[i] !== grid.voxels[i]) changed++;
+      if (changed === 0) throw new Error('Nothing to smooth: needs full blocks with a slab or stair variant (stone, planks, bricks...) and exposed steps');
+      return done(g, changed, `${plural(changed, 'block')} smoothed to ${op.mode === 'slabs' ? 'slabs' : 'slabs and stairs'}`);
+    }
   }
+}
+
+/** Up to n different configs near `config`: variants() or, with a strength, plain mutations (deduplicated by output). */
+export function makeVariants(config: DesignerConfig, n: number, seed: number, strength?: number): VariantsResult {
+  let configs: DesignerConfig[];
+  if (strength === undefined) configs = designVariants(config, n, seed);
+  else {
+    const seen = new Set<string>([hashDesigned(generateAny(config))]);
+    configs = [];
+    for (let i = 0; configs.length < n && i < n * 30; i++) {
+      const c = mutate(config, strength, seed * 7919 + i);
+      const h = hashDesigned(generateAny(c));
+      if (!seen.has(h)) { seen.add(h); configs.push(c); }
+    }
+  }
+  const designs = configs.map((c) => { const d = generateAny(c); return { width: d.width, height: d.height, slots: d.slots }; });
+  return { configs, designs };
+}
+
+/** Compose a room, a stacked building or a row of rooms. */
+export function composeBuild(build: RoomBuild): { grid: BlockGrid; parts: RoomJobResult['parts']; message: string } {
+  const r = build.kind === 'room' ? composeRoom(build.spec)
+    : build.kind === 'building' ? composeBuilding(build.floors, build.opts)
+      : composeLayout(rowLayout(build.specs, build.axis));
+  const n = tools.solidCount(r.grid);
+  const what = build.kind === 'room' ? 'room' : build.kind === 'building' ? `${build.floors.length}-level building` : `${build.specs.length} rooms in a row`;
+  return { grid: r.grid, parts: r.parts, message: `${what}: ${dims(r.grid)}, ${plural(n, 'block')}` };
 }
 
 function materials(grid: BlockGrid, byState: boolean): MaterialsResult {
@@ -207,6 +245,16 @@ export function runJob(job: DocJob): { value: JobResult; transfer: ArrayBuffer[]
       const bytes = job.format === 'nbt' ? exportStructureNbt(job.grid) : exportLitematic(job.grid, job.name);
       const value: ExportJobResult = { bytes, blocks: tools.solidCount(job.grid), size: [job.grid.size[0], job.grid.size[1], job.grid.size[2]] };
       return { value, transfer: [bytes.buffer as ArrayBuffer] };
+    }
+    case 'variants': {
+      const value = makeVariants(job.config, job.n, job.seed, job.strength);
+      return { value, transfer: value.designs.map((d) => d.slots.buffer as ArrayBuffer) };
+    }
+    case 'room': {
+      const r = composeBuild(job.build);
+      const value: RoomJobResult = { grid: r.grid, parts: r.parts, message: r.message };
+      if (job.view) value.view = viewOf(r.grid);
+      return { value, transfer: [r.grid.voxels.buffer as ArrayBuffer, ...(value.view ? meshTransferables(value.view.mesh) : [])] };
     }
     case 'materials': return { value: materials(job.grid, job.byState), transfer: [] };
     case 'sheet': {

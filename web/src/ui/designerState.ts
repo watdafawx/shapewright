@@ -3,9 +3,11 @@
 
 import type { BlockGrid, ParamSpec } from '../gen/types';
 import {
-  ACCENT, EMPTY, ceilingStyles, designedToGrid, floorOutlines, floorStyles, generateCeiling, generateFloor, generateWall, paint, themes, wallStyles,
-  type CeilingConfig, type Designed, type FloorConfig, type PaintSymmetry, type WallConfig,
+  ACCENT, EMPTY, ceilingStyles, defaultConfig, designedToGrid, extraStylesOf, floorOutlines, floorStyles, generateCeiling, generateFloor, generateWall, paint,
+  suggestSlotBlocks, themes, wallStyles,
+  type CeilingConfig, type Designed, type FloorConfig, type PaintSymmetry, type SuggestMode, type SuggestSource, type WallConfig,
 } from '../designers';
+import { blocks } from '../palette';
 import type { DesignerConfigs, DesignerKind } from '../worker/docProtocol';
 
 export type DesignerTab = DesignerKind;
@@ -35,13 +37,28 @@ export interface ControlSpec {
   hint?: string;
 }
 
-const size = (key: string, min: number, max: number, def: number): ControlSpec => ({ key, kind: 'range', min, max, step: 2, default: def, hint: 'Odd sizes only' });
+/** Slider range wide enough for every style; the style decides what is really allowed (see sizeLimits). */
+const size = (key: string, def: number, hint = 'Classic styles: odd sizes only. New styles: any size 5 to 129'): ControlSpec => ({ key, kind: 'range', min: 5, max: 129, step: 1, default: def, hint });
+
+export interface SizeLimit { min: number; max: number; odd: boolean }
+const CLASSIC_LIMITS: Record<DesignerTab, Record<string, SizeLimit>> = {
+  floor: { width: { min: 11, max: 81, odd: true }, depth: { min: 11, max: 81, odd: true } },
+  wall: { width: { min: 7, max: 35, odd: true }, height: { min: 7, max: 35, odd: false } },
+  ceiling: { width: { min: 11, max: 61, odd: true }, depth: { min: 11, max: 61, odd: true } },
+};
+/** The size limit of a control for a style (classic = Java ports, new = web styles), or null for non-size controls. */
+export function sizeLimits(tab: DesignerTab, key: string, style?: string): SizeLimit | null {
+  const classic = CLASSIC_LIMITS[tab][key];
+  if (!classic) return null;
+  return style && isNewStyle(tab, style) ? { min: 5, max: 129, odd: false } : classic;
+}
+export function isNewStyle(tab: DesignerTab, style: string): boolean { return (extraStylesOf(tab) as readonly string[]).includes(style); }
 
 export const CONTROLS: Record<DesignerTab, ControlSpec[]> = {
   floor: [
     { key: 'style', kind: 'select', options: floorStyles, default: 'MANDALA' },
     { key: 'outline', kind: 'select', options: floorOutlines, default: 'CIRCLE' },
-    size('width', 11, 81, 31), size('depth', 11, 81, 31),
+    size('width', 31), size('depth', 31),
     { key: 'symmetry', kind: 'range', min: 4, max: 12, step: 1, default: 8 },
     { key: 'complexity', kind: 'range', min: 1, max: 5, step: 1, default: 3 },
     { key: 'seed', kind: 'range', min: 0, max: 99999, step: 1, default: 1 },
@@ -50,7 +67,7 @@ export const CONTROLS: Record<DesignerTab, ControlSpec[]> = {
   ],
   wall: [
     { key: 'style', kind: 'select', options: wallStyles, default: 'MEDIEVAL_BAY' },
-    size('width', 7, 35, 17), { key: 'height', kind: 'range', min: 7, max: 35, step: 1, default: 17 },
+    size('width', 17), { key: 'height', kind: 'range', min: 5, max: 129, step: 1, default: 17 },
     { key: 'bays', kind: 'range', min: 1, max: 5, step: 1, default: 3 },
     { key: 'depthLayers', kind: 'range', min: 1, max: 3, step: 1, default: 2, hint: 'Relief depth in blocks' },
     { key: 'seed', kind: 'range', min: 0, max: 99999, step: 1, default: 1 },
@@ -60,7 +77,7 @@ export const CONTROLS: Record<DesignerTab, ControlSpec[]> = {
   ],
   ceiling: [
     { key: 'style', kind: 'select', options: ceilingStyles, default: 'COFFERED' },
-    size('width', 11, 61, 31), size('depth', 11, 61, 31),
+    size('width', 31), size('depth', 31),
     { key: 'complexity', kind: 'range', min: 1, max: 5, step: 1, default: 3 },
     { key: 'depthLayers', kind: 'range', min: 1, max: 3, step: 1, default: 2, hint: 'Relief depth in blocks' },
     { key: 'seed', kind: 'range', min: 0, max: 99999, step: 1, default: 1 },
@@ -84,14 +101,15 @@ export function defaultConfigs(): DesignerConfigs {
 }
 
 /** Clamp a control value to its range (sizes stay odd). */
-export function coerceValue(tab: DesignerTab, key: string, v: number | string | boolean): number | string | boolean {
+export function coerceValue(tab: DesignerTab, key: string, v: number | string | boolean, style?: string): number | string | boolean {
   const c = CONTROLS[tab].find((x) => x.key === key);
   if (!c) return v;
   if (c.kind === 'switch') return !!v;
   if (c.kind === 'select') return (c.options ?? []).includes(String(v)) ? String(v) : c.default;
   let n = Math.round(Number(v));
   if (!Number.isFinite(n)) n = Number(c.default);
-  if (c.step === 2) n |= 1;
+  const lim = sizeLimits(tab, key, style);
+  if (lim) { if (lim.odd) n |= 1; return Math.max(lim.min, Math.min(lim.max, n)); }
   return Math.max(c.min ?? n, Math.min(c.max ?? n, n));
 }
 
@@ -125,6 +143,8 @@ export function floodSlots(d: Designed, x: number, y: number): number[] {
 
 // ------------------------------------------------------------------------------------------------ model
 
+export interface SavedDesigner { v: 1; tab: DesignerTab; cfgs: DesignerConfigs; slotBlocks: string[]; theme: string | null; locked: boolean[] }
+
 interface DesignSnap { d: Designed; slots: Int8Array }
 export interface Snapshot {
   tab: DesignerTab;
@@ -142,6 +162,8 @@ export class DesignerModel {
   cfgs: DesignerConfigs = defaultConfigs();
   slotBlocks: string[] = [...themes[0].blocks];
   theme: string | null = themes[0].id;
+  /** slots the suggesters must keep (not part of undo) */
+  locked: boolean[] = [false, false, false, false, false];
   designs: Partial<Record<DesignerTab, Designed>> = {};
   private undoStack: Snapshot[] = [];
   private redoStack: Snapshot[] = [];
@@ -150,7 +172,38 @@ export class DesignerModel {
   private lastTime = 0;
   private stroke: Snapshot | null = null;
 
-  constructor() { this.designs[this.tab] = generateDesign(this.tab, this.cfgs); }
+  constructor(saved?: unknown) {
+    if (saved) this.loadState(saved);
+    this.designs[this.tab] = generateDesign(this.tab, this.cfgs);
+  }
+
+  // -------------------------------------------------------------------------------------------- persistence
+
+  /** The form state worth keeping across reloads (settings and blocks; painting is not kept). */
+  saveState(): SavedDesigner {
+    return { v: 1, tab: this.tab, cfgs: JSON.parse(JSON.stringify(this.cfgs)) as DesignerConfigs, slotBlocks: [...this.slotBlocks], theme: this.theme, locked: [...this.locked] };
+  }
+
+  /** Load saved state, ignoring anything that does not look right. */
+  loadState(raw: unknown): void {
+    const o = raw as Partial<SavedDesigner> | null;
+    if (!o || typeof o !== 'object' || o.v !== 1) return;
+    if (o.tab === 'floor' || o.tab === 'wall' || o.tab === 'ceiling') this.tab = o.tab;
+    for (const tab of TABS.map((t) => t.id)) {
+      const src = (o.cfgs as Record<string, unknown> | undefined)?.[tab] as Record<string, unknown> | undefined;
+      if (!src || typeof src !== 'object') continue;
+      const cfg = this.cfgs[tab] as unknown as Record<string, unknown>;
+      const style = typeof src.style === 'string' ? src.style : String(cfg.style);
+      for (const c of CONTROLS[tab]) {
+        const v = src[c.key];
+        if (v === undefined || (typeof v !== 'number' && typeof v !== 'string' && typeof v !== 'boolean')) continue;
+        cfg[c.key] = coerceValue(tab, c.key, v, style);
+      }
+    }
+    if (Array.isArray(o.slotBlocks) && o.slotBlocks.length === 5 && o.slotBlocks.every((s) => typeof s === 'string' && /^[\w.-]+:[\w./-]+(\[[\w=,.-]+\])?$/.test(s))) this.slotBlocks = [...o.slotBlocks];
+    this.theme = typeof o.theme === 'string' && themes.some((t) => t.id === o.theme) ? o.theme : o.theme === null ? null : this.theme;
+    if (Array.isArray(o.locked) && o.locked.length === 5) this.locked = o.locked.map(Boolean);
+  }
 
   subscribe(fn: (why: 'edit' | 'paint' | 'history' | 'tab') => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   private emit(why: 'edit' | 'paint' | 'history' | 'tab'): void { for (const l of this.listeners) l(why); }
@@ -226,12 +279,28 @@ export class DesignerModel {
   /** Change settings of the active tab and regenerate it (painting on it is lost; undo brings it back). */
   setConfig(patch: Record<string, number | string | boolean>, key?: string): void {
     const cfg = this.cfgs[this.tab] as unknown as Record<string, unknown>;
-    patch = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, coerceValue(this.tab, k, v)]));
+    const style = String(patch.style ?? cfg.style);
+    patch = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, coerceValue(this.tab, k, v, style)]));
     const same = Object.entries(patch).every(([k, v]) => cfg[k] === v);
     if (same) return;
     this.record(key ?? `cfg:${Object.keys(patch).join(',')}`);
     Object.assign(cfg, patch);
     this.designs[this.tab] = generateDesign(this.tab, this.cfgs);
+    this.emit('edit');
+  }
+
+  /** Switch the style and take that style's own starting size, outline and toggles (the seed stays). */
+  setStyle(style: string): void {
+    const d = defaultConfig(this.tab, style) as unknown as Record<string, number | string | boolean>;
+    const { seed: _seed, ...patch } = d;
+    void _seed;
+    this.setConfig(patch, 'style');
+  }
+
+  /** Replace the active design with a derived one (tiled, fitted, cropped...). One undo step. */
+  setDesign(d: Designed): void {
+    this.record();
+    this.designs[this.tab] = d;
     this.emit('edit');
   }
 
@@ -248,6 +317,34 @@ export class DesignerModel {
     this.slotBlocks[i] = id;
     this.theme = null;
     this.emit('edit');
+  }
+
+  /** Set all five slot blocks at once (one undo step). */
+  setSlotBlocks(next: readonly string[]): void {
+    if (next.length !== 5 || next.every((b, i) => b === this.slotBlocks[i])) return;
+    this.record();
+    this.slotBlocks = [...next];
+    this.theme = null;
+    this.emit('edit');
+  }
+
+  toggleLock(i: number): void {
+    if (i < 0 || i > ACCENT) return;
+    this.locked[i] = !this.locked[i];
+    this.emit('history'); // UI refresh only
+  }
+
+  lockedSlots(): Record<number, string> {
+    const out: Record<number, string> = {};
+    this.locked.forEach((l, i) => { if (l && this.slotBlocks[i]) out[i] = this.slotBlocks[i]; });
+    return out;
+  }
+
+  /** Pick new slot blocks for a colour source with the chosen mode, keeping locked slots. Returns the new blocks. */
+  suggest(mode: SuggestMode, source: SuggestSource, seed = 0): string[] {
+    const next = suggestSlotBlocks(source, blocks, { mode, lockedSlots: this.lockedSlots(), seed });
+    this.setSlotBlocks(next);
+    return [...next];
   }
 
   applyTheme(id: string): boolean {

@@ -1,7 +1,8 @@
 // Port of WallDesigner.java. Preserve Java RNG calls and iteration order.
 import { Random, rows } from './support';
-import { wallStyles } from './types';
+import { wallStyles, extraWallStyles } from './types';
 import type { WallConfig } from './types';
+import { generateWallExtra, carveDoorwayExtra, applyBattlementsExtra } from './wallExtra';
 type Rows = Int32Array[];
 const EMPTY = -1, BASE = 0, PRIMARY = 1, SECONDARY = 2, TRIM = 3, ACCENT = 4;
 export function generateWallRows(cfg: WallConfig): Rows {
@@ -33,12 +34,18 @@ export function generateWallRows(cfg: WallConfig): Rows {
       randomFacade(single, cfg, rng);
       break;
     }
+    default: {
+      generateWallExtra(single, cfg);
+      break;
+    }
   }
   if (cfg.doorway) {
-    carveDoorway(single, Math.trunc(w / 2), h);
+    if (extraWallStyles.includes(cfg.style)) carveDoorwayExtra(single);
+    else carveDoorway(single, Math.trunc(w / 2), h);
   }
-  if (cfg.battlements) {
-    applyBattlements(single);
+  if (cfg.battlements && cfg.style !== 'RUINED_WALL') {
+    if (extraWallStyles.includes(cfg.style)) applyBattlementsExtra(single);
+    else applyBattlements(single);
   }
   if (cfg.bays <= 1)
     return single;

@@ -3,10 +3,11 @@
 
 import { centeredOffset, defaultParams, generate } from '../gen';
 import type { BlockGrid, GenOptions, GenResult, ShapeParams } from '../gen/types';
-import { applyPalette, rgbOf, type BlockInfo } from '../palette';
+import { applyPalette, rgbOf, setBlocks, type BlockInfo } from '../palette';
 import { buildGridMesh, buildMesh, defaultLabelColor, type MeshData } from '../render/mesh';
 import { blockName, makePaletteTable, type BlockStyle } from '../render/style';
 import { exportLitematic, exportStructureNbt, importAny } from '../io';
+import { blockFamily, fitGenerate } from '../fit';
 import type { ExportResult, GenArgs, GenMode, GenStats, PaletteState, SchematicInfo, ThumbCells } from './protocol';
 
 const MAX_FLAT_VOLUME = 1 << 28;
@@ -61,8 +62,8 @@ export class Pipeline {
 
   // ------------------------------------------------------------------------------------------ generation
 
-  private key(a: Pick<GenArgs, 'params' | 'palette' | 'seed'>): string {
-    return JSON.stringify([a.params, Array.from(a.params.path), a.palette, a.seed, a.params.parts.map((p) => p.block)]);
+  private key(a: Pick<GenArgs, 'params' | 'palette' | 'seed' | 'fit'>): string {
+    return JSON.stringify([a.params, Array.from(a.params.path), a.palette, a.seed, a.params.parts.map((p) => p.block), a.fit ?? null]);
   }
 
   /**
@@ -136,8 +137,9 @@ export class Pipeline {
     catch (err) { return this.tooBig(res, gen, t0, err, this.count(grid)); }
     meshMs = now() - t2;
     const counts = this.count(grid);
-    return { stage: 'full', final: true, mode: 'full', mesh, gridPalette: grid.palette,
-      stats: this.stats(mesh, res, { gen, palette, mesh: meshMs, total: now() - t0 }, counts) };
+    const stats = this.stats(mesh, res, { gen, palette, mesh: meshMs, total: now() - t0 }, counts);
+    if (a.fit) stats.cells = counts.reduce((n, c) => n + c[1], 0); // the fit adds and drops cells
+    return { stage: 'full', final: true, mode: 'full', mesh, gridPalette: grid.palette, stats };
   }
 
   /** The textured grid does not fit in memory: show the flat preview instead (export still works). */
@@ -148,7 +150,12 @@ export class Pipeline {
     return { stage: 'fast', final: true, mode: 'full', mesh: f.mesh, gridPalette: null, stats };
   }
 
-  private grid(res: GenResult, a: Pick<GenArgs, 'params' | 'palette' | 'seed'>): BlockGrid {
+  private grid(res: GenResult, a: Pick<GenArgs, 'params' | 'palette' | 'seed' | 'fit'>): BlockGrid {
+    // smooth fit: one block family, slabs and stairs follow the surface (the palette is bypassed)
+    if (a.fit) {
+      const family = blockFamily(a.fit.block);
+      if (family) return fitGenerate(a.params, a.fit.mode, family);
+    }
     const pal: PaletteState = a.palette;
     return applyPalette(res, { entries: pal.entries.map((e) => ({ block: e.block, weight: e.weight })), pattern: pal.pattern, band: pal.band },
       a.seed, { partBlocks: a.params.parts.map((p) => p.block) });

@@ -1,54 +1,15 @@
 import type { BlockGrid } from '../gen/types';
-import { generateFloorRows } from './floor';
-import { generateWallRows, reliefFor } from './wall';
-import { generateCeilingRows } from './ceiling';
-import { floorStyles, floorOutlines, wallStyles, ceilingStyles } from './types';
-import type { FloorConfig, WallConfig, CeilingConfig, Designed } from './types';
+import { reliefFor } from './wall';
+import type { Designed } from './types';
+import { EMPTY, BASE, ACCENT } from './core';
 export * from './types';
 export { themes } from './themes';
 export { reliefFor };
-export const EMPTY = -1, BASE = 0, PRIMARY = 1, SECONDARY = 2, TRIM = 3, ACCENT = 4;
-
-function integer(v: number): number {
-  if (!Number.isFinite(v)) throw new RangeError('Designer parameters must be finite');
-  return Math.trunc(v) | 0;
-}
-const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, integer(v)));
-const odd = (v: number, lo: number, hi: number): number => clamp(integer(v) | 1, lo, hi);
-function choice(value: string, choices: readonly string[]): void {
-  if (!choices.includes(value)) throw new RangeError(`Unknown designer choice: ${value}`);
-}
-function flatten(rows: Int32Array[]): Int8Array {
-  const result = new Int8Array(rows.length * rows[0].length);
-  rows.forEach((row, y) => result.set(row, y * row.length));
-  return result;
-}
-export function generateFloor(cfg: FloorConfig): Designed {
-  choice(cfg.style, floorStyles); choice(cfg.outline, floorOutlines);
-  cfg = { ...cfg, width: odd(cfg.width, 11, 81), depth: odd(cfg.depth, 11, 81),
-    symmetry: clamp(cfg.symmetry, 4, 12), complexity: clamp(cfg.complexity, 1, 5), seed: integer(cfg.seed) };
-  const slots = flatten(generateFloorRows(cfg));
-  const relief = new Uint8Array(slots.length);
-  if (cfg.relief) for (let i = 0; i < slots.length; i++) relief[i] = Number(slots[i] === TRIM || slots[i] === PRIMARY);
-  return { kind: 'floor', width: cfg.width, height: cfg.depth, slots, relief, depthLayers: cfg.relief ? 2 : 1 };
-}
-export function generateWall(cfg: WallConfig): Designed {
-  choice(cfg.style, wallStyles);
-  cfg = { ...cfg, width: odd(cfg.width, 7, 35), height: clamp(cfg.height, 7, 35),
-    bays: clamp(cfg.bays, 1, 5), depthLayers: clamp(cfg.depthLayers, 1, 3), seed: integer(cfg.seed) };
-  const grid = generateWallRows(cfg), slots = flatten(grid);
-  return { kind: 'wall', width: grid[0].length, height: cfg.height, slots,
-    relief: Uint8Array.from(slots, v => reliefFor(v, cfg.depthLayers)), depthLayers: cfg.depthLayers };
-}
-export function generateCeiling(cfg: CeilingConfig): Designed {
-  choice(cfg.style, ceilingStyles);
-  cfg = { ...cfg, width: odd(cfg.width, 11, 61), depth: odd(cfg.depth, 11, 61),
-    complexity: clamp(cfg.complexity, 1, 5), depthLayers: clamp(cfg.depthLayers, 1, 3), seed: integer(cfg.seed) };
-  const result = generateCeilingRows(cfg);
-  return { kind: 'ceiling', width: cfg.width, height: cfg.depth, slots: flatten(result.grid),
-    relief: new Uint8Array(flatten(result.relief)), depthLayers: cfg.depthLayers };
-}
-
+export * from './core';
+export * from './tiling';
+export * from './variants';
+export * from './suggest';
+export * from './defaults';
 /** Decode signed Java relief from the public byte array. */
 export const signedRelief = (value: number): number => value << 24 >> 24;
 
@@ -85,9 +46,11 @@ export function paint(d: Designed, x: number, y: number, slot: number, brushSize
   }
 }
 
+/** Hard cap for any designed grid (tiling and fitToSize can exceed the single-design limits). */
+const MAX_CELLS = 1 << 20;
 function validate(d: Designed): void {
   if (!['floor', 'wall', 'ceiling'].includes(d.kind) || !Number.isInteger(d.width) || !Number.isInteger(d.height)
-    || d.width < 1 || d.height < 1 || d.width * d.height > 81 * 81
+    || d.width < 1 || d.height < 1 || d.width * d.height > MAX_CELLS
     || d.slots.length !== d.width * d.height || (d.relief && d.relief.length !== d.slots.length)) throw new RangeError('Invalid designed grid');
   for (const slot of d.slots) if (slot < EMPTY || slot > ACCENT) throw new RangeError('Invalid palette slot');
 }

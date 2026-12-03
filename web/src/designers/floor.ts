@@ -92,7 +92,7 @@ export function generateFloorRows(cfg: FloorConfig): Rows {
   }
   return grid;
 }
-function inOutline(outline: FloorOutline, dx: number, dz: number, symmetry: number): boolean {
+export function inOutline(outline: FloorOutline, dx: number, dz: number, symmetry: number): boolean {
   let ax = Math.abs(dx), az = Math.abs(dz);
   let r = Math.hypot(dx, dz);
   switch (outline) {
@@ -600,7 +600,7 @@ function generateProcedural(grid: Rows, cfg: FloorConfig, rng: Random): void {
           grid[z][x] = TRIM;
   }
 }
-function applyBorder(grid: Rows): void {
+export function applyBorder(grid: Rows): void {
   let d = grid.length;
   let w = grid[0].length;
   let edge = rows(d, w);

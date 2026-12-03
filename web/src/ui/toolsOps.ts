@@ -25,6 +25,7 @@ export class ToolsOps {
   constructor(private api: ToolsApi) {
     this.add('transform', 'Transform', 'rotate', this.transform(), true);
     this.add('blocks', 'Blocks', 'cube', this.blocksPanel());
+    this.add('smooth', 'Smooth (slabs/stairs)', 'layers', this.smooth());
     this.add('combine', 'Combine', 'layers', this.combine());
     this.add('convert', 'Convert', 'image', this.convert());
     api.onSecond(() => this.sync());
@@ -43,6 +44,17 @@ export class ToolsOps {
     const b = h('button', { class: `btn${primary ? ' primary' : ''}`, type: 'button', title }, ic ? icon(ic, 14) : null, h('span', null, label));
     b.addEventListener('click', () => { const o = op(); if (o) void this.api.apply(label, o); });
     return b;
+  }
+
+  // ---------------------------------------------------------------------------------------------- smooth
+
+  private smooth(): HTMLElement {
+    const mode = segField<'slabs' | 'slabs+stairs'>('Smooth with', [
+      { value: 'slabs', label: 'Slabs', title: 'Turn edge blocks into half slabs where the surface sits half way' },
+      { value: 'slabs+stairs', label: 'Slabs + stairs', title: 'Turn edge blocks into slabs and stairs that follow the surface' }], 'slabs+stairs');
+    return h('div', { class: 'stack' }, mode.el,
+      this.go('Smooth surface', 'wand', () => ({ k: 'smooth', mode: mode.get(), family: 'auto' }), true, 'Replace the outer full blocks by slabs / stairs of the same material'),
+      helpLine('Works on blocks that have a slab and stair version (stone, planks, bricks, sandstone...). Other blocks stay as they are. One undo step.'));
   }
 
   // ---------------------------------------------------------------------------------------------- transform

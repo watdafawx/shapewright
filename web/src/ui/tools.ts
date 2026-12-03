@@ -12,6 +12,7 @@ import { fileKind } from './toolsFormat';
 import { ToolsOps } from './toolsOps';
 import { AnalysisView, BlueprintView, ExportView, MaterialsView, type PanelLike } from './toolsViews';
 import type { DocOp } from './toolsTypes';
+import { clearDoc, loadDoc, saveDoc } from './docStore';
 import { DocHistory } from './history';
 import type { Viewport } from './viewport';
 
@@ -138,7 +139,40 @@ export class ToolsMode {
 
   // ---------------------------------------------------------------------------------------------- lifecycle
 
-  setHistoryListener(fn: () => void): void { this.onHistory = fn; this.history.subscribe(fn); }
+  setHistoryListener(fn: () => void): void { this.onHistory = fn; this.history.subscribe(fn); this.history.subscribe(() => this.schedulePersist()); }
+
+  // ---------------------------------------------------------------------------------------------- keep the document across reloads
+
+  private persistTimer = 0;
+  private persistedGrid: BlockGrid | null = null;
+
+  private schedulePersist(): void {
+    if (this.persistTimer) window.clearTimeout(this.persistTimer);
+    this.persistTimer = window.setTimeout(() => { this.persistTimer = 0; void this.persist(); }, 1500);
+  }
+
+  private async persist(): Promise<void> {
+    const grid = this.history.grid;
+    if (grid === this.persistedGrid) return;
+    if (this.busy) { this.schedulePersist(); return; }
+    try {
+      if (!grid || grid.voxels.length === 0) { await clearDoc(); this.persistedGrid = grid; return; }
+      const r = await this.deps.docs.export(grid, 'nbt', this.docName);
+      if (await saveDoc(this.docName, r.bytes)) this.persistedGrid = grid;
+    } catch { /* keeping the document is a convenience */ }
+  }
+
+  /** Reopen the document of the last session (called once at start). A document the user opened meanwhile wins. */
+  async restore(): Promise<void> {
+    const saved = await loadDoc();
+    if (!saved || this.history.grid) return;
+    try {
+      const r = await this.deps.docs.run({ k: 'import', bytes: saved.bytes, fileName: `${saved.name}.nbt`, view: this.active });
+      if (!r || this.history.grid) return;
+      this.setDocument(r.grid, saved.name, r.view);
+      this.persistedGrid = this.history.grid;
+    } catch { /* damaged entry: start empty */ }
+  }
 
   activate(): void {
     this.active = true;

@@ -12,6 +12,9 @@ export interface PaletteState {
 
 export type GenMode = 'fast' | 'full';
 
+/** Smooth fit of the main block: slabs / stairs follow the shape surface. The palette is bypassed (one block family). */
+export interface FitArgs { mode: 'slabs' | 'slabs+stairs'; block: string }
+
 export interface GenArgs {
   params: ShapeParams;
   palette: PaletteState;
@@ -20,6 +23,8 @@ export interface GenArgs {
   mode: GenMode;
   /** full mode only: post a flat-colour preview first when the shape is big */
   progressive: boolean;
+  /** smooth fit with slabs / stairs (omit for plain cubes) */
+  fit?: FitArgs;
 }
 
 export interface GenStats {

@@ -1122,6 +1122,11 @@ const SHAPES: Record<string, (p: ShapeParams) => Sink> = {
   SHARD_RING: shardRing,
 };
 
+/** Occupied local bounds before orientation, anchoring and shell removal. */
+export function localBounds(p: ShapeParams): import('./grid').Bounds | null {
+  return SHAPES[p.type]?.(p).localBounds() ?? null;
+}
+
 /**
  * ShapeGenerator.oriented for a math shape: its cells in world axes, anchored (lowest block at y = 0, depth axis
  * centred when horizontal), hollowed to a shell where the shape uses a 3D shell. Values are all 1.

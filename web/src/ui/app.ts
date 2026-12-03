@@ -6,6 +6,7 @@ import { loadBlocks } from '../palette';
 import type { GenArgs } from '../worker/protocol';
 import { ATLAS } from './blocks';
 import { DesignersMode } from './designers';
+import { RoomsMode } from './rooms';
 import { DocClient } from './docClient';
 import { ToolsMode } from './tools';
 import { GenClient, type Frame } from './client';
@@ -15,16 +16,18 @@ import { ShapeEditor } from './editor';
 import { clear, closePopover, download, h, icon, iconButton, lsGet, lsSet, menu, popover, toast } from './dom';
 import { ExportPanel, MaterialsPanel } from './outputs';
 import { PalettePanel } from './palette';
+import { FitSetting } from './fitPanel';
 import { PartsPanel } from './parts';
 import { SchematicRegistry } from './schematics';
 import { Store, decodeShare, defaultProject, parseAnyText, type ChangeKind, type Project } from './store';
 import { Thumbs } from './thumbs';
 import { Viewport } from './viewport';
 
-type Mode = 'shapes' | 'designers' | 'tools';
+type Mode = 'shapes' | 'designers' | 'rooms' | 'tools';
 const MODES: { id: Mode; label: string; icon: string; hint: string }[] = [
   { id: 'shapes', label: 'Shapes', icon: 'cube', hint: 'Build solid shapes from presets and parts' },
   { id: 'designers', label: 'Designers', icon: 'grid', hint: 'Paint floor, wall and ceiling patterns' },
+  { id: 'rooms', label: 'Rooms', icon: 'home', hint: 'Build rooms, buildings and layouts from the designers' },
   { id: 'tools', label: 'Tools', icon: 'wrench', hint: 'Edit, combine, convert and measure any schematic' },
 ];
 
@@ -58,7 +61,8 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   let mode: Mode = 'shapes';
   const thumbs = new Thumbs();
   const schematics = new SchematicRegistry(client);
-  const ctx: Ctx = { store, client, schematics, thumbs, importFiles: (f) => importFiles(f) };
+  const fit = new FitSetting(() => store.state.palette);
+  const ctx: Ctx = { store, client, schematics, thumbs, fit, importFiles: (f) => importFiles(f) };
 
   // ---------------------------------------------------------------------------------------------- theme
   const media = window.matchMedia('(prefers-color-scheme: light)');
@@ -111,7 +115,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   const tabs: { id: string; label: string; icon: string; panel: { el: HTMLElement; sync?: () => void } }[] = [
     { id: 'parts', label: 'Parts', icon: 'layers', panel: parts },
     { id: 'palette', label: 'Palette', icon: 'cube', panel: palette },
-    { id: 'materials', label: 'Materials', icon: 'list', panel: materials },
+    { id: 'materials', label: 'Materials', icon: 'list', panel: { el: h('div', null, fit.el, materials.el) } },
     { id: 'export', label: 'Export', icon: 'download', panel: exportPanel },
   ];
   let activeTab = lsGet('shapewright.tab') ?? 'palette';
@@ -173,7 +177,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   } }, icon('upload', 14), h('span', { class: 'lbl' }, 'Import'), fileInput);
   const leftToggle = iconButton('panelLeft', 'Toggle shape panel', () => togglePanel('left'), 'panel-toggle');
   const rightToggle = iconButton('panelRight', 'Toggle project panel', () => togglePanel('right'), 'panel-toggle');
-  const helpBtn = iconButton('help', 'Shortcuts and tips', () => openHelp(helpBtn));
+  const helpBtn = iconButton('help', 'Shortcuts and tips', () => openHelp(helpBtn), 'hide-phone');
   $('topbar').append(
     h('div', { class: 'brand' }, h('span', { class: 'logo', 'aria-hidden': 'true' }, icon('cube', 18)), h('span', { class: 'brand-name' }, 'Shapewright')),
     modeSwitch,
@@ -283,7 +287,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
 
   async function importFiles(files: FileList | File[]): Promise<void> {
     if (mode !== 'shapes') {
-      if (mode === 'designers') setMode('tools');
+      if (mode === 'designers' || mode === 'rooms') setMode('tools');
       await tools.loadFiles(Array.from(files));
       return;
     }
@@ -329,37 +333,43 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     docs, viewport,
     sendToTools: (grid, name) => { setMode('tools'); tools.receive(grid, name); },
   });
+  const rooms: RoomsMode = new RoomsMode({
+    docs, viewport,
+    sendToTools: (grid, name) => { setMode('tools'); tools.receive(grid, name); },
+  });
   const tools: ToolsMode = new ToolsMode({
     docs, viewport,
     shapeGrid: async () => {
       const s = store.state;
-      const grid = await client.grid({ params: s.params, palette: s.palette, seed: s.seed });
+      const grid = await client.grid({ params: s.params, palette: s.palette, seed: s.seed, fit: fit.args() });
       return grid.voxels.length === 0 ? null : { grid, name: s.name && s.name !== 'Untitled' ? s.name : shapeLabel(s.params.type) };
     },
     designerGrid: () => ({ grid: designers.currentGrid(), name: `shapewright-${designers.model.tab}` }),
     shapePalette: () => store.state.palette,
     shapeSeed: () => store.state.seed,
   });
-  designers.left.hidden = true; designers.right.hidden = true; tools.left.hidden = true; tools.right.hidden = true;
-  left.append(designers.left, tools.left);
-  right.append(designers.right, tools.right);
+  designers.left.hidden = true; designers.right.hidden = true; rooms.left.hidden = true; rooms.right.hidden = true; tools.left.hidden = true; tools.right.hidden = true;
+  left.append(designers.left, rooms.left, tools.left);
+  right.append(designers.right, rooms.right, tools.right);
   stage.append(designers.stageEl, tools.layerBarEl);
   designers.stageEl.hidden = true;
   docs.onBusy = (b) => { viewport.setBusy(b); app.classList.toggle('is-busy', b); };
 
-  function undoCur(): void { if (mode === 'shapes') store.undo(); else if (mode === 'designers') designers.undo(); else tools.undo(); }
-  function redoCur(): void { if (mode === 'shapes') store.redo(); else if (mode === 'designers') designers.redo(); else tools.redo(); }
+  function undoCur(): void { if (mode === 'shapes') store.undo(); else if (mode === 'designers') designers.undo(); else if (mode === 'rooms') rooms.undo(); else tools.undo(); }
+  function redoCur(): void { if (mode === 'shapes') store.redo(); else if (mode === 'designers') designers.redo(); else if (mode === 'rooms') rooms.redo(); else tools.redo(); }
   function syncUndo(): void {
-    const u = mode === 'shapes' ? store.canUndo : mode === 'designers' ? designers.canUndo : tools.canUndo;
-    const r = mode === 'shapes' ? store.canRedo : mode === 'designers' ? designers.canRedo : tools.canRedo;
+    const u = mode === 'shapes' ? store.canUndo : mode === 'designers' ? designers.canUndo : mode === 'rooms' ? rooms.canUndo : tools.canUndo;
+    const r = mode === 'shapes' ? store.canRedo : mode === 'designers' ? designers.canRedo : mode === 'rooms' ? rooms.canRedo : tools.canRedo;
     undoBtn.disabled = !u; redoBtn.disabled = !r;
   }
   designers.setHistoryListener(syncUndo);
+  rooms.setHistoryListener(syncUndo);
   tools.setHistoryListener(syncUndo);
 
   function setMode(next: Mode): void {
     const prev = mode;
     if (prev === 'designers') designers.deactivate();
+    if (prev === 'rooms') rooms.deactivate();
     if (prev === 'tools') tools.deactivate();
     mode = next;
     lsSet('shapewright.mode', next);
@@ -367,12 +377,14 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     for (const [id, b] of modeButtons) { b.setAttribute('aria-checked', String(id === next)); b.classList.toggle('on', id === next); b.tabIndex = id === next ? 0 : -1; }
     shapesLeft.hidden = shapesRight.hidden = next !== 'shapes';
     designers.left.hidden = designers.right.hidden = designers.stageEl.hidden = next !== 'designers';
+    rooms.left.hidden = rooms.right.hidden = next !== 'rooms';
     tools.left.hidden = tools.right.hidden = next !== 'tools';
     leftToggle.setAttribute('title', next === 'shapes' ? 'Toggle shape panel' : 'Toggle settings panel');
     rightToggle.setAttribute('title', next === 'shapes' ? 'Toggle project panel' : 'Toggle output panel');
     fileInput.accept = next === 'tools' ? '.nbt,.litematic,.schem,.schematic,.obj,.mtl,image/*' : '.nbt,.litematic,.schem,.schematic,.json,.txt';
     if (next === 'shapes') { request('full', true); syncAll('load'); }
     else if (next === 'designers') designers.activate();
+    else if (next === 'rooms') rooms.activate();
     else tools.activate();
     syncUndo();
   }
@@ -389,7 +401,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   let timer = 0;
   let wantMode: 'fast' | 'full' = 'full';
   const argsFor = (mode: 'fast' | 'full'): GenArgs => ({
-    params: store.state.params, palette: store.state.palette, seed: store.state.seed, mode, progressive: mode === 'full',
+    params: store.state.params, palette: store.state.palette, seed: store.state.seed, mode, progressive: mode === 'full', fit: fit.args(),
   });
   function flush(): void {
     timer = 0;
@@ -429,6 +441,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     partsBadge.hidden = s.params.parts.length === 0;
     partsBadge.textContent = String(s.params.parts.length);
     syncRight();
+    fit.refresh();
     void kind;
   }
   store.subscribe((kind) => {
@@ -437,6 +450,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     const fast = store.dragging && lastFullMs > FAST_PREVIEW_ABOVE_MS;
     request(fast ? 'fast' : 'full');
   });
+  fit.onChange(() => request('full', true));
   schematics.onChange(() => { /* the editor listens itself */ });
 
   // ---------------------------------------------------------------------------------------------- keyboard
@@ -465,6 +479,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   await client.init(blocks, { cols: ATLAS.cols, rows: ATLAS.rows });
   await docs.init(blocks, { cols: ATLAS.cols, rows: ATLAS.rows });
   await schematics.restore();
+  void tools.restore();
   syncAll('load');
   const savedMode = lsGet('shapewright.mode');
   const startMode: Mode = MODES.some((m) => m.id === savedMode) ? (savedMode as Mode) : 'shapes';

@@ -245,6 +245,16 @@ export class Sink {
     this.xyz = next;
   }
 
+  /** Actual occupied bounds in local axes, before orientation and anchoring. */
+  localBounds(): Bounds | null {
+    if (!this.direct) return this.n === 0 ? null : { lo: [...this.lo], hi: [...this.hi] };
+    const bounds = this.grid!.tight();
+    if (!bounds) return null;
+    const lo: [number, number, number] = [0, 0, 0], hi: [number, number, number] = [0, 0, 0];
+    for (let a = 0; a < 3; a++) { lo[this.perm[a]] = bounds.lo[a]; hi[this.perm[a]] = bounds.hi[a]; }
+    return { lo, hi };
+  }
+
   /** The finished shape in world axes, anchored. Empty grid when nothing was added. */
   finish(): Grid {
     const p = this.perm;

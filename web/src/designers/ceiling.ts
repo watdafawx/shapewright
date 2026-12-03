@@ -2,6 +2,7 @@
 import { Random, rows } from './support';
 import { ceilingStyles } from './types';
 import type { CeilingConfig } from './types';
+import { generateCeilingExtra } from './ceilingExtra';
 type Rows = Int32Array[];
 const EMPTY = -1, BASE = 0, PRIMARY = 1, SECONDARY = 2, TRIM = 3, ACCENT = 4;
 export function generateCeilingRows(cfg: CeilingConfig): {
@@ -35,6 +36,10 @@ export function generateCeilingRows(cfg: CeilingConfig): {
     }
     case 'SKYLIGHT': {
       skylight(grid, relief, cfg);
+      break;
+    }
+    default: {
+      generateCeilingExtra(grid, relief, cfg);
       break;
     }
   }

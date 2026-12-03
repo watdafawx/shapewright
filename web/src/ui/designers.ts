@@ -1,16 +1,19 @@
 // Designers mode: Floor / Wall / Ceiling pattern generators with a 2D slot-grid editor, five slot blocks, a live
 // textured 3D view, export and "send to Tools".
 
-import { themes } from '../designers';
+import { extractColors, themes, type SuggestMode } from '../designers';
 import type { BlockGrid } from '../gen/types';
 import { getBlock, rgbOf } from '../palette';
 import { defaultBlockColor } from '../render/style';
 import { paramControl, segmentedControl, type ParamCtl } from './controls';
 import type { DocClient } from './docClient';
 import { DesignEditor } from './designEditor';
-import { CONTROLS, DesignerModel, SLOT_NAMES, TABS, paramSpecOf, randomSeed, type DesignerTab } from './designerState';
-import { clear, download, h, humanize, icon, safeFileName, toast } from './dom';
-import { blockField, helpLine, selectField, type Field } from './form';
+import { CONTROLS, DesignerModel, SLOT_NAMES, TABS, isNewStyle, paramSpecOf, randomSeed, sizeLimits, type DesignerTab } from './designerState';
+import { VariantsGallery } from './designVariants';
+import { sizeSection } from './designTiling';
+import { clear, download, h, humanize, icon, lsGet, lsSet, safeFileName, toast } from './dom';
+import { accordion, blockField, helpLine, selectField, type Field } from './form';
+import { decodeImage } from './imageIO';
 import { frameOf } from './frames';
 import type { Viewport } from './viewport';
 
@@ -22,15 +25,30 @@ export interface DesignersDeps {
 }
 
 const noDrag = { store: { setDragging: (): void => {} } };
+const SAVE_KEY = 'shapewright.designers.v1';
+
+function loadSaved(): unknown {
+  const raw = lsGet(SAVE_KEY);
+  if (!raw) return undefined;
+  try { return JSON.parse(raw); } catch { return undefined; }
+}
+
+const hex = (c: number): string => `#${(c & 0xffffff).toString(16).padStart(6, '0')}`;
 
 export class DesignersMode {
-  readonly model = new DesignerModel();
+  readonly model: DesignerModel;
   readonly left = h('div', { class: 'mode-pane' });
   readonly right = h('div', { class: 'mode-pane' });
   readonly stageEl: HTMLElement;
   private editor: DesignEditor;
   private tabCtl: ParamCtl;
   private controls = new Map<DesignerTab, { el: HTMLElement; sync(): void }>();
+  private lockBtns: HTMLButtonElement[] = [];
+  private gallery: VariantsGallery;
+  private suggestMode = selectField<SuggestMode>('Suggest by', [{ value: 'harmony', label: 'Harmony' }, { value: 'monochrome', label: 'Monochrome' }, { value: 'contrast', label: 'Contrast' }], 'harmony');
+  private imageStrip = h('div', { class: 'swatch-strip', 'aria-label': 'Colours taken from the image' });
+  private suggestSeed = 0;
+  private saveTimer = 0;
   private controlHost = h('div', { class: 'dz-controls' });
   private slotFields: Field<string>[] = [];
   private themeSel = selectField('Theme', [{ value: '', label: 'Custom' }, ...themes.map((t) => ({ value: t.id, label: t.displayName ?? humanize(t.id) }))], themes[0].id);
@@ -43,7 +61,9 @@ export class DesignersMode {
   private onHistory: () => void = () => {};
 
   constructor(private deps: DesignersDeps) {
+    this.model = new DesignerModel(loadSaved());
     const m = this.model;
+    this.gallery = new VariantsGallery({ model: m, docs: deps.docs, colorOf: (slot) => this.slotColor(slot) });
     this.editor = new DesignEditor({
       model: m,
       colorOf: (slot) => this.slotColor(slot),
@@ -62,14 +82,34 @@ export class DesignersMode {
           h('button', { class: 'btn', type: 'button', title: 'Roll a new random seed', onClick: () => m.setConfig({ seed: randomSeed() }) }, icon('dice', 14), 'Randomize'),
           h('button', { class: 'btn', type: 'button', title: 'Throw away painting and generate this design again', onClick: () => this.regenerate() }, icon('rotate', 14), 'Regenerate')),
         helpLine('Pick a style and tweak the settings; the grid on the left of the view shows one cell per block. Paint on it to change the pattern. Changing a setting rebuilds the grid (Ctrl+Z brings your painting back).'))),
+      h('section', { class: 'section' }, h('h2', { class: 'section-title' }, 'Explore'), h('div', { class: 'pad-x' },
+        accordion('dz-variants', 'Variants', 'shuffle', this.gallery.el, false),
+        accordion('dz-size', 'Size and tiling', 'fit', sizeSection(m).el, false),
+        helpLine('Variants shows other designs close to the current settings: click one to use it, or the wand to explore around it. Size and tiling builds an exact size or repeats the design.'))),
     );
 
     // right: blocks + export
     const slots = SLOT_NAMES.map((name, i) => {
       const f = blockField(name, m.slotBlocks[i], { onChange: (id) => m.setSlotBlock(i, id) });
       this.slotFields.push(f);
-      return f.el;
+      const lock = h('button', { class: 'btn icon lock-btn', type: 'button', 'aria-pressed': 'false', title: `Lock ${name}: Suggest blocks keeps it`, 'aria-label': `Lock ${name}`, onClick: () => m.toggleLock(i) }, icon('unlock', 14));
+      this.lockBtns.push(lock);
+      const row = h('div', { class: 'slot-row', dataset: { slot: String(i) } }, f.el, lock);
+      row.addEventListener('pointerenter', () => this.editor.setHighlight(i));
+      row.addEventListener('pointerleave', () => this.editor.setHighlight(null));
+      row.addEventListener('focusin', () => this.editor.setHighlight(i));
+      row.addEventListener('focusout', () => this.editor.setHighlight(null));
+      return row;
     });
+    const imageInput = h('input', { type: 'file', accept: 'image/*', hidden: true, 'aria-label': 'Image to take colours from' });
+    imageInput.addEventListener('change', () => { const f = imageInput.files?.[0]; imageInput.value = ''; if (f) void this.paletteFromImage(f); });
+    const suggestRow = h('div', { class: 'stack' },
+      this.suggestMode.el,
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn', type: 'button', title: 'Pick new blocks for the unlocked slots from the Primary colour', onClick: () => this.suggestBlocks() }, icon('wand', 14), h('span', null, 'Suggest blocks')),
+        h('button', { class: 'btn', type: 'button', title: 'Take the colours of a picture', onClick: () => imageInput.click() }, icon('image', 14), h('span', null, 'Palette from image')),
+        imageInput),
+      this.imageStrip);
     this.themeSel.onChange((id) => { if (id) m.applyTheme(id); });
     const nameRow = h('label', { class: 'prm' }, h('span', { class: 'plabel' }, 'File name'), this.nameInput);
     const btn = (label: string, ic: string, fn: () => void | Promise<void>, primary = false): HTMLButtonElement => {
@@ -86,7 +126,8 @@ export class DesignersMode {
         h('h3', { class: 'sub first' }, 'Blocks'),
         this.themeSel.el,
         h('div', { class: 'slot-list' }, slots),
-        helpLine('Each cell of the pattern uses one of five slots. Base is the backing layer, Primary / Secondary / Trim / Accent are the pattern colours. Pick a theme or choose your own blocks.'),
+        suggestRow,
+        helpLine('Each cell of the pattern uses one of five slots. Base is the backing layer, Primary / Secondary / Trim / Accent are the pattern colours. Hover a slot to see where it is used; the lock keeps a slot when you press Suggest blocks.'),
         h('h3', { class: 'sub' }, 'Export'),
         nameRow,
         h('div', { class: 'btn-grid' }, btn('Structure .nbt', 'download', () => this.exportAs('nbt'), true), btn('Litematic', 'download', () => this.exportAs('litematic'))),
@@ -114,23 +155,36 @@ export class DesignersMode {
   private buildControls(): void {
     const m = this.model;
     for (const tab of TABS.map((t) => t.id)) {
-      const ctls: { key: string; ctl: ParamCtl; opts?: readonly string[]; kind: string }[] = [];
+      const ctls: { key: string; ctl: ParamCtl; spec: ReturnType<typeof paramSpecOf>; opts?: readonly string[]; kind: string }[] = [];
       const el = h('div', { class: 'editor' });
+      // style: grouped dropdown (the classic Java ports first, then the new web styles)
+      const styleCtl = CONTROLS[tab].find((c) => c.key === 'style')!;
+      const all = styleCtl.options ?? [];
+      const group = (label: string, list: readonly string[]): HTMLOptGroupElement => h('optgroup', { label }, list.map((st) => h('option', { value: st }, humanize(st))));
+      const styleSel = h('select', { class: 'input', 'aria-label': 'Style' },
+        group('Classic', all.filter((x) => !isNewStyle(tab, x))), group('New', all.filter((x) => isNewStyle(tab, x))));
+      styleSel.addEventListener('change', () => { if (m.tab === tab) m.setStyle(styleSel.value); });
+      el.appendChild(h('div', { class: 'prm row-inline', dataset: { key: 'style' } }, h('span', { class: 'plabel' }, 'Style'), styleSel));
       for (const c of CONTROLS[tab]) {
+        if (c.key === 'style') continue;
         const spec = paramSpecOf(c);
         const ctl = paramControl(spec, noDrag, (v) => {
           const value = c.kind === 'select' ? (c.options ?? [])[Math.round(v)] : c.kind === 'switch' ? v >= 0.5 : v;
           if (m.tab === tab) m.setConfig({ [c.key]: value }, `cfg:${c.key}`);
         });
         if (c.hint) ctl.el.title = c.hint;
-        ctls.push({ key: c.key, ctl, opts: c.options, kind: c.kind });
+        ctls.push({ key: c.key, ctl, spec, opts: c.options, kind: c.kind });
         el.appendChild(ctl.el);
       }
       this.controls.set(tab, {
         el,
         sync: () => {
           const cfg = m.cfgs[tab] as unknown as Record<string, unknown>;
+          const style = String(cfg.style);
+          if (styleSel.value !== style) styleSel.value = style;
           for (const c of ctls) {
+            const lim = c.kind === 'range' ? sizeLimits(tab, c.key, style) : null;
+            if (lim) { c.spec.min = lim.min; c.spec.max = lim.max; c.spec.step = lim.odd ? 2 : 1; }
             const raw = cfg[c.key];
             const v = c.kind === 'select' ? Math.max(0, (c.opts ?? []).indexOf(String(raw))) : c.kind === 'switch' ? (raw ? 1 : 0) : Number(raw);
             c.ctl.sync(v, 0);
@@ -148,6 +202,11 @@ export class DesignersMode {
     this.controlHost.appendChild(c.el);
     c.sync();
     this.slotFields.forEach((f, i) => f.set(m.slotBlocks[i]));
+    this.lockBtns.forEach((b, i) => {
+      b.setAttribute('aria-pressed', String(m.locked[i]));
+      b.classList.toggle('on', m.locked[i]);
+      b.replaceChildren(icon(m.locked[i] ? 'lock' : 'unlock', 14));
+    });
     this.themeSel.set(m.theme ?? '');
     if (document.activeElement !== this.nameInput && !this.nameTouched) this.nameInput.value = `shapewright-${m.tab}`;
     this.editor.refresh();
@@ -156,7 +215,9 @@ export class DesignersMode {
 
   private onModel(why: 'edit' | 'paint' | 'history' | 'tab'): void {
     if (why === 'paint') return;
-    if (why === 'tab') this.fitNext = true;
+    if (why === 'tab') { this.fitNext = true; this.gallery.reset(); }
+    this.scheduleSave();
+    if (why === 'edit') this.gallery.recolor();
     this.syncAll();
     if (why === 'edit' || why === 'tab') this.editor.refit();
     this.scheduleView();
@@ -164,6 +225,35 @@ export class DesignersMode {
   }
 
   private regenerate(): void { this.model.regenerate(); }
+
+  private scheduleSave(): void {
+    if (this.saveTimer) window.clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => { this.saveTimer = 0; lsSet(SAVE_KEY, JSON.stringify(this.model.saveState())); }, 400);
+  }
+
+  // ---------------------------------------------------------------------------------------------- palette helpers
+
+  private suggestBlocks(): void {
+    const m = this.model;
+    const locked = Object.values(m.lockedSlots());
+    const anchor = locked[0] ?? m.slotBlocks[1];
+    if (m.locked.every(Boolean)) { toast('All five slots are locked: unlock one to suggest blocks', 'info'); return; }
+    m.suggest(this.suggestMode.get(), { blocks: [anchor] }, ++this.suggestSeed);
+    clear(this.imageStrip);
+    toast('New blocks suggested (Ctrl+Z to undo)', 'ok', 2200);
+  }
+
+  private async paletteFromImage(file: File): Promise<void> {
+    try {
+      const img = await decodeImage(file);
+      URL.revokeObjectURL(img.url);
+      const colors = extractColors(img.rgba, img.w, img.h, 6);
+      if (this.model.locked.every(Boolean)) { toast('All five slots are locked: unlock one first', 'info'); return; }
+      this.model.suggest('image', { colors }, ++this.suggestSeed);
+      this.imageStrip.replaceChildren(...colors.map((c) => h('span', { class: 'swatch', style: { background: hex(c) }, title: hex(c) })));
+      toast('Blocks picked from the image colours', 'ok', 2400);
+    } catch (e) { toast(`Could not read the image: ${(e as Error).message}`, 'error', 5000); }
+  }
 
   // ---------------------------------------------------------------------------------------------- 3D view
 

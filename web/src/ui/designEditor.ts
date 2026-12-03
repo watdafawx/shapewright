@@ -38,6 +38,9 @@ export class DesignEditor {
   private ctx2d: CanvasRenderingContext2D;
   private img = document.createElement('canvas');
   private imgKey = '';
+  /** slot whose cells are emphasised while its swatch is hovered (everything else is dimmed) */
+  private highlight: number | null = null;
+  private dim = document.createElement('canvas');
 
   tool: PaintTool = 'brush';
   brush = 1;
@@ -90,6 +93,10 @@ export class DesignEditor {
     const slots = mk('tb-group', ...SLOT_NAMES.map((name, i) => {
       const sw = h('span', { class: 'sw-chip' });
       const b = h('button', { class: 'btn tb toggle slot', type: 'button', title: `${name} (${i + 1})`, 'aria-pressed': 'false', onClick: () => { this.slot = i; if (this.tool === 'eraser' || this.tool === 'eyedropper') this.tool = 'brush'; this.syncBar(); } }, sw, h('span', { class: 'lbl' }, name));
+      b.addEventListener('pointerenter', () => this.setHighlight(i));
+      b.addEventListener('pointerleave', () => this.setHighlight(null));
+      b.addEventListener('focus', () => this.setHighlight(i));
+      b.addEventListener('blur', () => this.setHighlight(null));
       this.slotBtns.push(b);
       return b;
     }));
@@ -115,6 +122,24 @@ export class DesignEditor {
     this.gridBtn.setAttribute('aria-pressed', String(this.grid));
     this.undoBtn.disabled = !this.host.model.canUndo;
     this.redoBtn.disabled = !this.host.model.canRedo;
+  }
+
+  /** Emphasise the cells of one slot (null clears). Used by the slot swatches in this bar and in the side panel. */
+  setHighlight(slot: number | null): void {
+    if (slot === this.highlight) return;
+    this.highlight = slot;
+    this.schedule();
+  }
+
+  private updateDim(): void {
+    const d = this.host.model.design;
+    if (this.dim.width !== d.width || this.dim.height !== d.height) { this.dim.width = d.width; this.dim.height = d.height; }
+    const c = this.dim.getContext('2d')!;
+    const data = c.createImageData(d.width, d.height);
+    const px = new Uint32Array(data.data.buffer);
+    const shade = 0x99000000; // 60% black, ABGR
+    for (let i = 0; i < d.slots.length; i++) px[i] = d.slots[i] === this.highlight ? 0 : shade;
+    c.putImageData(data, 0, 0);
   }
 
   setTool(t: PaintTool): void { this.tool = t; this.syncBar(); this.updateCursor(); }
@@ -191,6 +216,7 @@ export class DesignEditor {
     for (let y = 0; y * cs < H; y++) for (let x = (y & 1); x * cs < W; x += 2) g.fillRect(this.offX + x * cs, this.offY + y * cs, cs, cs);
     g.imageSmoothingEnabled = false;
     g.drawImage(this.img, 0, 0, d.width, d.height, this.offX, this.offY, W, H);
+    if (this.highlight !== null) { this.updateDim(); g.drawImage(this.dim, 0, 0, d.width, d.height, this.offX, this.offY, W, H); }
     if (this.grid && s >= 6) {
       g.lineWidth = 1;
       for (let i = 0; i <= d.width; i++) {
