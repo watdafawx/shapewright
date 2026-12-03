@@ -154,6 +154,15 @@ export function installWheelAdjust(root: Document = document): void {
       sel.dispatchEvent(new Event('change', { bubbles: true }));
       return;
     }
+    const seg = el && !e.ctrlKey && e.deltaY !== 0 ? el.closest<HTMLElement>('.seg[role="radiogroup"]') : null;
+    if (seg) {
+      const radios = Array.from(seg.querySelectorAll<HTMLButtonElement>('button[role="radio"]'));
+      const cur = radios.findIndex((b) => b.getAttribute('aria-checked') === 'true');
+      const next = wheelIndex(cur < 0 ? (e.deltaY > 0 ? -1 : radios.length) : cur, radios.map((b) => b.disabled), e.deltaY);
+      e.preventDefault();
+      if (next >= 0) radios[next].click();
+      return;
+    }
     if (!el || el.tagName !== 'INPUT' || e.ctrlKey || e.deltaY === 0) return;
     const input = el as HTMLInputElement;
     if ((input.type !== 'range' && input.type !== 'number') || input.disabled || input.readOnly) return;
