@@ -5,6 +5,9 @@ import type { ParamSpec, ShapeSpec } from '../gen/types';
 import { clamp, fmt, h, humanize, icon } from './dom';
 import type { Ctx } from './ctx';
 
+/** What a slider needs from the app: a drag flag (so previews can be cheap). The designers pass a no-op. */
+export type DragCtx = Pick<Ctx, 'store'> | { store: { setDragging(on: boolean): void } };
+
 let uid = 0;
 const nextId = (p: string): string => `${p}-${++uid}`;
 
@@ -42,7 +45,7 @@ export interface SliderOpts {
   spec: ParamSpec;
   hint?: string;
   onInput: (v: number, commit: boolean) => void;
-  ctx: Ctx;
+  ctx: DragCtx;
 }
 
 function fineStep(spec: ParamSpec): number { return spec.integer ? 1 : Math.max(0.001, spec.step / 5); }
@@ -146,7 +149,7 @@ export function switchControl(o: { label: string; onToggle: (on: boolean) => voi
 }
 
 /** The right control for one ParamSpec. */
-export function paramControl(spec: ParamSpec, ctx: Ctx, onValue: (v: number, commit: boolean) => void): ParamCtl {
+export function paramControl(spec: ParamSpec, ctx: DragCtx, onValue: (v: number, commit: boolean) => void): ParamCtl {
   const label = humanize(spec.key);
   if (spec.options.length > 0) {
     const opts = spec.options.map(humanize);

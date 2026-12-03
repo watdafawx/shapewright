@@ -1,6 +1,7 @@
 // UI-side handle on the generation worker. One generation in flight at a time; while it runs, newer requests replace
 // each other (latest wins), so a slider drag never builds a queue. Results that are already stale are not uploaded.
 
+import type { BlockGrid } from '../gen/types';
 import type { MeshData } from '../render/mesh';
 import type { BlockInfo } from '../palette';
 import type { ExportResult, GenArgs, GenStats, Req, Res, SchematicInfo, ThumbCells } from '../worker/protocol';
@@ -120,6 +121,8 @@ export class GenClient {
   export(format: 'nbt' | 'litematic', name: string, args: Omit<GenArgs, 'mode' | 'progressive'>): Promise<ExportResult> {
     return this.call({ t: 'export', format, name, args });
   }
+  /** The block grid of a build, to use as a document in Tools mode. */
+  grid(args: Omit<GenArgs, 'mode' | 'progressive'>): Promise<BlockGrid> { return this.call({ t: 'grid', args }); }
   thumbs(types: string[]): Promise<ThumbCells[]> { return this.call({ t: 'thumbs', types }); }
 
   dispose(): void { this.worker.terminate(); }

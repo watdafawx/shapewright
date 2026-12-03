@@ -178,6 +178,12 @@ export class Pipeline {
     return { bytes, blocks, size: [grid.size[0], grid.size[1], grid.size[2]] };
   }
 
+  /** The textured block grid of a build (cached result when the arguments match), for the Tools document. */
+  gridOf(a: Omit<GenArgs, 'mode' | 'progressive'>): BlockGrid {
+    if (this.cache && this.cache.key === this.key(a)) return this.cache.grid;
+    return this.grid(generate(a.params, this.options()), a);
+  }
+
   center(params: ShapeParams, index: number): [number, number, number] | null {
     return centeredOffset(params, index, this.options());
   }

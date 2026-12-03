@@ -39,6 +39,13 @@ ctx.onmessage = (e) => {
         ctx.postMessage({ t: 'result', id: r.id, value: v }, [v.bytes.buffer as ArrayBuffer]);
         break;
       }
+      case 'grid': {
+        const g = pipe.gridOf(r.args);
+        // copy: the cached grid stays valid for the next export
+        const voxels = g.voxels.slice();
+        ctx.postMessage({ t: 'result', id: r.id, value: { ...g, voxels } }, [voxels.buffer as ArrayBuffer]);
+        break;
+      }
       case 'thumbs': {
         const v = pipe.thumbs(r.types);
         ctx.postMessage({ t: 'result', id: r.id, value: v }, v.map((x) => x.cells.buffer as ArrayBuffer));

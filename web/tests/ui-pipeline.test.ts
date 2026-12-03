@@ -78,4 +78,18 @@ describe('worker pipeline', () => {
     expect(off).not.toBeNull();
     expect(pipeline().center(params, 5)).toBeNull();
   });
+
+  it('gridOf returns the textured grid that run() built, and builds one when nothing is cached', () => {
+    const p = pipeline();
+    const a = args('CYLINDER', 12, 'full');
+    const fresh = p.gridOf(a);
+    expect(fresh.palette[0]).toMatch(/air/);
+    const out = p.run(a, () => {});
+    const cached = p.gridOf(a);
+    let n = 0;
+    const air = cached.palette.map((x) => /air$/.test(x));
+    for (const v of cached.voxels) if (!air[v]) n++;
+    expect(n).toBe(out.stats.cells);
+    expect(cached.palette.some((x) => x === 'minecraft:stone_bricks')).toBe(true);
+  });
 });

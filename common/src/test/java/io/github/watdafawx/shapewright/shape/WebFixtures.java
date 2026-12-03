@@ -19,6 +19,85 @@ import java.util.Comparator;
  */
 class WebFixtures {
 
+    @Test
+    void dumpDesigners() throws Exception {
+        String dir = System.getenv("WEB_FIXTURES_DIR");
+        if (dir == null || dir.isEmpty()) return;
+        Path out = Path.of(dir);
+        if (!out.isAbsolute()) out = Path.of("..").resolve(out);
+        Files.createDirectories(out);
+        List<String> cases = new ArrayList<>();
+        int[][] sizes = {{11, 11}, {16, 12}, {23, 18}};
+        for (var style : FloorDesigner.Style.values()) {
+            for (var outline : FloorDesigner.Outline.values()) {
+                for (int[] size : sizes) for (int symmetry : new int[]{4, 7, 12}) {
+                    for (int complexity : new int[]{1, 5, 10}) for (int seed : new int[]{1, -987654321}) {
+                        for (boolean border : new boolean[]{false, true}) {
+                            var cfg = new FloorDesigner.Config(style, outline, size[0], size[1], symmetry, complexity, seed, border);
+                            int[][] grid = FloorDesigner.generate(cfg);
+                            int[][] relief = new int[grid.length][grid[0].length];
+                            for (int y = 0; y < grid.length; y++) for (int x = 0; x < grid[0].length; x++)
+                                relief[y][x] = grid[y][x] == FloorDesigner.TRIM || grid[y][x] == FloorDesigner.PRIMARY ? 1 : 0;
+                            // Keep raw inputs: tests also verify Java constructor clamping (even dimensions, complexity 10).
+                            String config = "{\"style\":" + q(style.name()) + ",\"outline\":" + q(outline.name())
+                                    + ",\"width\":" + size[0] + ",\"depth\":" + size[1] + ",\"symmetry\":" + symmetry
+                                    + ",\"complexity\":" + complexity + ",\"seed\":" + seed + ",\"border\":" + border + ",\"relief\":true}";
+                            cases.add(designerCase("floor", config, grid, relief, 2));
+                        }
+                    }
+                }
+            }
+        }
+        for (var style : WallDesigner.Style.values()) {
+            for (int[] size : sizes) for (int bays : new int[]{1, 2, 5}) for (int layers : new int[]{1, 2, 3}) {
+                for (int seed : new int[]{1, -987654321}) {
+                    boolean open = seed == 1, battlements = bays != 2, doorway = layers != 2;
+                    var cfg = new WallDesigner.Config(style, size[0], size[1], open, battlements, seed, bays, doorway, layers);
+                    int[][] grid = WallDesigner.generate(cfg), relief = new int[grid.length][grid[0].length];
+                    for (int y = 0; y < grid.length; y++) for (int x = 0; x < grid[0].length; x++)
+                        relief[y][x] = WallDesigner.reliefFor(grid[y][x], layers);
+                    String config = "{\"style\":" + q(style.name()) + ",\"width\":" + size[0] + ",\"height\":" + size[1]
+                            + ",\"bays\":" + bays + ",\"depthLayers\":" + layers + ",\"seed\":" + seed
+                            + ",\"openWindow\":" + open + ",\"battlements\":" + battlements + ",\"doorway\":" + doorway + "}";
+                    cases.add(designerCase("wall", config, grid, relief, layers));
+                }
+            }
+        }
+        for (var style : CeilingDesigner.Style.values()) {
+            for (int[] size : sizes) for (int complexity : new int[]{1, 5, 10}) for (int layers : new int[]{1, 2, 3}) {
+                for (int seed : new int[]{1, -987654321}) for (boolean border : new boolean[]{false, true}) {
+                    var cfg = new CeilingDesigner.Config(style, size[0], size[1], complexity, layers, seed, border);
+                    var result = CeilingDesigner.generate(cfg);
+                    String config = "{\"style\":" + q(style.name()) + ",\"width\":" + size[0] + ",\"depth\":" + size[1]
+                            + ",\"complexity\":" + complexity + ",\"depthLayers\":" + layers + ",\"seed\":" + seed + ",\"border\":" + border + "}";
+                    cases.add(designerCase("ceiling", config, result.grid(), result.relief(), layers));
+                }
+            }
+        }
+        Files.writeString(out.resolve("designers.json"), "[\n" + String.join(",\n", cases) + "\n]\n");
+    }
+
+    private static String designerCase(String kind, String config, int[][] grid, int[][] relief, int layers) {
+        StringBuilder result = new StringBuilder("{\"kind\":").append(q(kind)).append(",\"config\":").append(config)
+                .append(",\"width\":").append(grid[0].length).append(",\"height\":").append(grid.length)
+                .append(",\"depthLayers\":").append(layers).append(",\"slots\":");
+        flatGrid(result, grid);
+        result.append(",\"relief\":");
+        flatGrid(result, relief);
+        return result.append('}').toString();
+    }
+
+    private static void flatGrid(StringBuilder out, int[][] grid) {
+        out.append('[');
+        boolean first = true;
+        for (int[] row : grid) for (int value : row) {
+            if (!first) out.append(',');
+            out.append(value);
+            first = false;
+        }
+        out.append(']');
+    }
+
     private static String q(String s) {
         return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }

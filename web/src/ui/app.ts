@@ -5,6 +5,9 @@ import type { ShapeParams } from '../gen/types';
 import { loadBlocks } from '../palette';
 import type { GenArgs } from '../worker/protocol';
 import { ATLAS } from './blocks';
+import { DesignersMode } from './designers';
+import { DocClient } from './docClient';
+import { ToolsMode } from './tools';
 import { GenClient, type Frame } from './client';
 import { shapeLabel, shapePicker } from './controls';
 import type { Ctx } from './ctx';
@@ -17,6 +20,13 @@ import { SchematicRegistry } from './schematics';
 import { Store, decodeShare, defaultProject, parseAnyText, type ChangeKind, type Project } from './store';
 import { Thumbs } from './thumbs';
 import { Viewport } from './viewport';
+
+type Mode = 'shapes' | 'designers' | 'tools';
+const MODES: { id: Mode; label: string; icon: string; hint: string }[] = [
+  { id: 'shapes', label: 'Shapes', icon: 'cube', hint: 'Build solid shapes from presets and parts' },
+  { id: 'designers', label: 'Designers', icon: 'grid', hint: 'Paint floor, wall and ceiling patterns' },
+  { id: 'tools', label: 'Tools', icon: 'wrench', hint: 'Edit, combine, convert and measure any schematic' },
+];
 
 const THROTTLE_MS = 60;
 /** a full (textured) build slower than this makes slider drags use flat previews */
@@ -44,6 +54,8 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   if (location.hash.startsWith('#p=')) history.replaceState(null, '', location.pathname + location.search);
   const store = new Store(hashProject ?? Store.restore() ?? defaultProject());
   const client = new GenClient();
+  const docs = new DocClient();
+  let mode: Mode = 'shapes';
   const thumbs = new Thumbs();
   const schematics = new SchematicRegistry(client);
   const ctx: Ctx = { store, client, schematics, thumbs, importFiles: (f) => importFiles(f) };
@@ -131,19 +143,29 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   }
   const right = $('right');
   right.append(tabList, ...panes.values());
+  // the Shapes panels live in wrappers so the other modes can swap them out
+  const shapesLeft = h('div', { class: 'mode-shapes' }); shapesLeft.append(...Array.from(left.childNodes)); left.append(shapesLeft);
+  const shapesRight = h('div', { class: 'mode-shapes' }); shapesRight.append(...Array.from(right.childNodes)); right.append(shapesRight);
   function syncRight(): void {
     (tabs.find((t) => t.id === activeTab)!.panel as { sync?: () => void }).sync?.();
   }
 
   // ---------------------------------------------------------------------------------------------- top bar
-  const nameInput = h('input', { class: 'input name', type: 'text', 'aria-label': 'Project name', maxlength: 80, spellcheck: 'false' });
+  const nameInput = h('input', { class: 'input name only-shapes', type: 'text', 'aria-label': 'Project name', maxlength: 80, spellcheck: 'false' });
   nameInput.addEventListener('input', () => store.update((p) => { p.name = nameInput.value.slice(0, 80); }, { key: 'name' }));
-  const undoBtn = iconButton('undo', 'Undo (Ctrl+Z)', () => store.undo());
-  const redoBtn = iconButton('redo', 'Redo (Ctrl+Shift+Z)', () => store.redo());
-  const presetsBtn = h('button', { class: 'btn', type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onClick: () => openPresets(presetsBtn) }, icon('folder', 14), h('span', { class: 'lbl' }, 'Presets'));
+  const undoBtn = iconButton('undo', 'Undo (Ctrl+Z)', () => undoCur());
+  const redoBtn = iconButton('redo', 'Redo (Ctrl+Shift+Z)', () => redoCur());
+  const modeButtons = new Map<Mode, HTMLButtonElement>();
+  const modeSwitch = h('div', { class: 'mode-switch', role: 'radiogroup', 'aria-label': 'Mode' }, MODES.map((m) => {
+    const b = h('button', { class: 'mode-btn', type: 'button', role: 'radio', 'aria-checked': 'false', title: m.hint, onClick: () => setMode(m.id) }, icon(m.icon, 14), h('span', { class: 'lbl' }, m.label));
+    modeButtons.set(m.id, b);
+    return b;
+  }));
+  const presetsBtn = h('button', { class: 'btn only-shapes', type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onClick: () => openPresets(presetsBtn) }, icon('folder', 14), h('span', { class: 'lbl' }, 'Presets'));
   const fileInput = h('input', { type: 'file', multiple: true, hidden: true, 'aria-hidden': 'true', tabindex: -1, accept: '.nbt,.litematic,.schem,.schematic,.json,.txt' });
   fileInput.addEventListener('change', () => { if (fileInput.files?.length) void importFiles(fileInput.files); fileInput.value = ''; });
-  const importBtn = h('button', { class: 'btn', type: 'button', title: 'Import a schematic, preset or share code (or drop it anywhere)', onClick: (e: MouseEvent) => {
+  const importBtn = h('button', { class: 'btn hide-designers', type: 'button', title: 'Import a schematic, preset or share code (or drop it anywhere)', onClick: (e: MouseEvent) => {
+    if (mode === 'tools') { fileInput.click(); return; }
     menu(e.currentTarget as HTMLElement, [
       { label: 'Open file…', icon: 'upload', onClick: () => fileInput.click() },
       { label: 'Paste code or link…', icon: 'link', onClick: () => pasteDialog(importBtn) },
@@ -154,6 +176,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   const helpBtn = iconButton('help', 'Shortcuts and tips', () => openHelp(helpBtn));
   $('topbar').append(
     h('div', { class: 'brand' }, h('span', { class: 'logo', 'aria-hidden': 'true' }, icon('cube', 18)), h('span', { class: 'brand-name' }, 'Shapewright')),
+    modeSwitch,
     nameInput,
     h('div', { class: 'tb-group' }, undoBtn, redoBtn),
     presetsBtn, importBtn,
@@ -232,6 +255,8 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     popover(anchor, h('div', { class: 'help-pop' },
       h('h3', { class: 'sub' }, 'Shortcuts'),
       row('Ctrl+Z', 'Undo'), row('Ctrl+Shift+Z', 'Redo'), row('F', 'Fit view'), row('1 – 7', 'Iso, top, front, back, left, right, bottom'), row('/', 'Search shapes'),
+      h('h3', { class: 'sub' }, 'Designers editor'),
+      row('B  G  E  I', 'Brush, fill, eraser, eyedropper'), row('1 – 5', 'Pick a slot'), row('[  ]', 'Brush size'), row('T', 'Toggle grid'), row('Wheel / right drag', 'Zoom / pan'),
       h('h3', { class: 'sub' }, 'Sliders'),
       row('Shift', 'Fine steps while dragging'), row('Double-click', 'Reset to default'),
       h('h3', { class: 'sub' }, 'Mouse'),
@@ -257,6 +282,11 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   }
 
   async function importFiles(files: FileList | File[]): Promise<void> {
+    if (mode !== 'shapes') {
+      if (mode === 'designers') setMode('tools');
+      await tools.loadFiles(Array.from(files));
+      return;
+    }
     for (const f of Array.from(files)) {
       try {
         if (/\.(json|txt)$/i.test(f.name)) { importText(await f.text(), f.name); continue; }
@@ -285,12 +315,72 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     if (!e.dataTransfer) return;
     e.preventDefault();
     if (e.dataTransfer.files.length) void importFiles(e.dataTransfer.files);
-    else { const t = e.dataTransfer.getData('text/plain'); if (t) importText(t, 'Pasted'); }
+    else if (mode === 'shapes') { const t = e.dataTransfer.getData('text/plain'); if (t) importText(t, 'Pasted'); }
   });
   window.addEventListener('paste', (e) => {
     if (isTextField(e.target)) return;
     const t = e.clipboardData?.getData('text/plain');
-    if (t && /^(EBS1:|P1\.|\{|.*#p=)/s.test(t.trim())) { e.preventDefault(); importText(t, 'Pasted'); }
+    if (mode === 'shapes' && t && /^(EBS1:|P1\.|\{|.*#p=)/s.test(t.trim())) { e.preventDefault(); importText(t, 'Pasted'); }
+  });
+
+  // ---------------------------------------------------------------------------------------------- modes
+  const stage = $('stage');
+  const designers: DesignersMode = new DesignersMode({
+    docs, viewport,
+    sendToTools: (grid, name) => { setMode('tools'); tools.receive(grid, name); },
+  });
+  const tools: ToolsMode = new ToolsMode({
+    docs, viewport,
+    shapeGrid: async () => {
+      const s = store.state;
+      const grid = await client.grid({ params: s.params, palette: s.palette, seed: s.seed });
+      return grid.voxels.length === 0 ? null : { grid, name: s.name && s.name !== 'Untitled' ? s.name : shapeLabel(s.params.type) };
+    },
+    designerGrid: () => ({ grid: designers.currentGrid(), name: `shapewright-${designers.model.tab}` }),
+    shapePalette: () => store.state.palette,
+    shapeSeed: () => store.state.seed,
+  });
+  designers.left.hidden = true; designers.right.hidden = true; tools.left.hidden = true; tools.right.hidden = true;
+  left.append(designers.left, tools.left);
+  right.append(designers.right, tools.right);
+  stage.append(designers.stageEl, tools.layerBarEl);
+  designers.stageEl.hidden = true;
+  docs.onBusy = (b) => { viewport.setBusy(b); app.classList.toggle('is-busy', b); };
+
+  function undoCur(): void { if (mode === 'shapes') store.undo(); else if (mode === 'designers') designers.undo(); else tools.undo(); }
+  function redoCur(): void { if (mode === 'shapes') store.redo(); else if (mode === 'designers') designers.redo(); else tools.redo(); }
+  function syncUndo(): void {
+    const u = mode === 'shapes' ? store.canUndo : mode === 'designers' ? designers.canUndo : tools.canUndo;
+    const r = mode === 'shapes' ? store.canRedo : mode === 'designers' ? designers.canRedo : tools.canRedo;
+    undoBtn.disabled = !u; redoBtn.disabled = !r;
+  }
+  designers.setHistoryListener(syncUndo);
+  tools.setHistoryListener(syncUndo);
+
+  function setMode(next: Mode): void {
+    const prev = mode;
+    if (prev === 'designers') designers.deactivate();
+    if (prev === 'tools') tools.deactivate();
+    mode = next;
+    lsSet('shapewright.mode', next);
+    app.dataset.mode = next;
+    for (const [id, b] of modeButtons) { b.setAttribute('aria-checked', String(id === next)); b.classList.toggle('on', id === next); b.tabIndex = id === next ? 0 : -1; }
+    shapesLeft.hidden = shapesRight.hidden = next !== 'shapes';
+    designers.left.hidden = designers.right.hidden = designers.stageEl.hidden = next !== 'designers';
+    tools.left.hidden = tools.right.hidden = next !== 'tools';
+    leftToggle.setAttribute('title', next === 'shapes' ? 'Toggle shape panel' : 'Toggle settings panel');
+    rightToggle.setAttribute('title', next === 'shapes' ? 'Toggle project panel' : 'Toggle output panel');
+    fileInput.accept = next === 'tools' ? '.nbt,.litematic,.schem,.schematic,.obj,.mtl,image/*' : '.nbt,.litematic,.schem,.schematic,.json,.txt';
+    if (next === 'shapes') { request('full', true); syncAll('load'); }
+    else if (next === 'designers') designers.activate();
+    else tools.activate();
+    syncUndo();
+  }
+  modeSwitch.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const i = MODES.findIndex((m) => m.id === mode);
+    const n = MODES[(i + (e.key === 'ArrowRight' ? 1 : MODES.length - 1)) % MODES.length].id;
+    setMode(n); modeButtons.get(n)!.focus(); e.preventDefault();
   });
 
   // ---------------------------------------------------------------------------------------------- generation scheduling
@@ -319,6 +409,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   client.onBusy = (b) => viewport.setBusy(b);
   client.onError = (m) => toast(`Generation failed: ${m}`, 'error', 6000);
   client.onFrame = (f: Frame) => {
+    if (mode !== 'shapes') return;
     viewport.show(f);
     if (f.mode === 'full' && f.final && f.stage === 'full') lastFullMs = f.stats.ms.total;
     parts.setCounts(f.stats.labelCounts);
@@ -331,8 +422,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     const s = store.state;
     if (document.activeElement !== nameInput) nameInput.value = s.name;
     document.title = `${s.name || 'Untitled'} – Shapewright`;
-    undoBtn.disabled = !store.canUndo;
-    redoBtn.disabled = !store.canRedo;
+    syncUndo();
     shapeTitle.textContent = shapeLabel(s.params.type);
     picker.sync(s.params.type);
     editor.sync();
@@ -355,13 +445,13 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
       if (isTextField(e.target)) return;
       e.preventDefault();
-      if (e.shiftKey) store.redo(); else store.undo();
+      if (e.shiftKey) redoCur(); else undoCur();
     } else if (mod && !e.altKey && (e.key === 'y' || e.key === 'Y')) {
       if (isTextField(e.target)) return;
-      e.preventDefault(); store.redo();
+      e.preventDefault(); redoCur();
     } else if (!mod && !e.altKey && !isTextField(e.target) && (e.target as HTMLElement).tagName !== 'SELECT') {
       if (e.key === 'f' || e.key === 'F') { viewport.view.fitToContent(); }
-      else if (e.key === '/') { e.preventDefault(); if (app.classList.contains('hide-left')) togglePanel('left'); if (pickerBody.hidden) pickerToggle.click(); picker.focusSearch(); }
+      else if (e.key === '/' && mode === 'shapes') { e.preventDefault(); if (app.classList.contains('hide-left')) togglePanel('left'); if (pickerBody.hidden) pickerToggle.click(); picker.focusSearch(); }
       else if (/^[1-7]$/.test(e.key)) { const v = (['iso', 'top', 'front', 'back', 'left', 'right', 'bottom'] as const)[Number(e.key) - 1]; viewport.view.setViewPreset(v); }
     }
   });
@@ -373,9 +463,13 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   syncAll('load');
   await viewport.atlasLoaded;
   await client.init(blocks, { cols: ATLAS.cols, rows: ATLAS.rows });
+  await docs.init(blocks, { cols: ATLAS.cols, rows: ATLAS.rows });
   await schematics.restore();
   syncAll('load');
-  request('full', true);
+  const savedMode = lsGet('shapewright.mode');
+  const startMode: Mode = MODES.some((m) => m.id === savedMode) ? (savedMode as Mode) : 'shapes';
+  setMode('shapes');
+  if (startMode !== 'shapes') setMode(startMode);
   palette.sync();
   // shape icons: a few shapes at a time so a pending build is never kept waiting long
   void (async () => {

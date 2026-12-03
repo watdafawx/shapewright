@@ -150,6 +150,17 @@ export class Viewport {
     this.sliceBtn.classList.toggle('active', active);
   }
 
+  /** Additive hook for the layer slider of Tools mode: the Y range of the current mesh (inclusive). */
+  get sliceBoundsY(): { min: number; max: number } { return { min: this.slice.min[1], max: this.slice.max[1] }; }
+
+  /** Cut the view along Y only (null = no cut on that side). Same state as the Slice popover. */
+  setCutY(lo: number | null, hi: number | null): void {
+    const sl = this.slice;
+    sl.lo[1] = lo === null ? sl.min[1] : Math.max(lo, sl.min[1]);
+    sl.hi[1] = hi === null ? sl.max[1] : Math.min(hi, sl.max[1]);
+    this.applySlice();
+  }
+
   private openSlice(): void {
     const sl = this.slice;
     const body = h('div', { class: 'slice' });
