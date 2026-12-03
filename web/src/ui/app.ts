@@ -13,7 +13,7 @@ import { GenClient, type Frame } from './client';
 import { shapeLabel, shapePicker } from './controls';
 import type { Ctx } from './ctx';
 import { ShapeEditor } from './editor';
-import { clear, closePopover, download, h, icon, iconButton, lsGet, lsSet, menu, popover, toast } from './dom';
+import { clear, closePopover, download, h, icon, iconButton, installWheelAdjust, lsGet, lsSet, menu, popover, toast } from './dom';
 import { ExportPanel, MaterialsPanel } from './outputs';
 import { PalettePanel } from './palette';
 import { FitSetting } from './fitPanel';
@@ -45,6 +45,7 @@ const isTextField = (t: EventTarget | null): boolean => {
 };
 
 export async function startApp(): Promise<{ store: Store; client: GenClient; viewport: Viewport; ctx: Ctx }> {
+  installWheelAdjust();
   // the block catalog is needed by every panel (thumbnails, names), so it loads before they are built
   const blocks = await loadBlocks(`${import.meta.env.BASE_URL}blocks/blocks.json`);
 

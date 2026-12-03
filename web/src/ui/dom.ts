@@ -122,6 +122,37 @@ export function fmt(v: number): string {
   return String(Math.round(v * 1000) / 1000);
 }
 
+/** Next value for one wheel notch on a range/number input: one step per notch, x5 with Shift, clamped, rounded to the step grid. */
+export function wheelValue(value: number, step: number, min: number, max: number, deltaY: number, shift: boolean): number {
+  const s = step > 0 && Number.isFinite(step) ? step : 1;
+  const dir = deltaY < 0 ? 1 : -1;
+  const decimals = Math.min(8, (String(s).split('.')[1] ?? '').length);
+  const next = value + dir * s * (shift ? 5 : 1);
+  const snapped = Number(next.toFixed(decimals));
+  return clamp(snapped, Number.isFinite(min) ? min : -Infinity, Number.isFinite(max) ? max : Infinity);
+}
+
+/** Scrolling the mouse wheel over any range slider or number field changes it (Shift = x5). Installed once, delegated. */
+export function installWheelAdjust(root: Document = document): void {
+  root.addEventListener('wheel', (e) => {
+    const el = e.target as HTMLElement | null;
+    if (!el || el.tagName !== 'INPUT' || e.ctrlKey || e.deltaY === 0) return;
+    const input = el as HTMLInputElement;
+    if ((input.type !== 'range' && input.type !== 'number') || input.disabled || input.readOnly) return;
+    e.preventDefault();
+    const cur = Number.parseFloat(input.value);
+    const min = input.min === '' ? (input.type === 'range' ? 0 : -Infinity) : Number(input.min);
+    const max = input.max === '' ? (input.type === 'range' ? 100 : Infinity) : Number(input.max);
+    const step = input.step === 'any' || input.step === '' ? 1 : Number(input.step);
+    const base = Number.isFinite(cur) ? cur : Number.isFinite(min) ? min : 0;
+    const next = wheelValue(base, step, min, max, e.deltaY, e.shiftKey);
+    if (next === base && input.value !== '') return;
+    input.value = String(next);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }, { passive: false });
+}
+
 export function debounce<A extends unknown[]>(fn: (...a: A) => void, ms: number): (...a: A) => void {
   let t = 0;
   return (...a) => { clearTimeout(t); t = window.setTimeout(() => fn(...a), ms); };
