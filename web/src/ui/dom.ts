@@ -132,10 +132,28 @@ export function wheelValue(value: number, step: number, min: number, max: number
   return clamp(snapped, Number.isFinite(min) ? min : -Infinity, Number.isFinite(max) ? max : Infinity);
 }
 
-/** Scrolling the mouse wheel over any range slider or number field changes it (Shift = x5). Installed once, delegated. */
+/** Next enabled option index for one wheel notch on a dropdown: wheel down = next option, up = previous. -1 = no move. */
+export function wheelIndex(cur: number, disabled: readonly boolean[], deltaY: number): number {
+  const dir = deltaY > 0 ? 1 : -1;
+  for (let i = cur + dir; i >= 0 && i < disabled.length; i += dir) if (!disabled[i]) return i;
+  return -1;
+}
+
+/** Scrolling the mouse wheel over any range slider, number field or dropdown changes it (Shift = x5 on numbers). Installed once, delegated. */
 export function installWheelAdjust(root: Document = document): void {
   root.addEventListener('wheel', (e) => {
     const el = e.target as HTMLElement | null;
+    if (el && el.tagName === 'SELECT' && !e.ctrlKey && e.deltaY !== 0) {
+      const sel = el as HTMLSelectElement;
+      if (sel.disabled || sel.multiple) return;
+      e.preventDefault();
+      const next = wheelIndex(sel.selectedIndex, Array.from(sel.options, (o) => o.disabled), e.deltaY);
+      if (next < 0) return;
+      sel.selectedIndex = next;
+      sel.dispatchEvent(new Event('input', { bubbles: true }));
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return;
+    }
     if (!el || el.tagName !== 'INPUT' || e.ctrlKey || e.deltaY === 0) return;
     const input = el as HTMLInputElement;
     if ((input.type !== 'range' && input.type !== 'number') || input.disabled || input.readOnly) return;
