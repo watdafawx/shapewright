@@ -1,0 +1,105 @@
+// ShapeParams handling: the shape table (specs.json), defaults and the clamping constructor of ShapeParams.java.
+
+import specsJson from './specs.json';
+import type { Operation, Orientation, ParamSpec, Part, ShapeParams, ShapeSpec, Sizing } from './types';
+
+export const specs: ShapeSpec[] = specsJson as ShapeSpec[];
+
+const specByName = new Map<string, ShapeSpec>();
+for (const s of specs) {
+  specByName.set(s.name, s);
+}
+
+export const MAX_SIZE = 256;
+export const MAX_PARTS = 16;
+export const MAX_REPEAT = 64;
+export const MAX_PATH_POINTS = 64;
+
+export function specOf(type: string): ShapeSpec {
+  const s = specByName.get(type);
+  if (!s) throw new Error(`unknown shape type ${type}`);
+  return s;
+}
+
+/** ParamSpec.clamp */
+export function clampParam(spec: ParamSpec, value: number): number {
+  const v = Math.max(spec.min, Math.min(spec.max, value));
+  return spec.integer ? Math.round(v) : v;
+}
+
+/** ShapeParams.defaults */
+export function defaultParams(type: string): ShapeParams {
+  const s = specOf(type);
+  return normalize({
+    type,
+    size: Math.max(1, s.defaultSize),
+    values: {},
+    orientation: s.orientation,
+    hollow: false,
+    sizing: 'SCREEN',
+    schematic: type === 'TEXT' ? 'Hello' : type === 'EQUATION' ? 'y = 2sin(x)' : '',
+    parts: [],
+    centerBlock: '',
+    path: [],
+  });
+}
+
+const ORIENTATIONS: Orientation[] = ['FLAT', 'UPRIGHT_NS', 'UPRIGHT_EW'];
+const SIZINGS: Sizing[] = ['SCREEN', 'CLICKS', 'PATH'];
+const OPERATIONS: Operation[] = ['UNITE', 'SUBTRACT', 'INTERSECT', 'EXCLUDE'];
+
+function clampInt(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, Math.round(v)));
+}
+
+/** The clamping constructor of ShapeParams (and Part): every value lands inside its spec, extras are cut. */
+export function normalize(p: ShapeParams): ShapeParams {
+  const s = specOf(p.type);
+  const values: Record<string, number> = {};
+  const given = p.values ?? {};
+  for (const spec of s.params) {
+    const v = given[spec.key];
+    values[spec.key] = clampParam(spec, v === undefined || v === null || Number.isNaN(v) ? spec.default : v);
+  }
+  const resizable = p.type !== 'SCHEMATIC' && p.type !== 'TEXT';
+  let sizing: Sizing = SIZINGS.includes(p.sizing) ? p.sizing : 'SCREEN';
+  if (!resizable && sizing === 'CLICKS') sizing = 'SCREEN';
+  const parts: Part[] = [];
+  for (const part of (p.parts ?? []).slice(0, MAX_PARTS)) parts.push(normalizePart(part));
+  const pathIn = p.path ?? [];
+  const pathLen = Math.min(pathIn.length - (pathIn.length % 3), MAX_PATH_POINTS * 3);
+  const path = new Int32Array(pathLen);
+  for (let i = 0; i < pathLen; i++) path[i] = Math.round(pathIn[i]);
+  return {
+    type: p.type,
+    size: clampInt(p.size, 1, MAX_SIZE),
+    values,
+    orientation: ORIENTATIONS.includes(p.orientation) ? p.orientation : s.orientation,
+    hollow: !!p.hollow && s.hollowable,
+    sizing,
+    schematic: p.schematic ?? '',
+    parts,
+    centerBlock: p.centerBlock ?? '',
+    path,
+  };
+}
+
+function normalizePart(part: Part): Part {
+  const limit = MAX_SIZE * 2;
+  const flat = part.shape.parts && part.shape.parts.length > 0 ? { ...part.shape, parts: [] } : part.shape;
+  return {
+    shape: normalize({ ...flat, parts: [] }),
+    operation: OPERATIONS.includes(part.operation) ? part.operation : 'UNITE',
+    x: clampInt(part.x ?? 0, -limit, limit),
+    y: clampInt(part.y ?? 0, -limit, limit),
+    z: clampInt(part.z ?? 0, -limit, limit),
+    block: part.block ?? '',
+    repeat: clampInt(part.repeat ?? 1, 1, MAX_REPEAT),
+    camo: part.camo ?? '',
+  };
+}
+
+/** ShapeParams.getInt */
+export function getInt(p: ShapeParams, key: string): number {
+  return Math.round(p.values[key]);
+}

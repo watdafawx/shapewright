@@ -1,0 +1,227 @@
+package io.github.watdafawx.shapewright.shape;
+
+import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Comparator;
+
+/**
+ * Dumps the shape table and golden cell outputs for the web port (web/fixtures/*.json), so the TypeScript
+ * generators can be checked cell for cell against this code. Does nothing unless WEB_FIXTURES_DIR is set:
+ * {@code WEB_FIXTURES_DIR=web/fixtures gradlew :common:test --tests '*WebFixtures*'}.
+ */
+class WebFixtures {
+
+    private static String q(String s) {
+        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
+    private static String num(double d) {
+        return d == Math.rint(d) && Math.abs(d) < 1e12 ? Long.toString((long) d) : String.format(Locale.ROOT, "%s", d);
+    }
+
+    @Test
+    void dump() throws Exception {
+        String dir = System.getenv("WEB_FIXTURES_DIR");
+        if (dir == null || dir.isEmpty()) return;
+        Path out = Path.of(dir);
+        // Gradle runs common tests from common/, while the documented path is relative to the repo root.
+        if (!out.isAbsolute()) out = Path.of("..").resolve(out);
+        Files.createDirectories(out);
+
+        // specs.json: every shape, its parameters (defaults, ranges, choices) and the shared modifier parameters
+        StringBuilder specs = new StringBuilder("[\n");
+        ShapeType[] types = ShapeType.values();
+        for (int i = 0; i < types.length; i++) {
+            ShapeType t = types[i];
+            specs.append("  {\"name\":").append(q(t.name())).append(",\"ordinal\":").append(t.ordinal())
+                    .append(",\"defaultSize\":").append(t.defaultSize)
+                    .append(",\"hollowable\":").append(t.hollowable)
+                    .append(",\"orientation\":").append(q(t.defaultOrientation.name()))
+                    .append(",\"params\":[");
+            for (int j = 0; j < t.params.size(); j++) {
+                ShapeType.ParamSpec s = t.params.get(j);
+                specs.append(j == 0 ? "" : ",").append("\n    {\"key\":").append(q(s.key()))
+                        .append(",\"default\":").append(num(s.defaultValue()))
+                        .append(",\"min\":").append(num(s.min())).append(",\"max\":").append(num(s.max()))
+                        .append(",\"scales\":").append(s.scales()).append(",\"integer\":").append(s.integer())
+                        .append(",\"step\":").append(num(s.step())).append(",\"options\":[");
+                for (int k = 0; k < s.options().size(); k++) specs.append(k == 0 ? "" : ",").append(q(s.options().get(k)));
+                specs.append("]}");
+            }
+            specs.append("\n  ]}").append(i + 1 < types.length ? ",\n" : "\n");
+        }
+        specs.append("]\n");
+        Files.writeString(out.resolve("specs.json"), specs.toString());
+
+        // golden.json: cells (x,y,z flat, in generate() order) for each shape at defaults and some variations
+        List<String> cases = new ArrayList<>();
+        for (ShapeType t : types) {
+            if (t == ShapeType.SCHEMATIC) continue;
+            ShapeParams d = ShapeParams.defaults(t);
+            cases.add(golden(t.name() + "/default", d));
+            cases.add(golden(t.name() + "/size+4", d.withSize(d.size() + 4)));
+            cases.add(golden(t.name() + "/size-3", d.withSize(Math.max(2, d.size() - 3))));
+            if (t.hollowable) cases.add(golden(t.name() + "/hollow", d.withHollow(true)));
+            cases.add(golden(t.name() + "/upright_ns", d.withOrientation(ShapeParams.Orientation.UPRIGHT_NS)));
+            cases.add(golden(t.name() + "/upright_ew", d.withOrientation(ShapeParams.Orientation.UPRIGHT_EW)));
+            // every parameter pushed to the middle of its range, one at a time
+            for (ShapeType.ParamSpec s : t.params) {
+                if (ShapeType.isBuildSetting(s.key()) || s.key().startsWith("rotate_")) continue;
+                double mid = s.options().isEmpty() ? s.clamp(s.defaultValue() + (s.max() - s.min()) * 0.25)
+                        : (s.defaultValue() == s.max() ? s.min() : s.max());
+                if (mid == s.defaultValue()) continue;
+                cases.add(golden(t.name() + "/param:" + s.key() + "=" + num(mid), d.with(s.key(), mid)));
+            }
+            // modifiers, applied to a mid-sized default
+            for (String m : new String[]{ShapeModifiers.TWIST, ShapeModifiers.TAPER, ShapeModifiers.SHEAR, ShapeModifiers.BEND,
+                    ShapeModifiers.WAVE, ShapeModifiers.GROW, ShapeModifiers.NOISE, ShapeModifiers.DECIMATE}) {
+                ShapeType.ParamSpec s = t.params.stream().filter(p -> p.key().equals(m)).findFirst().orElse(null);
+                if (s == null) continue;
+                double v = m.equals(ShapeModifiers.DECIMATE) ? 30 : m.equals(ShapeModifiers.GROW) ? 1
+                        : m.equals(ShapeModifiers.NOISE) ? 2 : m.equals(ShapeModifiers.WAVE) ? 3 : 25;
+                cases.add(golden(t.name() + "/mod:" + m + "=" + num(v), d.with(m, v).with(ShapeModifiers.SEED, 7)));
+            }
+        }
+        List<String> offsets = new ArrayList<>();
+        ShapeType[] mains = {ShapeType.BOX, ShapeType.SPHERE, ShapeType.CYLINDER};
+        ShapeType[] parts = {ShapeType.CYLINDER, ShapeType.BOX, ShapeType.WEDGE};
+        for (ShapeParams.Operation op : ShapeParams.Operation.values()) {
+            for (int pair = 0; pair < mains.length; pair++) {
+                for (int repeat : new int[]{1, 3, 4, 5}) {
+                    ShapeParams p = small(mains[pair], 3).withHollow(pair == 1)
+                            .withOrientation(ShapeParams.Orientation.values()[pair])
+                            .withParts(List.of(
+                                    new ShapeParams.Part(small(parts[pair], 2)
+                                            .withOrientation(ShapeParams.Orientation.values()[(pair + 1) % 3])
+                                            .with("rotate_y", 30), op, -2, -1, 2, "", repeat),
+                                    new ShapeParams.Part(small(ShapeType.SPHERE, 1), ShapeParams.Operation.UNITE, 3, 2, -2)));
+                    String name = "parts/" + op + "/" + pair + "/repeat=" + repeat;
+                    cases.add(golden(name, p));
+                    for (int index = -1; index <= p.parts().size(); index++) {
+                        int[] v = ShapeGenerator.centeredOffset(p, index, ignored -> List.of());
+                        offsets.add("{\"case\":" + q(name) + ",\"index\":" + index + ",\"offset\":"
+                                + (v == null ? "null" : "[" + v[0] + "," + v[1] + "," + v[2] + "]") + "}");
+                    }
+                }
+            }
+        }
+        for (String axis : new String[]{"rotate_x", "rotate_y", "rotate_z"}) {
+            for (int angle : new int[]{30, 45, 90, 135}) {
+                cases.add(golden("rotation/" + axis + "=" + angle, small(ShapeType.WEDGE, 3).with(axis, angle)));
+            }
+        }
+        for (int angle : new int[]{30, 45, 90, 135}) {
+            cases.add(golden("rotation/combined=" + angle, small(ShapeType.BOX, 3)
+                    .with("rotate_x", angle).with("rotate_y", 45).with("rotate_z", 30)
+                    .withParts(List.of(new ShapeParams.Part(small(ShapeType.CYLINDER, 2), ShapeParams.Operation.UNITE, -3, 2, 1)))));
+        }
+        for (int anchor = 0; anchor < 4; anchor++) {
+            for (int offset : new int[]{0, -3, 2}) {
+                cases.add(golden("anchor/" + anchor + "/offset=" + offset, small(ShapeType.WEDGE, 3)
+                        .with("rotate_y", 45).with("anchor", anchor)
+                        .with("anchor_x", offset).with("anchor_y", -offset).with("anchor_z", offset + 1)));
+            }
+        }
+        for (ShapeType type : new ShapeType[]{ShapeType.BOX, ShapeType.WEDGE, ShapeType.CYLINDER}) {
+            for (int count : new int[]{3, 4, 6}) {
+                List<Cell> path = List.of(new Cell(5, 1, 2), new Cell(9, -2, -3), new Cell(3, 3, -7),
+                        new Cell(-3, 2, -5), new Cell(-6, -1, 1), new Cell(-2, 0, 7)).subList(0, count);
+                for (int align : new int[]{0, 1}) {
+                    cases.add(golden("path/" + type + "/points=" + count + "/align=" + align,
+                            small(type, 1).withSizing(ShapeParams.Sizing.PATH).withPath(path)
+                                    .with("path_spacing", count - 1).with("path_align", align)
+                                    .with("rotate_y", 30).withCenterBlock("minecraft:stone")
+                                    .withParts(List.of(new ShapeParams.Part(small(ShapeType.BOX, 1),
+                                            ShapeParams.Operation.UNITE, -2, 1, 0)))));
+                }
+            }
+        }
+        Files.writeString(out.resolve("golden.json"), "[\n" + String.join(",\n", cases) + "\n]\n");
+        Files.writeString(out.resolve("centeredOffsets.json"), "[\n" + String.join(",\n", offsets) + "\n]\n");
+    }
+
+    private static ShapeParams small(ShapeType type, int size) {
+        return ShapeParams.defaults(type).withSize(size).with("height", 4).with("length", 2);
+    }
+
+    // PATH placement lives in ShapeMode. The web API treats the final path point as its end click.
+    private static Map<Cell, Integer> labeled(ShapeParams p) {
+        if (p.sizing() != ShapeParams.Sizing.PATH)
+            return ShapeGenerator.generateLabeled(p, 10_000, ignored -> List.of());
+        List<double[]> points = new ArrayList<>();
+        points.add(new double[]{0, 0, 0});
+        for (Cell c : p.path()) points.add(new double[]{c.x(), c.y(), c.z()});
+        Map<Cell, Integer> result = new HashMap<>();
+        ShapeParams plain = p.withPath(List.of());
+        for (double[] stop : PathCurve.stops(points, Math.max(1, p.getInt("path_spacing")))) {
+            ShapeParams copy = plain;
+            if (p.getInt("path_align") == 1 && (stop[3] != 0 || stop[4] != 0))
+                copy = plain.with("rotate_y", Math.round(plain.get("rotate_y") + Math.toDegrees(Math.atan2(stop[3], stop[4]))));
+            int x = (int) Math.round(stop[0]), y = (int) Math.round(stop[1]), z = (int) Math.round(stop[2]);
+            ShapeGenerator.generateLabeled(copy, 10_000, ignored -> List.of()).forEach((c, label) ->
+                    result.put(new Cell(c.x() + x, c.y() + y, c.z() + z), label));
+        }
+        return result;
+    }
+
+    private static String golden(String name, ShapeParams p) {
+        List<Cell> cells;
+        Map<Cell, Integer> labels = Map.of();
+        String err = null;
+        try {
+            labels = labeled(p);
+            cells = new ArrayList<>(labels.keySet());
+            cells.sort(Comparator.comparingInt(Cell::y).thenComparingInt(Cell::z).thenComparingInt(Cell::x));
+        } catch (RuntimeException e) {
+            cells = List.of();
+            err = e.toString();
+        }
+        StringBuilder sb = new StringBuilder("{\"case\":").append(q(name)).append(',');
+        params(sb, p);
+        if (err != null) sb.append(",\"error\":").append(q(err));
+        sb.append(",\"cells\":[");
+        for (int i = 0; i < cells.size(); i++) {
+            Cell c = cells.get(i);
+            sb.append(i == 0 ? "" : ",").append(c.x()).append(',').append(c.y()).append(',').append(c.z());
+        }
+        sb.append("],\"labels\":[");
+        for (int i = 0; i < cells.size(); i++) sb.append(i == 0 ? "" : ",").append(labels.get(cells.get(i)));
+        return sb.append("]}").toString();
+    }
+
+    private static void params(StringBuilder sb, ShapeParams p) {
+        sb.append("\"type\":").append(q(p.type().name())).append(",\"size\":").append(p.size())
+                .append(",\"orientation\":").append(q(p.orientation().name())).append(",\"hollow\":").append(p.hollow())
+                .append(",\"values\":{");
+        boolean first = true;
+        for (var e : p.values().entrySet()) {
+            sb.append(first ? "" : ",").append(q(e.getKey())).append(":").append(num(e.getValue()));
+            first = false;
+        }
+        sb.append("},\"text\":").append(q(p.schematic()));
+        sb.append(",\"centerBlock\":").append(q(p.centerBlock())).append(",\"sizing\":").append(q(p.sizing().name()));
+        sb.append(",\"path\":[");
+        for (int i = 0; i < p.path().size(); i++) {
+            Cell c = p.path().get(i);
+            sb.append(i == 0 ? "" : ",").append(c.x()).append(',').append(c.y()).append(',').append(c.z());
+        }
+        sb.append("],\"parts\":[");
+        for (int i = 0; i < p.parts().size(); i++) {
+            ShapeParams.Part part = p.parts().get(i);
+            sb.append(i == 0 ? "" : ",").append("{\"shape\":{");
+            params(sb, part.shape());
+            sb.append("},\"operation\":").append(q(part.operation().name())).append(",\"x\":").append(part.x())
+                    .append(",\"y\":").append(part.y()).append(",\"z\":").append(part.z())
+                    .append(",\"repeat\":").append(part.repeat()).append('}');
+        }
+        sb.append(']');
+    }
+}

@@ -1,0 +1,80 @@
+/**
+ * Shapewright palette module — public API.
+ *
+ * Ported from common/src/main/java/io/github/watdafawx/shapewright/palette/:
+ * BlockPalette, PalettePattern, PalettePresets, PaletteSuggester,
+ * SurfacePaletteGenerator, BlockColorCache, and PaletteSystem.
+ */
+
+export {
+  blocks,
+  loadBlocks,
+  setBlocks,
+  isBlocksLoaded,
+  getBlock,
+  rgbOf,
+  BlockColorCache,
+  colors,
+  distinctColors,
+  colorOf,
+  swatches,
+  type BlockInfo,
+  type BlockShape,
+  type BlockTex,
+  type Swatch,
+} from './blocks.js';
+
+export {
+  PALETTE_PATTERNS,
+  patternIndex,
+  packBlockPos,
+  valueNoise,
+  type PalettePattern,
+} from './pattern.js';
+
+export {
+  MAX_PALETTE_ENTRIES,
+  defaultPalette,
+  createPalette,
+  normalizePalette,
+  expandPalette,
+  clampBand,
+  isPalettePattern,
+  paletteToJson,
+  paletteFromJson,
+  type BlockPalette,
+  type WeightedBlock,
+  type PaletteEntry,
+  type PaletteJson,
+} from './palette.js';
+
+export {
+  applyPalette,
+  type ApplyPaletteOptions,
+} from './apply.js';
+
+export {
+  presets,
+  presetToPalette,
+  parsePresetsJson,
+  type PalettePreset,
+} from './presets.js';
+
+export {
+  SUGGEST_MODES,
+  MIN_DIFFERENCE,
+  suggest,
+  suggestFromBlocks,
+  lab,
+  lch,
+  distance,
+  type SuggestMode,
+} from './suggester.js';
+
+export {
+  LIGHT_BLOCKS,
+  EXCLUDE_FRAGMENTS,
+  generateSurfacePalette,
+  rgbToHsl,
+  type SurfacePalette,
+} from './surface.js';

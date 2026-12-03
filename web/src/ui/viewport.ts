@@ -1,0 +1,205 @@
+// Centre 3D view: VoxelView + toolbar (view presets, display toggles, slice, fit, fullscreen, screenshot) + HUD.
+
+import * as THREE from 'three';
+import { VoxelView, type PickInfo, type ViewPreset } from '../render';
+import type { GenStats } from '../worker/protocol';
+import { ATLAS, atlasUrl, blockTitle } from './blocks';
+import type { Frame } from './client';
+import { download, fmt, h, icon, iconButton, popover, toast } from './dom';
+import { defaultLabelColor } from '../render/mesh';
+
+const VIEWS: { v: ViewPreset; label: string; key: string }[] = [
+  { v: 'iso', label: 'Iso', key: '1' }, { v: 'top', label: 'Top', key: '2' }, { v: 'front', label: 'Front', key: '3' },
+  { v: 'back', label: 'Back', key: '4' }, { v: 'left', label: 'Left', key: '5' }, { v: 'right', label: 'Right', key: '6' }, { v: 'bottom', label: 'Bottom', key: '7' },
+];
+
+export interface HudInfo { stats: GenStats | null; mode: 'fast' | 'full'; genMs: number; busy: boolean }
+
+export class Viewport {
+  readonly el = h('div', { class: 'viewport' });
+  readonly canvas = h('canvas', { class: 'view-canvas', tabindex: 0, 'aria-label': '3D preview. Drag to orbit, right-drag to pan, scroll to zoom.' });
+  readonly view: VoxelView;
+  private hudStats = h('div', { class: 'hud-stats', 'aria-live': 'off' });
+  private hudHover = h('div', { class: 'hud-hover' });
+  private hudNote = h('div', { class: 'hud-note', role: 'status' });
+  private busyDot = h('span', { class: 'busy', title: 'Building', 'aria-hidden': 'true' });
+  private fpsText = '';
+  private fpsTimer = 0;
+  private lastMove = 0;
+  private slice = { lo: [0, 0, 0], hi: [0, 0, 0], min: [0, 0, 0], max: [0, 0, 0] };
+  private sliceBtn!: HTMLButtonElement;
+  private labelOf: (label: number) => string = (l) => (l < 0 ? 'Main shape' : `Part ${l + 1}`);
+  private lastPalette: string[] | null = null;
+  private hasMesh = false;
+  /** resolves once the block atlas texture is on the GPU (or failed to load) */
+  readonly atlasLoaded: Promise<void>;
+
+  constructor() {
+    this.el.append(this.canvas);
+    this.view = new VoxelView(this.canvas);
+    this.view.autoFit = 'first';
+    this.view.setMeshOptions({ greedy: true, ao: false, shade: true });
+    const loader = new THREE.TextureLoader();
+    this.atlasLoaded = new Promise<void>((resolve) => {
+      loader.load(atlasUrl(), (tex) => { this.view.setAtlas({ texture: tex, cols: ATLAS.cols, rows: ATLAS.rows }); resolve(); }, undefined, () => resolve());
+    });
+    this.view.onHover = (p) => this.hover(p);
+    this.view.controls.addEventListener('change', () => this.pulse());
+
+    const views = h('div', { class: 'tb-group', role: 'group', 'aria-label': 'Camera views' },
+      VIEWS.map((v) => h('button', { class: 'btn tb', type: 'button', title: `${v.label} view (${v.key})`, onClick: () => this.view.setViewPreset(v.v) }, v.label)));
+    const toggle = (label: string, title: string, on: boolean, fn: (b: boolean) => void): HTMLButtonElement => {
+      const b = h('button', { class: 'btn tb toggle', type: 'button', 'aria-pressed': String(on), title }, label);
+      b.addEventListener('click', () => { const v = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(v)); fn(v); });
+      return b;
+    };
+    this.sliceBtn = h('button', { class: 'btn tb', type: 'button', title: 'Slice: hide layers (cut views)', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, icon('slice', 14), 'Slice');
+    this.sliceBtn.addEventListener('click', () => this.openSlice());
+    const toggles = h('div', { class: 'tb-group', role: 'group', 'aria-label': 'Display options' },
+      toggle('Edges', 'Outline quads', false, (v) => this.view.setEdges(v)),
+      toggle('Wire', 'Triangle wireframe', false, (v) => this.view.setWireframe(v)),
+      toggle('Grid', 'Floor grid', true, (v) => this.view.setGridVisible(v)),
+      toggle('Axes', 'XYZ axes', true, (v) => this.view.setAxesVisible(v)),
+      toggle('Box', 'Bounding box and size label', true, (v) => this.view.setBoundsVisible(v)),
+      this.sliceBtn);
+    const actions = h('div', { class: 'tb-group' },
+      iconButton('fit', 'Fit to view (F)', () => this.view.fitToContent(), 'tb'),
+      iconButton('maximize', 'Fullscreen', () => this.fullscreen(), 'tb'),
+      iconButton('camera', 'Screenshot (PNG)', () => this.screenshot(), 'tb'));
+    this.el.append(h('div', { class: 'toolbar' }, views, toggles, actions));
+    this.el.append(h('div', { class: 'hud' }, h('div', { class: 'hud-row' }, this.busyDot, this.hudStats), this.hudNote), this.hudHover);
+  }
+
+  // ---------------------------------------------------------------------------------------------- display
+
+  setTheme(light: boolean): void { this.view.setBackground(light ? 0xe6eaf0 : 0x12151a); }
+  setBusy(b: boolean): void { this.busyDot.classList.toggle('on', b); }
+
+  /** Show a worker frame. */
+  show(f: Frame): void {
+    this.lastPalette = f.gridPalette;
+    this.view.setMesh(f.mesh, { palette: f.gridPalette });
+    this.hasMesh = f.mesh.quadCount > 0;
+    this.updateSliceBounds(f.stats);
+    this.hudNote.textContent = f.stats.note ?? '';
+    this.hudNote.hidden = !f.stats.note;
+    const s = f.stats;
+    const t = s.ms;
+    this.hudStats.textContent = s.cells === 0
+      ? 'Empty shape'
+      : `${s.cells.toLocaleString()} blocks   ${s.size[0]} × ${s.size[1]} × ${s.size[2]}   ${Math.round(t.total)} ms${f.mode === 'fast' && f.stage === 'fast' ? ' (preview)' : ''}   ${this.fpsText}`;
+    this.hudStats.title = `generate ${Math.round(t.gen)} ms · palette ${Math.round(t.palette)} ms · mesh ${Math.round(t.mesh)} ms · round trip ${Math.round(f.roundTrip)} ms · ${s.quads.toLocaleString()} quads`;
+    this.pulse();
+  }
+
+  setLabelNamer(fn: (label: number) => string): void { this.labelOf = fn; }
+
+  private hover(p: PickInfo | null): void {
+    if (!p) { this.hudHover.textContent = ''; this.hudHover.hidden = true; return; }
+    const what = p.state ? blockTitle(p.state) + (p.state.includes('[') ? ` ${p.state.slice(p.state.indexOf('['))}` : '') : this.labelOf(p.label ?? -1);
+    this.hudHover.hidden = false;
+    this.hudHover.textContent = `${p.x}, ${p.y}, ${p.z}   ${what}`;
+    if (p.label !== null) this.hudHover.style.setProperty('--dot', `#${defaultLabelColor(p.label).toString(16).padStart(6, '0')}`);
+  }
+
+  // ---------------------------------------------------------------------------------------------- fps
+
+  /** Measure frames while the camera is moving; the number sticks until the next move. */
+  private pulse(): void {
+    this.lastMove = performance.now();
+    if (this.fpsTimer) return;
+    let frames = 0, t0 = performance.now();
+    const tick = (): void => {
+      frames++;
+      const t = performance.now();
+      if (t - t0 >= 500) {
+        this.fpsText = `${Math.round((frames * 1000) / (t - t0))} fps`;
+        const cur = this.hudStats.textContent ?? '';
+        this.hudStats.textContent = cur.replace(/\s{3}\d+ fps$/, '') + (cur ? `   ${this.fpsText}` : '');
+        frames = 0; t0 = t;
+      }
+      if (t - this.lastMove < 700) this.fpsTimer = requestAnimationFrame(tick); else this.fpsTimer = 0;
+    };
+    this.fpsTimer = requestAnimationFrame(tick);
+  }
+
+  // ---------------------------------------------------------------------------------------------- slice
+
+  private updateSliceBounds(s: GenStats): void {
+    const sl = this.slice;
+    const prevMin = [...sl.min], prevMax = [...sl.max];
+    sl.min = [...s.min];
+    sl.max = s.max.map((v) => v - 1);
+    for (let a = 0; a < 3; a++) {
+      // keep a cut that was at the old extreme at the new extreme
+      if (sl.lo[a] <= prevMin[a] || sl.lo[a] < sl.min[a]) sl.lo[a] = sl.min[a];
+      if (sl.hi[a] >= prevMax[a] || sl.hi[a] > sl.max[a]) sl.hi[a] = sl.max[a];
+    }
+    this.applySlice();
+  }
+
+  private applySlice(): void {
+    const sl = this.slice;
+    const axes = ['x', 'y', 'z'] as const;
+    let active = false;
+    axes.forEach((ax, a) => {
+      const lo = sl.lo[a] > sl.min[a] ? sl.lo[a] : null, hi = sl.hi[a] < sl.max[a] ? sl.hi[a] : null;
+      if (lo !== null || hi !== null) active = true;
+      this.view.setSlice(ax, lo, hi);
+    });
+    this.sliceBtn.classList.toggle('active', active);
+  }
+
+  private openSlice(): void {
+    const sl = this.slice;
+    const body = h('div', { class: 'slice' });
+    const rows: { sync(): void }[] = [];
+    (['X', 'Y', 'Z'] as const).forEach((name, a) => {
+      const mk = (which: 'lo' | 'hi'): { el: HTMLElement; sync(): void } => {
+        const r = h('input', { class: 'range', type: 'range', 'aria-label': `${name} ${which === 'lo' ? 'from' : 'up to'}` });
+        const out = h('output', { class: 'num-out' });
+        const upd = (): void => { r.min = String(sl.min[a]); r.max = String(Math.max(sl.max[a], sl.min[a])); r.value = String(sl[which][a]); out.textContent = String(sl[which][a]); };
+        r.addEventListener('input', () => {
+          const v = r.valueAsNumber;
+          if (which === 'lo') sl.lo[a] = Math.min(v, sl.hi[a]); else sl.hi[a] = Math.max(v, sl.lo[a]);
+          upd(); this.applySlice();
+        });
+        upd();
+        return { el: h('div', { class: 'slice-row' }, h('span', { class: 'plabel' }, `${name} ${which === 'lo' ? 'from' : 'up to'}`), r, out), sync: upd };
+      };
+      const hi = mk('hi'), lo = mk('lo');
+      rows.push(hi, lo);
+      body.append(hi.el, lo.el);
+    });
+    const reset = h('button', { class: 'btn', type: 'button', onClick: () => {
+      sl.lo = [...sl.min]; sl.hi = [...sl.max]; this.applySlice(); rows.forEach((r) => r.sync());
+    } }, 'Show everything');
+    body.append(h('div', { class: 'row gap' }, reset), h('p', { class: 'muted small' }, 'Cuts the view only; exports always contain everything.'));
+    popover(this.sliceBtn, body, { width: 280 });
+  }
+
+  // ---------------------------------------------------------------------------------------------- actions
+
+  fullscreen(): void {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void this.el.requestFullscreen?.().catch(() => toast('Fullscreen is not available here', 'info'));
+  }
+
+  async screenshotBlob(): Promise<Blob | null> {
+    this.view.render();
+    return new Promise((resolve) => this.canvas.toBlob((b) => resolve(b), 'image/png'));
+  }
+
+  screenshot(name = 'shapewright'): void {
+    this.view.render();
+    // toBlob must run in the same task as the draw: the buffer is cleared after compositing
+    this.canvas.toBlob((b) => {
+      if (!b) { toast('Screenshot failed', 'error'); return; }
+      download(`${name}.png`, b, 'image/png');
+    }, 'image/png');
+  }
+
+  get empty(): boolean { return !this.hasMesh; }
+  get paletteStates(): string[] | null { return this.lastPalette; }
+  fmtNum = fmt;
+}

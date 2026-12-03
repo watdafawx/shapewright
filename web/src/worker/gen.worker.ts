@@ -1,0 +1,51 @@
+// Generation worker: all shape generation, palette application, meshing, import and export happen here.
+
+import { meshTransferables } from '../render/mesh';
+import { Pipeline } from './pipeline';
+import type { Req, Res } from './protocol';
+
+const ctx = self as unknown as {
+  onmessage: ((e: MessageEvent<Req>) => void) | null;
+  postMessage(msg: Res, transfer?: Transferable[]): void;
+};
+const pipe = new Pipeline();
+
+ctx.onmessage = (e) => {
+  const r = e.data;
+  try {
+    switch (r.t) {
+      case 'init':
+        pipe.init(r.blocks, r.atlas);
+        ctx.postMessage({ t: 'ready' });
+        break;
+      case 'gen': {
+        const out = pipe.run(r.args, (early) => {
+          ctx.postMessage({ t: 'frame', id: r.id, ...early }, meshTransferables(early.mesh));
+        });
+        ctx.postMessage({ t: 'frame', id: r.id, ...out }, meshTransferables(out.mesh));
+        break;
+      }
+      case 'import':
+        ctx.postMessage({ t: 'result', id: r.id, value: pipe.importSchematic(r.bytes, r.fileName, r.name) });
+        break;
+      case 'dropSchematic':
+        pipe.dropSchematic(r.name);
+        break;
+      case 'center':
+        ctx.postMessage({ t: 'result', id: r.id, value: pipe.center(r.params, r.index) });
+        break;
+      case 'export': {
+        const v = pipe.export(r.format, r.name, r.args);
+        ctx.postMessage({ t: 'result', id: r.id, value: v }, [v.bytes.buffer as ArrayBuffer]);
+        break;
+      }
+      case 'thumbs': {
+        const v = pipe.thumbs(r.types);
+        ctx.postMessage({ t: 'result', id: r.id, value: v }, v.map((x) => x.cells.buffer as ArrayBuffer));
+        break;
+      }
+    }
+  } catch (err) {
+    ctx.postMessage({ t: 'error', id: 'id' in r ? r.id : 0, message: err instanceof Error ? err.message : String(err) });
+  }
+};

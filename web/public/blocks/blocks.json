@@ -1,0 +1,11035 @@
+[
+  {
+    "id": "minecraft:acacia_fence",
+    "name": "Acacia Fence",
+    "shape": "fence",
+    "color": [
+      168,
+      90,
+      50
+    ],
+    "tex": {
+      "top": 3,
+      "side": 3,
+      "bottom": 3
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "fence"
+    ]
+  },
+  {
+    "id": "minecraft:acacia_leaves",
+    "name": "Acacia Leaves",
+    "shape": "cube",
+    "color": [
+      41,
+      105,
+      13
+    ],
+    "tex": {
+      "top": 0,
+      "side": 0,
+      "bottom": 0
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "nature",
+    "tags": [
+      "leaves"
+    ]
+  },
+  {
+    "id": "minecraft:acacia_log",
+    "name": "Acacia Log",
+    "shape": "cube",
+    "color": [
+      103,
+      96,
+      86
+    ],
+    "tex": {
+      "top": 2,
+      "side": 1,
+      "bottom": 2
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:acacia_planks",
+    "name": "Acacia Planks",
+    "shape": "cube",
+    "color": [
+      168,
+      90,
+      50
+    ],
+    "tex": {
+      "top": 3,
+      "side": 3,
+      "bottom": 3
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "planks"
+    ]
+  },
+  {
+    "id": "minecraft:acacia_slab",
+    "name": "Acacia Slab",
+    "shape": "slab",
+    "color": [
+      168,
+      90,
+      50
+    ],
+    "tex": {
+      "top": 3,
+      "side": 3,
+      "bottom": 3
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:acacia_stairs",
+    "name": "Acacia Stairs",
+    "shape": "stairs",
+    "color": [
+      168,
+      90,
+      50
+    ],
+    "tex": {
+      "top": 3,
+      "side": 3,
+      "bottom": 3
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:acacia_wood",
+    "name": "Acacia Wood",
+    "shape": "cube",
+    "color": [
+      103,
+      96,
+      86
+    ],
+    "tex": {
+      "top": 1,
+      "side": 1,
+      "bottom": 1
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:amethyst_block",
+    "name": "Block of Amethyst",
+    "shape": "cube",
+    "color": [
+      133,
+      97,
+      191
+    ],
+    "tex": {
+      "top": 4,
+      "side": 4,
+      "bottom": 4
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "metal",
+    "tags": []
+  },
+  {
+    "id": "minecraft:ancient_debris",
+    "name": "Ancient Debris",
+    "shape": "cube",
+    "color": [
+      95,
+      63,
+      55
+    ],
+    "tex": {
+      "top": 6,
+      "side": 5,
+      "bottom": 6
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": []
+  },
+  {
+    "id": "minecraft:andesite",
+    "name": "Andesite",
+    "shape": "cube",
+    "color": [
+      136,
+      136,
+      136
+    ],
+    "tex": {
+      "top": 7,
+      "side": 7,
+      "bottom": 7
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:andesite_slab",
+    "name": "Andesite Slab",
+    "shape": "slab",
+    "color": [
+      136,
+      136,
+      136
+    ],
+    "tex": {
+      "top": 7,
+      "side": 7,
+      "bottom": 7
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:andesite_stairs",
+    "name": "Andesite Stairs",
+    "shape": "stairs",
+    "color": [
+      136,
+      136,
+      136
+    ],
+    "tex": {
+      "top": 7,
+      "side": 7,
+      "bottom": 7
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:andesite_wall",
+    "name": "Andesite Wall",
+    "shape": "wall",
+    "color": [
+      136,
+      136,
+      136
+    ],
+    "tex": {
+      "top": 7,
+      "side": 7,
+      "bottom": 7
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:azalea_leaves",
+    "name": "Azalea Leaves",
+    "shape": "cube",
+    "color": [
+      90,
+      114,
+      44
+    ],
+    "tex": {
+      "top": 8,
+      "side": 8,
+      "bottom": 8
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "nature",
+    "tags": [
+      "leaves"
+    ]
+  },
+  {
+    "id": "minecraft:bamboo_block",
+    "name": "Block of Bamboo",
+    "shape": "cube",
+    "color": [
+      127,
+      144,
+      57
+    ],
+    "tex": {
+      "top": 10,
+      "side": 9,
+      "bottom": 10
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": []
+  },
+  {
+    "id": "minecraft:bamboo_fence",
+    "name": "Bamboo Fence",
+    "shape": "fence",
+    "color": [
+      206,
+      185,
+      84
+    ],
+    "tex": {
+      "top": 11,
+      "side": 11,
+      "bottom": 11
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "fence"
+    ]
+  },
+  {
+    "id": "minecraft:bamboo_mosaic",
+    "name": "Bamboo Mosaic",
+    "shape": "cube",
+    "color": [
+      190,
+      170,
+      78
+    ],
+    "tex": {
+      "top": 12,
+      "side": 12,
+      "bottom": 12
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": []
+  },
+  {
+    "id": "minecraft:bamboo_mosaic_slab",
+    "name": "Bamboo Mosaic Slab",
+    "shape": "slab",
+    "color": [
+      190,
+      170,
+      78
+    ],
+    "tex": {
+      "top": 12,
+      "side": 12,
+      "bottom": 12
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:bamboo_mosaic_stairs",
+    "name": "Bamboo Mosaic Stairs",
+    "shape": "stairs",
+    "color": [
+      190,
+      170,
+      78
+    ],
+    "tex": {
+      "top": 12,
+      "side": 12,
+      "bottom": 12
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:bamboo_planks",
+    "name": "Bamboo Planks",
+    "shape": "cube",
+    "color": [
+      193,
+      173,
+      80
+    ],
+    "tex": {
+      "top": 13,
+      "side": 13,
+      "bottom": 13
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "planks"
+    ]
+  },
+  {
+    "id": "minecraft:bamboo_slab",
+    "name": "Bamboo Slab",
+    "shape": "slab",
+    "color": [
+      193,
+      173,
+      80
+    ],
+    "tex": {
+      "top": 13,
+      "side": 13,
+      "bottom": 13
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:bamboo_stairs",
+    "name": "Bamboo Stairs",
+    "shape": "stairs",
+    "color": [
+      193,
+      173,
+      80
+    ],
+    "tex": {
+      "top": 13,
+      "side": 13,
+      "bottom": 13
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:barrel",
+    "name": "Barrel",
+    "shape": "cube",
+    "color": [
+      107,
+      81,
+      50
+    ],
+    "tex": {
+      "top": 16,
+      "side": 15,
+      "bottom": 14
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:basalt",
+    "name": "Basalt",
+    "shape": "cube",
+    "color": [
+      73,
+      72,
+      77
+    ],
+    "tex": {
+      "top": 18,
+      "side": 17,
+      "bottom": 18
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": []
+  },
+  {
+    "id": "minecraft:bee_nest",
+    "name": "Bee Nest",
+    "shape": "cube",
+    "color": [
+      196,
+      150,
+      77
+    ],
+    "tex": {
+      "top": 21,
+      "side": 20,
+      "bottom": 19
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:beehive",
+    "name": "Beehive",
+    "shape": "cube",
+    "color": [
+      157,
+      126,
+      75
+    ],
+    "tex": {
+      "top": 22,
+      "side": 23,
+      "bottom": 22
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:birch_fence",
+    "name": "Birch Fence",
+    "shape": "fence",
+    "color": [
+      192,
+      175,
+      121
+    ],
+    "tex": {
+      "top": 27,
+      "side": 27,
+      "bottom": 27
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "fence"
+    ]
+  },
+  {
+    "id": "minecraft:birch_leaves",
+    "name": "Birch Leaves",
+    "shape": "cube",
+    "color": [
+      65,
+      84,
+      43
+    ],
+    "tex": {
+      "top": 24,
+      "side": 24,
+      "bottom": 24
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "nature",
+    "tags": [
+      "leaves"
+    ]
+  },
+  {
+    "id": "minecraft:birch_log",
+    "name": "Birch Log",
+    "shape": "cube",
+    "color": [
+      216,
+      215,
+      210
+    ],
+    "tex": {
+      "top": 26,
+      "side": 25,
+      "bottom": 26
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:birch_planks",
+    "name": "Birch Planks",
+    "shape": "cube",
+    "color": [
+      192,
+      175,
+      121
+    ],
+    "tex": {
+      "top": 27,
+      "side": 27,
+      "bottom": 27
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "planks"
+    ]
+  },
+  {
+    "id": "minecraft:birch_slab",
+    "name": "Birch Slab",
+    "shape": "slab",
+    "color": [
+      192,
+      175,
+      121
+    ],
+    "tex": {
+      "top": 27,
+      "side": 27,
+      "bottom": 27
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:birch_stairs",
+    "name": "Birch Stairs",
+    "shape": "stairs",
+    "color": [
+      192,
+      175,
+      121
+    ],
+    "tex": {
+      "top": 27,
+      "side": 27,
+      "bottom": 27
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:birch_wood",
+    "name": "Birch Wood",
+    "shape": "cube",
+    "color": [
+      216,
+      215,
+      210
+    ],
+    "tex": {
+      "top": 25,
+      "side": 25,
+      "bottom": 25
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:black_concrete",
+    "name": "Black Concrete",
+    "shape": "cube",
+    "color": [
+      8,
+      10,
+      15
+    ],
+    "tex": {
+      "top": 28,
+      "side": 28,
+      "bottom": 28
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete"
+    ]
+  },
+  {
+    "id": "minecraft:black_concrete_powder",
+    "name": "Black Concrete Powder",
+    "shape": "cube",
+    "color": [
+      25,
+      26,
+      31
+    ],
+    "tex": {
+      "top": 29,
+      "side": 29,
+      "bottom": 29
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete_powder"
+    ]
+  },
+  {
+    "id": "minecraft:black_glazed_terracotta",
+    "name": "Black Glazed Terracotta",
+    "shape": "cube",
+    "color": [
+      67,
+      30,
+      32
+    ],
+    "tex": {
+      "top": 30,
+      "side": 30,
+      "bottom": 30
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "glazed_terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:black_stained_glass",
+    "name": "Black Stained Glass",
+    "shape": "cube",
+    "color": [
+      25,
+      25,
+      25
+    ],
+    "tex": {
+      "top": 31,
+      "side": 31,
+      "bottom": 31
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": [
+      "stained_glass"
+    ]
+  },
+  {
+    "id": "minecraft:black_terracotta",
+    "name": "Black Terracotta",
+    "shape": "cube",
+    "color": [
+      37,
+      22,
+      16
+    ],
+    "tex": {
+      "top": 32,
+      "side": 32,
+      "bottom": 32
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:black_wool",
+    "name": "Black Wool",
+    "shape": "cube",
+    "color": [
+      20,
+      21,
+      25
+    ],
+    "tex": {
+      "top": 33,
+      "side": 33,
+      "bottom": 33
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "wool"
+    ]
+  },
+  {
+    "id": "minecraft:blackstone",
+    "name": "Blackstone",
+    "shape": "cube",
+    "color": [
+      42,
+      35,
+      40
+    ],
+    "tex": {
+      "top": 35,
+      "side": 34,
+      "bottom": 35
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "blackstone"
+    ]
+  },
+  {
+    "id": "minecraft:blackstone_slab",
+    "name": "Blackstone Slab",
+    "shape": "slab",
+    "color": [
+      42,
+      35,
+      40
+    ],
+    "tex": {
+      "top": 35,
+      "side": 34,
+      "bottom": 35
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "blackstone",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:blackstone_stairs",
+    "name": "Blackstone Stairs",
+    "shape": "stairs",
+    "color": [
+      42,
+      35,
+      40
+    ],
+    "tex": {
+      "top": 35,
+      "side": 34,
+      "bottom": 35
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "blackstone",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:blackstone_wall",
+    "name": "Blackstone Wall",
+    "shape": "wall",
+    "color": [
+      42,
+      35,
+      40
+    ],
+    "tex": {
+      "top": 34,
+      "side": 34,
+      "bottom": 34
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "blackstone",
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:blast_furnace",
+    "name": "Blast Furnace",
+    "shape": "cube",
+    "color": [
+      107,
+      107,
+      107
+    ],
+    "tex": {
+      "top": 37,
+      "side": 36,
+      "bottom": 37
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:blue_concrete",
+    "name": "Blue Concrete",
+    "shape": "cube",
+    "color": [
+      44,
+      46,
+      143
+    ],
+    "tex": {
+      "top": 38,
+      "side": 38,
+      "bottom": 38
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete"
+    ]
+  },
+  {
+    "id": "minecraft:blue_concrete_powder",
+    "name": "Blue Concrete Powder",
+    "shape": "cube",
+    "color": [
+      70,
+      73,
+      166
+    ],
+    "tex": {
+      "top": 39,
+      "side": 39,
+      "bottom": 39
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete_powder"
+    ]
+  },
+  {
+    "id": "minecraft:blue_glazed_terracotta",
+    "name": "Blue Glazed Terracotta",
+    "shape": "cube",
+    "color": [
+      47,
+      64,
+      139
+    ],
+    "tex": {
+      "top": 40,
+      "side": 40,
+      "bottom": 40
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "glazed_terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:blue_ice",
+    "name": "Blue Ice",
+    "shape": "cube",
+    "color": [
+      116,
+      167,
+      253
+    ],
+    "tex": {
+      "top": 41,
+      "side": 41,
+      "bottom": 41
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:blue_stained_glass",
+    "name": "Blue Stained Glass",
+    "shape": "cube",
+    "color": [
+      51,
+      76,
+      178
+    ],
+    "tex": {
+      "top": 42,
+      "side": 42,
+      "bottom": 42
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": [
+      "stained_glass"
+    ]
+  },
+  {
+    "id": "minecraft:blue_terracotta",
+    "name": "Blue Terracotta",
+    "shape": "cube",
+    "color": [
+      74,
+      59,
+      91
+    ],
+    "tex": {
+      "top": 43,
+      "side": 43,
+      "bottom": 43
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:blue_wool",
+    "name": "Blue Wool",
+    "shape": "cube",
+    "color": [
+      53,
+      57,
+      157
+    ],
+    "tex": {
+      "top": 44,
+      "side": 44,
+      "bottom": 44
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "wool"
+    ]
+  },
+  {
+    "id": "minecraft:bone_block",
+    "name": "Bone Block",
+    "shape": "cube",
+    "color": [
+      229,
+      225,
+      207
+    ],
+    "tex": {
+      "top": 46,
+      "side": 45,
+      "bottom": 46
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:bookshelf",
+    "name": "Bookshelf",
+    "shape": "cube",
+    "color": [
+      117,
+      94,
+      59
+    ],
+    "tex": {
+      "top": 252,
+      "side": 47,
+      "bottom": 252
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:brain_coral_block",
+    "name": "Brain Coral Block",
+    "shape": "cube",
+    "color": [
+      207,
+      91,
+      159
+    ],
+    "tex": {
+      "top": 48,
+      "side": 48,
+      "bottom": 48
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:brick_slab",
+    "name": "Brick Slab",
+    "shape": "slab",
+    "color": [
+      150,
+      97,
+      83
+    ],
+    "tex": {
+      "top": 49,
+      "side": 49,
+      "bottom": 49
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:brick_stairs",
+    "name": "Brick Stairs",
+    "shape": "stairs",
+    "color": [
+      150,
+      97,
+      83
+    ],
+    "tex": {
+      "top": 49,
+      "side": 49,
+      "bottom": 49
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:brick_wall",
+    "name": "Brick Wall",
+    "shape": "wall",
+    "color": [
+      150,
+      97,
+      83
+    ],
+    "tex": {
+      "top": 49,
+      "side": 49,
+      "bottom": 49
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:bricks",
+    "name": "Bricks",
+    "shape": "cube",
+    "color": [
+      150,
+      97,
+      83
+    ],
+    "tex": {
+      "top": 49,
+      "side": 49,
+      "bottom": 49
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:brown_concrete",
+    "name": "Brown Concrete",
+    "shape": "cube",
+    "color": [
+      96,
+      59,
+      31
+    ],
+    "tex": {
+      "top": 50,
+      "side": 50,
+      "bottom": 50
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete"
+    ]
+  },
+  {
+    "id": "minecraft:brown_concrete_powder",
+    "name": "Brown Concrete Powder",
+    "shape": "cube",
+    "color": [
+      125,
+      84,
+      53
+    ],
+    "tex": {
+      "top": 51,
+      "side": 51,
+      "bottom": 51
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete_powder"
+    ]
+  },
+  {
+    "id": "minecraft:brown_glazed_terracotta",
+    "name": "Brown Glazed Terracotta",
+    "shape": "cube",
+    "color": [
+      119,
+      106,
+      85
+    ],
+    "tex": {
+      "top": 52,
+      "side": 52,
+      "bottom": 52
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "glazed_terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:brown_stained_glass",
+    "name": "Brown Stained Glass",
+    "shape": "cube",
+    "color": [
+      102,
+      76,
+      51
+    ],
+    "tex": {
+      "top": 53,
+      "side": 53,
+      "bottom": 53
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": [
+      "stained_glass"
+    ]
+  },
+  {
+    "id": "minecraft:brown_terracotta",
+    "name": "Brown Terracotta",
+    "shape": "cube",
+    "color": [
+      77,
+      51,
+      35
+    ],
+    "tex": {
+      "top": 54,
+      "side": 54,
+      "bottom": 54
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:brown_wool",
+    "name": "Brown Wool",
+    "shape": "cube",
+    "color": [
+      114,
+      71,
+      40
+    ],
+    "tex": {
+      "top": 55,
+      "side": 55,
+      "bottom": 55
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "wool"
+    ]
+  },
+  {
+    "id": "minecraft:bubble_coral_block",
+    "name": "Bubble Coral Block",
+    "shape": "cube",
+    "color": [
+      165,
+      26,
+      162
+    ],
+    "tex": {
+      "top": 56,
+      "side": 56,
+      "bottom": 56
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:calcite",
+    "name": "Calcite",
+    "shape": "cube",
+    "color": [
+      223,
+      224,
+      220
+    ],
+    "tex": {
+      "top": 57,
+      "side": 57,
+      "bottom": 57
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:cartography_table",
+    "name": "Cartography Table",
+    "shape": "cube",
+    "color": [
+      67,
+      43,
+      20
+    ],
+    "tex": {
+      "top": 59,
+      "side": 58,
+      "bottom": 117
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:carved_pumpkin",
+    "name": "Carved Pumpkin",
+    "shape": "cube",
+    "color": [
+      195,
+      114,
+      24
+    ],
+    "tex": {
+      "top": 294,
+      "side": 293,
+      "bottom": 294
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:cherry_fence",
+    "name": "Cherry Fence",
+    "shape": "fence",
+    "color": [
+      226,
+      178,
+      172
+    ],
+    "tex": {
+      "top": 63,
+      "side": 63,
+      "bottom": 63
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "fence"
+    ]
+  },
+  {
+    "id": "minecraft:cherry_leaves",
+    "name": "Cherry Leaves",
+    "shape": "cube",
+    "color": [
+      229,
+      172,
+      194
+    ],
+    "tex": {
+      "top": 60,
+      "side": 60,
+      "bottom": 60
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "nature",
+    "tags": [
+      "leaves"
+    ]
+  },
+  {
+    "id": "minecraft:cherry_log",
+    "name": "Cherry Log",
+    "shape": "cube",
+    "color": [
+      54,
+      33,
+      44
+    ],
+    "tex": {
+      "top": 62,
+      "side": 61,
+      "bottom": 62
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:cherry_planks",
+    "name": "Cherry Planks",
+    "shape": "cube",
+    "color": [
+      226,
+      178,
+      172
+    ],
+    "tex": {
+      "top": 63,
+      "side": 63,
+      "bottom": 63
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "planks"
+    ]
+  },
+  {
+    "id": "minecraft:cherry_slab",
+    "name": "Cherry Slab",
+    "shape": "slab",
+    "color": [
+      226,
+      178,
+      172
+    ],
+    "tex": {
+      "top": 63,
+      "side": 63,
+      "bottom": 63
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:cherry_stairs",
+    "name": "Cherry Stairs",
+    "shape": "stairs",
+    "color": [
+      226,
+      178,
+      172
+    ],
+    "tex": {
+      "top": 63,
+      "side": 63,
+      "bottom": 63
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:cherry_wood",
+    "name": "Cherry Wood",
+    "shape": "cube",
+    "color": [
+      54,
+      33,
+      44
+    ],
+    "tex": {
+      "top": 61,
+      "side": 61,
+      "bottom": 61
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:chiseled_bookshelf",
+    "name": "Chiseled Bookshelf",
+    "shape": "cube",
+    "color": [
+      175,
+      141,
+      86
+    ],
+    "tex": {
+      "top": 65,
+      "side": 64,
+      "bottom": 65
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:chiseled_copper",
+    "name": "Chiseled Copper",
+    "shape": "cube",
+    "color": [
+      184,
+      100,
+      73
+    ],
+    "tex": {
+      "top": 66,
+      "side": 66,
+      "bottom": 66
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:chiseled_deepslate",
+    "name": "Chiseled Deepslate",
+    "shape": "cube",
+    "color": [
+      54,
+      54,
+      54
+    ],
+    "tex": {
+      "top": 67,
+      "side": 67,
+      "bottom": 67
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate"
+    ]
+  },
+  {
+    "id": "minecraft:chiseled_nether_bricks",
+    "name": "Chiseled Nether Bricks",
+    "shape": "cube",
+    "color": [
+      47,
+      23,
+      28
+    ],
+    "tex": {
+      "top": 68,
+      "side": 68,
+      "bottom": 68
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": []
+  },
+  {
+    "id": "minecraft:chiseled_polished_blackstone",
+    "name": "Chiseled Polished Blackstone",
+    "shape": "cube",
+    "color": [
+      53,
+      48,
+      56
+    ],
+    "tex": {
+      "top": 69,
+      "side": 69,
+      "bottom": 69
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "blackstone"
+    ]
+  },
+  {
+    "id": "minecraft:chiseled_quartz_block",
+    "name": "Chiseled Quartz Block",
+    "shape": "cube",
+    "color": [
+      231,
+      226,
+      218
+    ],
+    "tex": {
+      "top": 71,
+      "side": 70,
+      "bottom": 71
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "quartz"
+    ]
+  },
+  {
+    "id": "minecraft:chiseled_red_sandstone",
+    "name": "Chiseled Red Sandstone",
+    "shape": "cube",
+    "color": [
+      183,
+      96,
+      27
+    ],
+    "tex": {
+      "top": 320,
+      "side": 72,
+      "bottom": 320
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone"
+    ]
+  },
+  {
+    "id": "minecraft:chiseled_sandstone",
+    "name": "Chiseled Sandstone",
+    "shape": "cube",
+    "color": [
+      216,
+      202,
+      155
+    ],
+    "tex": {
+      "top": 334,
+      "side": 73,
+      "bottom": 334
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone"
+    ]
+  },
+  {
+    "id": "minecraft:chiseled_stone_bricks",
+    "name": "Chiseled Stone Bricks",
+    "shape": "cube",
+    "color": [
+      119,
+      118,
+      119
+    ],
+    "tex": {
+      "top": 74,
+      "side": 74,
+      "bottom": 74
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:chiseled_tuff",
+    "name": "Chiseled Tuff",
+    "shape": "cube",
+    "color": [
+      89,
+      94,
+      86
+    ],
+    "tex": {
+      "top": 78,
+      "side": 75,
+      "bottom": 78
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:chiseled_tuff_bricks",
+    "name": "Chiseled Tuff Bricks",
+    "shape": "cube",
+    "color": [
+      98,
+      103,
+      95
+    ],
+    "tex": {
+      "top": 77,
+      "side": 76,
+      "bottom": 77
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:clay",
+    "name": "Clay",
+    "shape": "cube",
+    "color": [
+      160,
+      166,
+      179
+    ],
+    "tex": {
+      "top": 79,
+      "side": 79,
+      "bottom": 79
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:coal_block",
+    "name": "Block of Coal",
+    "shape": "cube",
+    "color": [
+      16,
+      15,
+      15
+    ],
+    "tex": {
+      "top": 80,
+      "side": 80,
+      "bottom": 80
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "metal",
+    "tags": []
+  },
+  {
+    "id": "minecraft:coal_ore",
+    "name": "Coal Ore",
+    "shape": "cube",
+    "color": [
+      105,
+      105,
+      105
+    ],
+    "tex": {
+      "top": 81,
+      "side": 81,
+      "bottom": 81
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "ore",
+    "tags": [
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:coarse_dirt",
+    "name": "Coarse Dirt",
+    "shape": "cube",
+    "color": [
+      119,
+      85,
+      59
+    ],
+    "tex": {
+      "top": 82,
+      "side": 82,
+      "bottom": 82
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:cobbled_deepslate",
+    "name": "Cobbled Deepslate",
+    "shape": "cube",
+    "color": [
+      77,
+      77,
+      80
+    ],
+    "tex": {
+      "top": 83,
+      "side": 83,
+      "bottom": 83
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate"
+    ]
+  },
+  {
+    "id": "minecraft:cobbled_deepslate_slab",
+    "name": "Cobbled Deepslate Slab",
+    "shape": "slab",
+    "color": [
+      77,
+      77,
+      80
+    ],
+    "tex": {
+      "top": 83,
+      "side": 83,
+      "bottom": 83
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:cobbled_deepslate_stairs",
+    "name": "Cobbled Deepslate Stairs",
+    "shape": "stairs",
+    "color": [
+      77,
+      77,
+      80
+    ],
+    "tex": {
+      "top": 83,
+      "side": 83,
+      "bottom": 83
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:cobbled_deepslate_wall",
+    "name": "Cobbled Deepslate Wall",
+    "shape": "wall",
+    "color": [
+      77,
+      77,
+      80
+    ],
+    "tex": {
+      "top": 83,
+      "side": 83,
+      "bottom": 83
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate",
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:cobblestone",
+    "name": "Cobblestone",
+    "shape": "cube",
+    "color": [
+      127,
+      127,
+      127
+    ],
+    "tex": {
+      "top": 84,
+      "side": 84,
+      "bottom": 84
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:cobblestone_slab",
+    "name": "Cobblestone Slab",
+    "shape": "slab",
+    "color": [
+      127,
+      127,
+      127
+    ],
+    "tex": {
+      "top": 84,
+      "side": 84,
+      "bottom": 84
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:cobblestone_stairs",
+    "name": "Cobblestone Stairs",
+    "shape": "stairs",
+    "color": [
+      127,
+      127,
+      127
+    ],
+    "tex": {
+      "top": 84,
+      "side": 84,
+      "bottom": 84
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:cobblestone_wall",
+    "name": "Cobblestone Wall",
+    "shape": "wall",
+    "color": [
+      127,
+      127,
+      127
+    ],
+    "tex": {
+      "top": 84,
+      "side": 84,
+      "bottom": 84
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:copper_block",
+    "name": "Block of Copper",
+    "shape": "cube",
+    "color": [
+      192,
+      107,
+      79
+    ],
+    "tex": {
+      "top": 85,
+      "side": 85,
+      "bottom": 85
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:copper_bulb",
+    "name": "Copper Bulb",
+    "shape": "cube",
+    "color": [
+      156,
+      86,
+      57
+    ],
+    "tex": {
+      "top": 86,
+      "side": 86,
+      "bottom": 86
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "copper",
+      "light"
+    ]
+  },
+  {
+    "id": "minecraft:copper_grate",
+    "name": "Copper Grate",
+    "shape": "cube",
+    "color": [
+      191,
+      107,
+      79
+    ],
+    "tex": {
+      "top": 87,
+      "side": 87,
+      "bottom": 87
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:copper_ore",
+    "name": "Copper Ore",
+    "shape": "cube",
+    "color": [
+      124,
+      125,
+      120
+    ],
+    "tex": {
+      "top": 88,
+      "side": 88,
+      "bottom": 88
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:cracked_deepslate_bricks",
+    "name": "Cracked Deepslate Bricks",
+    "shape": "cube",
+    "color": [
+      64,
+      64,
+      65
+    ],
+    "tex": {
+      "top": 89,
+      "side": 89,
+      "bottom": 89
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate"
+    ]
+  },
+  {
+    "id": "minecraft:cracked_deepslate_tiles",
+    "name": "Cracked Deepslate Tiles",
+    "shape": "cube",
+    "color": [
+      52,
+      52,
+      52
+    ],
+    "tex": {
+      "top": 90,
+      "side": 90,
+      "bottom": 90
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate"
+    ]
+  },
+  {
+    "id": "minecraft:cracked_nether_bricks",
+    "name": "Cracked Nether Bricks",
+    "shape": "cube",
+    "color": [
+      40,
+      20,
+      23
+    ],
+    "tex": {
+      "top": 91,
+      "side": 91,
+      "bottom": 91
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": []
+  },
+  {
+    "id": "minecraft:cracked_polished_blackstone_bricks",
+    "name": "Cracked Polished Blackstone Bricks",
+    "shape": "cube",
+    "color": [
+      44,
+      37,
+      43
+    ],
+    "tex": {
+      "top": 92,
+      "side": 92,
+      "bottom": 92
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "blackstone"
+    ]
+  },
+  {
+    "id": "minecraft:cracked_stone_bricks",
+    "name": "Cracked Stone Bricks",
+    "shape": "cube",
+    "color": [
+      118,
+      117,
+      118
+    ],
+    "tex": {
+      "top": 93,
+      "side": 93,
+      "bottom": 93
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:crafter",
+    "name": "Crafter",
+    "shape": "cube",
+    "color": [
+      127,
+      114,
+      93
+    ],
+    "tex": {
+      "top": 96,
+      "side": 95,
+      "bottom": 94
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:crafting_table",
+    "name": "Crafting Table",
+    "shape": "cube",
+    "color": [
+      128,
+      102,
+      63
+    ],
+    "tex": {
+      "top": 98,
+      "side": 97,
+      "bottom": 252
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:crimson_fence",
+    "name": "Crimson Fence",
+    "shape": "fence",
+    "color": [
+      101,
+      48,
+      70
+    ],
+    "tex": {
+      "top": 101,
+      "side": 101,
+      "bottom": 101
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "fence"
+    ]
+  },
+  {
+    "id": "minecraft:crimson_hyphae",
+    "name": "Crimson Hyphae",
+    "shape": "cube",
+    "color": [
+      93,
+      26,
+      30
+    ],
+    "tex": {
+      "top": 102,
+      "side": 102,
+      "bottom": 102
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:crimson_nylium",
+    "name": "Crimson Nylium",
+    "shape": "cube",
+    "color": [
+      107,
+      26,
+      26
+    ],
+    "tex": {
+      "top": 99,
+      "side": 100,
+      "bottom": 247
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": []
+  },
+  {
+    "id": "minecraft:crimson_planks",
+    "name": "Crimson Planks",
+    "shape": "cube",
+    "color": [
+      101,
+      48,
+      70
+    ],
+    "tex": {
+      "top": 101,
+      "side": 101,
+      "bottom": 101
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "planks"
+    ]
+  },
+  {
+    "id": "minecraft:crimson_slab",
+    "name": "Crimson Slab",
+    "shape": "slab",
+    "color": [
+      101,
+      48,
+      70
+    ],
+    "tex": {
+      "top": 101,
+      "side": 101,
+      "bottom": 101
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:crimson_stairs",
+    "name": "Crimson Stairs",
+    "shape": "stairs",
+    "color": [
+      101,
+      48,
+      70
+    ],
+    "tex": {
+      "top": 101,
+      "side": 101,
+      "bottom": 101
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:crimson_stem",
+    "name": "Crimson Stem",
+    "shape": "cube",
+    "color": [
+      93,
+      26,
+      30
+    ],
+    "tex": {
+      "top": 103,
+      "side": 102,
+      "bottom": 103
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:crying_obsidian",
+    "name": "Crying Obsidian",
+    "shape": "cube",
+    "color": [
+      32,
+      10,
+      60
+    ],
+    "tex": {
+      "top": 104,
+      "side": 104,
+      "bottom": 104
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "light"
+    ]
+  },
+  {
+    "id": "minecraft:cut_copper",
+    "name": "Cut Copper",
+    "shape": "cube",
+    "color": [
+      191,
+      106,
+      80
+    ],
+    "tex": {
+      "top": 105,
+      "side": 105,
+      "bottom": 105
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:cut_copper_slab",
+    "name": "Cut Copper Slab",
+    "shape": "slab",
+    "color": [
+      191,
+      106,
+      80
+    ],
+    "tex": {
+      "top": 105,
+      "side": 105,
+      "bottom": 105
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:cut_copper_stairs",
+    "name": "Cut Copper Stairs",
+    "shape": "stairs",
+    "color": [
+      191,
+      106,
+      80
+    ],
+    "tex": {
+      "top": 105,
+      "side": 105,
+      "bottom": 105
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:cut_red_sandstone",
+    "name": "Cut Red Sandstone",
+    "shape": "cube",
+    "color": [
+      189,
+      101,
+      31
+    ],
+    "tex": {
+      "top": 320,
+      "side": 106,
+      "bottom": 320
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone"
+    ]
+  },
+  {
+    "id": "minecraft:cut_red_sandstone_slab",
+    "name": "Cut Red Sandstone Slab",
+    "shape": "slab",
+    "color": [
+      189,
+      101,
+      31
+    ],
+    "tex": {
+      "top": 320,
+      "side": 106,
+      "bottom": 320
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:cut_sandstone",
+    "name": "Cut Sandstone",
+    "shape": "cube",
+    "color": [
+      217,
+      206,
+      159
+    ],
+    "tex": {
+      "top": 334,
+      "side": 107,
+      "bottom": 334
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone"
+    ]
+  },
+  {
+    "id": "minecraft:cut_sandstone_slab",
+    "name": "Cut Sandstone Slab",
+    "shape": "slab",
+    "color": [
+      217,
+      206,
+      159
+    ],
+    "tex": {
+      "top": 334,
+      "side": 107,
+      "bottom": 334
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:cyan_concrete",
+    "name": "Cyan Concrete",
+    "shape": "cube",
+    "color": [
+      21,
+      119,
+      136
+    ],
+    "tex": {
+      "top": 108,
+      "side": 108,
+      "bottom": 108
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete"
+    ]
+  },
+  {
+    "id": "minecraft:cyan_concrete_powder",
+    "name": "Cyan Concrete Powder",
+    "shape": "cube",
+    "color": [
+      36,
+      147,
+      157
+    ],
+    "tex": {
+      "top": 109,
+      "side": 109,
+      "bottom": 109
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete_powder"
+    ]
+  },
+  {
+    "id": "minecraft:cyan_glazed_terracotta",
+    "name": "Cyan Glazed Terracotta",
+    "shape": "cube",
+    "color": [
+      52,
+      118,
+      125
+    ],
+    "tex": {
+      "top": 110,
+      "side": 110,
+      "bottom": 110
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "glazed_terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:cyan_stained_glass",
+    "name": "Cyan Stained Glass",
+    "shape": "cube",
+    "color": [
+      76,
+      127,
+      153
+    ],
+    "tex": {
+      "top": 111,
+      "side": 111,
+      "bottom": 111
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": [
+      "stained_glass"
+    ]
+  },
+  {
+    "id": "minecraft:cyan_terracotta",
+    "name": "Cyan Terracotta",
+    "shape": "cube",
+    "color": [
+      86,
+      91,
+      91
+    ],
+    "tex": {
+      "top": 112,
+      "side": 112,
+      "bottom": 112
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:cyan_wool",
+    "name": "Cyan Wool",
+    "shape": "cube",
+    "color": [
+      21,
+      137,
+      145
+    ],
+    "tex": {
+      "top": 113,
+      "side": 113,
+      "bottom": 113
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "wool"
+    ]
+  },
+  {
+    "id": "minecraft:dark_oak_fence",
+    "name": "Dark Oak Fence",
+    "shape": "fence",
+    "color": [
+      66,
+      43,
+      20
+    ],
+    "tex": {
+      "top": 117,
+      "side": 117,
+      "bottom": 117
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "fence"
+    ]
+  },
+  {
+    "id": "minecraft:dark_oak_leaves",
+    "name": "Dark Oak Leaves",
+    "shape": "cube",
+    "color": [
+      41,
+      106,
+      13
+    ],
+    "tex": {
+      "top": 114,
+      "side": 114,
+      "bottom": 114
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "nature",
+    "tags": [
+      "leaves"
+    ]
+  },
+  {
+    "id": "minecraft:dark_oak_log",
+    "name": "Dark Oak Log",
+    "shape": "cube",
+    "color": [
+      60,
+      46,
+      26
+    ],
+    "tex": {
+      "top": 116,
+      "side": 115,
+      "bottom": 116
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:dark_oak_planks",
+    "name": "Dark Oak Planks",
+    "shape": "cube",
+    "color": [
+      66,
+      43,
+      20
+    ],
+    "tex": {
+      "top": 117,
+      "side": 117,
+      "bottom": 117
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "planks"
+    ]
+  },
+  {
+    "id": "minecraft:dark_oak_slab",
+    "name": "Dark Oak Slab",
+    "shape": "slab",
+    "color": [
+      66,
+      43,
+      20
+    ],
+    "tex": {
+      "top": 117,
+      "side": 117,
+      "bottom": 117
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:dark_oak_stairs",
+    "name": "Dark Oak Stairs",
+    "shape": "stairs",
+    "color": [
+      66,
+      43,
+      20
+    ],
+    "tex": {
+      "top": 117,
+      "side": 117,
+      "bottom": 117
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:dark_oak_wood",
+    "name": "Dark Oak Wood",
+    "shape": "cube",
+    "color": [
+      60,
+      46,
+      26
+    ],
+    "tex": {
+      "top": 115,
+      "side": 115,
+      "bottom": 115
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:dark_prismarine",
+    "name": "Dark Prismarine",
+    "shape": "cube",
+    "color": [
+      51,
+      91,
+      75
+    ],
+    "tex": {
+      "top": 118,
+      "side": 118,
+      "bottom": 118
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "prismarine",
+    "tags": [
+      "prismarine"
+    ]
+  },
+  {
+    "id": "minecraft:dark_prismarine_slab",
+    "name": "Dark Prismarine Slab",
+    "shape": "slab",
+    "color": [
+      51,
+      91,
+      75
+    ],
+    "tex": {
+      "top": 118,
+      "side": 118,
+      "bottom": 118
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "prismarine",
+    "tags": [
+      "prismarine",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:dark_prismarine_stairs",
+    "name": "Dark Prismarine Stairs",
+    "shape": "stairs",
+    "color": [
+      51,
+      91,
+      75
+    ],
+    "tex": {
+      "top": 118,
+      "side": 118,
+      "bottom": 118
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "prismarine",
+    "tags": [
+      "prismarine",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:dead_brain_coral_block",
+    "name": "Dead Brain Coral Block",
+    "shape": "cube",
+    "color": [
+      124,
+      117,
+      114
+    ],
+    "tex": {
+      "top": 119,
+      "side": 119,
+      "bottom": 119
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:dead_bubble_coral_block",
+    "name": "Dead Bubble Coral Block",
+    "shape": "cube",
+    "color": [
+      131,
+      123,
+      119
+    ],
+    "tex": {
+      "top": 120,
+      "side": 120,
+      "bottom": 120
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:dead_fire_coral_block",
+    "name": "Dead Fire Coral Block",
+    "shape": "cube",
+    "color": [
+      131,
+      123,
+      119
+    ],
+    "tex": {
+      "top": 121,
+      "side": 121,
+      "bottom": 121
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:dead_horn_coral_block",
+    "name": "Dead Horn Coral Block",
+    "shape": "cube",
+    "color": [
+      133,
+      126,
+      122
+    ],
+    "tex": {
+      "top": 122,
+      "side": 122,
+      "bottom": 122
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:dead_tube_coral_block",
+    "name": "Dead Tube Coral Block",
+    "shape": "cube",
+    "color": [
+      130,
+      123,
+      119
+    ],
+    "tex": {
+      "top": 123,
+      "side": 123,
+      "bottom": 123
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:deepslate",
+    "name": "Deepslate",
+    "shape": "cube",
+    "color": [
+      80,
+      80,
+      82
+    ],
+    "tex": {
+      "top": 135,
+      "side": 124,
+      "bottom": 135
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate"
+    ]
+  },
+  {
+    "id": "minecraft:deepslate_brick_slab",
+    "name": "Deepslate Brick Slab",
+    "shape": "slab",
+    "color": [
+      70,
+      70,
+      71
+    ],
+    "tex": {
+      "top": 125,
+      "side": 125,
+      "bottom": 125
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:deepslate_brick_stairs",
+    "name": "Deepslate Brick Stairs",
+    "shape": "stairs",
+    "color": [
+      70,
+      70,
+      71
+    ],
+    "tex": {
+      "top": 125,
+      "side": 125,
+      "bottom": 125
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:deepslate_brick_wall",
+    "name": "Deepslate Brick Wall",
+    "shape": "wall",
+    "color": [
+      70,
+      70,
+      71
+    ],
+    "tex": {
+      "top": 125,
+      "side": 125,
+      "bottom": 125
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate",
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:deepslate_bricks",
+    "name": "Deepslate Bricks",
+    "shape": "cube",
+    "color": [
+      70,
+      70,
+      71
+    ],
+    "tex": {
+      "top": 125,
+      "side": 125,
+      "bottom": 125
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate"
+    ]
+  },
+  {
+    "id": "minecraft:deepslate_coal_ore",
+    "name": "Deepslate Coal Ore",
+    "shape": "cube",
+    "color": [
+      74,
+      74,
+      76
+    ],
+    "tex": {
+      "top": 126,
+      "side": 126,
+      "bottom": 126
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "ore",
+    "tags": [
+      "deepslate",
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:deepslate_copper_ore",
+    "name": "Deepslate Copper Ore",
+    "shape": "cube",
+    "color": [
+      92,
+      93,
+      89
+    ],
+    "tex": {
+      "top": 127,
+      "side": 127,
+      "bottom": 127
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "deepslate",
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:deepslate_diamond_ore",
+    "name": "Deepslate Diamond Ore",
+    "shape": "cube",
+    "color": [
+      83,
+      106,
+      106
+    ],
+    "tex": {
+      "top": 128,
+      "side": 128,
+      "bottom": 128
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "ore",
+    "tags": [
+      "deepslate",
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:deepslate_emerald_ore",
+    "name": "Deepslate Emerald Ore",
+    "shape": "cube",
+    "color": [
+      78,
+      104,
+      87
+    ],
+    "tex": {
+      "top": 129,
+      "side": 129,
+      "bottom": 129
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "ore",
+    "tags": [
+      "deepslate",
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:deepslate_gold_ore",
+    "name": "Deepslate Gold Ore",
+    "shape": "cube",
+    "color": [
+      115,
+      102,
+      78
+    ],
+    "tex": {
+      "top": 130,
+      "side": 130,
+      "bottom": 130
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "ore",
+    "tags": [
+      "deepslate",
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:deepslate_iron_ore",
+    "name": "Deepslate Iron Ore",
+    "shape": "cube",
+    "color": [
+      106,
+      99,
+      94
+    ],
+    "tex": {
+      "top": 131,
+      "side": 131,
+      "bottom": 131
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "ore",
+    "tags": [
+      "deepslate",
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:deepslate_lapis_ore",
+    "name": "Deepslate Lapis Lazuli Ore",
+    "shape": "cube",
+    "color": [
+      79,
+      90,
+      115
+    ],
+    "tex": {
+      "top": 132,
+      "side": 132,
+      "bottom": 132
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "ore",
+    "tags": [
+      "deepslate",
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:deepslate_redstone_ore",
+    "name": "Deepslate Redstone Ore",
+    "shape": "cube",
+    "color": [
+      104,
+      73,
+      74
+    ],
+    "tex": {
+      "top": 133,
+      "side": 133,
+      "bottom": 133
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "ore",
+    "tags": [
+      "deepslate",
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:deepslate_tile_slab",
+    "name": "Deepslate Tile Slab",
+    "shape": "slab",
+    "color": [
+      54,
+      54,
+      55
+    ],
+    "tex": {
+      "top": 134,
+      "side": 134,
+      "bottom": 134
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:deepslate_tile_stairs",
+    "name": "Deepslate Tile Stairs",
+    "shape": "stairs",
+    "color": [
+      54,
+      54,
+      55
+    ],
+    "tex": {
+      "top": 134,
+      "side": 134,
+      "bottom": 134
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:deepslate_tile_wall",
+    "name": "Deepslate Tile Wall",
+    "shape": "wall",
+    "color": [
+      54,
+      54,
+      55
+    ],
+    "tex": {
+      "top": 134,
+      "side": 134,
+      "bottom": 134
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate",
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:deepslate_tiles",
+    "name": "Deepslate Tiles",
+    "shape": "cube",
+    "color": [
+      54,
+      54,
+      55
+    ],
+    "tex": {
+      "top": 134,
+      "side": 134,
+      "bottom": 134
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate"
+    ]
+  },
+  {
+    "id": "minecraft:diamond_block",
+    "name": "Block of Diamond",
+    "shape": "cube",
+    "color": [
+      98,
+      237,
+      228
+    ],
+    "tex": {
+      "top": 136,
+      "side": 136,
+      "bottom": 136
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "metal",
+    "tags": []
+  },
+  {
+    "id": "minecraft:diamond_ore",
+    "name": "Diamond Ore",
+    "shape": "cube",
+    "color": [
+      121,
+      141,
+      140
+    ],
+    "tex": {
+      "top": 137,
+      "side": 137,
+      "bottom": 137
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "ore",
+    "tags": [
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:diorite",
+    "name": "Diorite",
+    "shape": "cube",
+    "color": [
+      188,
+      188,
+      188
+    ],
+    "tex": {
+      "top": 138,
+      "side": 138,
+      "bottom": 138
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:diorite_slab",
+    "name": "Diorite Slab",
+    "shape": "slab",
+    "color": [
+      188,
+      188,
+      188
+    ],
+    "tex": {
+      "top": 138,
+      "side": 138,
+      "bottom": 138
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:diorite_stairs",
+    "name": "Diorite Stairs",
+    "shape": "stairs",
+    "color": [
+      188,
+      188,
+      188
+    ],
+    "tex": {
+      "top": 138,
+      "side": 138,
+      "bottom": 138
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:diorite_wall",
+    "name": "Diorite Wall",
+    "shape": "wall",
+    "color": [
+      188,
+      188,
+      188
+    ],
+    "tex": {
+      "top": 138,
+      "side": 138,
+      "bottom": 138
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:dirt",
+    "name": "Dirt",
+    "shape": "cube",
+    "color": [
+      134,
+      96,
+      67
+    ],
+    "tex": {
+      "top": 139,
+      "side": 139,
+      "bottom": 139
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:dispenser",
+    "name": "Dispenser",
+    "shape": "cube",
+    "color": [
+      120,
+      120,
+      120
+    ],
+    "tex": {
+      "top": 158,
+      "side": 157,
+      "bottom": 158
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:dried_kelp_block",
+    "name": "Dried Kelp Block",
+    "shape": "cube",
+    "color": [
+      38,
+      48,
+      29
+    ],
+    "tex": {
+      "top": 142,
+      "side": 141,
+      "bottom": 140
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:dripstone_block",
+    "name": "Dripstone Block",
+    "shape": "cube",
+    "color": [
+      134,
+      107,
+      92
+    ],
+    "tex": {
+      "top": 143,
+      "side": 143,
+      "bottom": 143
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:dropper",
+    "name": "Dropper",
+    "shape": "cube",
+    "color": [
+      120,
+      120,
+      120
+    ],
+    "tex": {
+      "top": 158,
+      "side": 157,
+      "bottom": 158
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:emerald_block",
+    "name": "Block of Emerald",
+    "shape": "cube",
+    "color": [
+      42,
+      203,
+      87
+    ],
+    "tex": {
+      "top": 144,
+      "side": 144,
+      "bottom": 144
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "metal",
+    "tags": []
+  },
+  {
+    "id": "minecraft:emerald_ore",
+    "name": "Emerald Ore",
+    "shape": "cube",
+    "color": [
+      108,
+      136,
+      115
+    ],
+    "tex": {
+      "top": 145,
+      "side": 145,
+      "bottom": 145
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "ore",
+    "tags": [
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:end_stone",
+    "name": "End Stone",
+    "shape": "cube",
+    "color": [
+      219,
+      222,
+      158
+    ],
+    "tex": {
+      "top": 146,
+      "side": 146,
+      "bottom": 146
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "end",
+    "tags": []
+  },
+  {
+    "id": "minecraft:end_stone_brick_slab",
+    "name": "End Stone Brick Slab",
+    "shape": "slab",
+    "color": [
+      218,
+      224,
+      162
+    ],
+    "tex": {
+      "top": 147,
+      "side": 147,
+      "bottom": 147
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "end",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:end_stone_brick_stairs",
+    "name": "End Stone Brick Stairs",
+    "shape": "stairs",
+    "color": [
+      218,
+      224,
+      162
+    ],
+    "tex": {
+      "top": 147,
+      "side": 147,
+      "bottom": 147
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "end",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:end_stone_brick_wall",
+    "name": "End Stone Brick Wall",
+    "shape": "wall",
+    "color": [
+      218,
+      224,
+      162
+    ],
+    "tex": {
+      "top": 147,
+      "side": 147,
+      "bottom": 147
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "end",
+    "tags": [
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:end_stone_bricks",
+    "name": "End Stone Bricks",
+    "shape": "cube",
+    "color": [
+      218,
+      224,
+      162
+    ],
+    "tex": {
+      "top": 147,
+      "side": 147,
+      "bottom": 147
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "end",
+    "tags": []
+  },
+  {
+    "id": "minecraft:exposed_chiseled_copper",
+    "name": "Exposed Chiseled Copper",
+    "shape": "cube",
+    "color": [
+      154,
+      119,
+      100
+    ],
+    "tex": {
+      "top": 148,
+      "side": 148,
+      "bottom": 148
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:exposed_copper",
+    "name": "Exposed Copper",
+    "shape": "cube",
+    "color": [
+      161,
+      125,
+      103
+    ],
+    "tex": {
+      "top": 149,
+      "side": 149,
+      "bottom": 149
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:exposed_copper_bulb",
+    "name": "Exposed Copper Bulb",
+    "shape": "cube",
+    "color": [
+      135,
+      107,
+      89
+    ],
+    "tex": {
+      "top": 150,
+      "side": 150,
+      "bottom": 150
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "copper",
+      "light"
+    ]
+  },
+  {
+    "id": "minecraft:exposed_copper_grate",
+    "name": "Exposed Copper Grate",
+    "shape": "cube",
+    "color": [
+      161,
+      125,
+      104
+    ],
+    "tex": {
+      "top": 151,
+      "side": 151,
+      "bottom": 151
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:exposed_cut_copper",
+    "name": "Exposed Cut Copper",
+    "shape": "cube",
+    "color": [
+      154,
+      121,
+      101
+    ],
+    "tex": {
+      "top": 152,
+      "side": 152,
+      "bottom": 152
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:exposed_cut_copper_slab",
+    "name": "Exposed Cut Copper Slab",
+    "shape": "slab",
+    "color": [
+      154,
+      121,
+      101
+    ],
+    "tex": {
+      "top": 152,
+      "side": 152,
+      "bottom": 152
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:exposed_cut_copper_stairs",
+    "name": "Exposed Cut Copper Stairs",
+    "shape": "stairs",
+    "color": [
+      154,
+      121,
+      101
+    ],
+    "tex": {
+      "top": 152,
+      "side": 152,
+      "bottom": 152
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:fire_coral_block",
+    "name": "Fire Coral Block",
+    "shape": "cube",
+    "color": [
+      163,
+      35,
+      46
+    ],
+    "tex": {
+      "top": 153,
+      "side": 153,
+      "bottom": 153
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:fletching_table",
+    "name": "Fletching Table",
+    "shape": "cube",
+    "color": [
+      191,
+      167,
+      129
+    ],
+    "tex": {
+      "top": 155,
+      "side": 154,
+      "bottom": 27
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:flowering_azalea_leaves",
+    "name": "Flowering Azalea Leaves",
+    "shape": "cube",
+    "color": [
+      99,
+      111,
+      60
+    ],
+    "tex": {
+      "top": 156,
+      "side": 156,
+      "bottom": 156
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "nature",
+    "tags": [
+      "leaves"
+    ]
+  },
+  {
+    "id": "minecraft:furnace",
+    "name": "Furnace",
+    "shape": "cube",
+    "color": [
+      120,
+      120,
+      120
+    ],
+    "tex": {
+      "top": 158,
+      "side": 157,
+      "bottom": 158
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:gilded_blackstone",
+    "name": "Gilded Blackstone",
+    "shape": "cube",
+    "color": [
+      55,
+      42,
+      38
+    ],
+    "tex": {
+      "top": 159,
+      "side": 159,
+      "bottom": 159
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "blackstone"
+    ]
+  },
+  {
+    "id": "minecraft:glass",
+    "name": "Glass",
+    "shape": "cube",
+    "color": [
+      175,
+      213,
+      219
+    ],
+    "tex": {
+      "top": 160,
+      "side": 160,
+      "bottom": 160
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": []
+  },
+  {
+    "id": "minecraft:glowstone",
+    "name": "Glowstone",
+    "shape": "cube",
+    "color": [
+      171,
+      131,
+      84
+    ],
+    "tex": {
+      "top": 161,
+      "side": 161,
+      "bottom": 161
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "light"
+    ]
+  },
+  {
+    "id": "minecraft:gold_block",
+    "name": "Block of Gold",
+    "shape": "cube",
+    "color": [
+      246,
+      208,
+      61
+    ],
+    "tex": {
+      "top": 162,
+      "side": 162,
+      "bottom": 162
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "metal",
+    "tags": []
+  },
+  {
+    "id": "minecraft:gold_ore",
+    "name": "Gold Ore",
+    "shape": "cube",
+    "color": [
+      145,
+      133,
+      106
+    ],
+    "tex": {
+      "top": 163,
+      "side": 163,
+      "bottom": 163
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "ore",
+    "tags": [
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:granite",
+    "name": "Granite",
+    "shape": "cube",
+    "color": [
+      149,
+      103,
+      85
+    ],
+    "tex": {
+      "top": 164,
+      "side": 164,
+      "bottom": 164
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:granite_slab",
+    "name": "Granite Slab",
+    "shape": "slab",
+    "color": [
+      149,
+      103,
+      85
+    ],
+    "tex": {
+      "top": 164,
+      "side": 164,
+      "bottom": 164
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:granite_stairs",
+    "name": "Granite Stairs",
+    "shape": "stairs",
+    "color": [
+      149,
+      103,
+      85
+    ],
+    "tex": {
+      "top": 164,
+      "side": 164,
+      "bottom": 164
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:granite_wall",
+    "name": "Granite Wall",
+    "shape": "wall",
+    "color": [
+      149,
+      103,
+      85
+    ],
+    "tex": {
+      "top": 164,
+      "side": 164,
+      "bottom": 164
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:grass_block",
+    "name": "Grass Block",
+    "shape": "cube",
+    "color": [
+      119,
+      96,
+      64
+    ],
+    "tex": {
+      "top": 166,
+      "side": 165,
+      "bottom": 139
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:gravel",
+    "name": "Gravel",
+    "shape": "cube",
+    "color": [
+      131,
+      127,
+      126
+    ],
+    "tex": {
+      "top": 167,
+      "side": 167,
+      "bottom": 167
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:gray_concrete",
+    "name": "Gray Concrete",
+    "shape": "cube",
+    "color": [
+      54,
+      57,
+      61
+    ],
+    "tex": {
+      "top": 168,
+      "side": 168,
+      "bottom": 168
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete"
+    ]
+  },
+  {
+    "id": "minecraft:gray_concrete_powder",
+    "name": "Gray Concrete Powder",
+    "shape": "cube",
+    "color": [
+      76,
+      81,
+      84
+    ],
+    "tex": {
+      "top": 169,
+      "side": 169,
+      "bottom": 169
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete_powder"
+    ]
+  },
+  {
+    "id": "minecraft:gray_glazed_terracotta",
+    "name": "Gray Glazed Terracotta",
+    "shape": "cube",
+    "color": [
+      83,
+      90,
+      93
+    ],
+    "tex": {
+      "top": 170,
+      "side": 170,
+      "bottom": 170
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "glazed_terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:gray_stained_glass",
+    "name": "Gray Stained Glass",
+    "shape": "cube",
+    "color": [
+      76,
+      76,
+      76
+    ],
+    "tex": {
+      "top": 171,
+      "side": 171,
+      "bottom": 171
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": [
+      "stained_glass"
+    ]
+  },
+  {
+    "id": "minecraft:gray_terracotta",
+    "name": "Gray Terracotta",
+    "shape": "cube",
+    "color": [
+      57,
+      42,
+      35
+    ],
+    "tex": {
+      "top": 172,
+      "side": 172,
+      "bottom": 172
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:gray_wool",
+    "name": "Gray Wool",
+    "shape": "cube",
+    "color": [
+      62,
+      68,
+      71
+    ],
+    "tex": {
+      "top": 173,
+      "side": 173,
+      "bottom": 173
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "wool"
+    ]
+  },
+  {
+    "id": "minecraft:green_concrete",
+    "name": "Green Concrete",
+    "shape": "cube",
+    "color": [
+      73,
+      91,
+      36
+    ],
+    "tex": {
+      "top": 174,
+      "side": 174,
+      "bottom": 174
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete"
+    ]
+  },
+  {
+    "id": "minecraft:green_concrete_powder",
+    "name": "Green Concrete Powder",
+    "shape": "cube",
+    "color": [
+      97,
+      119,
+      44
+    ],
+    "tex": {
+      "top": 175,
+      "side": 175,
+      "bottom": 175
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete_powder"
+    ]
+  },
+  {
+    "id": "minecraft:green_glazed_terracotta",
+    "name": "Green Glazed Terracotta",
+    "shape": "cube",
+    "color": [
+      117,
+      142,
+      67
+    ],
+    "tex": {
+      "top": 176,
+      "side": 176,
+      "bottom": 176
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "glazed_terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:green_stained_glass",
+    "name": "Green Stained Glass",
+    "shape": "cube",
+    "color": [
+      102,
+      127,
+      51
+    ],
+    "tex": {
+      "top": 177,
+      "side": 177,
+      "bottom": 177
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": [
+      "stained_glass"
+    ]
+  },
+  {
+    "id": "minecraft:green_terracotta",
+    "name": "Green Terracotta",
+    "shape": "cube",
+    "color": [
+      76,
+      83,
+      42
+    ],
+    "tex": {
+      "top": 178,
+      "side": 178,
+      "bottom": 178
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:green_wool",
+    "name": "Green Wool",
+    "shape": "cube",
+    "color": [
+      84,
+      109,
+      27
+    ],
+    "tex": {
+      "top": 179,
+      "side": 179,
+      "bottom": 179
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "wool"
+    ]
+  },
+  {
+    "id": "minecraft:hay_block",
+    "name": "Hay Bale",
+    "shape": "cube",
+    "color": [
+      166,
+      136,
+      38
+    ],
+    "tex": {
+      "top": 181,
+      "side": 180,
+      "bottom": 181
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:honey_block",
+    "name": "Honey Block",
+    "shape": "cube",
+    "color": [
+      250,
+      188,
+      57
+    ],
+    "tex": {
+      "top": 182,
+      "side": 183,
+      "bottom": 182
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:honeycomb_block",
+    "name": "Honeycomb Block",
+    "shape": "cube",
+    "color": [
+      229,
+      148,
+      29
+    ],
+    "tex": {
+      "top": 184,
+      "side": 184,
+      "bottom": 184
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:horn_coral_block",
+    "name": "Horn Coral Block",
+    "shape": "cube",
+    "color": [
+      216,
+      199,
+      66
+    ],
+    "tex": {
+      "top": 185,
+      "side": 185,
+      "bottom": 185
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:ice",
+    "name": "Ice",
+    "shape": "cube",
+    "color": [
+      145,
+      183,
+      253
+    ],
+    "tex": {
+      "top": 186,
+      "side": 186,
+      "bottom": 186
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:iron_block",
+    "name": "Block of Iron",
+    "shape": "cube",
+    "color": [
+      220,
+      220,
+      220
+    ],
+    "tex": {
+      "top": 187,
+      "side": 187,
+      "bottom": 187
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "metal",
+    "tags": []
+  },
+  {
+    "id": "minecraft:iron_ore",
+    "name": "Iron Ore",
+    "shape": "cube",
+    "color": [
+      136,
+      129,
+      122
+    ],
+    "tex": {
+      "top": 188,
+      "side": 188,
+      "bottom": 188
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "ore",
+    "tags": [
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:jack_o_lantern",
+    "name": "Jack o'Lantern",
+    "shape": "cube",
+    "color": [
+      195,
+      114,
+      24
+    ],
+    "tex": {
+      "top": 294,
+      "side": 293,
+      "bottom": 294
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "light"
+    ]
+  },
+  {
+    "id": "minecraft:jukebox",
+    "name": "Jukebox",
+    "shape": "cube",
+    "color": [
+      88,
+      58,
+      40
+    ],
+    "tex": {
+      "top": 190,
+      "side": 189,
+      "bottom": 189
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:jungle_fence",
+    "name": "Jungle Fence",
+    "shape": "fence",
+    "color": [
+      160,
+      115,
+      80
+    ],
+    "tex": {
+      "top": 194,
+      "side": 194,
+      "bottom": 194
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "fence"
+    ]
+  },
+  {
+    "id": "minecraft:jungle_leaves",
+    "name": "Jungle Leaves",
+    "shape": "cube",
+    "color": [
+      43,
+      108,
+      13
+    ],
+    "tex": {
+      "top": 191,
+      "side": 191,
+      "bottom": 191
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "nature",
+    "tags": [
+      "leaves"
+    ]
+  },
+  {
+    "id": "minecraft:jungle_log",
+    "name": "Jungle Log",
+    "shape": "cube",
+    "color": [
+      85,
+      67,
+      25
+    ],
+    "tex": {
+      "top": 193,
+      "side": 192,
+      "bottom": 193
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:jungle_planks",
+    "name": "Jungle Planks",
+    "shape": "cube",
+    "color": [
+      160,
+      115,
+      80
+    ],
+    "tex": {
+      "top": 194,
+      "side": 194,
+      "bottom": 194
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "planks"
+    ]
+  },
+  {
+    "id": "minecraft:jungle_slab",
+    "name": "Jungle Slab",
+    "shape": "slab",
+    "color": [
+      160,
+      115,
+      80
+    ],
+    "tex": {
+      "top": 194,
+      "side": 194,
+      "bottom": 194
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:jungle_stairs",
+    "name": "Jungle Stairs",
+    "shape": "stairs",
+    "color": [
+      160,
+      115,
+      80
+    ],
+    "tex": {
+      "top": 194,
+      "side": 194,
+      "bottom": 194
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:jungle_wood",
+    "name": "Jungle Wood",
+    "shape": "cube",
+    "color": [
+      85,
+      67,
+      25
+    ],
+    "tex": {
+      "top": 192,
+      "side": 192,
+      "bottom": 192
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:lapis_block",
+    "name": "Block of Lapis Lazuli",
+    "shape": "cube",
+    "color": [
+      30,
+      67,
+      140
+    ],
+    "tex": {
+      "top": 195,
+      "side": 195,
+      "bottom": 195
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "metal",
+    "tags": []
+  },
+  {
+    "id": "minecraft:lapis_ore",
+    "name": "Lapis Lazuli Ore",
+    "shape": "cube",
+    "color": [
+      107,
+      117,
+      141
+    ],
+    "tex": {
+      "top": 196,
+      "side": 196,
+      "bottom": 196
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "ore",
+    "tags": [
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:light_blue_concrete",
+    "name": "Light Blue Concrete",
+    "shape": "cube",
+    "color": [
+      35,
+      137,
+      198
+    ],
+    "tex": {
+      "top": 197,
+      "side": 197,
+      "bottom": 197
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete"
+    ]
+  },
+  {
+    "id": "minecraft:light_blue_concrete_powder",
+    "name": "Light Blue Concrete Powder",
+    "shape": "cube",
+    "color": [
+      74,
+      180,
+      213
+    ],
+    "tex": {
+      "top": 198,
+      "side": 198,
+      "bottom": 198
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete_powder"
+    ]
+  },
+  {
+    "id": "minecraft:light_blue_glazed_terracotta",
+    "name": "Light Blue Glazed Terracotta",
+    "shape": "cube",
+    "color": [
+      94,
+      164,
+      208
+    ],
+    "tex": {
+      "top": 199,
+      "side": 199,
+      "bottom": 199
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "glazed_terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:light_blue_stained_glass",
+    "name": "Light Blue Stained Glass",
+    "shape": "cube",
+    "color": [
+      102,
+      153,
+      216
+    ],
+    "tex": {
+      "top": 200,
+      "side": 200,
+      "bottom": 200
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": [
+      "stained_glass"
+    ]
+  },
+  {
+    "id": "minecraft:light_blue_terracotta",
+    "name": "Light Blue Terracotta",
+    "shape": "cube",
+    "color": [
+      113,
+      108,
+      137
+    ],
+    "tex": {
+      "top": 201,
+      "side": 201,
+      "bottom": 201
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:light_blue_wool",
+    "name": "Light Blue Wool",
+    "shape": "cube",
+    "color": [
+      58,
+      175,
+      217
+    ],
+    "tex": {
+      "top": 202,
+      "side": 202,
+      "bottom": 202
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "wool"
+    ]
+  },
+  {
+    "id": "minecraft:light_gray_concrete",
+    "name": "Light Gray Concrete",
+    "shape": "cube",
+    "color": [
+      125,
+      125,
+      115
+    ],
+    "tex": {
+      "top": 203,
+      "side": 203,
+      "bottom": 203
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete"
+    ]
+  },
+  {
+    "id": "minecraft:light_gray_concrete_powder",
+    "name": "Light Gray Concrete Powder",
+    "shape": "cube",
+    "color": [
+      154,
+      154,
+      148
+    ],
+    "tex": {
+      "top": 204,
+      "side": 204,
+      "bottom": 204
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete_powder"
+    ]
+  },
+  {
+    "id": "minecraft:light_gray_glazed_terracotta",
+    "name": "Light Gray Glazed Terracotta",
+    "shape": "cube",
+    "color": [
+      144,
+      166,
+      167
+    ],
+    "tex": {
+      "top": 205,
+      "side": 205,
+      "bottom": 205
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "glazed_terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:light_gray_stained_glass",
+    "name": "Light Gray Stained Glass",
+    "shape": "cube",
+    "color": [
+      153,
+      153,
+      153
+    ],
+    "tex": {
+      "top": 206,
+      "side": 206,
+      "bottom": 206
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": [
+      "stained_glass"
+    ]
+  },
+  {
+    "id": "minecraft:light_gray_terracotta",
+    "name": "Light Gray Terracotta",
+    "shape": "cube",
+    "color": [
+      135,
+      106,
+      97
+    ],
+    "tex": {
+      "top": 207,
+      "side": 207,
+      "bottom": 207
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:light_gray_wool",
+    "name": "Light Gray Wool",
+    "shape": "cube",
+    "color": [
+      142,
+      142,
+      134
+    ],
+    "tex": {
+      "top": 208,
+      "side": 208,
+      "bottom": 208
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "wool"
+    ]
+  },
+  {
+    "id": "minecraft:lime_concrete",
+    "name": "Lime Concrete",
+    "shape": "cube",
+    "color": [
+      94,
+      168,
+      24
+    ],
+    "tex": {
+      "top": 209,
+      "side": 209,
+      "bottom": 209
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete"
+    ]
+  },
+  {
+    "id": "minecraft:lime_concrete_powder",
+    "name": "Lime Concrete Powder",
+    "shape": "cube",
+    "color": [
+      125,
+      189,
+      41
+    ],
+    "tex": {
+      "top": 210,
+      "side": 210,
+      "bottom": 210
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete_powder"
+    ]
+  },
+  {
+    "id": "minecraft:lime_glazed_terracotta",
+    "name": "Lime Glazed Terracotta",
+    "shape": "cube",
+    "color": [
+      162,
+      197,
+      55
+    ],
+    "tex": {
+      "top": 211,
+      "side": 211,
+      "bottom": 211
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "glazed_terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:lime_stained_glass",
+    "name": "Lime Stained Glass",
+    "shape": "cube",
+    "color": [
+      127,
+      204,
+      25
+    ],
+    "tex": {
+      "top": 212,
+      "side": 212,
+      "bottom": 212
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": [
+      "stained_glass"
+    ]
+  },
+  {
+    "id": "minecraft:lime_terracotta",
+    "name": "Lime Terracotta",
+    "shape": "cube",
+    "color": [
+      103,
+      117,
+      52
+    ],
+    "tex": {
+      "top": 213,
+      "side": 213,
+      "bottom": 213
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:lime_wool",
+    "name": "Lime Wool",
+    "shape": "cube",
+    "color": [
+      112,
+      185,
+      25
+    ],
+    "tex": {
+      "top": 214,
+      "side": 214,
+      "bottom": 214
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "wool"
+    ]
+  },
+  {
+    "id": "minecraft:lodestone",
+    "name": "Lodestone",
+    "shape": "cube",
+    "color": [
+      119,
+      119,
+      123
+    ],
+    "tex": {
+      "top": 216,
+      "side": 215,
+      "bottom": 216
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:loom",
+    "name": "Loom",
+    "shape": "cube",
+    "color": [
+      145,
+      101,
+      72
+    ],
+    "tex": {
+      "top": 219,
+      "side": 218,
+      "bottom": 217
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:magenta_concrete",
+    "name": "Magenta Concrete",
+    "shape": "cube",
+    "color": [
+      169,
+      48,
+      159
+    ],
+    "tex": {
+      "top": 220,
+      "side": 220,
+      "bottom": 220
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete"
+    ]
+  },
+  {
+    "id": "minecraft:magenta_concrete_powder",
+    "name": "Magenta Concrete Powder",
+    "shape": "cube",
+    "color": [
+      192,
+      83,
+      184
+    ],
+    "tex": {
+      "top": 221,
+      "side": 221,
+      "bottom": 221
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete_powder"
+    ]
+  },
+  {
+    "id": "minecraft:magenta_glazed_terracotta",
+    "name": "Magenta Glazed Terracotta",
+    "shape": "cube",
+    "color": [
+      208,
+      100,
+      191
+    ],
+    "tex": {
+      "top": 222,
+      "side": 222,
+      "bottom": 222
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "glazed_terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:magenta_stained_glass",
+    "name": "Magenta Stained Glass",
+    "shape": "cube",
+    "color": [
+      178,
+      76,
+      216
+    ],
+    "tex": {
+      "top": 223,
+      "side": 223,
+      "bottom": 223
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": [
+      "stained_glass"
+    ]
+  },
+  {
+    "id": "minecraft:magenta_terracotta",
+    "name": "Magenta Terracotta",
+    "shape": "cube",
+    "color": [
+      149,
+      88,
+      108
+    ],
+    "tex": {
+      "top": 224,
+      "side": 224,
+      "bottom": 224
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:magenta_wool",
+    "name": "Magenta Wool",
+    "shape": "cube",
+    "color": [
+      189,
+      68,
+      179
+    ],
+    "tex": {
+      "top": 225,
+      "side": 225,
+      "bottom": 225
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "wool"
+    ]
+  },
+  {
+    "id": "minecraft:magma_block",
+    "name": "Magma Block",
+    "shape": "cube",
+    "color": [
+      141,
+      62,
+      30
+    ],
+    "tex": {
+      "top": 226,
+      "side": 226,
+      "bottom": 226
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "light"
+    ]
+  },
+  {
+    "id": "minecraft:mangrove_fence",
+    "name": "Mangrove Fence",
+    "shape": "fence",
+    "color": [
+      117,
+      54,
+      48
+    ],
+    "tex": {
+      "top": 230,
+      "side": 230,
+      "bottom": 230
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "fence"
+    ]
+  },
+  {
+    "id": "minecraft:mangrove_leaves",
+    "name": "Mangrove Leaves",
+    "shape": "cube",
+    "color": [
+      73,
+      99,
+      35
+    ],
+    "tex": {
+      "top": 227,
+      "side": 227,
+      "bottom": 227
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "nature",
+    "tags": [
+      "leaves"
+    ]
+  },
+  {
+    "id": "minecraft:mangrove_log",
+    "name": "Mangrove Log",
+    "shape": "cube",
+    "color": [
+      83,
+      66,
+      41
+    ],
+    "tex": {
+      "top": 229,
+      "side": 228,
+      "bottom": 229
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:mangrove_planks",
+    "name": "Mangrove Planks",
+    "shape": "cube",
+    "color": [
+      117,
+      54,
+      48
+    ],
+    "tex": {
+      "top": 230,
+      "side": 230,
+      "bottom": 230
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "planks"
+    ]
+  },
+  {
+    "id": "minecraft:mangrove_slab",
+    "name": "Mangrove Slab",
+    "shape": "slab",
+    "color": [
+      117,
+      54,
+      48
+    ],
+    "tex": {
+      "top": 230,
+      "side": 230,
+      "bottom": 230
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:mangrove_stairs",
+    "name": "Mangrove Stairs",
+    "shape": "stairs",
+    "color": [
+      117,
+      54,
+      48
+    ],
+    "tex": {
+      "top": 230,
+      "side": 230,
+      "bottom": 230
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:mangrove_wood",
+    "name": "Mangrove Wood",
+    "shape": "cube",
+    "color": [
+      83,
+      66,
+      41
+    ],
+    "tex": {
+      "top": 228,
+      "side": 228,
+      "bottom": 228
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:melon",
+    "name": "Melon",
+    "shape": "cube",
+    "color": [
+      114,
+      146,
+      30
+    ],
+    "tex": {
+      "top": 232,
+      "side": 231,
+      "bottom": 232
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:moss_block",
+    "name": "Moss Block",
+    "shape": "cube",
+    "color": [
+      89,
+      109,
+      45
+    ],
+    "tex": {
+      "top": 233,
+      "side": 233,
+      "bottom": 233
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:mossy_cobblestone",
+    "name": "Mossy Cobblestone",
+    "shape": "cube",
+    "color": [
+      110,
+      118,
+      94
+    ],
+    "tex": {
+      "top": 234,
+      "side": 234,
+      "bottom": 234
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:mossy_cobblestone_slab",
+    "name": "Mossy Cobblestone Slab",
+    "shape": "slab",
+    "color": [
+      110,
+      118,
+      94
+    ],
+    "tex": {
+      "top": 234,
+      "side": 234,
+      "bottom": 234
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:mossy_cobblestone_stairs",
+    "name": "Mossy Cobblestone Stairs",
+    "shape": "stairs",
+    "color": [
+      110,
+      118,
+      94
+    ],
+    "tex": {
+      "top": 234,
+      "side": 234,
+      "bottom": 234
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:mossy_cobblestone_wall",
+    "name": "Mossy Cobblestone Wall",
+    "shape": "wall",
+    "color": [
+      110,
+      118,
+      94
+    ],
+    "tex": {
+      "top": 234,
+      "side": 234,
+      "bottom": 234
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:mossy_stone_brick_slab",
+    "name": "Mossy Stone Brick Slab",
+    "shape": "slab",
+    "color": [
+      115,
+      121,
+      105
+    ],
+    "tex": {
+      "top": 235,
+      "side": 235,
+      "bottom": 235
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:mossy_stone_brick_stairs",
+    "name": "Mossy Stone Brick Stairs",
+    "shape": "stairs",
+    "color": [
+      115,
+      121,
+      105
+    ],
+    "tex": {
+      "top": 235,
+      "side": 235,
+      "bottom": 235
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:mossy_stone_brick_wall",
+    "name": "Mossy Stone Brick Wall",
+    "shape": "wall",
+    "color": [
+      115,
+      121,
+      105
+    ],
+    "tex": {
+      "top": 235,
+      "side": 235,
+      "bottom": 235
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:mossy_stone_bricks",
+    "name": "Mossy Stone Bricks",
+    "shape": "cube",
+    "color": [
+      115,
+      121,
+      105
+    ],
+    "tex": {
+      "top": 235,
+      "side": 235,
+      "bottom": 235
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:mud",
+    "name": "Mud",
+    "shape": "cube",
+    "color": [
+      60,
+      57,
+      60
+    ],
+    "tex": {
+      "top": 236,
+      "side": 236,
+      "bottom": 236
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:mud_brick_slab",
+    "name": "Mud Brick Slab",
+    "shape": "slab",
+    "color": [
+      137,
+      103,
+      79
+    ],
+    "tex": {
+      "top": 237,
+      "side": 237,
+      "bottom": 237
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nature",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:mud_brick_stairs",
+    "name": "Mud Brick Stairs",
+    "shape": "stairs",
+    "color": [
+      137,
+      103,
+      79
+    ],
+    "tex": {
+      "top": 237,
+      "side": 237,
+      "bottom": 237
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nature",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:mud_brick_wall",
+    "name": "Mud Brick Wall",
+    "shape": "wall",
+    "color": [
+      137,
+      103,
+      79
+    ],
+    "tex": {
+      "top": 237,
+      "side": 237,
+      "bottom": 237
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nature",
+    "tags": [
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:mud_bricks",
+    "name": "Mud Bricks",
+    "shape": "cube",
+    "color": [
+      137,
+      103,
+      79
+    ],
+    "tex": {
+      "top": 237,
+      "side": 237,
+      "bottom": 237
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:muddy_mangrove_roots",
+    "name": "Muddy Mangrove Roots",
+    "shape": "cube",
+    "color": [
+      68,
+      58,
+      48
+    ],
+    "tex": {
+      "top": 239,
+      "side": 238,
+      "bottom": 239
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": []
+  },
+  {
+    "id": "minecraft:mycelium",
+    "name": "Mycelium",
+    "shape": "cube",
+    "color": [
+      113,
+      87,
+      71
+    ],
+    "tex": {
+      "top": 241,
+      "side": 240,
+      "bottom": 139
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:nether_brick_fence",
+    "name": "Nether Brick Fence",
+    "shape": "fence",
+    "color": [
+      44,
+      21,
+      26
+    ],
+    "tex": {
+      "top": 242,
+      "side": 242,
+      "bottom": 242
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "fence"
+    ]
+  },
+  {
+    "id": "minecraft:nether_brick_slab",
+    "name": "Nether Brick Slab",
+    "shape": "slab",
+    "color": [
+      44,
+      21,
+      26
+    ],
+    "tex": {
+      "top": 242,
+      "side": 242,
+      "bottom": 242
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:nether_brick_stairs",
+    "name": "Nether Brick Stairs",
+    "shape": "stairs",
+    "color": [
+      44,
+      21,
+      26
+    ],
+    "tex": {
+      "top": 242,
+      "side": 242,
+      "bottom": 242
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:nether_brick_wall",
+    "name": "Nether Brick Wall",
+    "shape": "wall",
+    "color": [
+      44,
+      21,
+      26
+    ],
+    "tex": {
+      "top": 242,
+      "side": 242,
+      "bottom": 242
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:nether_bricks",
+    "name": "Nether Bricks",
+    "shape": "cube",
+    "color": [
+      44,
+      21,
+      26
+    ],
+    "tex": {
+      "top": 242,
+      "side": 242,
+      "bottom": 242
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": []
+  },
+  {
+    "id": "minecraft:nether_gold_ore",
+    "name": "Nether Gold Ore",
+    "shape": "cube",
+    "color": [
+      115,
+      54,
+      42
+    ],
+    "tex": {
+      "top": 243,
+      "side": 243,
+      "bottom": 243
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:nether_quartz_ore",
+    "name": "Nether Quartz Ore",
+    "shape": "cube",
+    "color": [
+      117,
+      65,
+      62
+    ],
+    "tex": {
+      "top": 244,
+      "side": 244,
+      "bottom": 244
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "ore",
+      "quartz"
+    ]
+  },
+  {
+    "id": "minecraft:nether_wart_block",
+    "name": "Nether Wart Block",
+    "shape": "cube",
+    "color": [
+      114,
+      2,
+      2
+    ],
+    "tex": {
+      "top": 245,
+      "side": 245,
+      "bottom": 245
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": []
+  },
+  {
+    "id": "minecraft:netherite_block",
+    "name": "Block of Netherite",
+    "shape": "cube",
+    "color": [
+      66,
+      61,
+      63
+    ],
+    "tex": {
+      "top": 246,
+      "side": 246,
+      "bottom": 246
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": []
+  },
+  {
+    "id": "minecraft:netherrack",
+    "name": "Netherrack",
+    "shape": "cube",
+    "color": [
+      97,
+      38,
+      38
+    ],
+    "tex": {
+      "top": 247,
+      "side": 247,
+      "bottom": 247
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": []
+  },
+  {
+    "id": "minecraft:note_block",
+    "name": "Note Block",
+    "shape": "cube",
+    "color": [
+      88,
+      58,
+      40
+    ],
+    "tex": {
+      "top": 248,
+      "side": 248,
+      "bottom": 248
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:oak_fence",
+    "name": "Oak Fence",
+    "shape": "fence",
+    "color": [
+      162,
+      130,
+      78
+    ],
+    "tex": {
+      "top": 252,
+      "side": 252,
+      "bottom": 252
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "fence"
+    ]
+  },
+  {
+    "id": "minecraft:oak_leaves",
+    "name": "Oak Leaves",
+    "shape": "cube",
+    "color": [
+      40,
+      101,
+      13
+    ],
+    "tex": {
+      "top": 249,
+      "side": 249,
+      "bottom": 249
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "nature",
+    "tags": [
+      "leaves"
+    ]
+  },
+  {
+    "id": "minecraft:oak_log",
+    "name": "Oak Log",
+    "shape": "cube",
+    "color": [
+      109,
+      85,
+      50
+    ],
+    "tex": {
+      "top": 251,
+      "side": 250,
+      "bottom": 251
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:oak_planks",
+    "name": "Oak Planks",
+    "shape": "cube",
+    "color": [
+      162,
+      130,
+      78
+    ],
+    "tex": {
+      "top": 252,
+      "side": 252,
+      "bottom": 252
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "planks"
+    ]
+  },
+  {
+    "id": "minecraft:oak_slab",
+    "name": "Oak Slab",
+    "shape": "slab",
+    "color": [
+      162,
+      130,
+      78
+    ],
+    "tex": {
+      "top": 252,
+      "side": 252,
+      "bottom": 252
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:oak_stairs",
+    "name": "Oak Stairs",
+    "shape": "stairs",
+    "color": [
+      162,
+      130,
+      78
+    ],
+    "tex": {
+      "top": 252,
+      "side": 252,
+      "bottom": 252
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:oak_wood",
+    "name": "Oak Wood",
+    "shape": "cube",
+    "color": [
+      109,
+      85,
+      50
+    ],
+    "tex": {
+      "top": 250,
+      "side": 250,
+      "bottom": 250
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:observer",
+    "name": "Observer",
+    "shape": "cube",
+    "color": [
+      70,
+      68,
+      68
+    ],
+    "tex": {
+      "top": 255,
+      "side": 254,
+      "bottom": 253
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:obsidian",
+    "name": "Obsidian",
+    "shape": "cube",
+    "color": [
+      15,
+      10,
+      24
+    ],
+    "tex": {
+      "top": 256,
+      "side": 256,
+      "bottom": 256
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:ochre_froglight",
+    "name": "Ochre Froglight",
+    "shape": "cube",
+    "color": [
+      245,
+      233,
+      181
+    ],
+    "tex": {
+      "top": 258,
+      "side": 257,
+      "bottom": 258
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "light"
+    ]
+  },
+  {
+    "id": "minecraft:orange_concrete",
+    "name": "Orange Concrete",
+    "shape": "cube",
+    "color": [
+      224,
+      97,
+      0
+    ],
+    "tex": {
+      "top": 259,
+      "side": 259,
+      "bottom": 259
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete"
+    ]
+  },
+  {
+    "id": "minecraft:orange_concrete_powder",
+    "name": "Orange Concrete Powder",
+    "shape": "cube",
+    "color": [
+      227,
+      131,
+      31
+    ],
+    "tex": {
+      "top": 260,
+      "side": 260,
+      "bottom": 260
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete_powder"
+    ]
+  },
+  {
+    "id": "minecraft:orange_glazed_terracotta",
+    "name": "Orange Glazed Terracotta",
+    "shape": "cube",
+    "color": [
+      154,
+      147,
+      91
+    ],
+    "tex": {
+      "top": 261,
+      "side": 261,
+      "bottom": 261
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "glazed_terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:orange_stained_glass",
+    "name": "Orange Stained Glass",
+    "shape": "cube",
+    "color": [
+      216,
+      127,
+      51
+    ],
+    "tex": {
+      "top": 262,
+      "side": 262,
+      "bottom": 262
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": [
+      "stained_glass"
+    ]
+  },
+  {
+    "id": "minecraft:orange_terracotta",
+    "name": "Orange Terracotta",
+    "shape": "cube",
+    "color": [
+      161,
+      83,
+      37
+    ],
+    "tex": {
+      "top": 263,
+      "side": 263,
+      "bottom": 263
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:orange_wool",
+    "name": "Orange Wool",
+    "shape": "cube",
+    "color": [
+      240,
+      118,
+      19
+    ],
+    "tex": {
+      "top": 264,
+      "side": 264,
+      "bottom": 264
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "wool"
+    ]
+  },
+  {
+    "id": "minecraft:oxidized_chiseled_copper",
+    "name": "Oxidized Chiseled Copper",
+    "shape": "cube",
+    "color": [
+      83,
+      161,
+      132
+    ],
+    "tex": {
+      "top": 265,
+      "side": 265,
+      "bottom": 265
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:oxidized_copper",
+    "name": "Oxidized Copper",
+    "shape": "cube",
+    "color": [
+      82,
+      162,
+      132
+    ],
+    "tex": {
+      "top": 266,
+      "side": 266,
+      "bottom": 266
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:oxidized_copper_bulb",
+    "name": "Oxidized Copper Bulb",
+    "shape": "cube",
+    "color": [
+      70,
+      132,
+      109
+    ],
+    "tex": {
+      "top": 267,
+      "side": 267,
+      "bottom": 267
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "copper",
+      "light"
+    ]
+  },
+  {
+    "id": "minecraft:oxidized_copper_grate",
+    "name": "Oxidized Copper Grate",
+    "shape": "cube",
+    "color": [
+      82,
+      161,
+      131
+    ],
+    "tex": {
+      "top": 268,
+      "side": 268,
+      "bottom": 268
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:oxidized_cut_copper",
+    "name": "Oxidized Cut Copper",
+    "shape": "cube",
+    "color": [
+      79,
+      153,
+      126
+    ],
+    "tex": {
+      "top": 269,
+      "side": 269,
+      "bottom": 269
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:oxidized_cut_copper_slab",
+    "name": "Oxidized Cut Copper Slab",
+    "shape": "slab",
+    "color": [
+      79,
+      153,
+      126
+    ],
+    "tex": {
+      "top": 269,
+      "side": 269,
+      "bottom": 269
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:oxidized_cut_copper_stairs",
+    "name": "Oxidized Cut Copper Stairs",
+    "shape": "stairs",
+    "color": [
+      79,
+      153,
+      126
+    ],
+    "tex": {
+      "top": 269,
+      "side": 269,
+      "bottom": 269
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:packed_ice",
+    "name": "Packed Ice",
+    "shape": "cube",
+    "color": [
+      141,
+      180,
+      250
+    ],
+    "tex": {
+      "top": 270,
+      "side": 270,
+      "bottom": 270
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:packed_mud",
+    "name": "Packed Mud",
+    "shape": "cube",
+    "color": [
+      142,
+      106,
+      79
+    ],
+    "tex": {
+      "top": 271,
+      "side": 271,
+      "bottom": 271
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:pearlescent_froglight",
+    "name": "Pearlescent Froglight",
+    "shape": "cube",
+    "color": [
+      235,
+      224,
+      228
+    ],
+    "tex": {
+      "top": 273,
+      "side": 272,
+      "bottom": 273
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "light"
+    ]
+  },
+  {
+    "id": "minecraft:pink_concrete",
+    "name": "Pink Concrete",
+    "shape": "cube",
+    "color": [
+      213,
+      101,
+      142
+    ],
+    "tex": {
+      "top": 274,
+      "side": 274,
+      "bottom": 274
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete"
+    ]
+  },
+  {
+    "id": "minecraft:pink_concrete_powder",
+    "name": "Pink Concrete Powder",
+    "shape": "cube",
+    "color": [
+      228,
+      153,
+      181
+    ],
+    "tex": {
+      "top": 275,
+      "side": 275,
+      "bottom": 275
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete_powder"
+    ]
+  },
+  {
+    "id": "minecraft:pink_glazed_terracotta",
+    "name": "Pink Glazed Terracotta",
+    "shape": "cube",
+    "color": [
+      235,
+      154,
+      181
+    ],
+    "tex": {
+      "top": 276,
+      "side": 276,
+      "bottom": 276
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "glazed_terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:pink_stained_glass",
+    "name": "Pink Stained Glass",
+    "shape": "cube",
+    "color": [
+      242,
+      127,
+      165
+    ],
+    "tex": {
+      "top": 277,
+      "side": 277,
+      "bottom": 277
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": [
+      "stained_glass"
+    ]
+  },
+  {
+    "id": "minecraft:pink_terracotta",
+    "name": "Pink Terracotta",
+    "shape": "cube",
+    "color": [
+      161,
+      78,
+      78
+    ],
+    "tex": {
+      "top": 278,
+      "side": 278,
+      "bottom": 278
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:pink_wool",
+    "name": "Pink Wool",
+    "shape": "cube",
+    "color": [
+      237,
+      141,
+      172
+    ],
+    "tex": {
+      "top": 279,
+      "side": 279,
+      "bottom": 279
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "wool"
+    ]
+  },
+  {
+    "id": "minecraft:podzol",
+    "name": "Podzol",
+    "shape": "cube",
+    "color": [
+      122,
+      87,
+      57
+    ],
+    "tex": {
+      "top": 281,
+      "side": 280,
+      "bottom": 139
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:polished_andesite",
+    "name": "Polished Andesite",
+    "shape": "cube",
+    "color": [
+      132,
+      134,
+      133
+    ],
+    "tex": {
+      "top": 282,
+      "side": 282,
+      "bottom": 282
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:polished_andesite_slab",
+    "name": "Polished Andesite Slab",
+    "shape": "slab",
+    "color": [
+      132,
+      134,
+      133
+    ],
+    "tex": {
+      "top": 282,
+      "side": 282,
+      "bottom": 282
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:polished_andesite_stairs",
+    "name": "Polished Andesite Stairs",
+    "shape": "stairs",
+    "color": [
+      132,
+      134,
+      133
+    ],
+    "tex": {
+      "top": 282,
+      "side": 282,
+      "bottom": 282
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:polished_basalt",
+    "name": "Polished Basalt",
+    "shape": "cube",
+    "color": [
+      88,
+      88,
+      91
+    ],
+    "tex": {
+      "top": 284,
+      "side": 283,
+      "bottom": 284
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": []
+  },
+  {
+    "id": "minecraft:polished_blackstone",
+    "name": "Polished Blackstone",
+    "shape": "cube",
+    "color": [
+      53,
+      48,
+      56
+    ],
+    "tex": {
+      "top": 285,
+      "side": 285,
+      "bottom": 285
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "blackstone"
+    ]
+  },
+  {
+    "id": "minecraft:polished_blackstone_brick_slab",
+    "name": "Polished Blackstone Brick Slab",
+    "shape": "slab",
+    "color": [
+      48,
+      42,
+      49
+    ],
+    "tex": {
+      "top": 286,
+      "side": 286,
+      "bottom": 286
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "blackstone",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:polished_blackstone_brick_stairs",
+    "name": "Polished Blackstone Brick Stairs",
+    "shape": "stairs",
+    "color": [
+      48,
+      42,
+      49
+    ],
+    "tex": {
+      "top": 286,
+      "side": 286,
+      "bottom": 286
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "blackstone",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:polished_blackstone_brick_wall",
+    "name": "Polished Blackstone Brick Wall",
+    "shape": "wall",
+    "color": [
+      48,
+      42,
+      49
+    ],
+    "tex": {
+      "top": 286,
+      "side": 286,
+      "bottom": 286
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "blackstone",
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:polished_blackstone_bricks",
+    "name": "Polished Blackstone Bricks",
+    "shape": "cube",
+    "color": [
+      48,
+      42,
+      49
+    ],
+    "tex": {
+      "top": 286,
+      "side": 286,
+      "bottom": 286
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "blackstone"
+    ]
+  },
+  {
+    "id": "minecraft:polished_blackstone_slab",
+    "name": "Polished Blackstone Slab",
+    "shape": "slab",
+    "color": [
+      53,
+      48,
+      56
+    ],
+    "tex": {
+      "top": 285,
+      "side": 285,
+      "bottom": 285
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "blackstone",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:polished_blackstone_stairs",
+    "name": "Polished Blackstone Stairs",
+    "shape": "stairs",
+    "color": [
+      53,
+      48,
+      56
+    ],
+    "tex": {
+      "top": 285,
+      "side": 285,
+      "bottom": 285
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "blackstone",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:polished_blackstone_wall",
+    "name": "Polished Blackstone Wall",
+    "shape": "wall",
+    "color": [
+      53,
+      48,
+      56
+    ],
+    "tex": {
+      "top": 285,
+      "side": 285,
+      "bottom": 285
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "blackstone",
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:polished_deepslate",
+    "name": "Polished Deepslate",
+    "shape": "cube",
+    "color": [
+      72,
+      72,
+      73
+    ],
+    "tex": {
+      "top": 287,
+      "side": 287,
+      "bottom": 287
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate"
+    ]
+  },
+  {
+    "id": "minecraft:polished_deepslate_slab",
+    "name": "Polished Deepslate Slab",
+    "shape": "slab",
+    "color": [
+      72,
+      72,
+      73
+    ],
+    "tex": {
+      "top": 287,
+      "side": 287,
+      "bottom": 287
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:polished_deepslate_stairs",
+    "name": "Polished Deepslate Stairs",
+    "shape": "stairs",
+    "color": [
+      72,
+      72,
+      73
+    ],
+    "tex": {
+      "top": 287,
+      "side": 287,
+      "bottom": 287
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:polished_deepslate_wall",
+    "name": "Polished Deepslate Wall",
+    "shape": "wall",
+    "color": [
+      72,
+      72,
+      73
+    ],
+    "tex": {
+      "top": 287,
+      "side": 287,
+      "bottom": 287
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "deepslate",
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:polished_diorite",
+    "name": "Polished Diorite",
+    "shape": "cube",
+    "color": [
+      192,
+      193,
+      194
+    ],
+    "tex": {
+      "top": 288,
+      "side": 288,
+      "bottom": 288
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:polished_diorite_slab",
+    "name": "Polished Diorite Slab",
+    "shape": "slab",
+    "color": [
+      192,
+      193,
+      194
+    ],
+    "tex": {
+      "top": 288,
+      "side": 288,
+      "bottom": 288
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:polished_diorite_stairs",
+    "name": "Polished Diorite Stairs",
+    "shape": "stairs",
+    "color": [
+      192,
+      193,
+      194
+    ],
+    "tex": {
+      "top": 288,
+      "side": 288,
+      "bottom": 288
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:polished_granite",
+    "name": "Polished Granite",
+    "shape": "cube",
+    "color": [
+      154,
+      106,
+      89
+    ],
+    "tex": {
+      "top": 289,
+      "side": 289,
+      "bottom": 289
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:polished_granite_slab",
+    "name": "Polished Granite Slab",
+    "shape": "slab",
+    "color": [
+      154,
+      106,
+      89
+    ],
+    "tex": {
+      "top": 289,
+      "side": 289,
+      "bottom": 289
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:polished_granite_stairs",
+    "name": "Polished Granite Stairs",
+    "shape": "stairs",
+    "color": [
+      154,
+      106,
+      89
+    ],
+    "tex": {
+      "top": 289,
+      "side": 289,
+      "bottom": 289
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:polished_tuff",
+    "name": "Polished Tuff",
+    "shape": "cube",
+    "color": [
+      97,
+      104,
+      99
+    ],
+    "tex": {
+      "top": 290,
+      "side": 290,
+      "bottom": 290
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:polished_tuff_slab",
+    "name": "Polished Tuff Slab",
+    "shape": "slab",
+    "color": [
+      97,
+      104,
+      99
+    ],
+    "tex": {
+      "top": 290,
+      "side": 290,
+      "bottom": 290
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:polished_tuff_stairs",
+    "name": "Polished Tuff Stairs",
+    "shape": "stairs",
+    "color": [
+      97,
+      104,
+      99
+    ],
+    "tex": {
+      "top": 290,
+      "side": 290,
+      "bottom": 290
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:polished_tuff_wall",
+    "name": "Polished Tuff Wall",
+    "shape": "wall",
+    "color": [
+      97,
+      104,
+      99
+    ],
+    "tex": {
+      "top": 290,
+      "side": 290,
+      "bottom": 290
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:prismarine",
+    "name": "Prismarine",
+    "shape": "cube",
+    "color": [
+      98,
+      162,
+      145
+    ],
+    "tex": {
+      "top": 291,
+      "side": 291,
+      "bottom": 291
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "prismarine",
+    "tags": [
+      "prismarine"
+    ]
+  },
+  {
+    "id": "minecraft:prismarine_brick_slab",
+    "name": "Prismarine Brick Slab",
+    "shape": "slab",
+    "color": [
+      99,
+      171,
+      158
+    ],
+    "tex": {
+      "top": 292,
+      "side": 292,
+      "bottom": 292
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "prismarine",
+    "tags": [
+      "prismarine",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:prismarine_brick_stairs",
+    "name": "Prismarine Brick Stairs",
+    "shape": "stairs",
+    "color": [
+      99,
+      171,
+      158
+    ],
+    "tex": {
+      "top": 292,
+      "side": 292,
+      "bottom": 292
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "prismarine",
+    "tags": [
+      "prismarine",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:prismarine_bricks",
+    "name": "Prismarine Bricks",
+    "shape": "cube",
+    "color": [
+      99,
+      171,
+      158
+    ],
+    "tex": {
+      "top": 292,
+      "side": 292,
+      "bottom": 292
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "prismarine",
+    "tags": [
+      "prismarine"
+    ]
+  },
+  {
+    "id": "minecraft:prismarine_slab",
+    "name": "Prismarine Slab",
+    "shape": "slab",
+    "color": [
+      98,
+      162,
+      145
+    ],
+    "tex": {
+      "top": 291,
+      "side": 291,
+      "bottom": 291
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "prismarine",
+    "tags": [
+      "prismarine",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:prismarine_stairs",
+    "name": "Prismarine Stairs",
+    "shape": "stairs",
+    "color": [
+      98,
+      162,
+      145
+    ],
+    "tex": {
+      "top": 291,
+      "side": 291,
+      "bottom": 291
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "prismarine",
+    "tags": [
+      "prismarine",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:prismarine_wall",
+    "name": "Prismarine Wall",
+    "shape": "wall",
+    "color": [
+      98,
+      162,
+      145
+    ],
+    "tex": {
+      "top": 291,
+      "side": 291,
+      "bottom": 291
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "prismarine",
+    "tags": [
+      "prismarine",
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:pumpkin",
+    "name": "Pumpkin",
+    "shape": "cube",
+    "color": [
+      195,
+      114,
+      24
+    ],
+    "tex": {
+      "top": 294,
+      "side": 293,
+      "bottom": 294
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:purple_concrete",
+    "name": "Purple Concrete",
+    "shape": "cube",
+    "color": [
+      100,
+      31,
+      156
+    ],
+    "tex": {
+      "top": 295,
+      "side": 295,
+      "bottom": 295
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete"
+    ]
+  },
+  {
+    "id": "minecraft:purple_concrete_powder",
+    "name": "Purple Concrete Powder",
+    "shape": "cube",
+    "color": [
+      131,
+      55,
+      177
+    ],
+    "tex": {
+      "top": 296,
+      "side": 296,
+      "bottom": 296
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete_powder"
+    ]
+  },
+  {
+    "id": "minecraft:purple_glazed_terracotta",
+    "name": "Purple Glazed Terracotta",
+    "shape": "cube",
+    "color": [
+      109,
+      47,
+      152
+    ],
+    "tex": {
+      "top": 297,
+      "side": 297,
+      "bottom": 297
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "glazed_terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:purple_stained_glass",
+    "name": "Purple Stained Glass",
+    "shape": "cube",
+    "color": [
+      127,
+      63,
+      178
+    ],
+    "tex": {
+      "top": 298,
+      "side": 298,
+      "bottom": 298
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": [
+      "stained_glass"
+    ]
+  },
+  {
+    "id": "minecraft:purple_terracotta",
+    "name": "Purple Terracotta",
+    "shape": "cube",
+    "color": [
+      118,
+      70,
+      86
+    ],
+    "tex": {
+      "top": 299,
+      "side": 299,
+      "bottom": 299
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:purple_wool",
+    "name": "Purple Wool",
+    "shape": "cube",
+    "color": [
+      121,
+      42,
+      172
+    ],
+    "tex": {
+      "top": 300,
+      "side": 300,
+      "bottom": 300
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "wool"
+    ]
+  },
+  {
+    "id": "minecraft:purpur_block",
+    "name": "Purpur Block",
+    "shape": "cube",
+    "color": [
+      169,
+      125,
+      169
+    ],
+    "tex": {
+      "top": 301,
+      "side": 301,
+      "bottom": 301
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "end",
+    "tags": []
+  },
+  {
+    "id": "minecraft:purpur_pillar",
+    "name": "Purpur Pillar",
+    "shape": "cube",
+    "color": [
+      171,
+      129,
+      171
+    ],
+    "tex": {
+      "top": 303,
+      "side": 302,
+      "bottom": 303
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "end",
+    "tags": []
+  },
+  {
+    "id": "minecraft:purpur_slab",
+    "name": "Purpur Slab",
+    "shape": "slab",
+    "color": [
+      169,
+      125,
+      169
+    ],
+    "tex": {
+      "top": 301,
+      "side": 301,
+      "bottom": 301
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "end",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:purpur_stairs",
+    "name": "Purpur Stairs",
+    "shape": "stairs",
+    "color": [
+      169,
+      125,
+      169
+    ],
+    "tex": {
+      "top": 301,
+      "side": 301,
+      "bottom": 301
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "end",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:quartz_block",
+    "name": "Block of Quartz",
+    "shape": "cube",
+    "color": [
+      235,
+      229,
+      222
+    ],
+    "tex": {
+      "top": 306,
+      "side": 305,
+      "bottom": 306
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "quartz"
+    ]
+  },
+  {
+    "id": "minecraft:quartz_bricks",
+    "name": "Quartz Bricks",
+    "shape": "cube",
+    "color": [
+      234,
+      229,
+      221
+    ],
+    "tex": {
+      "top": 307,
+      "side": 307,
+      "bottom": 307
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "quartz"
+    ]
+  },
+  {
+    "id": "minecraft:quartz_pillar",
+    "name": "Quartz Pillar",
+    "shape": "cube",
+    "color": [
+      235,
+      230,
+      224
+    ],
+    "tex": {
+      "top": 309,
+      "side": 308,
+      "bottom": 309
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "quartz"
+    ]
+  },
+  {
+    "id": "minecraft:quartz_slab",
+    "name": "Quartz Slab",
+    "shape": "slab",
+    "color": [
+      235,
+      229,
+      222
+    ],
+    "tex": {
+      "top": 306,
+      "side": 305,
+      "bottom": 306
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "quartz",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:quartz_stairs",
+    "name": "Quartz Stairs",
+    "shape": "stairs",
+    "color": [
+      235,
+      229,
+      222
+    ],
+    "tex": {
+      "top": 306,
+      "side": 305,
+      "bottom": 306
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "quartz",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:raw_copper_block",
+    "name": "Block of Raw Copper",
+    "shape": "cube",
+    "color": [
+      154,
+      105,
+      79
+    ],
+    "tex": {
+      "top": 310,
+      "side": 310,
+      "bottom": 310
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:raw_gold_block",
+    "name": "Block of Raw Gold",
+    "shape": "cube",
+    "color": [
+      221,
+      169,
+      46
+    ],
+    "tex": {
+      "top": 311,
+      "side": 311,
+      "bottom": 311
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "ore",
+    "tags": []
+  },
+  {
+    "id": "minecraft:raw_iron_block",
+    "name": "Block of Raw Iron",
+    "shape": "cube",
+    "color": [
+      166,
+      135,
+      107
+    ],
+    "tex": {
+      "top": 312,
+      "side": 312,
+      "bottom": 312
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "ore",
+    "tags": []
+  },
+  {
+    "id": "minecraft:red_concrete",
+    "name": "Red Concrete",
+    "shape": "cube",
+    "color": [
+      142,
+      32,
+      32
+    ],
+    "tex": {
+      "top": 313,
+      "side": 313,
+      "bottom": 313
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete"
+    ]
+  },
+  {
+    "id": "minecraft:red_concrete_powder",
+    "name": "Red Concrete Powder",
+    "shape": "cube",
+    "color": [
+      168,
+      54,
+      50
+    ],
+    "tex": {
+      "top": 314,
+      "side": 314,
+      "bottom": 314
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete_powder"
+    ]
+  },
+  {
+    "id": "minecraft:red_glazed_terracotta",
+    "name": "Red Glazed Terracotta",
+    "shape": "cube",
+    "color": [
+      181,
+      59,
+      53
+    ],
+    "tex": {
+      "top": 315,
+      "side": 315,
+      "bottom": 315
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "glazed_terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:red_nether_brick_slab",
+    "name": "Red Nether Brick Slab",
+    "shape": "slab",
+    "color": [
+      69,
+      7,
+      9
+    ],
+    "tex": {
+      "top": 316,
+      "side": 316,
+      "bottom": 316
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:red_nether_brick_stairs",
+    "name": "Red Nether Brick Stairs",
+    "shape": "stairs",
+    "color": [
+      69,
+      7,
+      9
+    ],
+    "tex": {
+      "top": 316,
+      "side": 316,
+      "bottom": 316
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:red_nether_brick_wall",
+    "name": "Red Nether Brick Wall",
+    "shape": "wall",
+    "color": [
+      69,
+      7,
+      9
+    ],
+    "tex": {
+      "top": 316,
+      "side": 316,
+      "bottom": 316
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:red_nether_bricks",
+    "name": "Red Nether Bricks",
+    "shape": "cube",
+    "color": [
+      69,
+      7,
+      9
+    ],
+    "tex": {
+      "top": 316,
+      "side": 316,
+      "bottom": 316
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": []
+  },
+  {
+    "id": "minecraft:red_sand",
+    "name": "Red Sand",
+    "shape": "cube",
+    "color": [
+      190,
+      102,
+      33
+    ],
+    "tex": {
+      "top": 317,
+      "side": 317,
+      "bottom": 317
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:red_sandstone",
+    "name": "Red Sandstone",
+    "shape": "cube",
+    "color": [
+      186,
+      99,
+      29
+    ],
+    "tex": {
+      "top": 320,
+      "side": 318,
+      "bottom": 319
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone"
+    ]
+  },
+  {
+    "id": "minecraft:red_sandstone_slab",
+    "name": "Red Sandstone Slab",
+    "shape": "slab",
+    "color": [
+      186,
+      99,
+      29
+    ],
+    "tex": {
+      "top": 320,
+      "side": 318,
+      "bottom": 319
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:red_sandstone_stairs",
+    "name": "Red Sandstone Stairs",
+    "shape": "stairs",
+    "color": [
+      186,
+      99,
+      29
+    ],
+    "tex": {
+      "top": 320,
+      "side": 318,
+      "bottom": 319
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:red_sandstone_wall",
+    "name": "Red Sandstone Wall",
+    "shape": "wall",
+    "color": [
+      186,
+      99,
+      29
+    ],
+    "tex": {
+      "top": 318,
+      "side": 318,
+      "bottom": 318
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone",
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:red_stained_glass",
+    "name": "Red Stained Glass",
+    "shape": "cube",
+    "color": [
+      153,
+      51,
+      51
+    ],
+    "tex": {
+      "top": 321,
+      "side": 321,
+      "bottom": 321
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": [
+      "stained_glass"
+    ]
+  },
+  {
+    "id": "minecraft:red_terracotta",
+    "name": "Red Terracotta",
+    "shape": "cube",
+    "color": [
+      143,
+      61,
+      46
+    ],
+    "tex": {
+      "top": 322,
+      "side": 322,
+      "bottom": 322
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:red_wool",
+    "name": "Red Wool",
+    "shape": "cube",
+    "color": [
+      160,
+      39,
+      34
+    ],
+    "tex": {
+      "top": 323,
+      "side": 323,
+      "bottom": 323
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "wool"
+    ]
+  },
+  {
+    "id": "minecraft:redstone_block",
+    "name": "Block of Redstone",
+    "shape": "cube",
+    "color": [
+      175,
+      24,
+      5
+    ],
+    "tex": {
+      "top": 324,
+      "side": 324,
+      "bottom": 324
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "metal",
+    "tags": []
+  },
+  {
+    "id": "minecraft:redstone_lamp",
+    "name": "Redstone Lamp",
+    "shape": "cube",
+    "color": [
+      95,
+      54,
+      30
+    ],
+    "tex": {
+      "top": 325,
+      "side": 325,
+      "bottom": 325
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "light"
+    ]
+  },
+  {
+    "id": "minecraft:redstone_ore",
+    "name": "Redstone Ore",
+    "shape": "cube",
+    "color": [
+      140,
+      109,
+      109
+    ],
+    "tex": {
+      "top": 326,
+      "side": 326,
+      "bottom": 326
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "ore",
+    "tags": [
+      "ore"
+    ]
+  },
+  {
+    "id": "minecraft:respawn_anchor",
+    "name": "Respawn Anchor",
+    "shape": "cube",
+    "color": [
+      39,
+      23,
+      62
+    ],
+    "tex": {
+      "top": 329,
+      "side": 328,
+      "bottom": 327
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:rooted_dirt",
+    "name": "Rooted Dirt",
+    "shape": "cube",
+    "color": [
+      144,
+      103,
+      76
+    ],
+    "tex": {
+      "top": 330,
+      "side": 330,
+      "bottom": 330
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:sand",
+    "name": "Sand",
+    "shape": "cube",
+    "color": [
+      219,
+      207,
+      163
+    ],
+    "tex": {
+      "top": 331,
+      "side": 331,
+      "bottom": 331
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:sandstone",
+    "name": "Sandstone",
+    "shape": "cube",
+    "color": [
+      216,
+      203,
+      155
+    ],
+    "tex": {
+      "top": 334,
+      "side": 332,
+      "bottom": 333
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone"
+    ]
+  },
+  {
+    "id": "minecraft:sandstone_slab",
+    "name": "Sandstone Slab",
+    "shape": "slab",
+    "color": [
+      216,
+      203,
+      155
+    ],
+    "tex": {
+      "top": 334,
+      "side": 332,
+      "bottom": 333
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:sandstone_stairs",
+    "name": "Sandstone Stairs",
+    "shape": "stairs",
+    "color": [
+      216,
+      203,
+      155
+    ],
+    "tex": {
+      "top": 334,
+      "side": 332,
+      "bottom": 333
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:sandstone_wall",
+    "name": "Sandstone Wall",
+    "shape": "wall",
+    "color": [
+      216,
+      203,
+      155
+    ],
+    "tex": {
+      "top": 332,
+      "side": 332,
+      "bottom": 332
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone",
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:sculk",
+    "name": "Sculk",
+    "shape": "cube",
+    "color": [
+      13,
+      27,
+      33
+    ],
+    "tex": {
+      "top": 335,
+      "side": 335,
+      "bottom": 335
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:sculk_catalyst",
+    "name": "Sculk Catalyst",
+    "shape": "cube",
+    "color": [
+      76,
+      93,
+      90
+    ],
+    "tex": {
+      "top": 338,
+      "side": 337,
+      "bottom": 336
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:sea_lantern",
+    "name": "Sea Lantern",
+    "shape": "cube",
+    "color": [
+      172,
+      200,
+      190
+    ],
+    "tex": {
+      "top": 339,
+      "side": 339,
+      "bottom": 339
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "light"
+    ]
+  },
+  {
+    "id": "minecraft:shroomlight",
+    "name": "Shroomlight",
+    "shape": "cube",
+    "color": [
+      240,
+      146,
+      70
+    ],
+    "tex": {
+      "top": 340,
+      "side": 340,
+      "bottom": 340
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "light"
+    ]
+  },
+  {
+    "id": "minecraft:slime_block",
+    "name": "Slime Block",
+    "shape": "cube",
+    "color": [
+      111,
+      192,
+      91
+    ],
+    "tex": {
+      "top": 341,
+      "side": 341,
+      "bottom": 341
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:smithing_table",
+    "name": "Smithing Table",
+    "shape": "cube",
+    "color": [
+      55,
+      35,
+      35
+    ],
+    "tex": {
+      "top": 344,
+      "side": 343,
+      "bottom": 342
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:smoker",
+    "name": "Smoker",
+    "shape": "cube",
+    "color": [
+      102,
+      91,
+      75
+    ],
+    "tex": {
+      "top": 347,
+      "side": 346,
+      "bottom": 345
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:smooth_basalt",
+    "name": "Smooth Basalt",
+    "shape": "cube",
+    "color": [
+      72,
+      72,
+      78
+    ],
+    "tex": {
+      "top": 348,
+      "side": 348,
+      "bottom": 348
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": []
+  },
+  {
+    "id": "minecraft:smooth_quartz",
+    "name": "Smooth Quartz Block",
+    "shape": "cube",
+    "color": [
+      236,
+      230,
+      223
+    ],
+    "tex": {
+      "top": 304,
+      "side": 304,
+      "bottom": 304
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "quartz"
+    ]
+  },
+  {
+    "id": "minecraft:smooth_quartz_slab",
+    "name": "Smooth Quartz Slab",
+    "shape": "slab",
+    "color": [
+      236,
+      230,
+      223
+    ],
+    "tex": {
+      "top": 304,
+      "side": 304,
+      "bottom": 304
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "quartz",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:smooth_quartz_stairs",
+    "name": "Smooth Quartz Stairs",
+    "shape": "stairs",
+    "color": [
+      236,
+      230,
+      223
+    ],
+    "tex": {
+      "top": 304,
+      "side": 304,
+      "bottom": 304
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "nether",
+    "tags": [
+      "quartz",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:smooth_red_sandstone",
+    "name": "Smooth Red Sandstone",
+    "shape": "cube",
+    "color": [
+      181,
+      97,
+      31
+    ],
+    "tex": {
+      "top": 320,
+      "side": 320,
+      "bottom": 320
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone"
+    ]
+  },
+  {
+    "id": "minecraft:smooth_red_sandstone_slab",
+    "name": "Smooth Red Sandstone Slab",
+    "shape": "slab",
+    "color": [
+      181,
+      97,
+      31
+    ],
+    "tex": {
+      "top": 320,
+      "side": 320,
+      "bottom": 320
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:smooth_red_sandstone_stairs",
+    "name": "Smooth Red Sandstone Stairs",
+    "shape": "stairs",
+    "color": [
+      181,
+      97,
+      31
+    ],
+    "tex": {
+      "top": 320,
+      "side": 320,
+      "bottom": 320
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:smooth_sandstone",
+    "name": "Smooth Sandstone",
+    "shape": "cube",
+    "color": [
+      223,
+      214,
+      170
+    ],
+    "tex": {
+      "top": 334,
+      "side": 334,
+      "bottom": 334
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone"
+    ]
+  },
+  {
+    "id": "minecraft:smooth_sandstone_slab",
+    "name": "Smooth Sandstone Slab",
+    "shape": "slab",
+    "color": [
+      223,
+      214,
+      170
+    ],
+    "tex": {
+      "top": 334,
+      "side": 334,
+      "bottom": 334
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:smooth_sandstone_stairs",
+    "name": "Smooth Sandstone Stairs",
+    "shape": "stairs",
+    "color": [
+      223,
+      214,
+      170
+    ],
+    "tex": {
+      "top": 334,
+      "side": 334,
+      "bottom": 334
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "sandstone",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:smooth_stone",
+    "name": "Smooth Stone",
+    "shape": "cube",
+    "color": [
+      158,
+      158,
+      158
+    ],
+    "tex": {
+      "top": 349,
+      "side": 349,
+      "bottom": 349
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:smooth_stone_slab",
+    "name": "Smooth Stone Slab",
+    "shape": "slab",
+    "color": [
+      167,
+      167,
+      167
+    ],
+    "tex": {
+      "top": 349,
+      "side": 350,
+      "bottom": 349
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:snow_block",
+    "name": "Snow Block",
+    "shape": "cube",
+    "color": [
+      249,
+      254,
+      254
+    ],
+    "tex": {
+      "top": 351,
+      "side": 351,
+      "bottom": 351
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:soul_sand",
+    "name": "Soul Sand",
+    "shape": "cube",
+    "color": [
+      81,
+      62,
+      50
+    ],
+    "tex": {
+      "top": 352,
+      "side": 352,
+      "bottom": 352
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": []
+  },
+  {
+    "id": "minecraft:soul_soil",
+    "name": "Soul Soil",
+    "shape": "cube",
+    "color": [
+      75,
+      57,
+      46
+    ],
+    "tex": {
+      "top": 353,
+      "side": 353,
+      "bottom": 353
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": []
+  },
+  {
+    "id": "minecraft:sponge",
+    "name": "Sponge",
+    "shape": "cube",
+    "color": [
+      195,
+      192,
+      74
+    ],
+    "tex": {
+      "top": 354,
+      "side": 354,
+      "bottom": 354
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:spruce_fence",
+    "name": "Spruce Fence",
+    "shape": "fence",
+    "color": [
+      114,
+      84,
+      48
+    ],
+    "tex": {
+      "top": 358,
+      "side": 358,
+      "bottom": 358
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "fence"
+    ]
+  },
+  {
+    "id": "minecraft:spruce_leaves",
+    "name": "Spruce Leaves",
+    "shape": "cube",
+    "color": [
+      47,
+      75,
+      47
+    ],
+    "tex": {
+      "top": 355,
+      "side": 355,
+      "bottom": 355
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "nature",
+    "tags": [
+      "leaves"
+    ]
+  },
+  {
+    "id": "minecraft:spruce_log",
+    "name": "Spruce Log",
+    "shape": "cube",
+    "color": [
+      58,
+      37,
+      16
+    ],
+    "tex": {
+      "top": 357,
+      "side": 356,
+      "bottom": 357
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:spruce_planks",
+    "name": "Spruce Planks",
+    "shape": "cube",
+    "color": [
+      114,
+      84,
+      48
+    ],
+    "tex": {
+      "top": 358,
+      "side": 358,
+      "bottom": 358
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "planks"
+    ]
+  },
+  {
+    "id": "minecraft:spruce_slab",
+    "name": "Spruce Slab",
+    "shape": "slab",
+    "color": [
+      114,
+      84,
+      48
+    ],
+    "tex": {
+      "top": 358,
+      "side": 358,
+      "bottom": 358
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:spruce_stairs",
+    "name": "Spruce Stairs",
+    "shape": "stairs",
+    "color": [
+      114,
+      84,
+      48
+    ],
+    "tex": {
+      "top": 358,
+      "side": 358,
+      "bottom": 358
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:spruce_wood",
+    "name": "Spruce Wood",
+    "shape": "cube",
+    "color": [
+      58,
+      37,
+      16
+    ],
+    "tex": {
+      "top": 356,
+      "side": 356,
+      "bottom": 356
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stone",
+    "name": "Stone",
+    "shape": "cube",
+    "color": [
+      125,
+      125,
+      125
+    ],
+    "tex": {
+      "top": 359,
+      "side": 359,
+      "bottom": 359
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:stone_brick_slab",
+    "name": "Stone Brick Slab",
+    "shape": "slab",
+    "color": [
+      122,
+      121,
+      122
+    ],
+    "tex": {
+      "top": 360,
+      "side": 360,
+      "bottom": 360
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:stone_brick_stairs",
+    "name": "Stone Brick Stairs",
+    "shape": "stairs",
+    "color": [
+      122,
+      121,
+      122
+    ],
+    "tex": {
+      "top": 360,
+      "side": 360,
+      "bottom": 360
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:stone_brick_wall",
+    "name": "Stone Brick Wall",
+    "shape": "wall",
+    "color": [
+      122,
+      121,
+      122
+    ],
+    "tex": {
+      "top": 360,
+      "side": 360,
+      "bottom": 360
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:stone_bricks",
+    "name": "Stone Bricks",
+    "shape": "cube",
+    "color": [
+      122,
+      121,
+      122
+    ],
+    "tex": {
+      "top": 360,
+      "side": 360,
+      "bottom": 360
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:stone_slab",
+    "name": "Stone Slab",
+    "shape": "slab",
+    "color": [
+      125,
+      125,
+      125
+    ],
+    "tex": {
+      "top": 359,
+      "side": 359,
+      "bottom": 359
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:stone_stairs",
+    "name": "Stone Stairs",
+    "shape": "stairs",
+    "color": [
+      125,
+      125,
+      125
+    ],
+    "tex": {
+      "top": 359,
+      "side": 359,
+      "bottom": 359
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_acacia_log",
+    "name": "Stripped Acacia Log",
+    "shape": "cube",
+    "color": [
+      174,
+      92,
+      59
+    ],
+    "tex": {
+      "top": 362,
+      "side": 361,
+      "bottom": 362
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_acacia_wood",
+    "name": "Stripped Acacia Wood",
+    "shape": "cube",
+    "color": [
+      174,
+      92,
+      59
+    ],
+    "tex": {
+      "top": 361,
+      "side": 361,
+      "bottom": 361
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_bamboo_block",
+    "name": "Block of Stripped Bamboo",
+    "shape": "cube",
+    "color": [
+      193,
+      173,
+      80
+    ],
+    "tex": {
+      "top": 364,
+      "side": 363,
+      "bottom": 364
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": []
+  },
+  {
+    "id": "minecraft:stripped_birch_log",
+    "name": "Stripped Birch Log",
+    "shape": "cube",
+    "color": [
+      196,
+      176,
+      118
+    ],
+    "tex": {
+      "top": 366,
+      "side": 365,
+      "bottom": 366
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_birch_wood",
+    "name": "Stripped Birch Wood",
+    "shape": "cube",
+    "color": [
+      196,
+      176,
+      118
+    ],
+    "tex": {
+      "top": 365,
+      "side": 365,
+      "bottom": 365
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_cherry_log",
+    "name": "Stripped Cherry Log",
+    "shape": "cube",
+    "color": [
+      215,
+      145,
+      148
+    ],
+    "tex": {
+      "top": 368,
+      "side": 367,
+      "bottom": 368
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_cherry_wood",
+    "name": "Stripped Cherry Wood",
+    "shape": "cube",
+    "color": [
+      215,
+      145,
+      148
+    ],
+    "tex": {
+      "top": 367,
+      "side": 367,
+      "bottom": 367
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_crimson_hyphae",
+    "name": "Stripped Crimson Hyphae",
+    "shape": "cube",
+    "color": [
+      137,
+      57,
+      90
+    ],
+    "tex": {
+      "top": 369,
+      "side": 369,
+      "bottom": 369
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_crimson_stem",
+    "name": "Stripped Crimson Stem",
+    "shape": "cube",
+    "color": [
+      137,
+      57,
+      90
+    ],
+    "tex": {
+      "top": 370,
+      "side": 369,
+      "bottom": 370
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_dark_oak_log",
+    "name": "Stripped Dark Oak Log",
+    "shape": "cube",
+    "color": [
+      72,
+      56,
+      36
+    ],
+    "tex": {
+      "top": 372,
+      "side": 371,
+      "bottom": 372
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_dark_oak_wood",
+    "name": "Stripped Dark Oak Wood",
+    "shape": "cube",
+    "color": [
+      72,
+      56,
+      36
+    ],
+    "tex": {
+      "top": 371,
+      "side": 371,
+      "bottom": 371
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_jungle_log",
+    "name": "Stripped Jungle Log",
+    "shape": "cube",
+    "color": [
+      171,
+      132,
+      84
+    ],
+    "tex": {
+      "top": 374,
+      "side": 373,
+      "bottom": 374
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_jungle_wood",
+    "name": "Stripped Jungle Wood",
+    "shape": "cube",
+    "color": [
+      171,
+      132,
+      84
+    ],
+    "tex": {
+      "top": 373,
+      "side": 373,
+      "bottom": 373
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_mangrove_log",
+    "name": "Stripped Mangrove Log",
+    "shape": "cube",
+    "color": [
+      119,
+      54,
+      47
+    ],
+    "tex": {
+      "top": 376,
+      "side": 375,
+      "bottom": 376
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_mangrove_wood",
+    "name": "Stripped Mangrove Wood",
+    "shape": "cube",
+    "color": [
+      119,
+      54,
+      47
+    ],
+    "tex": {
+      "top": 375,
+      "side": 375,
+      "bottom": 375
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_oak_log",
+    "name": "Stripped Oak Log",
+    "shape": "cube",
+    "color": [
+      177,
+      144,
+      86
+    ],
+    "tex": {
+      "top": 378,
+      "side": 377,
+      "bottom": 378
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_oak_wood",
+    "name": "Stripped Oak Wood",
+    "shape": "cube",
+    "color": [
+      177,
+      144,
+      86
+    ],
+    "tex": {
+      "top": 377,
+      "side": 377,
+      "bottom": 377
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_spruce_log",
+    "name": "Stripped Spruce Log",
+    "shape": "cube",
+    "color": [
+      115,
+      89,
+      52
+    ],
+    "tex": {
+      "top": 380,
+      "side": 379,
+      "bottom": 380
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_spruce_wood",
+    "name": "Stripped Spruce Wood",
+    "shape": "cube",
+    "color": [
+      115,
+      89,
+      52
+    ],
+    "tex": {
+      "top": 379,
+      "side": 379,
+      "bottom": 379
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_warped_hyphae",
+    "name": "Stripped Warped Hyphae",
+    "shape": "cube",
+    "color": [
+      57,
+      150,
+      147
+    ],
+    "tex": {
+      "top": 381,
+      "side": 381,
+      "bottom": 381
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:stripped_warped_stem",
+    "name": "Stripped Warped Stem",
+    "shape": "cube",
+    "color": [
+      57,
+      150,
+      147
+    ],
+    "tex": {
+      "top": 382,
+      "side": 381,
+      "bottom": 382
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:target",
+    "name": "Target",
+    "shape": "cube",
+    "color": [
+      229,
+      176,
+      168
+    ],
+    "tex": {
+      "top": 384,
+      "side": 383,
+      "bottom": 384
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:terracotta",
+    "name": "Terracotta",
+    "shape": "cube",
+    "color": [
+      152,
+      94,
+      67
+    ],
+    "tex": {
+      "top": 385,
+      "side": 385,
+      "bottom": 385
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:tinted_glass",
+    "name": "Tinted Glass",
+    "shape": "cube",
+    "color": [
+      46,
+      34,
+      52
+    ],
+    "tex": {
+      "top": 386,
+      "side": 386,
+      "bottom": 386
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": []
+  },
+  {
+    "id": "minecraft:tnt",
+    "name": "TNT",
+    "shape": "cube",
+    "color": [
+      182,
+      88,
+      84
+    ],
+    "tex": {
+      "top": 389,
+      "side": 388,
+      "bottom": 387
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "functional",
+    "tags": []
+  },
+  {
+    "id": "minecraft:tube_coral_block",
+    "name": "Tube Coral Block",
+    "shape": "cube",
+    "color": [
+      49,
+      87,
+      206
+    ],
+    "tex": {
+      "top": 390,
+      "side": 390,
+      "bottom": 390
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:tuff",
+    "name": "Tuff",
+    "shape": "cube",
+    "color": [
+      108,
+      109,
+      102
+    ],
+    "tex": {
+      "top": 391,
+      "side": 391,
+      "bottom": 391
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:tuff_brick_slab",
+    "name": "Tuff Brick Slab",
+    "shape": "slab",
+    "color": [
+      98,
+      102,
+      95
+    ],
+    "tex": {
+      "top": 392,
+      "side": 392,
+      "bottom": 392
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:tuff_brick_stairs",
+    "name": "Tuff Brick Stairs",
+    "shape": "stairs",
+    "color": [
+      98,
+      102,
+      95
+    ],
+    "tex": {
+      "top": 392,
+      "side": 392,
+      "bottom": 392
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:tuff_brick_wall",
+    "name": "Tuff Brick Wall",
+    "shape": "wall",
+    "color": [
+      98,
+      102,
+      95
+    ],
+    "tex": {
+      "top": 392,
+      "side": 392,
+      "bottom": 392
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:tuff_bricks",
+    "name": "Tuff Bricks",
+    "shape": "cube",
+    "color": [
+      98,
+      102,
+      95
+    ],
+    "tex": {
+      "top": 392,
+      "side": 392,
+      "bottom": 392
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "stone",
+    "tags": []
+  },
+  {
+    "id": "minecraft:tuff_slab",
+    "name": "Tuff Slab",
+    "shape": "slab",
+    "color": [
+      108,
+      109,
+      102
+    ],
+    "tex": {
+      "top": 391,
+      "side": 391,
+      "bottom": 391
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:tuff_stairs",
+    "name": "Tuff Stairs",
+    "shape": "stairs",
+    "color": [
+      108,
+      109,
+      102
+    ],
+    "tex": {
+      "top": 391,
+      "side": 391,
+      "bottom": 391
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:tuff_wall",
+    "name": "Tuff Wall",
+    "shape": "wall",
+    "color": [
+      108,
+      109,
+      102
+    ],
+    "tex": {
+      "top": 391,
+      "side": 391,
+      "bottom": 391
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "stone",
+    "tags": [
+      "wall"
+    ]
+  },
+  {
+    "id": "minecraft:verdant_froglight",
+    "name": "Verdant Froglight",
+    "shape": "cube",
+    "color": [
+      211,
+      234,
+      208
+    ],
+    "tex": {
+      "top": 394,
+      "side": 393,
+      "bottom": 394
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "light"
+    ]
+  },
+  {
+    "id": "minecraft:warped_fence",
+    "name": "Warped Fence",
+    "shape": "fence",
+    "color": [
+      43,
+      104,
+      99
+    ],
+    "tex": {
+      "top": 397,
+      "side": 397,
+      "bottom": 397
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "fence"
+    ]
+  },
+  {
+    "id": "minecraft:warped_hyphae",
+    "name": "Warped Hyphae",
+    "shape": "cube",
+    "color": [
+      57,
+      59,
+      77
+    ],
+    "tex": {
+      "top": 398,
+      "side": 398,
+      "bottom": 398
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:warped_nylium",
+    "name": "Warped Nylium",
+    "shape": "cube",
+    "color": [
+      72,
+      61,
+      59
+    ],
+    "tex": {
+      "top": 395,
+      "side": 396,
+      "bottom": 247
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": []
+  },
+  {
+    "id": "minecraft:warped_planks",
+    "name": "Warped Planks",
+    "shape": "cube",
+    "color": [
+      43,
+      104,
+      99
+    ],
+    "tex": {
+      "top": 397,
+      "side": 397,
+      "bottom": 397
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "planks"
+    ]
+  },
+  {
+    "id": "minecraft:warped_slab",
+    "name": "Warped Slab",
+    "shape": "slab",
+    "color": [
+      43,
+      104,
+      99
+    ],
+    "tex": {
+      "top": 397,
+      "side": 397,
+      "bottom": 397
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:warped_stairs",
+    "name": "Warped Stairs",
+    "shape": "stairs",
+    "color": [
+      43,
+      104,
+      99
+    ],
+    "tex": {
+      "top": 397,
+      "side": 397,
+      "bottom": 397
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:warped_stem",
+    "name": "Warped Stem",
+    "shape": "cube",
+    "color": [
+      57,
+      59,
+      77
+    ],
+    "tex": {
+      "top": 399,
+      "side": 398,
+      "bottom": 399
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "wood",
+    "tags": [
+      "logs"
+    ]
+  },
+  {
+    "id": "minecraft:warped_wart_block",
+    "name": "Warped Wart Block",
+    "shape": "cube",
+    "color": [
+      22,
+      119,
+      121
+    ],
+    "tex": {
+      "top": 400,
+      "side": 400,
+      "bottom": 400
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nether",
+    "tags": []
+  },
+  {
+    "id": "minecraft:waxed_chiseled_copper",
+    "name": "Waxed Chiseled Copper",
+    "shape": "cube",
+    "color": [
+      184,
+      100,
+      73
+    ],
+    "tex": {
+      "top": 66,
+      "side": 66,
+      "bottom": 66
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_copper_block",
+    "name": "Waxed Block of Copper",
+    "shape": "cube",
+    "color": [
+      192,
+      107,
+      79
+    ],
+    "tex": {
+      "top": 85,
+      "side": 85,
+      "bottom": 85
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_copper_bulb",
+    "name": "Waxed Copper Bulb",
+    "shape": "cube",
+    "color": [
+      156,
+      86,
+      57
+    ],
+    "tex": {
+      "top": 86,
+      "side": 86,
+      "bottom": 86
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "copper",
+      "light",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_copper_grate",
+    "name": "Waxed Copper Grate",
+    "shape": "cube",
+    "color": [
+      191,
+      107,
+      79
+    ],
+    "tex": {
+      "top": 87,
+      "side": 87,
+      "bottom": 87
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_cut_copper",
+    "name": "Waxed Cut Copper",
+    "shape": "cube",
+    "color": [
+      191,
+      106,
+      80
+    ],
+    "tex": {
+      "top": 105,
+      "side": 105,
+      "bottom": 105
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_cut_copper_slab",
+    "name": "Waxed Cut Copper Slab",
+    "shape": "slab",
+    "color": [
+      191,
+      106,
+      80
+    ],
+    "tex": {
+      "top": 105,
+      "side": 105,
+      "bottom": 105
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "slab",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_cut_copper_stairs",
+    "name": "Waxed Cut Copper Stairs",
+    "shape": "stairs",
+    "color": [
+      191,
+      106,
+      80
+    ],
+    "tex": {
+      "top": 105,
+      "side": 105,
+      "bottom": 105
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "stairs",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_exposed_chiseled_copper",
+    "name": "Waxed Exposed Chiseled Copper",
+    "shape": "cube",
+    "color": [
+      154,
+      119,
+      100
+    ],
+    "tex": {
+      "top": 148,
+      "side": 148,
+      "bottom": 148
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_exposed_copper",
+    "name": "Waxed Exposed Copper",
+    "shape": "cube",
+    "color": [
+      161,
+      125,
+      103
+    ],
+    "tex": {
+      "top": 149,
+      "side": 149,
+      "bottom": 149
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_exposed_copper_bulb",
+    "name": "Waxed Exposed Copper Bulb",
+    "shape": "cube",
+    "color": [
+      135,
+      107,
+      89
+    ],
+    "tex": {
+      "top": 150,
+      "side": 150,
+      "bottom": 150
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "copper",
+      "light",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_exposed_copper_grate",
+    "name": "Waxed Exposed Copper Grate",
+    "shape": "cube",
+    "color": [
+      161,
+      125,
+      104
+    ],
+    "tex": {
+      "top": 151,
+      "side": 151,
+      "bottom": 151
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_exposed_cut_copper",
+    "name": "Waxed Exposed Cut Copper",
+    "shape": "cube",
+    "color": [
+      154,
+      121,
+      101
+    ],
+    "tex": {
+      "top": 152,
+      "side": 152,
+      "bottom": 152
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_exposed_cut_copper_slab",
+    "name": "Waxed Exposed Cut Copper Slab",
+    "shape": "slab",
+    "color": [
+      154,
+      121,
+      101
+    ],
+    "tex": {
+      "top": 152,
+      "side": 152,
+      "bottom": 152
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "slab",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_exposed_cut_copper_stairs",
+    "name": "Waxed Exposed Cut Copper Stairs",
+    "shape": "stairs",
+    "color": [
+      154,
+      121,
+      101
+    ],
+    "tex": {
+      "top": 152,
+      "side": 152,
+      "bottom": 152
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "stairs",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_oxidized_chiseled_copper",
+    "name": "Waxed Oxidized Chiseled Copper",
+    "shape": "cube",
+    "color": [
+      83,
+      161,
+      132
+    ],
+    "tex": {
+      "top": 265,
+      "side": 265,
+      "bottom": 265
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_oxidized_copper",
+    "name": "Waxed Oxidized Copper",
+    "shape": "cube",
+    "color": [
+      82,
+      162,
+      132
+    ],
+    "tex": {
+      "top": 266,
+      "side": 266,
+      "bottom": 266
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_oxidized_copper_bulb",
+    "name": "Waxed Oxidized Copper Bulb",
+    "shape": "cube",
+    "color": [
+      70,
+      132,
+      109
+    ],
+    "tex": {
+      "top": 267,
+      "side": 267,
+      "bottom": 267
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "copper",
+      "light",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_oxidized_copper_grate",
+    "name": "Waxed Oxidized Copper Grate",
+    "shape": "cube",
+    "color": [
+      82,
+      161,
+      131
+    ],
+    "tex": {
+      "top": 268,
+      "side": 268,
+      "bottom": 268
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_oxidized_cut_copper",
+    "name": "Waxed Oxidized Cut Copper",
+    "shape": "cube",
+    "color": [
+      79,
+      153,
+      126
+    ],
+    "tex": {
+      "top": 269,
+      "side": 269,
+      "bottom": 269
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_oxidized_cut_copper_slab",
+    "name": "Waxed Oxidized Cut Copper Slab",
+    "shape": "slab",
+    "color": [
+      79,
+      153,
+      126
+    ],
+    "tex": {
+      "top": 269,
+      "side": 269,
+      "bottom": 269
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "slab",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_oxidized_cut_copper_stairs",
+    "name": "Waxed Oxidized Cut Copper Stairs",
+    "shape": "stairs",
+    "color": [
+      79,
+      153,
+      126
+    ],
+    "tex": {
+      "top": 269,
+      "side": 269,
+      "bottom": 269
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "stairs",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_weathered_chiseled_copper",
+    "name": "Waxed Weathered Chiseled Copper",
+    "shape": "cube",
+    "color": [
+      104,
+      150,
+      111
+    ],
+    "tex": {
+      "top": 401,
+      "side": 401,
+      "bottom": 401
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_weathered_copper",
+    "name": "Waxed Weathered Copper",
+    "shape": "cube",
+    "color": [
+      108,
+      153,
+      110
+    ],
+    "tex": {
+      "top": 402,
+      "side": 402,
+      "bottom": 402
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_weathered_copper_bulb",
+    "name": "Waxed Weathered Copper Bulb",
+    "shape": "cube",
+    "color": [
+      92,
+      126,
+      99
+    ],
+    "tex": {
+      "top": 403,
+      "side": 403,
+      "bottom": 403
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "copper",
+      "light",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_weathered_copper_grate",
+    "name": "Waxed Weathered Copper Grate",
+    "shape": "cube",
+    "color": [
+      106,
+      152,
+      110
+    ],
+    "tex": {
+      "top": 404,
+      "side": 404,
+      "bottom": 404
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_weathered_cut_copper",
+    "name": "Waxed Weathered Cut Copper",
+    "shape": "cube",
+    "color": [
+      109,
+      145,
+      107
+    ],
+    "tex": {
+      "top": 405,
+      "side": 405,
+      "bottom": 405
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_weathered_cut_copper_slab",
+    "name": "Waxed Weathered Cut Copper Slab",
+    "shape": "slab",
+    "color": [
+      109,
+      145,
+      107
+    ],
+    "tex": {
+      "top": 405,
+      "side": 405,
+      "bottom": 405
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "slab",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:waxed_weathered_cut_copper_stairs",
+    "name": "Waxed Weathered Cut Copper Stairs",
+    "shape": "stairs",
+    "color": [
+      109,
+      145,
+      107
+    ],
+    "tex": {
+      "top": 405,
+      "side": 405,
+      "bottom": 405
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "stairs",
+      "waxed"
+    ]
+  },
+  {
+    "id": "minecraft:weathered_chiseled_copper",
+    "name": "Weathered Chiseled Copper",
+    "shape": "cube",
+    "color": [
+      104,
+      150,
+      111
+    ],
+    "tex": {
+      "top": 401,
+      "side": 401,
+      "bottom": 401
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:weathered_copper",
+    "name": "Weathered Copper",
+    "shape": "cube",
+    "color": [
+      108,
+      153,
+      110
+    ],
+    "tex": {
+      "top": 402,
+      "side": 402,
+      "bottom": 402
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:weathered_copper_bulb",
+    "name": "Weathered Copper Bulb",
+    "shape": "cube",
+    "color": [
+      92,
+      126,
+      99
+    ],
+    "tex": {
+      "top": 403,
+      "side": 403,
+      "bottom": 403
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "light",
+    "tags": [
+      "copper",
+      "light"
+    ]
+  },
+  {
+    "id": "minecraft:weathered_copper_grate",
+    "name": "Weathered Copper Grate",
+    "shape": "cube",
+    "color": [
+      106,
+      152,
+      110
+    ],
+    "tex": {
+      "top": 404,
+      "side": 404,
+      "bottom": 404
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:weathered_cut_copper",
+    "name": "Weathered Cut Copper",
+    "shape": "cube",
+    "color": [
+      109,
+      145,
+      107
+    ],
+    "tex": {
+      "top": 405,
+      "side": 405,
+      "bottom": 405
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper"
+    ]
+  },
+  {
+    "id": "minecraft:weathered_cut_copper_slab",
+    "name": "Weathered Cut Copper Slab",
+    "shape": "slab",
+    "color": [
+      109,
+      145,
+      107
+    ],
+    "tex": {
+      "top": 405,
+      "side": 405,
+      "bottom": 405
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "slab"
+    ]
+  },
+  {
+    "id": "minecraft:weathered_cut_copper_stairs",
+    "name": "Weathered Cut Copper Stairs",
+    "shape": "stairs",
+    "color": [
+      109,
+      145,
+      107
+    ],
+    "tex": {
+      "top": 405,
+      "side": 405,
+      "bottom": 405
+    },
+    "solid": false,
+    "transparent": false,
+    "category": "copper",
+    "tags": [
+      "copper",
+      "stairs"
+    ]
+  },
+  {
+    "id": "minecraft:wet_sponge",
+    "name": "Wet Sponge",
+    "shape": "cube",
+    "color": [
+      171,
+      181,
+      70
+    ],
+    "tex": {
+      "top": 406,
+      "side": 406,
+      "bottom": 406
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "nature",
+    "tags": []
+  },
+  {
+    "id": "minecraft:white_concrete",
+    "name": "White Concrete",
+    "shape": "cube",
+    "color": [
+      207,
+      213,
+      214
+    ],
+    "tex": {
+      "top": 407,
+      "side": 407,
+      "bottom": 407
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete"
+    ]
+  },
+  {
+    "id": "minecraft:white_concrete_powder",
+    "name": "White Concrete Powder",
+    "shape": "cube",
+    "color": [
+      225,
+      227,
+      227
+    ],
+    "tex": {
+      "top": 408,
+      "side": 408,
+      "bottom": 408
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete_powder"
+    ]
+  },
+  {
+    "id": "minecraft:white_glazed_terracotta",
+    "name": "White Glazed Terracotta",
+    "shape": "cube",
+    "color": [
+      188,
+      212,
+      202
+    ],
+    "tex": {
+      "top": 409,
+      "side": 409,
+      "bottom": 409
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "glazed_terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:white_stained_glass",
+    "name": "White Stained Glass",
+    "shape": "cube",
+    "color": [
+      255,
+      255,
+      255
+    ],
+    "tex": {
+      "top": 410,
+      "side": 410,
+      "bottom": 410
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": [
+      "stained_glass"
+    ]
+  },
+  {
+    "id": "minecraft:white_terracotta",
+    "name": "White Terracotta",
+    "shape": "cube",
+    "color": [
+      209,
+      178,
+      161
+    ],
+    "tex": {
+      "top": 411,
+      "side": 411,
+      "bottom": 411
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:white_wool",
+    "name": "White Wool",
+    "shape": "cube",
+    "color": [
+      233,
+      236,
+      236
+    ],
+    "tex": {
+      "top": 412,
+      "side": 412,
+      "bottom": 412
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "wool"
+    ]
+  },
+  {
+    "id": "minecraft:yellow_concrete",
+    "name": "Yellow Concrete",
+    "shape": "cube",
+    "color": [
+      240,
+      175,
+      21
+    ],
+    "tex": {
+      "top": 413,
+      "side": 413,
+      "bottom": 413
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete"
+    ]
+  },
+  {
+    "id": "minecraft:yellow_concrete_powder",
+    "name": "Yellow Concrete Powder",
+    "shape": "cube",
+    "color": [
+      232,
+      199,
+      54
+    ],
+    "tex": {
+      "top": 414,
+      "side": 414,
+      "bottom": 414
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "concrete_powder"
+    ]
+  },
+  {
+    "id": "minecraft:yellow_glazed_terracotta",
+    "name": "Yellow Glazed Terracotta",
+    "shape": "cube",
+    "color": [
+      234,
+      192,
+      88
+    ],
+    "tex": {
+      "top": 415,
+      "side": 415,
+      "bottom": 415
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "glazed_terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:yellow_stained_glass",
+    "name": "Yellow Stained Glass",
+    "shape": "cube",
+    "color": [
+      229,
+      229,
+      51
+    ],
+    "tex": {
+      "top": 416,
+      "side": 416,
+      "bottom": 416
+    },
+    "solid": false,
+    "transparent": true,
+    "category": "glass",
+    "tags": [
+      "stained_glass"
+    ]
+  },
+  {
+    "id": "minecraft:yellow_terracotta",
+    "name": "Yellow Terracotta",
+    "shape": "cube",
+    "color": [
+      186,
+      133,
+      35
+    ],
+    "tex": {
+      "top": 417,
+      "side": 417,
+      "bottom": 417
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "terracotta"
+    ]
+  },
+  {
+    "id": "minecraft:yellow_wool",
+    "name": "Yellow Wool",
+    "shape": "cube",
+    "color": [
+      248,
+      197,
+      39
+    ],
+    "tex": {
+      "top": 418,
+      "side": 418,
+      "bottom": 418
+    },
+    "solid": true,
+    "transparent": false,
+    "category": "color",
+    "tags": [
+      "wool"
+    ]
+  }
+]

@@ -1,0 +1,90 @@
+import { gunzipSync, gzipSync, strFromU8, strToU8 } from 'fflate';
+import { normalize, specs } from '../gen/params';
+import type { Orientation, Part, ShapeParams, Sizing } from '../gen/types';
+
+type Json = Record<string, unknown>;
+function object(value: unknown): Json {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected preset object');
+  return value as Json;
+}
+function numeric(value: unknown, fallback?: number): number {
+  if (value === undefined && fallback !== undefined) return fallback;
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('Expected finite preset number');
+  return value;
+}
+function text(value: unknown, fallback = ''): string {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'string') throw new Error('Expected preset string'); return value;
+}
+function choice<T extends string>(value: unknown, choices: readonly T[], fallback: T): T {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'string' || !choices.includes(value as T)) throw new Error(`Invalid preset choice: ${String(value)}`);
+  return value as T;
+}
+function decodeShape(value: unknown, part = false): ShapeParams {
+  const o = object(value), spec = specs.find(s => s.name === o.type);
+  if (!spec) throw new Error(`Unknown shape type: ${String(o.type)}`);
+  const supplied = o.values === undefined ? {} : object(o.values), values: Record<string, number> = {};
+  for (const p of spec.params) {
+    values[p.key] = numeric(supplied[p.key], p.default);
+  }
+  if (o.hollow !== undefined && typeof o.hollow !== 'boolean') throw new Error('Expected preset hollow boolean');
+  const sizing = choice<Sizing>(o.sizing, ['SCREEN', 'CLICKS', 'PATH'], 'SCREEN');
+  const parts: Part[] = [];
+  if (!part && o.parts !== undefined) {
+    if (!Array.isArray(o.parts)) throw new Error('Expected preset parts array');
+    for (const value of o.parts.slice(0, 16)) {
+      const p = object(value);
+      parts.push({ shape: decodeShape(p.shape, true), operation: choice(p.operation, ['UNITE', 'SUBTRACT', 'INTERSECT', 'EXCLUDE'] as const, 'UNITE'),
+        x: Math.trunc(numeric(p.x, 0)), y: Math.trunc(numeric(p.y, 0)), z: Math.trunc(numeric(p.z, 0)),
+        block: text(p.block), repeat: Math.trunc(numeric(p.repeat, 1)), camo: text(p.camo) });
+    }
+  }
+  return normalize({ type: spec.name, size: Math.trunc(numeric(o.size, spec.defaultSize)), values,
+    orientation: choice<Orientation>(o.orientation, ['FLAT', 'UPRIGHT_NS', 'UPRIGHT_EW'], spec.orientation as Orientation),
+    hollow: Boolean(o.hollow), sizing,
+    schematic: text(o.schematic), centerBlock: text(o.center_block ?? o.centerBlock), parts, path: new Int32Array() });
+}
+function encodeShape(p: ShapeParams, part = false): Json {
+  const shape: Json = { type: p.type, size: p.size, orientation: p.orientation, hollow: p.hollow, sizing: p.sizing, schematic: p.schematic, values: p.values };
+  if (p.centerBlock) shape.center_block = p.centerBlock;
+  if (!part && p.parts.length) shape.parts = p.parts.slice(0, 16).map(p => {
+    const out: Json = { shape: encodeShape(p.shape, true), operation: p.operation, x: p.x, y: p.y, z: p.z };
+    if (p.block) out.block = p.block;
+    if (p.repeat > 1) out.repeat = p.repeat;
+    if (p.camo) out.camo = p.camo;
+    return out;
+  });
+  return shape;
+}
+
+/** A mod-compatible custom design file for config/shapewright/designs/. Path points are transient. */
+export function paramsToJson(p: ShapeParams): string {
+  return JSON.stringify({ id: p.type.toLowerCase(), name: p.type, shape: encodeShape(p) }, null, 2);
+}
+/** Java ShareCode.SHAPE: URL-safe Base64, gzip JSON, no padding. */
+export function paramsToShareCode(p: ShapeParams): string {
+  const bytes = gzipSync(strToU8(JSON.stringify(encodeShape(p))));
+  let binary = ''; for (const b of bytes) binary += String.fromCharCode(b);
+  return 'EBS1:' + btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+export function paramsFromJson(json: string): ShapeParams {
+  let input = json.trim();
+  if (input.startsWith('EBS1:')) {
+    const encoded = input.slice(5);
+    if (!/^[A-Za-z0-9_-]+={0,2}$/.test(encoded)) throw new Error('Invalid shape share code');
+    const raw = atob(encoded.replace(/-/g, '+').replace(/_/g, '/'));
+    const bytes = Uint8Array.from(raw, c => c.charCodeAt(0));
+    if (bytes.length < 18 || new DataView(bytes.buffer).getUint32(bytes.length - 4, true) > 1 << 20) throw new Error('Shape share code exceeds 1 MiB limit');
+    const expanded = gunzipSync(bytes);
+    if (expanded.length > 1 << 20) throw new Error('Shape share code exceeds 1 MiB limit');
+    input = strFromU8(expanded);
+  }
+  let value: unknown = JSON.parse(input);
+  if (Array.isArray(value)) { if (!value.length) throw new Error('Empty preset collection'); value = value[0]; }
+  const root = object(value);
+  if (root.active) value = root.active;
+  else if (root.shape) value = root.shape;
+  else if (Array.isArray(root.templates)) { if (!root.templates.length) throw new Error('Empty template collection'); value = object(root.templates[0]).shape; }
+  return decodeShape(value);
+}

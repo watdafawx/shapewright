@@ -1,0 +1,80 @@
+// Shared contract for the Shapewright web app. Every module codes against these types.
+// Mirrors the Java mod (common/src/main/java/io/github/watdafawx/shapewright/shape/*).
+// Performance rule: block positions are NEVER objects. A set of cells is an Int32Array of x,y,z triples.
+
+export type Orientation = 'FLAT' | 'UPRIGHT_NS' | 'UPRIGHT_EW';
+export type Sizing = 'SCREEN' | 'CLICKS' | 'PATH';
+export type Operation = 'UNITE' | 'SUBTRACT' | 'INTERSECT' | 'EXCLUDE';
+
+/** One entry of fixtures/specs.json (dumped from ShapeType.java by WebFixtures.java). */
+export interface ParamSpec {
+  key: string;
+  default: number;
+  min: number;
+  max: number;
+  /** a length that grows with the shape's size */
+  scales: boolean;
+  integer: boolean;
+  step: number;
+  /** choice names (value = chosen index); empty for numeric */
+  options: string[];
+}
+export interface ShapeSpec {
+  name: string;          // enum name, e.g. "GEAR"
+  ordinal: number;
+  defaultSize: number;
+  hollowable: boolean;
+  orientation: Orientation;
+  params: ParamSpec[];   // shape params + shared modifier / build params
+}
+
+export interface Part {
+  shape: ShapeParams;     // flat: shape.parts is always []
+  operation: Operation;
+  x: number; y: number; z: number;
+  block: string;          // "" = use the main palette
+  repeat: number;         // 1..64
+  camo: string;
+}
+
+export interface ShapeParams {
+  type: string;           // ShapeSpec.name
+  size: number;           // 1..256
+  values: Record<string, number>;  // every key of the spec (clamped); missing = default
+  orientation: Orientation;
+  hollow: boolean;
+  sizing: Sizing;
+  schematic: string;      // schematic name, or the text for TEXT / the formula for EQUATION
+  parts: Part[];          // max 16
+  centerBlock: string;
+  /** PATH sizing control points, x,y,z triples (max 64 points) */
+  path: Int32Array | number[];
+}
+
+/** Which part a cell came from: MAIN for the main shape, else the part index. */
+export const MAIN = -1;
+
+/** Output of the generators. cells: x,y,z triples, sorted bottom layer first like ShapeGenerator.generate(). */
+export interface GenResult {
+  cells: Int32Array;
+  /** one per cell: MAIN or part index */
+  labels: Int16Array;
+}
+
+export interface GenOptions {
+  /** drop blocks further than this from the anchor along any axis (default 10_000) */
+  maxAxis?: number;
+  /** cells (x,y,z triples) of a named schematic, anchored like every other shape */
+  schematics?: (name: string) => Int32Array;
+}
+
+/** A block volume ready to render and export. */
+export interface BlockGrid {
+  /** inclusive min corner and size, in blocks */
+  origin: [number, number, number];
+  size: [number, number, number];
+  /** blockstate strings, e.g. "minecraft:stone" or "minecraft:oak_stairs[facing=north,half=bottom]". Index 0 is air. */
+  palette: string[];
+  /** palette index per voxel, index = x + sx * (z + sz * y)  (x fastest, then z, then y), like vanilla .nbt order */
+  voxels: Uint16Array;
+}

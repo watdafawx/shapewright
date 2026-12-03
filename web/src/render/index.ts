@@ -1,0 +1,717 @@
+// three.js voxel viewer for Shapewright.
+//
+//   const view = new VoxelView(canvas);
+//   view.setCells(genResult);                 // flat colour per label (fast preview)
+//   view.setGrid(blockGrid, { style, atlas }) // per-block colours, textured when an atlas + tiles are given
+//   view.setMesh(prebuiltMeshData)            // mesh built in a worker (see mesh.ts / async.ts)
+//
+// Rendering is on demand (a frame is drawn only when something changed). Lighting is baked into vertex colours,
+// so the scene has no lights. Output colour space is linear pass-through: hex colours appear as written.
+
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { BlockGrid, GenResult } from '../gen/types';
+import {
+  buildEdgeIndices, buildGridMesh, buildMesh, defaultLabelColor,
+  type MeshData, type MeshOptions, type Vec3,
+} from './mesh';
+import { raycastVoxels, type VoxelRange } from './pick';
+import { makePaletteTable, type BlockStyle } from './style';
+
+export type { MeshData, MeshOptions, Vec3 } from './mesh';
+export { buildMesh, buildGridMesh, buildEdgeIndices, meshTransferables, defaultLabelColor, DEFAULT_LABEL_COLORS } from './mesh';
+export { raycastVoxels } from './pick';
+export type { VoxelHit, VoxelRange } from './pick';
+export { defaultBlockStyle, defaultBlockColor, makePaletteTable, blockName } from './style';
+export type { BlockStyle, BlockStyleInfo } from './style';
+export { MeshBuilder } from './async';
+
+/** A texture atlas of square tiles laid out in a cols x rows grid (tile 0 = top-left, row-major). */
+export interface AtlasInfo {
+  texture: THREE.Texture;
+  cols: number;
+  rows: number;
+}
+
+export interface PickInfo {
+  /** world voxel coordinates */
+  x: number; y: number; z: number;
+  /** normal of the face under the cursor */
+  nx: number; ny: number; nz: number;
+  /** raw id: label + 2 (cell meshes) or palette index (block grids) */
+  id: number;
+  /** cell meshes: MAIN (-1) or part index; null for block grids */
+  label: number | null;
+  /** block grids: the blockstate string; null for cell meshes */
+  state: string | null;
+  /** distance from the camera */
+  distance: number;
+}
+
+export interface SetGridOptions {
+  /** per-block colour/tiles; overrides the one given to setBlockStyle for this call */
+  style?: BlockStyle | null;
+  /** atlas; overrides the one given to setAtlas for this call */
+  atlas?: AtlasInfo | null;
+}
+
+export interface ViewStats {
+  cells: number;
+  quads: number;
+  vertices: number;
+  triangles: number;
+  /** ms spent in the last mesh build on this thread (0 when a prebuilt mesh was given) */
+  buildMs: number;
+  /** ms spent uploading the last mesh to the GPU / creating the scene objects */
+  uploadMs: number;
+}
+
+export type ViewPreset = 'iso' | 'top' | 'bottom' | 'front' | 'back' | 'left' | 'right';
+export type Axis = 'x' | 'y' | 'z';
+
+const rgb = (hex: number): THREE.Color => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
+
+type Source =
+  | { kind: 'cells'; res: GenResult; color?: (label: number) => number }
+  | { kind: 'grid'; grid: BlockGrid; opts?: SetGridOptions }
+  | { kind: 'mesh' }
+  | null;
+
+export class VoxelView {
+  readonly canvas: HTMLCanvasElement;
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(45, 1, 0.1, 5000);
+  readonly controls: OrbitControls;
+
+  /** called when the cursor moves over the canvas (null when over nothing). Not called while dragging. */
+  onHover: ((p: PickInfo | null) => void) | null = null;
+  /** called on a click (press and release without dragging). */
+  onPick: ((p: PickInfo | null, ev: PointerEvent) => void) | null = null;
+  /** draw an outline on the hovered voxel */
+  hoverHighlight = true;
+  /** refit the camera when content appears. 'first' = only when the view was empty. */
+  autoFit: 'first' | 'always' | 'never' = 'first';
+
+  private meshOpts: MeshOptions = { greedy: true, ao: false, shade: true };
+  private style: BlockStyle | null = null;
+  private atlas: AtlasInfo | null = null;
+  private source: Source = null;
+  private data: MeshData | null = null;
+  private palette: readonly string[] | null = null;
+  private stats: ViewStats = { cells: 0, quads: 0, vertices: 0, triangles: 0, buildMs: 0, uploadMs: 0 };
+
+  private content = new THREE.Group();
+  private geometry: THREE.BufferGeometry | null = null;
+  private mesh: THREE.Mesh | null = null;
+  private edges: THREE.LineSegments | null = null;
+  private edgeGeometry: THREE.BufferGeometry | null = null;
+  private flatMaterial: THREE.MeshBasicMaterial;
+  private texMaterial: THREE.MeshBasicMaterial;
+  private edgeMaterial: THREE.LineBasicMaterial;
+  private bboxHelper: THREE.Box3Helper | null = null;
+  private gridHelper: THREE.GridHelper | null = null;
+  private axesHelper: THREE.AxesHelper | null = null;
+  private label: THREE.Sprite | null = null;
+  private labelAspect = 1;
+  private highlight: THREE.LineSegments;
+
+  private showEdges = false;
+  private showBounds = true;
+  private showGrid = true;
+  private showAxes = true;
+  private showLabel = true;
+  private wire = false;
+
+  private sliceMin: Vec3 = [-Infinity, -Infinity, -Infinity];
+  private sliceMax: Vec3 = [Infinity, Infinity, Infinity];
+  private clipPlanes: THREE.Plane[] = [];
+
+  private raf = 0;
+  private disposed = false;
+  private resizeObserver: ResizeObserver | null = null;
+  private raycaster = new THREE.Raycaster();
+  private downX = 0;
+  private downY = 0;
+  private downT = 0;
+  private dragging = false;
+  private lastHoverKey = '';
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    this.renderer.localClippingEnabled = true;
+    this.renderer.setClearColor(rgb(0x14171c));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+    this.flatMaterial = new THREE.MeshBasicMaterial({
+      vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+    });
+    this.texMaterial = new THREE.MeshBasicMaterial({
+      vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+    });
+    // faces without a tile carry u = -1 and keep their flat vertex colour
+    this.texMaterial.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+          if (vMapUv.x >= 0.0) {
+            vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+            if (sampledDiffuseColor.a < 0.5) discard;
+            diffuseColor *= sampledDiffuseColor;
+          }
+        #endif`,
+      );
+    };
+    this.edgeMaterial = new THREE.LineBasicMaterial({ color: rgb(0x000000), transparent: true, opacity: 0.4 });
+
+    const hb = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02, 1.02, 1.02));
+    this.highlight = new THREE.LineSegments(hb, new THREE.LineBasicMaterial({ color: rgb(0xffffff), depthTest: false }));
+    this.highlight.visible = false;
+    this.highlight.renderOrder = 10;
+
+    this.scene.add(this.content);
+    this.scene.add(this.highlight);
+
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.14;
+    this.controls.screenSpacePanning = true;
+    this.controls.zoomToCursor = true;
+    this.controls.addEventListener('change', this.invalidate);
+
+    canvas.addEventListener('pointerdown', this.onPointerDown);
+    canvas.addEventListener('pointermove', this.onPointerMove);
+    canvas.addEventListener('pointerup', this.onPointerUp);
+    canvas.addEventListener('pointerleave', this.onPointerLeave);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(canvas);
+    }
+
+    this.camera.position.set(14, 11, 16);
+    this.controls.target.set(0, 0, 0);
+    this.rebuildHelpers();
+    this.resize();
+  }
+
+  // ---------------------------------------------------------------------------------------------- content
+
+  /** Fast preview: flat colour per label (MAIN = -1, parts 0..). `color` maps label -> 0xRRGGBB. */
+  setCells(res: GenResult, color?: (label: number) => number): void {
+    this.source = { kind: 'cells', res, color };
+    this.rebuild();
+  }
+
+  /**
+   * Per-block colours; textured when an atlas and tile indices are available.
+   * `opts.style` / `opts.atlas` override what setBlockStyle / setAtlas stored.
+   */
+  setGrid(grid: BlockGrid, opts?: SetGridOptions): void {
+    this.source = { kind: 'grid', grid, opts };
+    this.rebuild();
+  }
+
+  /** Display a mesh built elsewhere (worker). `info.palette` is needed for block-grid meshes to report block states. */
+  setMesh(data: MeshData, info?: { palette?: readonly string[] | null }): void {
+    this.source = { kind: 'mesh' };
+    this.palette = info?.palette ?? null;
+    this.applyMesh(data, 0);
+  }
+
+  /** Default block style for setGrid (e.g. built from the palette agent's blocks.json). */
+  setBlockStyle(style: BlockStyle | null): void {
+    this.style = style;
+    if (this.source?.kind === 'grid') this.rebuild();
+  }
+
+  /**
+   * Atlas for textured blocks. The texture is switched to nearest filtering / pass-through colour space
+   * (and must not be shared with a differently configured renderer).
+   */
+  setAtlas(atlas: AtlasInfo | null): void {
+    this.atlas = atlas;
+    if (atlas) this.prepareAtlas(atlas.texture);
+    if (this.source?.kind === 'grid') this.rebuild();
+  }
+
+  /** Meshing options for setCells / setGrid. Rebuilds the current content. */
+  setMeshOptions(o: MeshOptions): void {
+    this.meshOpts = { ...this.meshOpts, ...o };
+    if (this.source && this.source.kind !== 'mesh') this.rebuild();
+  }
+
+  getMeshOptions(): MeshOptions {
+    return { ...this.meshOpts };
+  }
+
+  clear(): void {
+    this.source = null;
+    this.palette = null;
+    this.disposeMesh();
+    this.data = null;
+    this.rebuildHelpers();
+    this.invalidate();
+  }
+
+  getStats(): ViewStats {
+    return { ...this.stats };
+  }
+
+  /** The current mesh (bounds, ids, ...), or null. */
+  getMesh(): MeshData | null {
+    return this.data;
+  }
+
+  private prepareAtlas(t: THREE.Texture): void {
+    t.colorSpace = THREE.NoColorSpace;
+    t.magFilter = THREE.NearestFilter;
+    t.minFilter = THREE.NearestFilter;
+    t.generateMipmaps = false;
+    t.flipY = true;
+    t.needsUpdate = true;
+  }
+
+  private rebuild(): void {
+    const src = this.source;
+    if (!src || src.kind === 'mesh') return;
+    let data: MeshData;
+    const t0 = performance.now();
+    if (src.kind === 'cells') {
+      const { res, color } = src;
+      let maxLabel = -1;
+      const labels = res.labels;
+      for (let i = 0; i < labels.length; i++) if (labels[i] > maxLabel) maxLabel = labels[i];
+      const colors: number[] = [];
+      const fn = color ?? defaultLabelColor;
+      for (let l = -1; l <= maxLabel; l++) colors.push(fn(l));
+      data = buildMesh(res.cells, labels, { ...this.meshOpts, colors });
+      this.palette = null;
+    } else {
+      const style = src.opts && 'style' in src.opts ? src.opts.style : this.style;
+      const atlas = src.opts && 'atlas' in src.opts ? src.opts.atlas : this.atlas;
+      if (atlas) this.prepareAtlas(atlas.texture);
+      const { table, visible } = makePaletteTable(src.grid.palette, style, atlas ? { cols: atlas.cols, rows: atlas.rows } : null);
+      data = buildGridMesh(src.grid.origin, src.grid.size, src.grid.voxels, table, { ...this.meshOpts, visible });
+      this.palette = src.grid.palette;
+    }
+    this.applyMesh(data, performance.now() - t0, src.kind === 'grid' ? (src.opts?.atlas ?? this.atlas) : null);
+  }
+
+  private applyMesh(data: MeshData, buildMs: number, atlas: AtlasInfo | null = this.atlas): void {
+    const t0 = performance.now();
+    const hadContent = this.data !== null && this.data.quadCount > 0;
+    this.disposeMesh();
+    this.data = data;
+    this.lastHoverKey = '';
+    this.highlight.visible = false;
+
+    if (data.quadCount > 0) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(data.colors, 4, true));
+      if (data.uvs) g.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
+      g.setIndex(new THREE.BufferAttribute(data.indices, 1));
+      const bb = new THREE.Box3(
+        new THREE.Vector3(data.bounds.min[0] - data.origin[0], data.bounds.min[1] - data.origin[1], data.bounds.min[2] - data.origin[2]),
+        new THREE.Vector3(data.bounds.max[0] - data.origin[0], data.bounds.max[1] - data.origin[1], data.bounds.max[2] - data.origin[2]),
+      );
+      g.boundingBox = bb;
+      g.boundingSphere = bb.getBoundingSphere(new THREE.Sphere());
+      this.geometry = g;
+      const textured = !!data.uvs && !!atlas;
+      if (textured) {
+        this.texMaterial.map = atlas!.texture;
+        this.texMaterial.needsUpdate = true;
+      }
+      this.mesh = new THREE.Mesh(g, textured ? this.texMaterial : this.flatMaterial);
+      this.mesh.position.set(data.origin[0], data.origin[1], data.origin[2]);
+      this.mesh.matrixAutoUpdate = false;
+      this.mesh.updateMatrix();
+      this.content.add(this.mesh);
+      this.applyMaterialState();
+      if (this.showEdges) this.buildEdges();
+    }
+    this.rebuildHelpers();
+
+    this.stats = {
+      cells: data.cellCount, quads: data.quadCount, vertices: data.vertexCount, triangles: data.quadCount * 2,
+      buildMs: buildMs || data.buildMs, uploadMs: performance.now() - t0,
+    };
+    if (data.quadCount > 0 && (this.autoFit === 'always' || (this.autoFit === 'first' && !hadContent))) this.fitToContent();
+    this.invalidate();
+  }
+
+  private disposeMesh(): void {
+    if (this.mesh) this.content.remove(this.mesh);
+    if (this.edges) this.content.remove(this.edges);
+    this.geometry?.dispose();
+    this.edgeGeometry?.dispose();
+    this.mesh = null; this.edges = null; this.geometry = null; this.edgeGeometry = null;
+  }
+
+  // ---------------------------------------------------------------------------------------------- display toggles
+
+  /** Quad outlines (a block grid look). With greedy meshing the outlines follow the merged quads: turn greedy off for per-block lines. */
+  setEdges(on: boolean): void {
+    this.showEdges = on;
+    if (on) this.buildEdges();
+    else if (this.edges) { this.content.remove(this.edges); this.edges = null; this.edgeGeometry?.dispose(); this.edgeGeometry = null; }
+    this.invalidate();
+  }
+
+  /** Triangle wireframe (debug). */
+  setWireframe(on: boolean): void {
+    this.wire = on;
+    this.applyMaterialState();
+    this.invalidate();
+  }
+
+  setBoundsVisible(on: boolean): void { this.showBounds = on; this.updateHelperVisibility(); this.invalidate(); }
+  setGridVisible(on: boolean): void { this.showGrid = on; this.updateHelperVisibility(); this.invalidate(); }
+  setAxesVisible(on: boolean): void { this.showAxes = on; this.updateHelperVisibility(); this.invalidate(); }
+  /** the "W x H x D" size label */
+  setSizeLabelVisible(on: boolean): void { this.showLabel = on; this.updateHelperVisibility(); this.invalidate(); }
+
+  setBackground(hex: number): void {
+    this.renderer.setClearColor(rgb(hex));
+    this.invalidate();
+  }
+
+  /**
+   * Show only voxels with lo <= coordinate <= hi on `axis` (world voxel coordinates, inclusive). null = unbounded.
+   * "Hide above Y = n": setSlice('y', null, n). Clips on the GPU, no re-meshing; cut surfaces show the inside.
+   */
+  setSlice(axis: Axis, lo: number | null, hi: number | null): void {
+    const i = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
+    this.sliceMin[i] = lo ?? -Infinity;
+    this.sliceMax[i] = hi ?? Infinity;
+    this.updateClip();
+  }
+
+  /** Shortcut: hide everything above layer y (null = show all). */
+  setSliceTop(y: number | null): void { this.setSlice('y', null, y); }
+
+  clearSlice(): void {
+    this.sliceMin = [-Infinity, -Infinity, -Infinity];
+    this.sliceMax = [Infinity, Infinity, Infinity];
+    this.updateClip();
+  }
+
+  getSlice(): { min: Vec3; max: Vec3 } {
+    return { min: [...this.sliceMin] as Vec3, max: [...this.sliceMax] as Vec3 };
+  }
+
+  private updateClip(): void {
+    const planes: THREE.Plane[] = [];
+    for (let i = 0; i < 3; i++) {
+      if (this.sliceMin[i] > -Infinity) {
+        const n = new THREE.Vector3(); n.setComponent(i, 1);
+        planes.push(new THREE.Plane(n, -this.sliceMin[i]));
+      }
+      if (this.sliceMax[i] < Infinity) {
+        const n = new THREE.Vector3(); n.setComponent(i, -1);
+        planes.push(new THREE.Plane(n, this.sliceMax[i] + 1));
+      }
+    }
+    const changedCount = planes.length !== this.clipPlanes.length;
+    this.clipPlanes = planes;
+    this.applyMaterialState(changedCount);
+    this.lastHoverKey = '';
+    this.invalidate();
+  }
+
+  private applyMaterialState(recompile = true): void {
+    const clipped = this.clipPlanes.length > 0;
+    for (const m of [this.flatMaterial, this.texMaterial]) {
+      m.clippingPlanes = clipped ? this.clipPlanes : null;
+      m.side = clipped ? THREE.DoubleSide : THREE.FrontSide;
+      m.wireframe = this.wire;
+      if (recompile) m.needsUpdate = true;
+    }
+    this.edgeMaterial.clippingPlanes = clipped ? this.clipPlanes : null;
+    if (recompile) this.edgeMaterial.needsUpdate = true;
+  }
+
+  private buildEdges(): void {
+    if (!this.data || !this.geometry || this.edges) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', this.geometry.getAttribute('position'));
+    g.setIndex(new THREE.BufferAttribute(buildEdgeIndices(this.data.vertexCount), 1));
+    g.boundingBox = this.geometry.boundingBox;
+    g.boundingSphere = this.geometry.boundingSphere;
+    this.edgeGeometry = g;
+    this.edges = new THREE.LineSegments(g, this.edgeMaterial);
+    this.edges.position.copy(this.mesh!.position);
+    this.edges.matrixAutoUpdate = false;
+    this.edges.updateMatrix();
+    this.content.add(this.edges);
+  }
+
+  private rebuildHelpers(): void {
+    for (const o of [this.bboxHelper, this.gridHelper, this.axesHelper, this.label]) {
+      if (!o) continue;
+      this.scene.remove(o);
+      disposeObject(o);
+    }
+    this.bboxHelper = this.gridHelper = this.axesHelper = null;
+    this.label = null;
+    const d = this.data;
+    const has = !!d && d.quadCount > 0;
+    const min = has ? d!.bounds.min : [0, 0, 0];
+    const max = has ? d!.bounds.max : [8, 8, 8];
+    const ext = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+    const maxExt = Math.max(ext[0], ext[1], ext[2]);
+
+    // grid on the floor of the content, snapped to the block lattice
+    let step = 1;
+    while ((maxExt + 6) / step > 64) step *= 2;
+    const size = Math.max(2 * step, Math.ceil((maxExt + 6) / (2 * step)) * 2 * step);
+    const cx = Math.round((min[0] + max[0]) / 2), cz = Math.round((min[2] + max[2]) / 2);
+    const grid = new THREE.GridHelper(size, size / step, rgb(0x56637a), rgb(0x2b3340));
+    grid.position.set(cx, min[1] - 0.002, cz);
+    (grid.material as THREE.Material).depthWrite = false;
+    this.gridHelper = grid;
+
+    const axes = new THREE.AxesHelper(Math.max(4, Math.ceil(maxExt / 2)));
+    this.axesHelper = axes;
+
+    if (has) {
+      const box = new THREE.Box3(new THREE.Vector3(...(min as Vec3)), new THREE.Vector3(...(max as Vec3)));
+      this.bboxHelper = new THREE.Box3Helper(box, rgb(0xffd54a));
+      this.label = this.makeLabel(`${ext[0]} × ${ext[1]} × ${ext[2]}`);
+      this.label.position.set((min[0] + max[0]) / 2, max[1] + 0.6, (min[2] + max[2]) / 2);
+      this.scene.add(this.bboxHelper, this.label);
+    }
+    this.scene.add(grid, axes);
+    this.updateHelperVisibility();
+  }
+
+  private updateHelperVisibility(): void {
+    if (this.bboxHelper) this.bboxHelper.visible = this.showBounds;
+    if (this.gridHelper) this.gridHelper.visible = this.showGrid;
+    if (this.axesHelper) this.axesHelper.visible = this.showAxes;
+    if (this.label) this.label.visible = this.showLabel && this.showBounds;
+  }
+
+  private makeLabel(text: string): THREE.Sprite {
+    const c = document.createElement('canvas');
+    const ctx = c.getContext('2d')!;
+    const font = '600 28px system-ui, sans-serif';
+    ctx.font = font;
+    const w = Math.ceil(ctx.measureText(text).width) + 24, h = 44;
+    c.width = w; c.height = h;
+    ctx.font = font;
+    ctx.fillStyle = 'rgba(20,23,28,0.78)';
+    ctx.beginPath();
+    ctx.roundRect(0, 0, w, h, 10);
+    ctx.fill();
+    ctx.fillStyle = '#ffd54a';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 12, h / 2 + 1);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.NoColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    sp.renderOrder = 20;
+    this.labelAspect = w / h;
+    return sp;
+  }
+
+  // ---------------------------------------------------------------------------------------------- camera
+
+  /** Frame the content (or the default area when empty), keeping the current view direction unless `dir` is given. */
+  fitToContent(dir?: Vec3): void {
+    const d = this.data;
+    const has = !!d && d.quadCount > 0;
+    const min = has ? d!.bounds.min : [0, 0, 0];
+    const max = has ? d!.bounds.max : [8, 8, 8];
+    const center = new THREE.Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
+    const radius = Math.max(1, 0.5 * Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]));
+    const v = new THREE.Vector3();
+    if (dir) v.set(dir[0], dir[1], dir[2]);
+    else v.copy(this.camera.position).sub(this.controls.target);
+    if (v.lengthSq() < 1e-6) v.set(1, 0.8, 1.2);
+    v.normalize();
+    const fovV = THREE.MathUtils.degToRad(this.camera.fov);
+    const fovH = 2 * Math.atan(Math.tan(fovV / 2) * this.camera.aspect);
+    const dist = (radius / Math.sin(Math.min(fovV, fovH) / 2)) * 1.05;
+    this.controls.target.copy(center);
+    this.camera.position.copy(center).addScaledVector(v, dist);
+    this.camera.near = Math.max(0.02, radius * 0.01);
+    this.camera.far = Math.max(200, radius * 60);
+    this.camera.updateProjectionMatrix();
+    this.controls.minDistance = Math.max(0.5, radius * 0.02);
+    this.controls.maxDistance = radius * 30;
+    this.controls.update();
+    this.invalidate();
+  }
+
+  setViewPreset(p: ViewPreset): void {
+    const dirs: Record<ViewPreset, Vec3> = {
+      iso: [1, 0.8, 1.2], top: [0, 1, 0.0001], bottom: [0, -1, 0.0001], front: [0, 0, 1], back: [0, 0, -1], left: [-1, 0, 0], right: [1, 0, 0],
+    };
+    this.fitToContent(dirs[p]);
+  }
+
+  // ---------------------------------------------------------------------------------------------- picking
+
+  /** The voxel under a client-space pixel position, or null. Honours the slice. */
+  pick(clientX: number, clientY: number): PickInfo | null {
+    const d = this.data;
+    if (!d || d.quadCount === 0) return null;
+    const r = this.canvas.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return null;
+    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -(((clientY - r.top) / r.height) * 2 - 1));
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const o = this.raycaster.ray.origin, dir = this.raycaster.ray.direction;
+    const range: VoxelRange | null = this.clipPlanes.length ? { min: this.sliceMin, max: this.sliceMax } : null;
+    const h = raycastVoxels(d, o.x, o.y, o.z, dir.x, dir.y, dir.z, range);
+    if (!h) return null;
+    const isLabel = d.idKind === 'label';
+    return {
+      x: h.x, y: h.y, z: h.z, nx: h.nx, ny: h.ny, nz: h.nz, id: h.id,
+      label: isLabel ? h.id - 2 : null,
+      state: !isLabel && this.palette ? (this.palette[h.id] ?? null) : null,
+      distance: h.t,
+    };
+  }
+
+  /** Outline a voxel (world coordinates), or null to hide. Also used by hover. */
+  setHighlight(v: { x: number; y: number; z: number } | null): void {
+    if (v) this.highlight.position.set(v.x + 0.5, v.y + 0.5, v.z + 0.5);
+    this.highlight.visible = !!v;
+    this.invalidate();
+  }
+
+  private onPointerDown = (e: PointerEvent): void => {
+    this.downX = e.clientX; this.downY = e.clientY; this.downT = performance.now();
+    this.dragging = true;
+    if (this.hoverHighlight) this.setHighlight(null);
+  };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    const moved = Math.hypot(e.clientX - this.downX, e.clientY - this.downY);
+    const wasClick = this.dragging && e.button === 0 && moved < 5 && performance.now() - this.downT < 500;
+    this.dragging = false;
+    if (wasClick && this.onPick) this.onPick(this.pick(e.clientX, e.clientY), e);
+  };
+
+  private onPointerMove = (e: PointerEvent): void => {
+    if (this.dragging || e.buttons !== 0) return;
+    if (!this.hoverHighlight && !this.onHover) return;
+    const p = this.pick(e.clientX, e.clientY);
+    const key = p ? `${p.x},${p.y},${p.z},${p.nx},${p.ny},${p.nz}` : '';
+    if (key === this.lastHoverKey) return;
+    this.lastHoverKey = key;
+    if (this.hoverHighlight) this.setHighlight(p);
+    this.onHover?.(p);
+  };
+
+  private onPointerLeave = (): void => {
+    this.dragging = false;
+    if (this.lastHoverKey === '') return;
+    this.lastHoverKey = '';
+    if (this.hoverHighlight) this.setHighlight(null);
+    this.onHover?.(null);
+  };
+
+  // ---------------------------------------------------------------------------------------------- frame loop
+
+  resize(): void {
+    if (this.disposed) return;
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    if (w === 0 || h === 0) return;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.invalidate();
+  }
+
+  /** Request a redraw (coalesced to one per animation frame). */
+  invalidate = (): void => {
+    if (this.raf || this.disposed) return;
+    this.raf = requestAnimationFrame(this.frame);
+  };
+
+  private frame = (): void => {
+    this.raf = 0;
+    if (this.disposed) return;
+    const moving = this.controls.update();
+    this.render();
+    if (moving) this.invalidate();
+  };
+
+  /** Draw immediately. Returns the CPU time spent submitting, in ms. */
+  render(): number {
+    const t0 = performance.now();
+    if (this.label?.visible) {
+      // constant on-screen size: 22 px tall
+      const dist = this.camera.position.distanceTo(this.label.position);
+      const h = this.canvas.clientHeight || 1;
+      const s = (dist * 2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * 22) / h;
+      this.label.scale.set(s * this.labelAspect, s, 1);
+    }
+    this.renderer.render(this.scene, this.camera);
+    return performance.now() - t0;
+  }
+
+  /** Orbit the camera for `frames` animation frames and report timing (rAF-paced, so capped by the display rate). */
+  benchmark(frames = 120): Promise<{ frames: number; avgFrameMs: number; avgCpuMs: number; fps: number }> {
+    return new Promise((resolve) => {
+      let n = 0, cpu = 0;
+      const start = performance.now();
+      const step = (): void => {
+        const a = 0.02;
+        const p = this.camera.position.clone().sub(this.controls.target);
+        const x = p.x * Math.cos(a) - p.z * Math.sin(a), z = p.x * Math.sin(a) + p.z * Math.cos(a);
+        this.camera.position.set(this.controls.target.x + x, this.camera.position.y, this.controls.target.z + z);
+        this.camera.lookAt(this.controls.target);
+        cpu += this.render();
+        if (++n < frames && !this.disposed) requestAnimationFrame(step);
+        else {
+          const el = performance.now() - start;
+          this.controls.update();
+          this.invalidate();
+          resolve({ frames: n, avgFrameMs: el / n, avgCpuMs: cpu / n, fps: (n * 1000) / el });
+        }
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.resizeObserver?.disconnect();
+    this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    this.canvas.removeEventListener('pointermove', this.onPointerMove);
+    this.canvas.removeEventListener('pointerup', this.onPointerUp);
+    this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
+    this.controls.removeEventListener('change', this.invalidate);
+    this.controls.dispose();
+    this.disposeMesh();
+    for (const o of [this.bboxHelper, this.gridHelper, this.axesHelper, this.label, this.highlight]) if (o) disposeObject(o);
+    this.flatMaterial.dispose();
+    this.texMaterial.dispose();
+    this.edgeMaterial.dispose();
+    this.renderer.dispose();
+    this.data = null;
+    this.source = null;
+  }
+}
+
+function disposeObject(o: THREE.Object3D): void {
+  o.traverse((c) => {
+    const m = c as THREE.Mesh;
+    m.geometry?.dispose();
+    const mat = m.material as THREE.Material | THREE.Material[] | undefined;
+    for (const x of Array.isArray(mat) ? mat : mat ? [mat] : []) {
+      (x as THREE.SpriteMaterial).map?.dispose();
+      x.dispose();
+    }
+  });
+}

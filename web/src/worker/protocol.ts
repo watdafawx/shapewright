@@ -1,0 +1,65 @@
+// Messages between the UI thread and the generation worker. Types only (plus tiny helpers): safe to import anywhere.
+
+import type { ShapeParams } from '../gen/types';
+import type { BlockInfo, PalettePattern } from '../palette';
+import type { MeshData } from '../render/mesh';
+
+export interface PaletteState {
+  entries: { block: string; weight: number }[];
+  pattern: PalettePattern;
+  band: number;
+}
+
+export type GenMode = 'fast' | 'full';
+
+export interface GenArgs {
+  params: ShapeParams;
+  palette: PaletteState;
+  /** pattern seed for the palette (RANDOM / NOISE ...) */
+  seed: number;
+  mode: GenMode;
+  /** full mode only: post a flat-colour preview first when the shape is big */
+  progressive: boolean;
+}
+
+export interface GenStats {
+  cells: number;
+  /** content size in blocks (W, H, D) */
+  size: [number, number, number];
+  min: [number, number, number];
+  max: [number, number, number];
+  ms: { gen: number; palette: number; mesh: number; total: number };
+  /** [blockstate, count] sorted by count, descending. Null for flat previews (no palette applied). */
+  counts: [string, number][] | null;
+  /** cells per label, index = label + 1 (MAIN first) */
+  labelCounts: number[];
+  quads: number;
+  /** shown in the HUD when set (e.g. a degraded preview) */
+  note?: string;
+}
+
+export interface SchematicInfo {
+  name: string;
+  size: [number, number, number];
+  blocks: number;
+  distinct: number;
+}
+
+export interface ThumbCells { type: string; cells: Int32Array }
+
+export type Req =
+  | { t: 'init'; blocks: BlockInfo[]; atlas: { cols: number; rows: number } }
+  | { t: 'import'; id: number; bytes: Uint8Array; fileName: string; name: string }
+  | { t: 'dropSchematic'; name: string }
+  | { t: 'gen'; id: number; args: GenArgs }
+  | { t: 'center'; id: number; params: ShapeParams; index: number }
+  | { t: 'export'; id: number; format: 'nbt' | 'litematic'; name: string; args: Omit<GenArgs, 'mode' | 'progressive'> }
+  | { t: 'thumbs'; id: number; types: string[] };
+
+export type Res =
+  | { t: 'ready' }
+  | { t: 'frame'; id: number; stage: GenMode; final: boolean; mode: GenMode; mesh: MeshData; gridPalette: string[] | null; stats: GenStats }
+  | { t: 'result'; id: number; value: unknown }
+  | { t: 'error'; id: number; message: string };
+
+export type ExportResult = { bytes: Uint8Array; blocks: number; size: [number, number, number] };

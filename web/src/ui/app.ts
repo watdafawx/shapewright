@@ -1,0 +1,392 @@
+// App shell: wires the store, the generation worker, the panels and the viewport together.
+
+import { defaultParams, specs } from '../gen';
+import type { ShapeParams } from '../gen/types';
+import { loadBlocks } from '../palette';
+import type { GenArgs } from '../worker/protocol';
+import { ATLAS } from './blocks';
+import { GenClient, type Frame } from './client';
+import { shapeLabel, shapePicker } from './controls';
+import type { Ctx } from './ctx';
+import { ShapeEditor } from './editor';
+import { clear, closePopover, download, h, icon, iconButton, lsGet, lsSet, menu, popover, toast } from './dom';
+import { ExportPanel, MaterialsPanel } from './outputs';
+import { PalettePanel } from './palette';
+import { PartsPanel } from './parts';
+import { SchematicRegistry } from './schematics';
+import { Store, decodeShare, defaultProject, parseAnyText, type ChangeKind, type Project } from './store';
+import { Thumbs } from './thumbs';
+import { Viewport } from './viewport';
+
+const THROTTLE_MS = 60;
+/** a full (textured) build slower than this makes slider drags use flat previews */
+const FAST_PREVIEW_ABOVE_MS = 45;
+
+const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+const isTextField = (t: EventTarget | null): boolean => {
+  const el = t as HTMLElement | null;
+  if (!el) return false;
+  if (el.tagName === 'TEXTAREA' || el.isContentEditable) return true;
+  if (el.tagName === 'INPUT') return !['range', 'checkbox', 'radio', 'button', 'number'].includes((el as HTMLInputElement).type);
+  return false;
+};
+
+export async function startApp(): Promise<{ store: Store; client: GenClient; viewport: Viewport; ctx: Ctx }> {
+  // the block catalog is needed by every panel (thumbnails, names), so it loads before they are built
+  const blocks = await loadBlocks(`${import.meta.env.BASE_URL}blocks/blocks.json`);
+
+  // ---------------------------------------------------------------------------------------------- state
+  const hashProject = ((): Project | null => {
+    const m = /^#p=(.+)$/.exec(location.hash);
+    if (!m) return null;
+    try { return decodeShare(m[1]); } catch { return null; }
+  })();
+  if (location.hash.startsWith('#p=')) history.replaceState(null, '', location.pathname + location.search);
+  const store = new Store(hashProject ?? Store.restore() ?? defaultProject());
+  const client = new GenClient();
+  const thumbs = new Thumbs();
+  const schematics = new SchematicRegistry(client);
+  const ctx: Ctx = { store, client, schematics, thumbs, importFiles: (f) => importFiles(f) };
+
+  // ---------------------------------------------------------------------------------------------- theme
+  const media = window.matchMedia('(prefers-color-scheme: light)');
+  const applyTheme = (t: 'light' | 'dark'): void => { document.documentElement.dataset.theme = t; viewport.setTheme(t === 'light'); };
+  const savedTheme = lsGet('shapewright.theme');
+  const viewport = new Viewport();
+  $('stage').appendChild(viewport.el);
+  const themeBtn = iconButton('sun', 'Toggle light / dark theme', () => {
+    const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    lsSet('shapewright.theme', next); applyTheme(next); themeBtn.replaceChildren(icon(next === 'light' ? 'moon' : 'sun'));
+  });
+  applyTheme(savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : media.matches ? 'light' : 'dark');
+  themeBtn.replaceChildren(icon(document.documentElement.dataset.theme === 'light' ? 'moon' : 'sun'));
+
+  // ---------------------------------------------------------------------------------------------- left panel
+  const editor = new ShapeEditor({
+    get: () => store.state.params,
+    edit: (fn, key) => store.update((p) => fn(p.params), { key }),
+  }, ctx);
+  const picker = shapePicker(ctx, (type) => pickShape(type));
+  const shapeTitle = h('span', { class: 'current' });
+  const pickerBody = h('div', { class: 'picker-body' }, picker.el);
+  const pickerToggle = h('button', { class: 'section-toggle', type: 'button', 'aria-expanded': 'true', 'aria-controls': 'picker-body' }, icon('chevron', 12), 'Shape', shapeTitle);
+  pickerBody.id = 'picker-body';
+  pickerToggle.addEventListener('click', () => {
+    const open = pickerBody.hidden; pickerBody.hidden = !open; pickerToggle.setAttribute('aria-expanded', String(open)); pickerToggle.classList.toggle('open', open); lsSet('shapewright.picker', open ? '1' : '0');
+  });
+  if (lsGet('shapewright.picker') === '0') { pickerBody.hidden = true; pickerToggle.setAttribute('aria-expanded', 'false'); } else pickerToggle.classList.add('open');
+  const left = $('left');
+  left.append(h('section', { class: 'section' }, pickerToggle, pickerBody), h('section', { class: 'section' }, h('h2', { class: 'section-title' }, 'Parameters'), editor.el));
+
+  function pickShape(type: string): void {
+    store.update((p) => {
+      const old = p.params;
+      const next = defaultParams(type);
+      const fixed = (t: string): boolean => t === 'SCHEMATIC' || t === 'TEXT';
+      if (!fixed(old.type) && !fixed(type)) next.size = old.size;
+      next.hollow = old.hollow && !!specs.find((s) => s.name === type)?.hollowable;
+      next.parts = old.parts;
+      next.centerBlock = old.centerBlock;
+      p.params = next;
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------- right panel
+  const parts = new PartsPanel(ctx);
+  const palette = new PalettePanel(ctx);
+  const materials = new MaterialsPanel(ctx);
+  const exportPanel = new ExportPanel(ctx, () => viewport.screenshot(`${store.state.name || 'shapewright'}`.replace(/[^\w.-]+/g, '_')));
+  const tabs: { id: string; label: string; icon: string; panel: { el: HTMLElement; sync?: () => void } }[] = [
+    { id: 'parts', label: 'Parts', icon: 'layers', panel: parts },
+    { id: 'palette', label: 'Palette', icon: 'cube', panel: palette },
+    { id: 'materials', label: 'Materials', icon: 'list', panel: materials },
+    { id: 'export', label: 'Export', icon: 'download', panel: exportPanel },
+  ];
+  let activeTab = lsGet('shapewright.tab') ?? 'palette';
+  if (!tabs.some((t) => t.id === activeTab)) activeTab = 'palette';
+  const tabList = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Project panels' });
+  const tabButtons = new Map<string, HTMLButtonElement>();
+  const panes = new Map<string, HTMLElement>();
+  const partsBadge = h('span', { class: 'badge', hidden: true });
+  for (const t of tabs) {
+    const b = h('button', { class: 'tab', type: 'button', role: 'tab', id: `tab-${t.id}`, 'aria-controls': `pane-${t.id}`, onClick: () => selectTab(t.id) }, icon(t.icon, 14), h('span', null, t.label));
+    if (t.id === 'parts') b.appendChild(partsBadge);
+    tabButtons.set(t.id, b);
+    tabList.appendChild(b);
+    const pane = h('div', { class: 'pane', role: 'tabpanel', id: `pane-${t.id}`, 'aria-labelledby': `tab-${t.id}` }, t.panel.el);
+    panes.set(t.id, pane);
+  }
+  tabList.addEventListener('keydown', (e) => {
+    const i = tabs.findIndex((t) => t.id === activeTab);
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length].id;
+      selectTab(n); tabButtons.get(n)!.focus(); e.preventDefault();
+    }
+  });
+  function selectTab(id: string): void {
+    activeTab = id;
+    lsSet('shapewright.tab', id);
+    for (const [k, b] of tabButtons) { const on = k === id; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; panes.get(k)!.hidden = !on; }
+    syncRight();
+  }
+  const right = $('right');
+  right.append(tabList, ...panes.values());
+  function syncRight(): void {
+    (tabs.find((t) => t.id === activeTab)!.panel as { sync?: () => void }).sync?.();
+  }
+
+  // ---------------------------------------------------------------------------------------------- top bar
+  const nameInput = h('input', { class: 'input name', type: 'text', 'aria-label': 'Project name', maxlength: 80, spellcheck: 'false' });
+  nameInput.addEventListener('input', () => store.update((p) => { p.name = nameInput.value.slice(0, 80); }, { key: 'name' }));
+  const undoBtn = iconButton('undo', 'Undo (Ctrl+Z)', () => store.undo());
+  const redoBtn = iconButton('redo', 'Redo (Ctrl+Shift+Z)', () => store.redo());
+  const presetsBtn = h('button', { class: 'btn', type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onClick: () => openPresets(presetsBtn) }, icon('folder', 14), h('span', { class: 'lbl' }, 'Presets'));
+  const fileInput = h('input', { type: 'file', multiple: true, hidden: true, 'aria-hidden': 'true', tabindex: -1, accept: '.nbt,.litematic,.schem,.schematic,.json,.txt' });
+  fileInput.addEventListener('change', () => { if (fileInput.files?.length) void importFiles(fileInput.files); fileInput.value = ''; });
+  const importBtn = h('button', { class: 'btn', type: 'button', title: 'Import a schematic, preset or share code (or drop it anywhere)', onClick: (e: MouseEvent) => {
+    menu(e.currentTarget as HTMLElement, [
+      { label: 'Open file…', icon: 'upload', onClick: () => fileInput.click() },
+      { label: 'Paste code or link…', icon: 'link', onClick: () => pasteDialog(importBtn) },
+    ]);
+  } }, icon('upload', 14), h('span', { class: 'lbl' }, 'Import'), fileInput);
+  const leftToggle = iconButton('panelLeft', 'Toggle shape panel', () => togglePanel('left'), 'panel-toggle');
+  const rightToggle = iconButton('panelRight', 'Toggle project panel', () => togglePanel('right'), 'panel-toggle');
+  const helpBtn = iconButton('help', 'Shortcuts and tips', () => openHelp(helpBtn));
+  $('topbar').append(
+    h('div', { class: 'brand' }, h('span', { class: 'logo', 'aria-hidden': 'true' }, icon('cube', 18)), h('span', { class: 'brand-name' }, 'Shapewright')),
+    nameInput,
+    h('div', { class: 'tb-group' }, undoBtn, redoBtn),
+    presetsBtn, importBtn,
+    h('div', { class: 'spacer' }),
+    helpBtn, themeBtn, leftToggle, rightToggle);
+  const app = $('app');
+  function togglePanel(side: 'left' | 'right'): void {
+    const other = side === 'left' ? 'hide-right' : 'hide-left';
+    const cls = side === 'left' ? 'hide-left' : 'hide-right';
+    app.classList.toggle(cls);
+    // on narrow screens the panels overlay the view: only one at a time
+    if (window.matchMedia('(max-width: 1020px)').matches && !app.classList.contains(cls)) app.classList.add(other);
+    lsSet('shapewright.panels', `${app.classList.contains('hide-left') ? 1 : 0}${app.classList.contains('hide-right') ? 1 : 0}`);
+    leftToggle.setAttribute('aria-pressed', String(!app.classList.contains('hide-left')));
+    rightToggle.setAttribute('aria-pressed', String(!app.classList.contains('hide-right')));
+  }
+  {
+    const narrow = window.matchMedia('(max-width: 1020px)').matches;
+    const saved = lsGet('shapewright.panels');
+    if (narrow) app.classList.add('hide-left', 'hide-right');
+    else if (saved) { if (saved[0] === '1') app.classList.add('hide-left'); if (saved[1] === '1') app.classList.add('hide-right'); }
+    leftToggle.setAttribute('aria-pressed', String(!app.classList.contains('hide-left')));
+    rightToggle.setAttribute('aria-pressed', String(!app.classList.contains('hide-right')));
+  }
+
+  // crossing into the narrow layout closes both drawers so they never cover the view uninvited
+  window.matchMedia('(max-width: 1020px)').addEventListener('change', (e) => {
+    if (e.matches) app.classList.add('hide-left', 'hide-right');
+    leftToggle.setAttribute('aria-pressed', String(!app.classList.contains('hide-left')));
+    rightToggle.setAttribute('aria-pressed', String(!app.classList.contains('hide-right')));
+  });
+
+  // ---------------------------------------------------------------------------------------------- presets menu
+  function openPresets(anchor: HTMLElement): void {
+    const name = h('input', { class: 'input', type: 'text', 'aria-label': 'Preset name', placeholder: 'Preset name', maxlength: 60, value: store.state.name === 'Untitled' ? '' : store.state.name });
+    const list = h('div', { class: 'plist' });
+    const render = (): void => {
+      clear(list);
+      const items = Store.listPresets().sort((a, b) => b.time - a.time);
+      if (items.length === 0) list.append(h('p', { class: 'muted pad' }, 'No saved presets yet. Presets live in this browser.'));
+      for (const it of items) {
+        const label = h('button', { class: 'plabel-btn', type: 'button', title: 'Load this preset', onClick: () => { store.loadPreset(it.id); pop.close(); toast(`Loaded ${it.name}`, 'ok'); } },
+          h('span', { class: 'n' }, it.name), h('span', { class: 'muted small' }, new Date(it.time).toLocaleDateString()));
+        const rename = iconButton('edit', `Rename ${it.name}`, () => {
+          const inp = h('input', { class: 'input', type: 'text', value: it.name, 'aria-label': 'New name', maxlength: 60 });
+          row.replaceChildren(inp, iconButton('check', 'Save name', () => commit()));
+          const commit = (): void => { Store.renamePreset(it.id, inp.value); render(); };
+          inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') commit(); });
+          inp.focus(); inp.select();
+        });
+        const del = iconButton('trash', `Delete ${it.name}`, () => { Store.deletePreset(it.id); render(); }, 'danger');
+        const row = h('div', { class: 'prow' }, label, rename, del);
+        list.appendChild(row);
+      }
+    };
+    const save = h('button', { class: 'btn primary', type: 'button', onClick: () => {
+      const e = store.savePreset(name.value || store.state.name || 'Preset');
+      toast(`Saved ${e.name}`, 'ok'); render();
+    } }, icon('save', 14), 'Save');
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') save.click(); });
+    const body = h('div', { class: 'presets' }, h('div', { class: 'row gap' }, name, save), list);
+    const pop = popover(anchor, body, { width: 320 });
+    render();
+    name.focus();
+  }
+
+  function pasteDialog(anchor: HTMLElement): void {
+    const ta = h('textarea', { class: 'input mono', rows: 4, placeholder: 'Paste a share code (EBS1:… or P1.…), a link with #p=…, or preset JSON', 'aria-label': 'Share code or link' });
+    const go = h('button', { class: 'btn primary', type: 'button', onClick: () => { if (importText(ta.value, 'Pasted')) pop.close(); } }, 'Import');
+    const pop = popover(anchor, h('div', { class: 'paste' }, ta, h('div', { class: 'row gap' }, go)), { width: 340 });
+    ta.focus();
+  }
+
+  function openHelp(anchor: HTMLElement): void {
+    const row = (k: string, v: string): HTMLElement => h('div', { class: 'krow' }, h('kbd', null, k), h('span', null, v));
+    popover(anchor, h('div', { class: 'help-pop' },
+      h('h3', { class: 'sub' }, 'Shortcuts'),
+      row('Ctrl+Z', 'Undo'), row('Ctrl+Shift+Z', 'Redo'), row('F', 'Fit view'), row('1 – 7', 'Iso, top, front, back, left, right, bottom'), row('/', 'Search shapes'),
+      h('h3', { class: 'sub' }, 'Sliders'),
+      row('Shift', 'Fine steps while dragging'), row('Double-click', 'Reset to default'),
+      h('h3', { class: 'sub' }, 'Mouse'),
+      row('Left drag', 'Orbit'), row('Right drag', 'Pan'), row('Wheel', 'Zoom to cursor'),
+      h('p', { class: 'muted small' }, 'Everything saves to this browser automatically. Drop a .nbt, .litematic or .schem file, a preset .json or a share code anywhere to import it.')),
+    { align: 'end', width: 320 });
+  }
+
+  // ---------------------------------------------------------------------------------------------- import
+  function importText(text: string, source: string): boolean {
+    try {
+      const next = parseAnyText(text, store.state);
+      if (next.params === store.state.params) return false;
+      if (source !== 'Pasted' && next.name === store.state.name) next.name = source.replace(/\.[^.]+$/, '') || next.name;
+      store.load(next);
+      toast(`${source === 'Pasted' ? 'Imported' : `Imported ${source}`}: ${shapeLabel(next.params.type)}${next.params.parts.length ? ` + ${next.params.parts.length} parts` : ''}`, 'ok');
+      return true;
+    } catch (e) {
+      const m = (e as Error).message;
+      toast(/atob|decode|JSON|Unexpected token/i.test(m) ? 'Could not import: that is not a valid share code or preset' : `Could not import: ${m}`, 'error', 5000);
+      return false;
+    }
+  }
+
+  async function importFiles(files: FileList | File[]): Promise<void> {
+    for (const f of Array.from(files)) {
+      try {
+        if (/\.(json|txt)$/i.test(f.name)) { importText(await f.text(), f.name); continue; }
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        // text pasted as a file (share codes)
+        if (bytes.length < 200_000 && /^(EBS1:|P1\.|\{)/.test(new TextDecoder().decode(bytes.subarray(0, 8)))) { importText(new TextDecoder().decode(bytes), f.name); continue; }
+        const info = await schematics.add(bytes, f.name);
+        store.update((p) => {
+          p.params = { ...defaultParams('SCHEMATIC'), schematic: info.name, parts: p.params.parts, centerBlock: p.params.centerBlock };
+          if (p.name === 'Untitled') p.name = info.name;
+        });
+        toast(`Imported ${info.name}: ${info.size.join(' × ')}, ${info.blocks.toLocaleString()} blocks`, 'ok');
+      } catch (e) { toast(`Could not import ${f.name}: ${(e as Error).message}`, 'error', 6000); }
+    }
+  }
+
+  const dropzone = h('div', { class: 'dropzone', hidden: true }, h('div', null, icon('upload', 28), h('p', null, 'Drop to import'), h('p', { class: 'muted' }, '.nbt, .litematic, .schem, preset .json or a share code')));
+  document.body.appendChild(dropzone);
+  let dragDepth = 0;
+  const hasFiles = (e: DragEvent): boolean => !!e.dataTransfer && Array.from(e.dataTransfer.types).some((t) => t === 'Files' || t === 'text/plain');
+  window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; dragDepth++; dropzone.hidden = false; });
+  window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (dragDepth === 0) dropzone.hidden = true; });
+  window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  window.addEventListener('drop', (e) => {
+    dragDepth = 0; dropzone.hidden = true;
+    if (!e.dataTransfer) return;
+    e.preventDefault();
+    if (e.dataTransfer.files.length) void importFiles(e.dataTransfer.files);
+    else { const t = e.dataTransfer.getData('text/plain'); if (t) importText(t, 'Pasted'); }
+  });
+  window.addEventListener('paste', (e) => {
+    if (isTextField(e.target)) return;
+    const t = e.clipboardData?.getData('text/plain');
+    if (t && /^(EBS1:|P1\.|\{|.*#p=)/s.test(t.trim())) { e.preventDefault(); importText(t, 'Pasted'); }
+  });
+
+  // ---------------------------------------------------------------------------------------------- generation scheduling
+  let lastFullMs = 0;
+  let lastSubmit = -1e9;
+  let timer = 0;
+  let wantMode: 'fast' | 'full' = 'full';
+  const argsFor = (mode: 'fast' | 'full'): GenArgs => ({
+    params: store.state.params, palette: store.state.palette, seed: store.state.seed, mode, progressive: mode === 'full',
+  });
+  function flush(): void {
+    timer = 0;
+    lastSubmit = performance.now();
+    client.submit(argsFor(wantMode));
+    wantMode = 'full';
+  }
+  /** Leading + trailing throttle: the first change after a pause goes out at once, a burst sends at most one request per 60 ms. */
+  function request(mode: 'fast' | 'full', now = false): void {
+    wantMode = mode === 'full' || wantMode === 'full' && timer !== 0 ? 'full' : 'fast';
+    if (mode === 'full') wantMode = 'full';
+    const wait = THROTTLE_MS - (performance.now() - lastSubmit);
+    if (now || wait <= 0) { if (timer) clearTimeout(timer); flush(); return; }
+    if (!timer) timer = window.setTimeout(flush, wait);
+  }
+
+  client.onBusy = (b) => viewport.setBusy(b);
+  client.onError = (m) => toast(`Generation failed: ${m}`, 'error', 6000);
+  client.onFrame = (f: Frame) => {
+    viewport.show(f);
+    if (f.mode === 'full' && f.final && f.stage === 'full') lastFullMs = f.stats.ms.total;
+    parts.setCounts(f.stats.labelCounts);
+    materials.setStats(f.stats, f.mode === 'full' && f.final);
+  };
+  viewport.setLabelNamer((l) => (l < 0 ? `Main: ${shapeLabel(store.state.params.type)}` : `Part ${l + 1}: ${shapeLabel(store.state.params.parts[l]?.shape.type ?? '')}`));
+
+  // ---------------------------------------------------------------------------------------------- sync
+  function syncAll(kind: ChangeKind): void {
+    const s = store.state;
+    if (document.activeElement !== nameInput) nameInput.value = s.name;
+    document.title = `${s.name || 'Untitled'} – Shapewright`;
+    undoBtn.disabled = !store.canUndo;
+    redoBtn.disabled = !store.canRedo;
+    shapeTitle.textContent = shapeLabel(s.params.type);
+    picker.sync(s.params.type);
+    editor.sync();
+    partsBadge.hidden = s.params.parts.length === 0;
+    partsBadge.textContent = String(s.params.parts.length);
+    syncRight();
+    void kind;
+  }
+  store.subscribe((kind) => {
+    syncAll(kind);
+    if (kind === 'settle') { request('full', true); return; }
+    const fast = store.dragging && lastFullMs > FAST_PREVIEW_ABOVE_MS;
+    request(fast ? 'fast' : 'full');
+  });
+  schematics.onChange(() => { /* the editor listens itself */ });
+
+  // ---------------------------------------------------------------------------------------------- keyboard
+  window.addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
+      if (isTextField(e.target)) return;
+      e.preventDefault();
+      if (e.shiftKey) store.redo(); else store.undo();
+    } else if (mod && !e.altKey && (e.key === 'y' || e.key === 'Y')) {
+      if (isTextField(e.target)) return;
+      e.preventDefault(); store.redo();
+    } else if (!mod && !e.altKey && !isTextField(e.target) && (e.target as HTMLElement).tagName !== 'SELECT') {
+      if (e.key === 'f' || e.key === 'F') { viewport.view.fitToContent(); }
+      else if (e.key === '/') { e.preventDefault(); if (app.classList.contains('hide-left')) togglePanel('left'); if (pickerBody.hidden) pickerToggle.click(); picker.focusSearch(); }
+      else if (/^[1-7]$/.test(e.key)) { const v = (['iso', 'top', 'front', 'back', 'left', 'right', 'bottom'] as const)[Number(e.key) - 1]; viewport.view.setViewPreset(v); }
+    }
+  });
+  window.addEventListener('beforeunload', () => store.saveNow());
+  window.addEventListener('pagehide', () => store.saveNow());
+
+  // ---------------------------------------------------------------------------------------------- start
+  selectTab(activeTab);
+  syncAll('load');
+  await viewport.atlasLoaded;
+  await client.init(blocks, { cols: ATLAS.cols, rows: ATLAS.rows });
+  await schematics.restore();
+  syncAll('load');
+  request('full', true);
+  palette.sync();
+  // shape icons: a few shapes at a time so a pending build is never kept waiting long
+  void (async () => {
+    const types = specs.map((s) => s.name);
+    for (let i = 0; i < types.length; i += 4) {
+      try { for (const t of await client.thumbs(types.slice(i, i + 4))) thumbs.set(t.type, t.cells); } catch { /* icons are optional */ }
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  })();
+  void download; void closePopover;
+  return { store, client, viewport, ctx };
+}
+
+export type { ShapeParams };

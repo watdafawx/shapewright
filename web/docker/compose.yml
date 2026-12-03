@@ -1,0 +1,20 @@
+# Deployed on rig at G:\Storage\shapewright-web (compose file next to the built source, see web/README.md).
+# Nginx Proxy Manager reaches it over the external `proxy` network as http://shapewright-web:80,
+# and it is also published on the host at 8480 for direct LAN use.
+services:
+  shapewright-web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: local/shapewright-web:latest
+    container_name: shapewright-web
+    restart: unless-stopped
+    ports:
+      - "8480:80"
+    networks:
+      - default
+      - proxy
+
+networks:
+  proxy:
+    external: true
