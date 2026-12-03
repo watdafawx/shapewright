@@ -6,14 +6,18 @@
 
 import { clampBand, isPalettePattern, type BlockPalette } from './palette.js';
 import type { PalettePattern } from './pattern.js';
+import { ORIGINAL_PRESET_TAGS, extraPresets } from './presets2.js';
 
 export interface PalettePreset {
   name: string;
   blocks: readonly string[];
   pattern: PalettePattern;
+  /** Lowercase library tags (biome, architecture, monochrome, ...). Original presets get theirs from ORIGINAL_PRESET_TAGS. */
+  tags?: readonly string[];
 }
 
-export const presets: readonly PalettePreset[] = [
+/** The original 24 presets. Never reorder or rename; users may have saved them. */
+export const basePresets: readonly PalettePreset[] = [
   {
     name: 'Castle Stone',
     pattern: 'RANDOM',
@@ -260,6 +264,14 @@ export const presets: readonly PalettePreset[] = [
     ],
   },
 ];
+
+/** All presets: the originals first, curated additions appended. */
+export const presets: readonly PalettePreset[] = [...basePresets, ...extraPresets];
+
+/** Tags of a preset (own tags, else the original-preset tag map). */
+export function presetTags(p: PalettePreset): readonly string[] {
+  return p.tags ?? ORIGINAL_PRESET_TAGS[p.name] ?? [];
+}
 
 export function presetToPalette(preset: PalettePreset, band = 1): BlockPalette {
   return {

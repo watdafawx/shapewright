@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { designedToGrid, generateFloor, generateWall, generateCeiling, paint, reliefFor, themes } from '../src/designers';
+import { designedToGrid, generateFloor, generateWall, generateCeiling, paint, reliefFor, themes, baseThemes } from '../src/designers';
 import type { Designed } from '../src/designers';
 import { exportStructureNbt, importAny } from '../src/io';
 import type { BlockGrid } from '../src/gen/types';
@@ -46,7 +46,8 @@ describe('designer 3D placement matches Java screen', () => {
     expect(designedToGrid(wall, blocks).size).toEqual([25, 16, 3]);
     const ceiling = generateCeiling({ style: 'CHANDELIER', width: 16, depth: 12, complexity: 3, depthLayers: 3, seed: 1, border: true });
     expect(designedToGrid(ceiling, blocks).size).toEqual([17, 4, 13]);
-    expect(themes).toHaveLength(10);
+    expect(baseThemes).toHaveLength(10);
+    expect(themes.slice(0, 10)).toEqual(baseThemes);
   });
   it('implements all wall relief slots', () => {
     expect([-1, 0, 1, 2, 3, 4].map(v => reliefFor(v, 1))).toEqual([0, 0, 0, 0, 0, 0]);

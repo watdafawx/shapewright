@@ -4,6 +4,7 @@ import {
   PALETTE_PATTERNS, SUGGEST_MODES, getBlock, presets, presetToPalette, suggestFromBlocks, type PalettePattern, type SuggestMode,
 } from '../palette';
 import { blockThumb, blockTitle, openBlockPicker } from './blocks';
+import { PaletteLibrary } from './library';
 import type { Ctx } from './ctx';
 import { clamp, h, humanize, icon, iconButton, toast } from './dom';
 import type { PaletteState } from '../worker/protocol';
@@ -32,10 +33,20 @@ export class PalettePanel {
   private sugOut = h('div', { class: 'sug-out' });
   private sugSeed = 0;
   private sig = '';
+  private library: PaletteLibrary;
   private addBtn = h('button', { class: 'btn primary', type: 'button', 'aria-haspopup': 'dialog' }, icon('plus', 14), 'Add block');
 
   constructor(private ctx: Ctx) {
     const { store } = ctx;
+    this.library = new PaletteLibrary({
+      apply: (ids, pattern, mode, name) => {
+        store.update((s) => {
+          if (mode === 'replace') s.palette = { entries: ids.map((block) => ({ block, weight: 1 })), pattern, band: s.palette.band };
+          else for (const id of ids) if (!s.palette.entries.some((e) => e.block === id)) s.palette.entries.push({ block: id, weight: 1 });
+        });
+        toast(`${mode === 'replace' ? 'Palette' : 'Added'}: ${name} (${ids.length} blocks)`, 'info');
+      },
+    });
     this.presetSel.addEventListener('change', () => {
       const p = presets[Number(this.presetSel.value)];
       this.presetSel.value = '';
@@ -65,6 +76,9 @@ export class PalettePanel {
         h('div', { class: 'row gap split' },
           h('label', { class: 'field' }, h('span', { class: 'plabel' }, 'Band'), this.band),
           h('label', { class: 'field' }, h('span', { class: 'plabel' }, 'Seed'), h('span', { class: 'row gap' }, this.seed, reroll)))),
+      h('div', { class: 'section' },
+        h('h3', { class: 'sub' }, 'Library'),
+        this.library.el),
       h('div', { class: 'section' },
         h('h3', { class: 'sub' }, 'Suggest from the first block'),
         h('div', { class: 'row gap split' }, h('label', { class: 'field' }, h('span', { class: 'plabel' }, 'Mode'), this.sugMode),

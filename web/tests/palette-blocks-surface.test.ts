@@ -13,7 +13,7 @@ import {
   getBlock,
   parsePresetsJson,
   presetToPalette,
-  presets,
+  basePresets as presets,
   setBlocks,
   suggestFromBlocks,
   type BlockInfo,

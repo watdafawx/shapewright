@@ -13,6 +13,7 @@ import { VariantsGallery } from './designVariants';
 import { sizeSection } from './designTiling';
 import { clear, download, h, humanize, icon, lsGet, lsSet, safeFileName, toast } from './dom';
 import { accordion, blockField, helpLine, selectField, type Field } from './form';
+import { themeField } from './themePicker';
 import { decodeImage } from './imageIO';
 import { frameOf } from './frames';
 import type { Viewport } from './viewport';
@@ -51,7 +52,11 @@ export class DesignersMode {
   private saveTimer = 0;
   private controlHost = h('div', { class: 'dz-controls' });
   private slotFields: Field<string>[] = [];
-  private themeSel = selectField('Theme', [{ value: '', label: 'Custom' }, ...themes.map((t) => ({ value: t.id, label: t.displayName ?? humanize(t.id) }))], themes[0].id);
+  private themeSel = themeField({
+    label: 'Theme', customLabel: 'Custom',
+    onTheme: (id) => { if (id) this.model.applyTheme(id); },
+    onColors: (slotBlocks) => this.model.setSlotBlocks(slotBlocks),
+  });
   private nameInput = h('input', { class: 'input', type: 'text', maxlength: 60, spellcheck: 'false', 'aria-label': 'File name' });
   private info = h('p', { class: 'muted small' });
   private viewTimer = 0;
@@ -110,7 +115,6 @@ export class DesignersMode {
         h('button', { class: 'btn', type: 'button', title: 'Take the colours of a picture', onClick: () => imageInput.click() }, icon('image', 14), h('span', null, 'Palette from image')),
         imageInput),
       this.imageStrip);
-    this.themeSel.onChange((id) => { if (id) m.applyTheme(id); });
     const nameRow = h('label', { class: 'prm' }, h('span', { class: 'plabel' }, 'File name'), this.nameInput);
     const btn = (label: string, ic: string, fn: () => void | Promise<void>, primary = false): HTMLButtonElement => {
       const b = h('button', { class: `btn export-btn${primary ? ' primary' : ''}`, type: 'button' }, icon(ic, 14), h('span', null, label));
@@ -207,7 +211,7 @@ export class DesignersMode {
       b.classList.toggle('on', m.locked[i]);
       b.replaceChildren(icon(m.locked[i] ? 'lock' : 'unlock', 14));
     });
-    this.themeSel.set(m.theme ?? '');
+    this.themeSel.set(m.theme ?? '', m.slotBlocks);
     if (document.activeElement !== this.nameInput && !this.nameTouched) this.nameInput.value = `shapewright-${m.tab}`;
     this.editor.refresh();
   }

@@ -1,4 +1,9 @@
-export const themes: { id: string; displayName: string | null; blocks: string[] }[] = [
+import { extraThemes, type ThemeDef } from './themes2';
+
+export type { ThemeDef };
+
+/** The original ten themes (never reorder or rename; saved designs refer to the ids). */
+export const baseThemes: ThemeDef[] = [
   {
     "id": "pastel_lavender",
     "displayName": null,
@@ -110,3 +115,6 @@ export const themes: { id: string; displayName: string | null; blocks: string[] 
     ]
   }
 ];
+
+/** Every theme: the originals first, then the extras (themes2.ts). */
+export const themes: ThemeDef[] = [...baseThemes, ...extraThemes];

@@ -8,6 +8,7 @@ import type { RoomJobResult } from '../worker/docProtocol';
 import type { DocClient } from './docClient';
 import { clear, download, h, humanize, icon, lsGet, lsSet, safeFileName, toast } from './dom';
 import { accordion, blockField, checkField, fieldRow, helpLine, numField, segField, selectField, type Field } from './form';
+import { themeField } from './themePicker';
 import { frameOf } from './frames';
 import {
   LIMITS, OPEN, RoomsModel, buildJob, formErrors, newOpening, problems, roomStyles, wallSides, withOpenings, withPreset, withSharedBlocks, withSize,
@@ -70,7 +71,15 @@ export class RoomsMode {
   private posts = checkField('Corner posts', false);
   private postBlock = blockField('Post block', 'minecraft:stripped_oak_log', { onChange: (id) => this.model.patch({ postBlock: id }) });
   private openList = h('div', { class: 'open-list' });
-  private theme = selectField('Theme', [{ value: '', label: 'Custom blocks' }, ...themes.map((t) => ({ value: t.id, label: t.displayName ?? humanize(t.id) }))], '');
+  private theme = themeField({
+    label: 'Theme', customLabel: 'Custom blocks',
+    onTheme: (id) => {
+      const m = this.model;
+      if (id) { const t = themes.find((x) => x.id === id); if (t) m.set(withSharedBlocks(m.form, [...t.blocks], id)); }
+      else m.set(withSharedBlocks(m.form, [...m.form.slotBlocks], null));
+    },
+    onColors: (slotBlocks) => this.model.set(withSharedBlocks(this.model.form, slotBlocks, null)),
+  });
   private slotFields: Field<string>[] = [];
   private build = segField<BuildKind>('Build', [
     { value: 'room', label: 'Room', title: 'One room' },
@@ -161,10 +170,6 @@ export class RoomsMode {
     );
 
     // ---- right: blocks + export
-    this.theme.onChange((id) => {
-      if (id) { const t = themes.find((x) => x.id === id); if (t) m.set(withSharedBlocks(m.form, [...t.blocks], id)); }
-      else m.set(withSharedBlocks(m.form, [...m.form.slotBlocks], null));
-    });
     const slots = SLOT_NAMES.map((name, i) => {
       const f = blockField(name, m.form.slotBlocks[i], { onChange: (id) => {
         const next = [...m.form.slotBlocks]; next[i] = id; m.set(withSharedBlocks(m.form, next, null));
@@ -237,7 +242,7 @@ export class RoomsMode {
     this.posts.set(f.postsOn);
     this.postBlock.set(f.postBlock);
     (this.postBlock.button as HTMLButtonElement).disabled = !f.postsOn;
-    this.theme.set(f.themeId ?? '');
+    this.theme.set(f.themeId ?? '', f.slotBlocks);
     this.slotFields.forEach((s, i) => s.set(f.slotBlocks[i]));
     this.build.set(f.build);
     setNum(this.levels, f.levels); setNum(this.layoutCount, f.layoutCount);

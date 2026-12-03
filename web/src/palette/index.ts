@@ -55,6 +55,8 @@ export {
 
 export {
   presets,
+  basePresets,
+  presetTags,
   presetToPalette,
   parsePresetsJson,
   type PalettePreset,
@@ -78,3 +80,36 @@ export {
   rgbToHsl,
   type SurfacePalette,
 } from './surface.js';
+
+export {
+  colorPalettes,
+  colorPaletteById,
+  type ColorPalette,
+  type ColorPaletteSource,
+} from './colorPalettes.js';
+
+export {
+  blocksFromColors,
+  matchColors,
+  thinColors,
+  patternFor,
+  paletteFromColorPalette,
+  themeFromColors,
+  themeRoleColors,
+  hexToRgb,
+  rgbToHex,
+  type BlocksFromColorsOptions,
+  type ColorMatch,
+} from './fromColors.js';
+
+export {
+  parseColorInput,
+  importColors,
+  fetchLospecPalette,
+  lospecSlugOf,
+  lospecFailMessage,
+  ColorImportError,
+  type ParsedColors,
+  type ColorInputFormat,
+  type Fetcher,
+} from './colorImport.js';
