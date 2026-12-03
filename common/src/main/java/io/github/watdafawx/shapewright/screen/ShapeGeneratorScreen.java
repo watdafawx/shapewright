@@ -954,6 +954,10 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
                 list.add(new Row(Section.PART, I18n.get("shapewright.screen.offset_" + axes[a]), null,
                         () -> number(offset(currentPart(), axis), 1, true, v -> setCurrentPart(withOffset(currentPart(), axis, (int) v)))));
             }
+            list.add(new Row(Section.PART, I18n.get("shapewright.screen.center_part"), "shapewright.screen.center_part.description",
+                    this::centerButtons));
+            list.add(new Row(Section.PART, I18n.get("shapewright.screen.off_center"), "shapewright.screen.off_center.description",
+                    this::offCenterReadout));
             int index = editing;
             list.add(new Row(Section.PART, I18n.get("shapewright.screen.part_block"), "shapewright.screen.part_block.description",
                     () -> blockControl(currentPart().block(), "shapewright.screen.pick_part_block",
@@ -1087,6 +1091,42 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         }
         return list;
     }
+
+    /** Buttons that center the part in the main shape: on every axis, or on one. */
+    private io.wispforest.owo.ui.core.Component centerButtons() {
+        FlowLayout flow = Containers.horizontalFlow(Sizing.fixed(fieldW), Sizing.fixed(CONTROL_H));
+        flow.gap(2).verticalAlignment(VerticalAlignment.CENTER);
+        String[] names = {I18n.get("shapewright.screen.center_all"), "X", "Y", "Z"};
+        int each = (fieldW - 6) / 4;
+        for (int i = 0; i < 4; i++) {
+            int which = i;
+            flow.child(w(Ui.flatBtn(Component.literal(names[i]), b -> centerPart(which))).sizing(Sizing.fixed(each), Sizing.fixed(CONTROL_H)));
+        }
+        return flow;
+    }
+
+    /** Centers the part being edited in the main shape: which 0 is every axis, 1 to 3 is x, y or z. */
+    private void centerPart(int which) {
+        if (editing < 0) return;
+        int[] at = ShapeGenerator.centeredOffset(params, editing, SchematicLibrary::cells);
+        if (at == null) return;
+        ShapeParams.Part part = currentPart();
+        setCurrentPart(part.withOffset(which == 0 || which == 1 ? at[0] : part.x(),
+                which == 0 || which == 2 ? at[1] : part.y(), which == 0 || which == 3 ? at[2] : part.z()));
+        refresh();
+    }
+
+    /** Says how far the part is from the middle of the main shape, so it is clear whether an offset is centered. */
+    private io.wispforest.owo.ui.core.Component offCenterReadout() {
+        int[] at = editing < 0 ? null : ShapeGenerator.centeredOffset(params, editing, SchematicLibrary::cells);
+        if (at == null) return Ui.label(Component.literal(""), MUTED);
+        ShapeParams.Part part = currentPart();
+        int dx = part.x() - at[0], dy = part.y() - at[1], dz = part.z() - at[2];
+        if (dx == 0 && dy == 0 && dz == 0) return Ui.label(Component.literal("✓ " + I18n.get("shapewright.screen.centered")), 0x8FD18F);
+        return Ui.label(Component.literal("X " + signed(dx) + "  Y " + signed(dy) + "  Z " + signed(dz)), operationColor(ShapeParams.Operation.EXCLUDE));
+    }
+
+    private static String signed(int v) { return v > 0 ? "+" + v : String.valueOf(v); }
 
     private static int offset(ShapeParams.Part part, int axis) {
         return axis == 0 ? part.x() : axis == 1 ? part.y() : part.z();
@@ -1689,8 +1729,18 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
 
     /** Moves the part being edited by a screen drag; whole blocks only, the rest carries over. */
     private void dragPart(double dx, double dy, boolean vertical) {
+        movePart(preview.dragToBlocks(dx, dy, vertical));
+    }
+
+    /** Moves the part being edited along one axis by a screen drag (a gizmo arrow). */
+    private void dragPartAlong(int axis, double dx, double dy) {
+        double[] move = new double[3];
+        move[axis] = preview.dragAlongAxis(axis, dx, dy);
+        movePart(move);
+    }
+
+    private void movePart(double[] move) {
         if (editing < 0) return;
-        double[] move = preview.dragToBlocks(dx, dy, vertical);
         int[] step = new int[3];
         for (int a = 0; a < 3; a++) {
             dragRest[a] += move[a];
@@ -1728,6 +1778,8 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
 
         @Override
         public void draw(OwoUIDrawContext context, int mouseX, int mouseY, float partialTicks, float delta) {
+            preview.gizmoAt = editing >= 0 ? new int[]{params.parts().get(editing).x(), params.parts().get(editing).y(), params.parts().get(editing).z()} : null;
+            preview.gizmoHover = editing >= 0 ? preview.pickGizmo(mouseX, mouseY) : -1;
             preview.render(context, font, x, y, width, height, params);
             context.renderOutline(x, y, width, height, 0xFF3C3C3C);
             // Block count and size in the top left corner, one fact per line
@@ -1758,16 +1810,34 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             return source == FocusSource.MOUSE_CLICK;
         }
 
+        /** Gizmo axis being dragged (0 x, 1 y, 2 z), 3 for the centre (across the ground), or -1. */
+        private int gizmoDrag = -1;
+
         @Override
         public boolean onMouseDown(double mouseX, double mouseY, int button) {
             super.onMouseDown(mouseX, mouseY, button);
             Arrays.fill(dragRest, 0);
+            // owo hands mouse positions over relative to this component; the picking works in screen positions
+            gizmoDrag = editing >= 0 ? preview.pickGizmo(x + mouseX, y + mouseY) : -1;
             // 3D turns; slice views drag the part being edited
             return preview.view == ShapePreview.View.THREE_D || editing >= 0;
         }
 
         @Override
+        public boolean onMouseUp(double mouseX, double mouseY, int button) {
+            gizmoDrag = -1;
+            preview.gizmoActive = -1;
+            return super.onMouseUp(mouseX, mouseY, button);
+        }
+
+        @Override
         public boolean onMouseDrag(double mouseX, double mouseY, double deltaX, double deltaY, int button) {
+            if (gizmoDrag >= 0 && editing >= 0) {
+                preview.gizmoActive = gizmoDrag;
+                if (gizmoDrag == 3) dragPart(deltaX, deltaY, false);
+                else dragPartAlong(gizmoDrag, deltaX, deltaY);
+                return true;
+            }
             boolean moving = editing >= 0 && (preview.view != ShapePreview.View.THREE_D || Screen.hasShiftDown() || Screen.hasControlDown());
             if (moving) {
                 dragPart(deltaX, deltaY, preview.view == ShapePreview.View.THREE_D && Screen.hasControlDown());

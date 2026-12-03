@@ -158,6 +158,10 @@ public final class Ui {
             net.minecraft.client.gui.components.AbstractWidget b, String current, java.util.List<T> options,
             java.util.function.Function<T, String> name, java.util.function.Consumer<T> pick, Runnable after) {
         int menuH = options.size() * MENU_ENTRY_H + 8;
+        if (menuH > screen.height - 8) {
+            openColumnMenu(screen, root, b, current, options, name, pick, after);
+            return;
+        }
         int menuY = b.getY() + b.getHeight() + menuH <= screen.height - 4 ? b.getY() + b.getHeight() : Math.max(4, b.getY() - menuH);
         var opened = io.wispforest.owo.ui.component.DropdownComponent.openContextMenu(screen, root, FlowLayout::child, b.getX(), menuY, menu -> {
             menu.surface(Surface.flat(0xF5151922).and(Surface.outline(BORDER_HOVER)));
@@ -172,6 +176,58 @@ public final class Ui {
         });
         ignoreTextClicks(opened);
         opened.zIndex(300); // above fields (drawn batched, so depth decides) and below tooltips
+    }
+
+    /**
+     * A menu too tall for the screen: the entries run in several columns side by side so none is cut off.
+     * Closes on any click outside it.
+     */
+    private static <T> void openColumnMenu(net.minecraft.client.gui.screens.Screen screen, FlowLayout root,
+            net.minecraft.client.gui.components.AbstractWidget b, String current, java.util.List<T> options,
+            java.util.function.Function<T, String> name, java.util.function.Consumer<T> pick, Runnable after) {
+        var font = net.minecraft.client.Minecraft.getInstance().font;
+        int perColumn = Math.max(1, (screen.height - 12) / MENU_ENTRY_H);
+        int columns = (options.size() + perColumn - 1) / perColumn;
+        int entryW = 0;
+        for (T option : options) entryW = Math.max(entryW, font.width(name.apply(option)) + 12);
+        int menuW = columns * entryW + 6;
+        int menuH = Math.min(options.size(), perColumn) * MENU_ENTRY_H + 6;
+        int x = Math.max(4, Math.min(b.getX(), screen.width - menuW - 4));
+        int y = Math.max(4, Math.min(b.getY(), screen.height - menuH - 4));
+
+        FlowLayout menu = io.wispforest.owo.ui.container.Containers.horizontalFlow(Sizing.content(), Sizing.content());
+        menu.surface(Surface.flat(0xF5151922).and(Surface.outline(BORDER_HOVER)));
+        menu.padding(Insets.of(2));
+        menu.positioning(io.wispforest.owo.ui.core.Positioning.absolute(x - root.x(), y - root.y()));
+        // A clear sheet behind the menu: a click anywhere outside it closes the menu
+        FlowLayout backdrop = io.wispforest.owo.ui.container.Containers.verticalFlow(Sizing.fill(100), Sizing.fill(100));
+        backdrop.positioning(io.wispforest.owo.ui.core.Positioning.absolute(0, 0));
+        backdrop.mouseDown().subscribe((mx, my, button) -> {
+            root.removeChild(backdrop);
+            root.removeChild(menu);
+            return true;
+        });
+        for (int c = 0; c < columns; c++) {
+            FlowLayout column = io.wispforest.owo.ui.container.Containers.verticalFlow(Sizing.content(), Sizing.content());
+            for (int i = c * perColumn; i < Math.min(options.size(), (c + 1) * perColumn); i++) {
+                T option = options.get(i);
+                String text = name.apply(option);
+                var entry = flatBtn(Component.literal(text.equals(current) ? "» " + text : text), btn -> {
+                    pick.accept(option);
+                    root.removeChild(backdrop);
+                    root.removeChild(menu);
+                    after.run();
+                });
+                w(entry).sizing(Sizing.fixed(entryW), Sizing.fixed(MENU_ENTRY_H));
+                column.child(w(entry));
+            }
+            menu.child(column);
+        }
+        root.child(backdrop);
+        backdrop.zIndex(299);
+        root.child(menu);
+        menu.zIndex(300);
+        ignoreTextClicks(menu);
     }
 
     /** owo turns vanilla widgets into UI components at runtime; this gives them that type for the compiler. */

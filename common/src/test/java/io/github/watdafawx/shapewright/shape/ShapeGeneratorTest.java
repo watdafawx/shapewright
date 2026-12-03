@@ -628,4 +628,18 @@ class ShapeGeneratorTest {
             assertEquals((2 * roof.size() + 1) * (2 * roof.getInt("length") + 1), columns.size(), "style " + style);
         }
     }
+
+    @Test
+    void centeredOffsetPutsPartInMiddleOfMain() {
+        ShapeParams withPart = box(5, 3).withParts(List.of(new ShapeParams.Part(box(1, 1), ShapeParams.Operation.UNITE, 7, 9, -4)));
+        int[] at = ShapeGenerator.centeredOffset(withPart, 0, name -> List.of());
+        ShapeParams centered = box(5, 3).withParts(List.of(new ShapeParams.Part(box(1, 1), ShapeParams.Operation.UNITE, at[0], at[1], at[2])));
+        var cells = ShapeGenerator.generateLabeled(centered, 1000, name -> List.of());
+        int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+        for (var e : cells.entrySet()) if (e.getValue() == 0) { lo = Math.min(lo, e.getKey().x()); hi = Math.max(hi, e.getKey().x()); }
+        var mainOnly = ShapeGenerator.generateLabeled(box(5, 3), 1000, name -> List.of());
+        int mlo = mainOnly.keySet().stream().mapToInt(c -> c.x()).min().getAsInt();
+        int mhi = mainOnly.keySet().stream().mapToInt(c -> c.x()).max().getAsInt();
+        org.junit.jupiter.api.Assertions.assertEquals(mlo + mhi, lo + hi);
+    }
 }

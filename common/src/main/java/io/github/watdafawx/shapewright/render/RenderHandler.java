@@ -291,6 +291,14 @@ public class RenderHandler {
         });
     }
 
+    /**
+     * Top of the anchor tool bar. The bar, its tool name above and key hint below stack in the free space over
+     * the vanilla action bar message (which sits just above the hearts), so nothing overlaps.
+     */
+    private static int anchorBarY(int screenHeight) {
+        return screenHeight - 144;
+    }
+
     private static void renderAnchorBar(GuiGraphics graphics) {
         if (!BuildPipelineClient.previewLocked) return;
         Minecraft mc = Minecraft.getInstance();
@@ -302,7 +310,7 @@ public class RenderHandler {
         int slot = 24, gap = 2;
         int width = tools.size() * slot + (tools.size() - 1) * gap;
         int x0 = mc.getWindow().getGuiScaledWidth() / 2 - width / 2;
-        int y0 = mc.getWindow().getGuiScaledHeight() - 112;
+        int y0 = anchorBarY(mc.getWindow().getGuiScaledHeight());
 
         // Backing panel
         graphics.fill(x0 - 4, y0 - 4, x0 + width + 4, y0 + slot + 4, 0xA0101010);
@@ -347,7 +355,8 @@ public class RenderHandler {
         var font = mc.font;
 
         graphics.pose().pushPose();
-        graphics.pose().translate(screenWidth / 2.0, screenHeight - 54, 0.0);
+        // "Preview locked" goes at the top of the anchor bar's stack; other states keep their spot above the hearts
+        graphics.pose().translate(screenWidth / 2.0, locked ? anchorBarY(screenHeight) - 30 : screenHeight - 54, 0.0);
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         int w = font.width(text);

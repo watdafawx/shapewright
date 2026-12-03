@@ -54,6 +54,11 @@ public final class ShapePreview {
     /** Screen pixels per block in the last drawn 3D view and slice, for dragging parts. */
     public float lastScale = 1;
     public int lastSliceScale = 1;
+    /** Cell the gizmo sits at (the edited part's offset), or null for the anchor. */
+    public int[] gizmoAt;
+    /** Gizmo handle under the mouse and being dragged: 0 x, 1 y, 2 z, 3 the middle (across the ground), -1 none. */
+    public int gizmoHover = -1, gizmoActive = -1;
+    private float lastCx, lastCy;
 
     /** Where the modifiers' origin is in cell coordinates, or null (no modifier, parts or a tilt). */
     private double[] origin;
@@ -287,6 +292,8 @@ public final class ShapePreview {
         updateFaces(params, all, minY);
         float scale = zoom * 0.46f * Math.min(w, h) / facesRadius;
         lastScale = scale;
+        lastCx = x + w / 2f;
+        lastCy = y + h / 2f;
 
         g.enableScissor(x, y, x + w, y + h);
         PoseStack pose = g.pose();
@@ -345,45 +352,103 @@ public final class ShapePreview {
     }
 
     private static final int X_COLOR = 0xFFE5484D, Y_COLOR = 0xFF46C256, Z_COLOR = 0xFF4A86F0, ORIGIN_COLOR = 0xFFFFD23F;
+    /** Gizmo parts are see-through so the shape stays visible under them. */
+    private static final int GIZMO_ALPHA = 0xA0000000;
+
+    /** Length of a gizmo arm: a small fraction of the shape, so it never hides what is under it. */
+    private float gizmoLength() {
+        float biggest = Math.max(facesExtent[0], Math.max(facesExtent[1], facesExtent[2]));
+        return Math.max(2.5f, Math.min(7f, biggest * 0.15f));
+    }
+
+    private float[] gizmoCenter() {
+        int[] at = gizmoAt != null ? gizmoAt : new int[]{0, 0, 0};
+        return new float[]{at[0] + 0.5f, at[1] + 0.5f, at[2] + 0.5f};
+    }
 
     /**
-     * The usual 3D gizmo: red x, green y, blue z arrows from the anchor (the spot the shape is placed at), with a
-     * dimmer stub the other way. When a modifier is on, a yellow cross marks its origin.
+     * The 3D gizmo: red x, green y, blue z arrows with a white middle, at the part being edited (else the anchor).
+     * The arrows move the part along an axis, the middle across the ground. When a modifier is on, a yellow cross
+     * marks its origin.
      */
     private void drawGizmo(VertexConsumer buffer, Matrix4f m) {
-        // Arms reach about half the shape along each axis (never longer than half its biggest side), so a flat
-        // shape does not get a tall green arm and a huge one does not get a needle
-        float biggest = Math.max(facesExtent[0], Math.max(facesExtent[1], facesExtent[2]));
-        float base = Math.max(3f, biggest * 0.5f), t = Math.max(0.07f, base * 0.02f);
-        float cx = 0.5f, cy = 0.5f, cz = 0.5f; // the anchor cell's middle
+        float len = gizmoLength(), t = Math.max(0.05f, len * 0.02f);
+        float[] c = gizmoCenter();
         int[] colors = {X_COLOR, Y_COLOR, Z_COLOR};
         for (int a = 0; a < 3; a++) {
-            float len = Math.max(2f, Math.min(base, facesExtent[a] * 0.5f + 1f));
-            float[] lo = {cx - t, cy - t, cz - t}, hi = {cx + t, cy + t, cz + t};
-            float[] tipLo = {cx - t * 2.5f, cy - t * 2.5f, cz - t * 2.5f}, tipHi = {cx + t * 2.5f, cy + t * 2.5f, cz + t * 2.5f};
-            float[] c = {cx, cy, cz};
-            // Positive arm with a cube tip, then a short dim stub the other way
+            boolean lit = gizmoHover == a || gizmoActive == a;
+            int color = withAlpha(lit ? brighten(colors[a]) : colors[a], lit ? 0xEE : 0xA0);
+            float k = lit ? 1.6f : 1f;
+            float[] lo = {c[0] - t * k, c[1] - t * k, c[2] - t * k}, hi = {c[0] + t * k, c[1] + t * k, c[2] + t * k};
             float[] l = lo.clone(), h = hi.clone();
             h[a] = c[a] + len;
-            box(buffer, m, l, h, colors[a]);
+            box(buffer, m, l, h, color);
+            float[] tipLo = {c[0] - t * 2.5f, c[1] - t * 2.5f, c[2] - t * 2.5f}, tipHi = {c[0] + t * 2.5f, c[1] + t * 2.5f, c[2] + t * 2.5f};
             tipLo[a] = c[a] + len - t * 2.5f;
             tipHi[a] = c[a] + len + t * 2.5f;
-            box(buffer, m, tipLo, tipHi, colors[a]);
-            l = lo.clone();
-            h = hi.clone();
-            l[a] = c[a] - len * 0.35f;
-            box(buffer, m, l, h, dim(colors[a]));
+            box(buffer, m, tipLo, tipHi, color);
         }
-        box(buffer, m, new float[]{cx - t * 2, cy - t * 2, cz - t * 2}, new float[]{cx + t * 2, cy + t * 2, cz + t * 2}, 0xFFFFFFFF);
+        boolean mid = gizmoHover == 3 || gizmoActive == 3;
+        float r = t * (mid ? 4f : 3f);
+        box(buffer, m, new float[]{c[0] - r, c[1] - r, c[2] - r}, new float[]{c[0] + r, c[1] + r, c[2] + r}, withAlpha(0xFFFFFF, mid ? 0xEE : 0xB0));
         if (origin != null) {
             float ox = (float) origin[0] + 0.5f, oy = (float) origin[1] + 0.5f, oz = (float) origin[2] + 0.5f;
-            float arm = Math.max(1.2f, base * 0.25f);
-            box(buffer, m, new float[]{ox - arm, oy - t, oz - t}, new float[]{ox + arm, oy + t, oz + t}, ORIGIN_COLOR);
-            box(buffer, m, new float[]{ox - t, oy - arm, oz - t}, new float[]{ox + t, oy + arm, oz + t}, ORIGIN_COLOR);
-            box(buffer, m, new float[]{ox - t, oy - t, oz - arm}, new float[]{ox + t, oy + t, oz + arm}, ORIGIN_COLOR);
+            float arm = Math.max(1.2f, len * 0.4f);
+            int oc = withAlpha(ORIGIN_COLOR, 0xB0);
+            box(buffer, m, new float[]{ox - arm, oy - t, oz - t}, new float[]{ox + arm, oy + t, oz + t}, oc);
+            box(buffer, m, new float[]{ox - t, oy - arm, oz - t}, new float[]{ox + t, oy + arm, oz + t}, oc);
+            box(buffer, m, new float[]{ox - t, oy - t, oz - arm}, new float[]{ox + t, oy + t, oz + arm}, oc);
             float s = t * 3;
-            box(buffer, m, new float[]{ox - s, oy - s, oz - s}, new float[]{ox + s, oy + s, oz + s}, ORIGIN_COLOR);
+            box(buffer, m, new float[]{ox - s, oy - s, oz - s}, new float[]{ox + s, oy + s, oz + s}, oc);
         }
+    }
+
+    private static int withAlpha(int rgb, int alpha) { return alpha << 24 | (rgb & 0xFFFFFF); }
+
+    private static int brighten(int argb) { return mix(argb & 0xFFFFFF, 0xFFFFFF, 0.45f); }
+
+    /** Where a cell-space point lands on screen in the last drawn 3D view (same turns as the drawing). */
+    private float[] project(float px, float py, float pz) {
+        org.joml.Matrix3f turn = new org.joml.Matrix3f().rotateX((float) Math.toRadians(pitch)).rotateY((float) Math.toRadians(yaw));
+        org.joml.Vector3f v = turn.transform(new org.joml.Vector3f(px - facesCenter[0], py - facesCenter[1], pz - facesCenter[2]));
+        return new float[]{lastCx + v.x * lastScale, lastCy - v.y * lastScale};
+    }
+
+    /** Which gizmo handle the mouse is over: 0 x, 1 y, 2 z arrow, 3 the middle, or -1. Only in 3D with the gizmo on. */
+    public int pickGizmo(double mx, double my) {
+        if (view != View.THREE_D || !gizmo || faces.length == 0
+                || !io.github.watdafawx.shapewright.config.ClientConfig.INSTANCE.shouldShowGizmo()) return -1;
+        float len = gizmoLength();
+        float[] c = gizmoCenter();
+        float[] mid = project(c[0], c[1], c[2]);
+        if (Math.hypot(mx - mid[0], my - mid[1]) <= 7) return 3;
+        int best = -1;
+        double bestDist = 8; // pixels
+        for (int a = 0; a < 3; a++) {
+            float[] tip = {c[0], c[1], c[2]};
+            tip[a] += len;
+            float[] end = project(tip[0], tip[1], tip[2]);
+            double d = segmentDistance(mx, my, mid[0], mid[1], end[0], end[1]);
+            if (d < bestDist) { bestDist = d; best = a; }
+        }
+        return best;
+    }
+
+    private static double segmentDistance(double px, double py, double ax, double ay, double bx, double by) {
+        double dx = bx - ax, dy = by - ay, lenSq = dx * dx + dy * dy;
+        double t = lenSq < 1e-6 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+        return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
+    }
+
+    /** Blocks along one world axis that a screen drag of (dx, dy) pixels covers (not rounded), for dragging a gizmo arrow. */
+    public double dragAlongAxis(int axis, double dx, double dy) {
+        org.joml.Matrix3f turn = new org.joml.Matrix3f().rotateX((float) Math.toRadians(pitch)).rotateY((float) Math.toRadians(yaw));
+        org.joml.Vector3f v = turn.transform(new org.joml.Vector3f(axis == 0 ? 1 : 0, axis == 1 ? 1 : 0, axis == 2 ? 1 : 0));
+        double sx = v.x * lastScale, sy = -v.y * lastScale; // one block along the axis, in screen pixels
+        double lenSq = sx * sx + sy * sy;
+        // An axis pointing almost at the camera barely moves on screen: ignore it rather than fling the part
+        if (lenSq < 0.04 * lastScale * lastScale) return 0;
+        return (dx * sx + dy * sy) / lenSq;
     }
 
     private static int dim(int argb) {
@@ -393,12 +458,12 @@ public final class ShapePreview {
     /** A solid box, each side shaded a little differently so it reads as 3D. */
     private static void box(VertexConsumer b, Matrix4f m, float[] lo, float[] hi, int color) {
         float x0 = lo[0], y0 = lo[1], z0 = lo[2], x1 = hi[0], y1 = hi[1], z1 = hi[2];
-        quad(b, m, shade(color, 1f), x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0);
-        quad(b, m, shade(color, 0.5f), x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
-        quad(b, m, shade(color, 0.8f), x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1);
-        quad(b, m, shade(color, 0.8f), x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);
-        quad(b, m, shade(color, 0.65f), x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);
-        quad(b, m, shade(color, 0.65f), x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0);
+        quad(b, m, shadeA(color, 1f), x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0);
+        quad(b, m, shadeA(color, 0.5f), x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
+        quad(b, m, shadeA(color, 0.8f), x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1);
+        quad(b, m, shadeA(color, 0.8f), x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);
+        quad(b, m, shadeA(color, 0.65f), x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);
+        quad(b, m, shadeA(color, 0.65f), x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0);
     }
 
     private static void quad(VertexConsumer b, Matrix4f m, int color, float... p) {
@@ -639,6 +704,11 @@ public final class ShapePreview {
     }
 
     private static float sq(float v) { return v * v; }
+
+    /** Like {@link #shade} but keeps the colour's own alpha. */
+    private static int shadeA(int argb, float f) {
+        return (argb & 0xFF000000) | (shade(argb, f) & 0xFFFFFF);
+    }
 
     private static int shade(int rgb, float f) {
         int r = Math.min(255, (int) (((rgb >> 16) & 0xFF) * f));

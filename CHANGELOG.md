@@ -1,3 +1,16 @@
+## 5.12.0
+
+New:
+- **Gizmo moves parts**: in the 3D preview the gizmo sits on the part being edited. Drag a red/green/blue arrow to move it along that axis, or the white middle across the ground. Arrows light up under the mouse.
+- **Center in main** buttons (All / X / Y / Z) on every part, and an **Off-center** readout that says whether the offset is centered on the main shape.
+
+Changed:
+- The gizmo is smaller and see-through, so the shape under it stays visible.
+
+Fixed:
+- Big builds tanked the frame rate: the world outline is now built once per shape, kept on the GPU and redrawn from there each frame, so its cost no longer grows with shape size (works with Sodium and Iris shader packs).
+- Menus taller than the screen (Add part) run in columns instead of being cut off at the bottom.
+
 ## 5.11.0
 
 New:

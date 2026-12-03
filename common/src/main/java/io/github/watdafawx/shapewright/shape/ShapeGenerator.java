@@ -95,6 +95,18 @@ public final class ShapeGenerator {
     }
 
     /**
+     * The offset that puts part {@code index} (its own turn applied, before the offset) in the middle of the main
+     * shape's bounding box on every axis. An even span has no middle block, so it rounds up. Null for a bad index.
+     */
+    public static int[] centeredOffset(ShapeParams p, int index, Function<String, List<Cell>> schematics) {
+        if (index < 0 || index >= p.parts().size()) return null;
+        ShapeParams.Part part = p.parts().get(index);
+        double[] main = center(single(p, schematics));
+        double[] mine = center(rotate(single(part.shape(), schematics), part.shape()));
+        return new int[]{(int) Math.round(main[0] - mine[0]), (int) Math.round(main[1] - mine[1]), (int) Math.round(main[2] - mine[2])};
+    }
+
+    /**
      * The cells plus {@code count - 1} copies turned evenly around the given axis through the pivot
      * (a part repeated around the main shape: spokes, pillars, teeth). Copies are found by inverse
      * mapping, like {@link #rotate}, so turned copies stay solid.

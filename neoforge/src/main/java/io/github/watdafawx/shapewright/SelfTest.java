@@ -111,9 +111,11 @@ public final class SelfTest {
             out.add(framedSlopeScenario());
         }
         out.add(ShapeUiShots.scenario());
+        out.add(ShapeUiShots.gizmoScenario());
         out.add(surfaceDesignerScenario());
         out.add(equationStudioScenario());
         out.add(shardRingScenario());
+        out.add(hugeOutlineScenario());
         out.add(ReadmeShots.scenario());
         if (GhostBridgeTest.present()) out.add(GhostBridgeTest.scenario());
         // EB_SELFTEST_ONLY=shape-ui (comma separated) runs just those scenarios, for quick iteration
@@ -239,6 +241,76 @@ public final class SelfTest {
                 .waitTicks(SETTLE)
                 .check("shard-ring-world-side", () -> List.of())
                 .run(BuildPipelineClient::togglePreviewLock);
+        return seq;
+    }
+
+    /**
+     * A big shape (a 147 x 147 torus, ~20k blocks) locked in the world: the outline must keep the frame rate up,
+     * and the locked-preview HUD (title, tool bar, hint) must be readable. Logs the fps; the shot shows the HUD.
+     */
+    /** True when Iris is loaded and a shader pack is rendering (reflection: no compile dependency on Iris). */
+    private static String shadersInUse() {
+        if (!net.neoforged.fml.ModList.get().isLoaded("iris")) return "iris mod not loaded";
+        try {
+            Class<?> api = Class.forName("net.irisshaders.iris.api.v0.IrisApi", true, Thread.currentThread().getContextClassLoader());
+            Object inst = api.getMethod("getInstance").invoke(null);
+            return String.valueOf(api.getMethod("isShaderPackInUse").invoke(inst));
+        } catch (ReflectiveOperationException | LinkageError e) {
+            return "no iris (" + e.getClass().getSimpleName() + ")";
+        }
+    }
+
+    private static Seq hugeOutlineScenario() {
+        Seq seq = new Seq("huge-outline");
+        int[] fps = {0, 0};
+        seq.onServerRun(p -> {
+                    clearPlayer(p);
+                    p.setGameMode(GameType.CREATIVE);
+                    p.getInventory().setItem(0, new ItemStack(Items.STONE, 64));
+                    p.teleportTo(2000.5, -60, 0.5);
+                    p.setNoGravity(true);
+                })
+                .waitTicks(30)
+                .run(() -> {
+                    Minecraft mc = Minecraft.getInstance();
+                    mc.getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE);
+                    mc.getToasts().clear();
+                    mc.getWindow().setWindowed(1920, 1080);
+                    mc.options.guiScale().set(3);
+                    mc.resizeDisplay();
+                    mc.player.setXRot(90);
+                    holdStone();
+                    BuildModes.CLIENT.setBuildMode(BuildModeEnum.SHAPE);
+                    ShapeClientState.setActive(ShapeParams.defaults(ShapeType.TORUS).withSize(64).with("tube_radius", 9));
+                })
+                .waitTicks(SETTLE)
+                .run(BuildPipelineClient::togglePreviewLock)
+                .waitTicks(SETTLE)
+                // Stand on the ring's inner side, looking along it, so a lot of outline is in view
+                .onServerRun(p -> p.teleportTo(2000.5, -50, 40.5))
+                .waitTicks(SETTLE)
+                .run(() -> Minecraft.getInstance().player.setXRot(5))
+                .waitTicks(120) // the fps counter updates once a second and the outline range settles
+                .run(() -> fps[0] = Minecraft.getInstance().getFps())
+                .check("huge-outline-hud", () -> {
+                    BlockSet blocks = BuildPipelineClient.getAnchorBlocks();
+                    if (!BuildPipelineClient.previewLocked || blocks == null) return List.of("preview did not lock");
+                    return List.of();
+                })
+                // Same view with the build mode off: no locked outline and no live preview, so this is what the
+                // frame costs without any of the mod's drawing. (Merely unlocking leaves the live preview running,
+                // which regenerates the shape every tick and is a different, bigger cost.)
+                .run(() -> {
+                    BuildPipelineClient.togglePreviewLock();
+                    BuildModes.CLIENT.setBuildMode(BuildModeEnum.DISABLED);
+                })
+                .waitTicks(120)
+                .run(() -> fps[1] = Minecraft.getInstance().getFps())
+                .check("huge-outline-baseline", () -> {
+                    log("huge-outline: shaders in use = " + shadersInUse());
+                    log("huge-outline: locked outline " + fps[0] + " fps, mod drawing off " + fps[1] + " fps");
+                    return fps[0] >= 30 ? List.of() : List.of("only " + fps[0] + " fps with the huge locked outline");
+                });
         return seq;
     }
 

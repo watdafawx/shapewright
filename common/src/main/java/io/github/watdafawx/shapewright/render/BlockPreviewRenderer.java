@@ -1,9 +1,17 @@
 package io.github.watdafawx.shapewright.render;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexBuffer;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import org.joml.Matrix4f;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -91,13 +99,18 @@ public class BlockPreviewRenderer {
         // Separate valid and rejected positions using BlockEntry status from the constraint pipeline
         List<BlockPos> breakablePositions = new ArrayList<>();
         List<BlockPos> unbreakablePositions = new ArrayList<>();
+        long shapeKey = positions.size();
         for (BlockPos pos : positions) {
             BlockEntry entry = blockSet.get(pos);
-            if (entry != null && !entry.isValid()) {
+            boolean bad = entry != null && !entry.isValid();
+            if (bad) {
                 unbreakablePositions.add(pos);
             } else {
                 breakablePositions.add(pos);
             }
+            // Cheap order-independent fingerprint of the shape, so the outline is only rebuilt when it changes
+            long h = (pos.asLong() + (bad ? 0x9E3779B97F4A7C15L : 0)) * 0xBF58476D1CE4E5B9L;
+            shapeKey += h ^ (h >>> 29);
         }
 
         // Narrow the working list so block previews and wireframes only cover actionable positions
@@ -170,50 +183,35 @@ public class BlockPreviewRenderer {
             }
         }
 
-        // Pass 2: bounding box faces with checkerboard texture.
-        // Disable depth writes so the translucent faces don't occlude the
-        // outline edges drawn in Pass 3.
-        RenderSystem.depthMask(false);
-        renderBoundingBoxFaces(poseStack, bufferSource, breakablePositions, camX, camY, camZ, isBreaking, false);
-        if (!unbreakablePositions.isEmpty()) {
-            renderBoundingBoxFaces(poseStack, bufferSource, unbreakablePositions, camX, camY, camZ, isBreaking, true);
-        }
-        bufferSource.endBatch(RenderType.entityTranslucentCull(CHECKERBOARD_TEXTURE));
-        RenderSystem.depthMask(true);
-
-        // Pass 3: wireframe as camera-facing quads (GL lineWidth is unreliable on most drivers).
-        float outlineWidth = 0.02f; // half-width in world units
-        boolean isLocked = BuildPipelineClient.previewLocked;
-        int oR = isLocked ? 255 : 255;
-        int oG = isLocked ? 215 : (isBreaking ? 0 : 255);
-        int oB = isLocked ? 0 : (isBreaking ? 0 : 255);
-
-        // Separate valid positions from missing positions for different edge colors
+        // Passes 2 and 3 only look at the shape, so its faces and edges are uploaded to the GPU once and
+        // redrawn from there each frame until the shape changes (no per-frame CPU work, however big it is).
         Set<BlockPos> missingSet = BuildPipelineClient.ITEM_USAGE.missingPositions;
-        List<BlockPos> validPositions = new ArrayList<>();
-        List<BlockPos> missingPositionsList = new ArrayList<>();
-        for (BlockPos pos : breakablePositions) {
-            if (missingSet.contains(pos)) {
-                missingPositionsList.add(pos);
-            } else {
-                validPositions.add(pos);
-            }
-        }
+        Geometry geo = geometryFor(shapeKey, breakablePositions, unbreakablePositions, missingSet);
 
-        if (!validPositions.isEmpty()) {
-            renderEdgeQuads(poseStack, bufferSource, computeBorderEdges(validPositions),
-                    camX, camY, camZ, outlineWidth, oR, oG, oB, 255);
-            bufferSource.endBatch(RenderType.entityTranslucent(OUTLINE_TEXTURE));
-        }
-        if (!missingPositionsList.isEmpty()) {
-            renderEdgeQuads(poseStack, bufferSource, computeBorderEdges(missingPositionsList),
-                    camX, camY, camZ, outlineWidth, 255, 0, 0, 255);
-            bufferSource.endBatch(RenderType.entityTranslucent(OUTLINE_TEXTURE));
-        }
-        if (!unbreakablePositions.isEmpty()) {
-            renderEdgeQuads(poseStack, bufferSource, computeBorderEdges(unbreakablePositions),
-                    camX, camY, camZ, outlineWidth, 100, 100, 100, 255);
-            bufferSource.endBatch(RenderType.entityTranslucent(OUTLINE_TEXTURE));
+        // The buffers hold positions relative to the shape's anchor; shift so they land camera-relative.
+        // (the camera's rotation lives in the global model-view matrix, the pose stack only adds to it)
+        Matrix4f view = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(poseStack.last().pose())
+                .translate((float) (geo.anchorX - camX), (float) (geo.anchorY - camY), (float) (geo.anchorZ - camZ));
+        boolean isLocked = BuildPipelineClient.previewLocked;
+        try {
+            // Pass 2: bounding box faces with checkerboard texture. No depth writes, so the translucent faces
+            // don't hide the outline edges of Pass 3.
+            RenderSystem.depthMask(false);
+            ResourceLocation faceType = CHECKERBOARD_TEXTURE;
+            drawBuffer(geo.faces, faceType, view, 1f, isBreaking ? 0f : 1f, isBreaking ? 0f : 1f);
+            drawBuffer(geo.badFaces, faceType, view, 1f, 80 / 255f, 80 / 255f);
+            RenderSystem.depthMask(true);
+
+            // Pass 3: wireframe
+            ResourceLocation edgeType = OUTLINE_TEXTURE;
+            drawBuffer(geo.validEdges, edgeType, view, 1f, isLocked ? 215 / 255f : (isBreaking ? 0f : 1f),
+                    isLocked ? 0f : (isBreaking ? 0f : 1f));
+            drawBuffer(geo.missingEdges, edgeType, view, 1f, 0f, 0f);
+            drawBuffer(geo.badEdges, edgeType, view, 100 / 255f, 100 / 255f, 100 / 255f);
+        } catch (RuntimeException e) {
+            RenderSystem.depthMask(true);
+        } finally {
+            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
         }
 
         renderSizeLabels(poseStack, bufferSource, blockSet.keySet(), camX, camY, camZ);
@@ -261,106 +259,163 @@ public class BlockPreviewRenderer {
         poseStack.popPose();
     }
 
-    private static void renderBoundingBoxFaces(PoseStack poseStack, MultiBufferSource bufferSource,
-                                                List<BlockPos> positions, double camX, double camY, double camZ,
-                                                boolean isBreaking, boolean isUnbreakable) {
-        Set<BlockPos> posSet = new HashSet<>(positions);
+    /**
+     * A shape's outline, built once and kept on the GPU: visible faces and border edges, each in a static
+     * vertex buffer of positions relative to an anchor block. Edges are two crossed quads (so they read from
+     * any angle without facing the camera); faces rely on the GPU's back-face culling.
+     */
+    private static final class Geometry {
+        long key = Long.MIN_VALUE;
+        int missingCount = -1;
+        int anchorX, anchorY, anchorZ;
+        Buf faces = new Buf(), badFaces = new Buf(), validEdges = new Buf(), missingEdges = new Buf(), badEdges = new Buf();
+    }
 
-        var consumer = bufferSource.getBuffer(RenderType.entityTranslucentCull(CHECKERBOARD_TEXTURE));
-        var pose = poseStack.last();
-        int r, g, b;
-        if (isUnbreakable) {
-            r = 255; g = 80; b = 80;
-        } else {
-            r = isBreaking ? 255 : 255;
-            g = isBreaking ? 0 : 255;
-            b = isBreaking ? 0 : 255;
+    /** One uploaded vertex buffer; null until built, or when it has nothing to draw. */
+    private static final class Buf {
+        VertexBuffer vb;
+
+        void set(MeshData mesh) {
+            free();
+            if (mesh == null) return;
+            vb = new VertexBuffer(VertexBuffer.Usage.STATIC);
+            vb.bind();
+            vb.upload(mesh);
+            VertexBuffer.unbind();
         }
-        int a = isUnbreakable ? 100 : 150;
-        final float eps = 0.002f;
 
-        for (BlockPos pos : positions) {
-            float x0 = (float)(pos.getX() - camX) - eps, x1 = x0 + 1 + eps * 2;
-            float y0 = (float)(pos.getY() - camY) - eps, y1 = y0 + 1 + eps * 2;
-            float z0 = (float)(pos.getZ() - camZ) - eps, z1 = z0 + 1 + eps * 2;
-
-            if (!posSet.contains(pos.below()))
-                addFace(consumer, pose, x0,y0,z0, x1,y0,z0, x1,y0,z1, x0,y0,z1, 0,-1,0, r,g,b,a);
-            if (!posSet.contains(pos.above()))
-                addFace(consumer, pose, x0,y1,z0, x0,y1,z1, x1,y1,z1, x1,y1,z0, 0,1,0, r,g,b,a);
-            if (!posSet.contains(pos.north()))
-                addFace(consumer, pose, x0,y0,z0, x0,y1,z0, x1,y1,z0, x1,y0,z0, 0,0,-1, r,g,b,a);
-            if (!posSet.contains(pos.south()))
-                addFace(consumer, pose, x1,y0,z1, x1,y1,z1, x0,y1,z1, x0,y0,z1, 0,0,1, r,g,b,a);
-            if (!posSet.contains(pos.west()))
-                addFace(consumer, pose, x0,y0,z1, x0,y1,z1, x0,y1,z0, x0,y0,z0, -1,0,0, r,g,b,a);
-            if (!posSet.contains(pos.east()))
-                addFace(consumer, pose, x1,y0,z0, x1,y1,z0, x1,y1,z1, x1,y0,z1, 1,0,0, r,g,b,a);
+        void free() {
+            if (vb != null) vb.close();
+            vb = null;
         }
     }
 
-    private static void addFace(VertexConsumer consumer, PoseStack.Pose pose,
-                                 float x0, float y0, float z0,
-                                 float x1, float y1, float z1,
-                                 float x2, float y2, float z2,
-                                 float x3, float y3, float z3,
-                                 float nx, float ny, float nz, int r, int g, int b, int a) {
-        consumer.addVertex(pose, x0, y0, z0).setColor(r,g,b,a).setUv(0,0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(pose, nx, ny, nz);
-        consumer.addVertex(pose, x1, y1, z1).setColor(r,g,b,a).setUv(0,1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(pose, nx, ny, nz);
-        consumer.addVertex(pose, x2, y2, z2).setColor(r,g,b,a).setUv(1,1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(pose, nx, ny, nz);
-        consumer.addVertex(pose, x3, y3, z3).setColor(r,g,b,a).setUv(1,0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(pose, nx, ny, nz);
+    private static final Geometry GEOMETRY = new Geometry();
+
+    private static Geometry geometryFor(long key, List<BlockPos> breakable, List<BlockPos> unbreakable, Set<BlockPos> missing) {
+        Geometry g = GEOMETRY;
+        if (g.key == key && g.missingCount == missing.size()) return g;
+        List<BlockPos> valid = new ArrayList<>(), lacking = new ArrayList<>();
+        for (BlockPos pos : breakable) (missing.contains(pos) ? lacking : valid).add(pos);
+        int ax = Integer.MAX_VALUE, ay = Integer.MAX_VALUE, az = Integer.MAX_VALUE;
+        for (List<BlockPos> list : List.of(breakable, unbreakable)) {
+            for (BlockPos p : list) { ax = Math.min(ax, p.getX()); ay = Math.min(ay, p.getY()); az = Math.min(az, p.getZ()); }
+        }
+        if (ax == Integer.MAX_VALUE) { ax = ay = az = 0; }
+        g.anchorX = ax; g.anchorY = ay; g.anchorZ = az;
+        g.faces.set(faceMesh(faceList(breakable), ax, ay, az, 150));
+        g.badFaces.set(faceMesh(faceList(unbreakable), ax, ay, az, 100));
+        g.validEdges.set(edgeMesh(edgeList(valid), ax, ay, az));
+        g.missingEdges.set(edgeMesh(edgeList(lacking), ax, ay, az));
+        g.badEdges.set(edgeMesh(edgeList(unbreakable), ax, ay, az));
+        g.key = key;
+        g.missingCount = missing.size();
+        return g;
     }
 
     /**
-     * Renders each border edge as a camera-facing quad (billboard) with real
-     * world-space thickness, since {@code RenderSystem.lineWidth()} is clamped
-     * to 1 on most OpenGL core-profile drivers.
+     * Draws one uploaded buffer, tinted by the shader colour (vertices are white). Uses the plain
+     * position/texture/colour shader with blending set by hand: shader packs handle that program without
+     * needing the extra vertex attributes they expect from entity render types.
      */
-    private static void renderEdgeQuads(PoseStack poseStack, MultiBufferSource bufferSource,
-                                         Set<EdgeKey> edges, double camX, double camY, double camZ,
-                                         float halfWidth, int r, int g, int b, int a) {
-        var consumer = bufferSource.getBuffer(RenderType.entityTranslucent(OUTLINE_TEXTURE));
-        var pose = poseStack.last();
+    private static void drawBuffer(Buf buf, ResourceLocation texture, Matrix4f view, float r, float g, float b) {
+        if (buf.vb == null) return;
+        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+        RenderSystem.setShaderTexture(0, texture);
+        RenderSystem.setShaderColor(r, g, b, 1f);
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.enableDepthTest();
+        RenderSystem.disableCull();
+        buf.vb.bind();
+        buf.vb.drawWithShader(view, RenderSystem.getProjectionMatrix(), RenderSystem.getShader());
+        VertexBuffer.unbind();
+        RenderSystem.enableCull();
+        RenderSystem.disableBlend();
+    }
 
-        for (EdgeKey edge : edges) {
-            float x0 = (float)(edge.x() - camX);
-            float y0 = (float)(edge.y() - camY);
-            float z0 = (float)(edge.z() - camZ);
-            float x1 = x0 + (edge.axis() == 0 ? 1 : 0);
-            float y1 = y0 + (edge.axis() == 1 ? 1 : 0);
-            float z1 = z0 + (edge.axis() == 2 ? 1 : 0);
+    private static int[] edgeList(List<BlockPos> positions) {
+        if (positions.isEmpty()) return new int[0];
+        Set<EdgeKey> edges = computeBorderEdges(positions);
+        int[] out = new int[edges.size() * 4];
+        int i = 0;
+        for (EdgeKey e : edges) { out[i++] = e.axis(); out[i++] = e.x(); out[i++] = e.y(); out[i++] = e.z(); }
+        return out;
+    }
 
-            // Edge direction (unit length, axis-aligned).
-            float dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
-
-            // Extend both endpoints by halfWidth so adjacent edges overlap at
-            // corners, producing clean mitered joints instead of gaps.
-            x0 -= dx * halfWidth; y0 -= dy * halfWidth; z0 -= dz * halfWidth;
-            x1 += dx * halfWidth; y1 += dy * halfWidth; z1 += dz * halfWidth;
-
-            // Midpoint is also the view direction (camera sits at origin in camera-relative space).
-            float mx = (x0 + x1) * 0.5f;
-            float my = (y0 + y1) * 0.5f;
-            float mz = (z0 + z1) * 0.5f;
-
-
-            // Perpendicular = cross(edgeDir, viewDir), normalized & scaled to halfWidth.
-            float cx = dy * mz - dz * my;
-            float cy = dz * mx - dx * mz;
-            float cz = dx * my - dy * mx;
-            float len = (float) Math.sqrt(cx * cx + cy * cy + cz * cz);
-            if (len < 1e-6f) continue; // edge seen head-on — invisible
-            float s = halfWidth / len;
-            cx *= s; cy *= s; cz *= s;
-
-            addFace(consumer, pose,
-                    x0 - cx, y0 - cy, z0 - cz,
-                    x0 + cx, y0 + cy, z0 + cz,
-                    x1 + cx, y1 + cy, z1 + cz,
-                    x1 - cx, y1 - cy, z1 - cz,
-                    0, 1, 0,
-                    r, g, b, a);
+    /** Sides: 0 below, 1 above, 2 north, 3 south, 4 west, 5 east. Only sides with no neighbouring block. */
+    private static int[] faceList(List<BlockPos> positions) {
+        if (positions.isEmpty()) return new int[0];
+        Set<BlockPos> posSet = new HashSet<>(positions);
+        int[] out = new int[positions.size() * 6 * 4];
+        int n = 0;
+        for (BlockPos pos : positions) {
+            for (int side = 0; side < 6; side++) {
+                BlockPos next = switch (side) {
+                    case 0 -> pos.below(); case 1 -> pos.above(); case 2 -> pos.north();
+                    case 3 -> pos.south(); case 4 -> pos.west(); default -> pos.east();
+                };
+                if (posSet.contains(next)) continue;
+                if (n + 4 > out.length) out = java.util.Arrays.copyOf(out, out.length * 2);
+                out[n++] = pos.getX(); out[n++] = pos.getY(); out[n++] = pos.getZ(); out[n++] = side;
+            }
         }
+        return java.util.Arrays.copyOf(out, n);
+    }
+
+    private static final float FACE_EPS = 0.002f;
+    private static final float EDGE_HALF_WIDTH = 0.02f;
+
+    private static MeshData faceMesh(int[] faces, int ax, int ay, int az, int alpha) {
+        if (faces.length == 0) return null;
+        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+        final float eps = FACE_EPS;
+        for (int i = 0; i < faces.length; i += 4) {
+            float x0 = faces[i] - ax - eps, x1 = x0 + 1 + eps * 2;
+            float y0 = faces[i + 1] - ay - eps, y1 = y0 + 1 + eps * 2;
+            float z0 = faces[i + 2] - az - eps, z1 = z0 + 1 + eps * 2;
+            switch (faces[i + 3]) {
+                case 0 -> addFace(bb, x0,y0,z0, x1,y0,z0, x1,y0,z1, x0,y0,z1, 255, alpha);
+                case 1 -> addFace(bb, x0,y1,z0, x0,y1,z1, x1,y1,z1, x1,y1,z0, 255, alpha);
+                case 2 -> addFace(bb, x0,y0,z0, x0,y1,z0, x1,y1,z0, x1,y0,z0, 255, alpha);
+                case 3 -> addFace(bb, x1,y0,z1, x1,y1,z1, x0,y1,z1, x0,y0,z1, 255, alpha);
+                case 4 -> addFace(bb, x0,y0,z1, x0,y1,z1, x0,y1,z0, x0,y0,z0, 255, alpha);
+                default -> addFace(bb, x1,y0,z0, x1,y1,z0, x1,y1,z1, x1,y0,z1, 255, alpha);
+            }
+        }
+        return bb.build();
+    }
+
+    /** Each border edge as two crossed quads along its length, so it shows as a line from any direction. */
+    private static MeshData edgeMesh(int[] edges, int ax, int ay, int az) {
+        if (edges.length == 0) return null;
+        BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+        final float w = EDGE_HALF_WIDTH;
+        for (int i = 0; i < edges.length; i += 4) {
+            int axis = edges[i];
+            float x0 = edges[i + 1] - ax, y0 = edges[i + 2] - ay, z0 = edges[i + 3] - az;
+            float x1 = x0 + (axis == 0 ? 1 : 0), y1 = y0 + (axis == 1 ? 1 : 0), z1 = z0 + (axis == 2 ? 1 : 0);
+            // Extend the ends so edges meeting at a corner overlap instead of leaving a gap
+            if (axis == 0) { x0 -= w; x1 += w; } else if (axis == 1) { y0 -= w; y1 += w; } else { z0 -= w; z1 += w; }
+            // The two directions across the edge
+            float ux, uy, uz, vx, vy, vz;
+            if (axis == 0) { ux = 0; uy = w; uz = 0; vx = 0; vy = 0; vz = w; }
+            else if (axis == 1) { ux = w; uy = 0; uz = 0; vx = 0; vy = 0; vz = w; }
+            else { ux = w; uy = 0; uz = 0; vx = 0; vy = w; vz = 0; }
+            addFace(bb, x0 - ux, y0 - uy, z0 - uz, x0 + ux, y0 + uy, z0 + uz, x1 + ux, y1 + uy, z1 + uz, x1 - ux, y1 - uy, z1 - uz, 255, 255);
+            addFace(bb, x0 - vx, y0 - vy, z0 - vz, x0 + vx, y0 + vy, z0 + vz, x1 + vx, y1 + vy, z1 + vz, x1 - vx, y1 - vy, z1 - vz, 255, 255);
+        }
+        return bb.build();
+    }
+
+    private static void addFace(VertexConsumer c,
+                                 float x0, float y0, float z0, float x1, float y1, float z1,
+                                 float x2, float y2, float z2, float x3, float y3, float z3,
+                                 int rgb, int a) {
+        c.addVertex(x0, y0, z0).setUv(0, 0).setColor(rgb, rgb, rgb, a);
+        c.addVertex(x1, y1, z1).setUv(0, 1).setColor(rgb, rgb, rgb, a);
+        c.addVertex(x2, y2, z2).setUv(1, 1).setColor(rgb, rgb, rgb, a);
+        c.addVertex(x3, y3, z3).setUv(1, 0).setColor(rgb, rgb, rgb, a);
     }
 
     /**

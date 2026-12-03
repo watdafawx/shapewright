@@ -285,6 +285,126 @@ final class ShapeUiShots {
         }
     }
 
+
+    // ---- gizmo, centering and Add-part menu ----
+
+    private static Object field(Object target, String name) {
+        try {
+            var f = target.getClass().getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(target);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static int[] partOffset(ShapeGeneratorScreen screen, int index) {
+        Part part = ((ShapeParams) field(screen, "params")).parts().get(index);
+        return new int[]{part.x(), part.y(), part.z()};
+    }
+
+    /** Drags a gizmo arrow and the middle in the 3D preview, centers a part, opens the Add-part menu. */
+    static SelfTest.Seq gizmoScenario() {
+        ShapeParams torus = ShapeParams.defaults(ShapeType.TORUS).withSize(20).withParts(List.of(
+                new Part(ShapeParams.defaults(ShapeType.PRISM).withSize(3), Operation.UNITE, 7, 5, -9)));
+        SelfTest.Seq seq = new SelfTest.Seq("gizmo-ui");
+        int[] before = new int[3], hit = new int[3]; // hit: x, y, handle
+        seq.run(() -> {
+            Minecraft mc = Minecraft.getInstance();
+            mc.getWindow().setWindowed(1920, 1080);
+            mc.options.guiScale().set(3);
+            mc.resizeDisplay();
+            ShapeClientState.setActive(torus);
+            ShapeGeneratorScreen screen = new ShapeGeneratorScreen();
+            mc.setScreen(screen);
+            screen.editPart(0);
+        }).waitTicks(15).check("gizmo-part-selected", () -> Minecraft.getInstance().screen instanceof ShapeGeneratorScreen
+                ? List.of() : List.of("screen not open"));
+        // Find an arrow by scanning the preview with the same picking the mouse uses, then drag it
+        for (int axis = 0; axis < 3; axis++) {
+            int want = axis;
+            seq.run(() -> {
+                Minecraft mc = Minecraft.getInstance();
+                ShapeGeneratorScreen screen = (ShapeGeneratorScreen) mc.screen;
+                var preview = (io.github.watdafawx.shapewright.screen.ShapePreview) field(screen, "preview");
+                System.arraycopy(partOffset(screen, 0), 0, before, 0, 3);
+                hit[2] = -1;
+                double scale = mc.getWindow().getGuiScale();
+                outer:
+                for (int py = 0; py < screen.height; py += 2) {
+                    for (int px = 0; px < screen.width; px += 2) {
+                        if (preview.pickGizmo(px, py) == want) { hit[0] = px; hit[1] = py; hit[2] = want; break outer; }
+                    }
+                }
+                if (hit[2] < 0) return;
+                boolean clicked = screen.mouseClicked(hit[0], hit[1], 0);
+                boolean dragged = false;
+                for (int i = 1; i <= 20; i++) dragged |= screen.mouseDragged(hit[0] + i * 3, hit[1] + (want == 1 ? -i * 3 : i), 0, 3, want == 1 ? -3 : 1);
+                SelfTest.log("gizmo axis " + want + ": at " + hit[0] + "," + hit[1] + " pick=" + preview.pickGizmo(hit[0], hit[1])
+                        + " clicked=" + clicked + " dragged=" + dragged + " focused=" + screen.getFocused()
+                        + " scale=" + preview.lastScale + " offset " + java.util.Arrays.toString(before) + " -> " + java.util.Arrays.toString(partOffset(screen, 0)));
+                screen.mouseReleased(hit[0] + 60, hit[1], 0);
+            }).waitTicks(6).check("gizmo-drag-axis-" + "xyz".charAt(axis), () -> {
+                if (hit[2] < 0) return List.of("gizmo handle not found in the preview");
+                int[] now = partOffset((ShapeGeneratorScreen) Minecraft.getInstance().screen, 0);
+                List<String> issues = new ArrayList<>();
+                if (java.util.Arrays.equals(before, now)) issues.add("dragging the arrow did not move the part");
+                for (int a = 0; a < 3; a++) if (a != want && now[a] != before[a]) issues.add("moved off the axis: " + java.util.Arrays.toString(before) + " -> " + java.util.Arrays.toString(now));
+                return issues;
+            });
+        }
+        // Center in main
+        seq.run(() -> pressButton(adapter((ShapeGeneratorScreen) Minecraft.getInstance().screen).rootComponent,
+                I18n.get("shapewright.screen.center_all"))).waitTicks(8).check("center-in-main", () -> {
+            ShapeGeneratorScreen screen = (ShapeGeneratorScreen) Minecraft.getInstance().screen;
+            int[] now = partOffset(screen, 0);
+            ShapeParams params = (ShapeParams) field(screen, "params");
+            int[] want = io.github.watdafawx.shapewright.shape.ShapeGenerator.centeredOffset(params, 0, SchematicLibrary::cells);
+            return java.util.Arrays.equals(now, want) ? List.of() : List.of("offset " + java.util.Arrays.toString(now) + " is not centered " + java.util.Arrays.toString(want));
+        });
+        // Add-part menu: every entry must be on screen
+        // The button is not reachable through the widget tree walk, so click where it is (top of the settings column)
+        seq.run(() -> {
+            ShapeGeneratorScreen screen = (ShapeGeneratorScreen) Minecraft.getInstance().screen;
+            screen.mouseClicked(330, 44, 0);
+            screen.mouseReleased(330, 44, 0);
+            SelfTest.log("add-part clicked, root children now " + adapter(screen).rootComponent.children().size());
+        }).waitTicks(8).check("add-part-menu", () -> {
+            ShapeGeneratorScreen screen = (ShapeGeneratorScreen) Minecraft.getInstance().screen;
+            List<String> issues = new ArrayList<>();
+            var root = adapter(screen).rootComponent;
+            int rootKids = root.children().size();
+            boolean opened = false;
+            for (var kid : root.children()) {
+                SelfTest.log("add-part-menu: root child " + describe(kid) + " z=" + kid.zIndex());
+                if (kid.zIndex() >= 299) opened = true;
+            }
+            if (!opened) issues.add("the Add-part menu did not open (root has " + rootKids + " children)");
+            menuOnScreen(root, screen.width, screen.height, issues);
+            return issues;
+        });
+        return seq.run(() -> Minecraft.getInstance().setScreen(null));
+    }
+
+    private static void logButtons(io.wispforest.owo.ui.core.Component c, String filter) {
+        if (c instanceof AbstractButton b && b.getMessage().getString().toLowerCase().contains(filter))
+            SelfTest.log("button \"" + b.getMessage().getString() + "\" at " + b.getX() + "," + b.getY() + " active=" + b.active);
+        if (c instanceof ParentComponent p) for (var child : p.children()) logButtons(child, filter);
+    }
+
+    /** Any floating menu (a dropdown or the column menu) whose box leaves the screen. */
+    private static void menuOnScreen(io.wispforest.owo.ui.core.Component c, int sw, int sh, List<String> issues) {
+        if (c instanceof io.wispforest.owo.ui.component.DropdownComponent d
+                && (d.y() < 0 || d.y() + d.height() > sh || d.x() < 0 || d.x() + d.width() > sw)) {
+            issues.add("menu leaves the screen: " + describe(d) + " screen " + sw + "x" + sh);
+        }
+        if (c instanceof AbstractButton b && b.getMessage().getString().equals(I18n.get(ShapeType.EQUATION.getNameKey()))
+                && (b.getY() + b.getHeight() > sh)) {
+            issues.add("last menu entry below the screen: " + describe((io.wispforest.owo.ui.core.Component) (Object) b));
+        }
+        if (c instanceof ParentComponent p) for (var child : p.children()) menuOnScreen(child, sw, sh, issues);
+    }
+
     private static String describe(io.wispforest.owo.ui.core.Component c) {
         String text = c instanceof AbstractButton b ? " \"" + b.getMessage().getString() + "\""
                 : c instanceof LabelComponent l ? " \"" + l.text().getString() + "\"" : "";
