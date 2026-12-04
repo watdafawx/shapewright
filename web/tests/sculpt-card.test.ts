@@ -6,6 +6,10 @@ describe('sculpt selection hints', () => {
     expect(hintsText(SCULPT_HINTS)).toContain('Alt+click whole flat face');
     expect(hintsText(SCULPT_HINTS_BLENDER)).toContain('Alt+click whole flat face');
   });
+  it('status bar names Scale (S) and Move soft (G)', () => {
+    expect(hintsText(SCULPT_HINTS)).toContain('S scale · G move soft');
+    expect(hintsText(SCULPT_HINTS_BLENDER)).toContain('S scale · G move soft');
+  });
 });
 
 import { specOf } from '../src/gen/params';

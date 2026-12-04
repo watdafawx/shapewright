@@ -266,22 +266,22 @@ export function knifeSliceCut(g: Grid, x: number, y: number, z: number, slice: n
   return out.isEmpty() ? null : out;
 }
 
-type Box = { lo: number[]; hi: number[] };
+export type Box = { lo: number[]; hi: number[] };
 
 /** a box that starts as nothing and grows to hold points */
-function emptyBox(): Box { return { lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] }; }
-function include(b: Box, x: number, y: number, z: number): void {
+export function emptyBox(): Box { return { lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] }; }
+export function include(b: Box, x: number, y: number, z: number): void {
   if (x < b.lo[0]) b.lo[0] = x; if (x > b.hi[0]) b.hi[0] = x;
   if (y < b.lo[1]) b.lo[1] = y; if (y > b.hi[1]) b.hi[1] = y;
   if (z < b.lo[2]) b.lo[2] = z; if (z > b.hi[2]) b.hi[2] = z;
 }
 /** the box of g's filled cells (empty box when there are none) */
-function boxOf(g: Grid): Box {
+export function boxOf(g: Grid): Box {
   const t = g.tight();
   return t ? { lo: [...t.lo], hi: [...t.hi] } : emptyBox();
 }
 /** true when the box is nonempty, spans at most SCULPT_MAX per axis and starts inside the origin limit */
-function boxFits(b: Box): boolean {
+export function boxFits(b: Box): boolean {
   for (let a = 0; a < 3; a++) {
     if (!(b.hi[a] >= b.lo[a]) || b.hi[a] - b.lo[a] + 1 > SCULPT_MAX) return false;
     if (Math.abs(b.lo[a]) > SCULPT_MAX_ORIGIN) return false;
@@ -289,7 +289,7 @@ function boxFits(b: Box): boolean {
   return true;
 }
 /** a fresh grid over lo..hi holding g's filled cells as CELL_MAIN (cells of g outside the box are dropped) */
-function workGrid(g: Grid, b: Box): Grid {
+export function workGrid(g: Grid, b: Box): Grid {
   const out = Grid.box(b.lo, b.hi);
   const { d, sx, sy, sz } = g;
   for (let j = 0; j < sy; j++) {
@@ -359,7 +359,7 @@ export function mirrorEdit(before: Grid, after: Grid, planes: readonly (number |
 }
 
 /** the grid cropped to its cells, or null when it spans more than SCULPT_MAX on an axis or starts beyond the origin limit */
-function capped(g: Grid): Grid | null {
+export function capped(g: Grid): Grid | null {
   const b = g.tight();
   if (!b) return Grid.empty();
   if (!boxFits(b)) return null;

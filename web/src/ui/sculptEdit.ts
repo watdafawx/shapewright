@@ -1,30 +1,60 @@
 // Sculpt edit mode: Blender-style face editing of a selected SCULPT object in the 3D view. Click faces to select them
 // (Shift adds, Alt picks the connected flat region, A all), then extrude (E, drag or type), inset (I), push / pull
-// (arrows, PgUp / PgDn, + -), bevel (B), loop cut (K) or paint single cells (F fill, X erase). Esc steps back out.
+// (arrows, PgUp / PgDn, + -), bevel (B), scale (S) and soft move (G) with a proportional falloff, loop cut (K) or paint single
+// cells (F fill, X erase). Esc steps back out.
 // The edits themselves are the pure functions of gen/sculpt.ts; this file maps the view to the sculpt's own cells.
 
 import * as THREE from 'three';
 import type { Grid } from '../gen/grid';
 import { planeToSum, sumToPlane } from '../gen/mirrorPlane';
 import { allFaces, bevel, brushCells, dirOf, dominantDir, DIRS, exposedOnly, extrude, faceKey, faceKeys, inset, isExposed, knifeBand, knifeCut, knifeLoop, knifeSliceCut, loopCut, mirrorEdit, selectRegion, shiftFaces, type EditResult, type Faces } from '../gen/sculpt';
+import { FALLOFF_KINDS, FALLOFF_LABEL, FALLOFF_MAX, autoScaleAxes, buildField, cleanFalloff, moveFacesSoft, scaleFaces, type AxisMask, type Falloff, type FalloffKind, type Field } from '../gen/sculptProportional';
 import { SCULPT, SCULPT_MAX, decodeSculpt, encodeSculpt } from '../gen/sculptCode';
 import type { ShapeParams } from '../gen/types';
 import type { PickInfo, VoxelView } from '../render/index';
 import type { Ctx } from './ctx';
-import { clamp, h, toast } from './dom';
+import { clamp, h, lsGet, lsSet, toast } from './dom';
 import { MAIN_SEL, type PartGizmo } from './partGizmo';
 import { isTypingTarget } from './keys';
 import { TouchTracker, secondFingerCancels } from './touchMode';
 import { brushFootprint, layerSliceFaces } from './sculptLayer';
+import { NO_AXIS, axisText, blocksFromMouse, clampFactor, factorFromMouse, moveVector, nextAxisState, parseTyped, scaleAxes, typedEdit, wheelRadius, type AxisState, type PropKind } from './sculptScale';
 import type { Hint, StatusBar } from './statusbar';
 
 type Tool = 'select' | 'fill' | 'erase' | 'knife' | 'cut';
 /** the sculpt tools, for the brush ring */
 export type SculptTool = Tool;
-type Modal = 'extrude' | 'inset' | 'bevel';
+type Modal = 'extrude' | 'inset' | 'bevel' | PropKind;
 const NONE: Faces = new Int32Array(0);
 const AXES = ['X', 'Y', 'Z'] as const;
-const MODAL_LABEL: Record<Modal, string> = { extrude: 'Extrude', inset: 'Inset', bevel: 'Bevel' };
+const MODAL_LABEL: Record<Modal, string> = { extrude: 'Extrude', inset: 'Inset', bevel: 'Bevel', scale: 'Scale', moveSoft: 'Move soft' };
+const FALLOFF_STORE = 'shapewright.sculptFalloff';
+
+/** the state of a running Scale / Move soft modal (the weight field is built once and reused for every mouse position) */
+interface PropState {
+  field: Field | null;
+  axis: AxisState;
+  /** current factor (scale) or blocks (move) */
+  value: number;
+  /** the selection's centre on screen (client px), for the scale factor */
+  pivot: [number, number];
+  /** screen direction (px) of one block of move along the default or chosen axis */
+  dirPx: [number, number];
+  /** default scale axes (the ones the selection is thick along) */
+  auto: AxisMask;
+  /** dominant normal direction of the selection (default move direction) */
+  normal: number;
+  /** why the last value did nothing, shown in the status line */
+  note: string;
+}
+
+function loadFalloff(): Falloff {
+  try {
+    const v = JSON.parse(lsGet(FALLOFF_STORE) ?? 'null') as Partial<Falloff> | null;
+    if (v && typeof v === 'object') return cleanFalloff(v);
+  } catch { /* ignore a broken value */ }
+  return { kind: 'smooth', radius: 4 };
+}
 /** pixels of mouse travel per unit of inset / bevel */
 const MODAL_PX = 24;
 
@@ -53,7 +83,11 @@ export class SculptEditor {
   private cache = { code: '', grid: null as Grid | null };
   private seq = 0;
   /** the running modal edit (extrude / inset / bevel): live in the store, rolled back whole on cancel */
-  private drag: { kind: Modal; base: Grid; baseCode: string; faces: Faces; x: number; y: number; dir: [number, number]; n: number; typed: string; key: string; moved: boolean } | null = null;
+  private drag: { kind: Modal; base: Grid; baseCode: string; faces: Faces; x: number; y: number; dir: [number, number]; n: number; typed: string; key: string; moved: boolean; prop: PropState | null } | null = null;
+  /** the proportional falloff of Scale / Move soft (radius in blocks, 0 = off) */
+  private falloff: Falloff = loadFalloff();
+  /** the faint box showing how far the falloff reaches while Scale / Move soft runs */
+  private radiusBox: THREE.LineSegments;
   /** the running Fill / Erase stroke: locked to the plane of the face it started on */
   private stroke: { d: number; layer: number; plane: number; add: boolean; key: string; px: number; py: number; seen: Set<number>; faces: Faces } | null = null;
   private ptr: { x: number; y: number } | null = null;
@@ -78,6 +112,9 @@ export class SculptEditor {
   private amountLabel = h('label', { class: 'sg-label', title: 'Amount for inset, bevel, knife width and push / pull' }, 'Amount');
   private amountWrap = h('span', { class: 'sg-pair' });
   private axisGroup: HTMLElement;
+  private falloffGroup: HTMLElement;
+  private falloffKindSel = h('select', { class: 'input', 'aria-label': 'Falloff shape', title: 'How fast the pull of Scale (S) and Move soft (G) fades with distance from the selection' }, FALLOFF_KINDS.map((k) => h('option', { value: k }, FALLOFF_LABEL[k])));
+  private falloffNum = h('input', { class: 'input num tb-num', type: 'number', min: 0, max: FALLOFF_MAX, step: 1, title: 'Falloff radius in blocks for Scale (S) and Move soft (G): the surface this far round the selection follows smoothly. 0 = off, only the selection moves. Mouse wheel changes it while S or G runs', 'aria-label': 'Falloff radius' });
 
   constructor(private view: VoxelView, private ctx: Ctx, private gizmo: PartGizmo) {
     this.editBtn.addEventListener('click', () => this.setEditing(!this.editing));
@@ -103,6 +140,11 @@ export class SculptEditor {
     this.amountLabel.htmlFor = this.amount.id;
     this.amountWrap.append(this.amountLabel, this.amount);
     this.axisGroup = group('Cut axis', ...this.axisBtns);
+    this.falloffNum.value = String(this.falloff.radius);
+    this.falloffKindSel.value = this.falloff.kind;
+    this.falloffNum.addEventListener('input', () => { if (Number.isFinite(this.falloffNum.valueAsNumber)) this.setFalloff({ radius: this.falloffNum.valueAsNumber }, false); });
+    this.falloffKindSel.addEventListener('change', () => this.setFalloff({ kind: this.falloffKindSel.value as FalloffKind }, false));
+    this.falloffGroup = group('Falloff', this.falloffNum, this.falloffKindSel);
     this.tools.append(
       quietGroup('Tools',
         toolBtn('select', 'Faces', 'Select faces: click, or drag a box (Shift adds), Alt-click picks the flat region, Ctrl-click the loop around the whole part at that distance from the edge (click an edge block for the rim), A all. Right mouse orbits, middle pans'),
@@ -113,8 +155,10 @@ export class SculptEditor {
         tb('Extrude', 'Extrude the selected faces (E): move the mouse or type a distance, click / Enter to apply, Esc or right click cancels. Negative carves.', () => this.startModal('extrude', true)),
         tb('Inset', 'Inset (I): move the mouse or type how far the selection shrinks, click / Enter to apply, Esc or right click cancels. Enter right away uses the amount box', () => this.startModal('inset', true)),
         tb('Bevel', 'Bevel (B): move the mouse or type the chamfer size, click / Enter to apply, Esc or right click cancels. Enter right away uses the amount box', () => this.startModal('bevel', true)),
+        tb('Scale', 'Scale (S): grow or shrink the selected faces about their centre, move the mouse or type a factor (2 doubles, 0.5 halves), X / Y / Z limit the axis (Shift leaves it out), the mouse wheel sets the falloff radius so the surface round it follows smoothly. Click / Enter applies, Esc or right click cancels', () => this.startProp('scale', true)),
+        tb('Move soft', 'Move soft (G): move the selected faces along their normal (X / Y / Z pick a world axis) and let the surface within the falloff radius follow smoothly. Move the mouse or type a distance (negative dents), click / Enter applies, Esc or right click cancels', () => this.startProp('moveSoft', true)),
         toolBtn('cut', 'Loop cut', 'Loop cut (K): hover the sculpt to preview the slice (cyan ring), K or click duplicates it across the chosen cut axis')),
-      this.axisGroup, this.amountWrap,
+      this.axisGroup, this.amountWrap, this.falloffGroup,
       group('Symmetry', ...mirrorBtns),
       this.status);
     this.bar.append(this.editBtn, h('span', { class: 'sg-sep', 'aria-hidden': 'true' }), this.tools);
@@ -123,6 +167,8 @@ export class SculptEditor {
     this.hoverQuad = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     this.sliceQuad = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x35d0ff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
     for (const m of [this.overlay, this.hoverQuad, this.sliceQuad]) { m.renderOrder = 900; m.visible = false; m.frustumCulled = false; view.scene.add(m); }
+    this.radiusBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0xff9a1f, transparent: true, opacity: 0.45, depthWrite: false }));
+    this.radiusBox.renderOrder = 901; this.radiusBox.visible = false; this.radiusBox.frustumCulled = false; view.scene.add(this.radiusBox);
 
     // runs before the part gizmo's handlers, which it replaces while editing
     const prevPick = view.onPick;
@@ -130,6 +176,8 @@ export class SculptEditor {
     const prevHover = view.onHover;
     view.onHover = (p) => { prevHover?.(p); if (this.editing) this.setHover(p); };
     window.addEventListener('keydown', (e) => this.key(e), true);
+    // the mouse wheel sets the falloff radius while Scale / Move soft runs (the view would zoom otherwise)
+    window.addEventListener('wheel', (e) => this.propWheel(e), { capture: true, passive: false });
     window.addEventListener('pointermove', (e) => { this.ptr = { x: e.clientX, y: e.clientY }; this.dragMove(e); this.strokeMove(e); this.boxMove(e); });
     window.addEventListener('pointerup', (e) => { this.touches.up(e); this.strokeEnd(); this.boxEnd(e); });
     window.addEventListener('pointercancel', (e) => { this.touches.up(e); this.cancelStroke(); this.boxCancel(); });
@@ -201,7 +249,7 @@ export class SculptEditor {
     this.syncBar();
     const n = this.faces.length / 4;
     const d = this.drag;
-    this.status.textContent = !this.editing ? '' : d ? `${MODAL_LABEL[d.kind]} ${d.typed || d.n}  (drag or type, Enter ok, Esc cancel)` : `${n.toLocaleString()} face${n === 1 ? '' : 's'}`;
+    this.status.textContent = !this.editing ? '' : d?.prop ? this.propStatus(d) : d ? `${MODAL_LABEL[d.kind]} ${d.typed || d.n}  (drag or type, Enter ok, Esc cancel)` : `${n.toLocaleString()} face${n === 1 ? '' : 's'}`;
     this.updateHints();
   }
 
@@ -210,6 +258,7 @@ export class SculptEditor {
     const brush = this.tool === 'fill' || this.tool === 'erase';
     this.axisGroup.hidden = !(this.tool === 'knife' || this.tool === 'cut');
     this.amountWrap.hidden = !(brush || this.tool === 'knife' || (this.tool === 'select' && this.faces.length > 0));
+    this.falloffGroup.hidden = !(this.tool === 'select' && this.faces.length > 0);
     this.amountLabel.textContent = brush ? 'Radius' : 'Amount';
     this.amountLabel.title = brush ? `Brush radius in blocks (1-${BRUSH_MAX})` : 'Amount for inset, bevel, knife width and push / pull';
     this.amount.max = String(brush ? BRUSH_MAX : 32);
@@ -221,7 +270,8 @@ export class SculptEditor {
   private updateHints(): void {
     const d = this.drag, st = this.stroke;
     let hints: Hint[] | null = null;
-    if (d) hints = [{ keys: `${MODAL_LABEL[d.kind]} ${d.typed || d.n}`, text: 'move or type' }, { keys: 'Click / Enter', text: 'apply' }, { keys: 'Esc', text: 'cancel' }];
+    if (d?.prop) hints = [{ keys: this.propStatus(d), text: 'move or type' }, { keys: 'X Y Z', text: 'axis (Shift = not)' }, { keys: 'Wheel', text: 'falloff radius' }, { keys: 'Click / Enter', text: 'apply' }, { keys: 'Esc', text: 'cancel' }];
+    else if (d) hints = [{ keys: `${MODAL_LABEL[d.kind]} ${d.typed || d.n}`, text: 'move or type' }, { keys: 'Click / Enter', text: 'apply' }, { keys: 'Esc', text: 'cancel' }];
     else if (st) hints = [{ keys: st.add ? 'Fill' : 'Erase', text: 'drag to paint' }, { keys: 'Esc', text: 'cancel stroke' }];
     const key = hints ? JSON.stringify(hints) : '';
     if (key === this.hintKey) return;
@@ -612,7 +662,7 @@ export class SculptEditor {
   }
 
   /** `fromButton`: launched from a toolbar button, so the pointer is over the toolbar and cannot anchor the drag; the first move over the canvas does */
-  private startModal(kind: Modal, fromButton = false): void {
+  private startModal(kind: 'extrude' | 'inset' | 'bevel', fromButton = false): void {
     const g = this.need();
     if (!g || this.drag) return;
     const off = this.offset();
@@ -620,7 +670,7 @@ export class SculptEditor {
     const dir = kind === 'extrude' ? this.extrudeDir(off) : [MODAL_PX, 0] as [number, number];
     const baseCode = this.target()?.sculpt ?? '';
     this.drag = {
-      kind, base: g, baseCode, faces: this.faces, x: fromButton ? NaN : this.ptr?.x ?? NaN, y: fromButton ? NaN : this.ptr?.y ?? NaN, dir, n: 0, typed: '', moved: false,
+      kind, base: g, baseCode, faces: this.faces, x: fromButton ? NaN : this.ptr?.x ?? NaN, y: fromButton ? NaN : this.ptr?.y ?? NaN, dir, n: 0, typed: '', moved: false, prop: null,
       key: `${kind}${++this.seq}`,
     };
     this.ctx.store.setDragging(true);
@@ -631,6 +681,7 @@ export class SculptEditor {
   private dragMove(e: PointerEvent): void {
     const d = this.drag;
     if (!d || d.typed) return;
+    if (d.prop) { this.propMove(e, d, d.prop); return; }
     // no anchor yet (started from a button, or before any pointer move): the first move over the canvas sets it and changes nothing
     if (Number.isNaN(d.x)) { if (e.target === this.view.canvas) { d.x = e.clientX; d.y = e.clientY; } return; }
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
@@ -642,7 +693,7 @@ export class SculptEditor {
 
   private applyModal(n: number): void {
     const d = this.drag;
-    if (!d || n === d.n) return;
+    if (!d || d.prop || n === d.n) return;
     let r: EditResult | null;
     if (d.kind === 'extrude') r = extrude(d.base, d.faces, n);
     else if (d.kind === 'inset') r = inset(d.base, d.faces, n, 1);
@@ -662,10 +713,11 @@ export class SculptEditor {
   private endModal(apply: boolean): void {
     const d = this.drag;
     if (!d) return;
-    if (apply && d.kind !== 'extrude' && d.n === 0 && !d.typed && !d.moved) this.applyModal(this.amountValue()); // a bare Enter / click uses the amount box
+    if (apply && !d.prop && d.kind !== 'extrude' && d.n === 0 && !d.typed && !d.moved) this.applyModal(this.amountValue()); // a bare Enter / click uses the amount box
     // the whole modal edit is one drag: cancelling restores project, undo and redo exactly, with no undo entry
     if (apply) this.ctx.store.setDragging(false); else this.ctx.store.cancelDrag();
     this.drag = null;
+    if (d.prop) this.showRadius(null);
     if (!apply) this.afterCancel(d);
     this.sync();
   }
@@ -678,6 +730,147 @@ export class SculptEditor {
   }
 
   private cancelDrag(): void { this.endModal(false); }
+
+  // ---------------------------------------------------------------------------------------------- Scale (S) / Move soft (G)
+
+  /** client pixel position of a world point */
+  private screenPx(p: THREE.Vector3): [number, number] {
+    const r = this.view.canvas.getBoundingClientRect();
+    const q = p.clone().project(this.view.camera);
+    return [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height];
+  }
+
+  /** the middle of a selection's bounding box in the view (the sculpt's cell centre sits half a block in) */
+  private centerWorld(f: Field, off: [number, number, number]): THREE.Vector3 {
+    return new THREE.Vector3(f.center[0] + off[0] + 0.5, f.center[1] + off[1] + 0.5, f.center[2] + off[2] + 0.5);
+  }
+
+  /** screen direction (px) of one block of move along the default (normal) or chosen axis; a vertical default when it points at the camera */
+  private moveDirPx(p: PropState): [number, number] {
+    const off = this.offset();
+    if (!p.field || typeof off === 'string') return [0, -24];
+    const c = this.centerWorld(p.field, off), v = moveVector(p.axis, p.normal, 1);
+    const a = this.screenPx(c), b = this.screenPx(c.clone().add(new THREE.Vector3(v[0], v[1], v[2])));
+    const dir: [number, number] = [b[0] - a[0], b[1] - a[1]];
+    return Math.hypot(dir[0], dir[1]) < 6 ? [0, -24] : dir;
+  }
+
+  /**
+   * Scale (S) or Move soft (G) on the selected faces, with the proportional falloff of the toolbar. The mouse (or a typed number)
+   * sets the factor / distance, X / Y / Z limit the axis, the wheel changes the falloff radius. `fromButton`: see startModal.
+   */
+  private startProp(kind: PropKind, fromButton = false): void {
+    const g = this.need();
+    if (!g || this.drag) return;
+    const off = this.offset();
+    if (typeof off === 'string') return;
+    const field = buildField(g, this.faces, this.falloff);
+    if (!field) { toast('Select faces first (click, Alt-click a flat region, A for all).', 'info'); return; }
+    const p: PropState = { field, axis: NO_AXIS, value: kind === 'scale' ? 1 : 0, pivot: this.screenPx(this.centerWorld(field, off)), dirPx: [0, -24], auto: autoScaleAxes(this.faces), normal: dominantDir(this.faces), note: '' };
+    p.dirPx = this.moveDirPx(p);
+    this.drag = {
+      kind, base: g, baseCode: this.target()?.sculpt ?? '', faces: this.faces, x: fromButton ? NaN : this.ptr?.x ?? NaN, y: fromButton ? NaN : this.ptr?.y ?? NaN,
+      dir: [MODAL_PX, 0], n: 0, typed: '', moved: false, prop: p, key: `${kind}${++this.seq}`,
+    };
+    this.ctx.store.setDragging(true);
+    this.setHover(null);
+    this.showRadius(field);
+    this.sync();
+  }
+
+  private propStatus(d: NonNullable<SculptEditor['drag']>): string {
+    const p = d.prop;
+    if (!p) return '';
+    const ax = axisText(p.axis);
+    const v = d.typed || (d.kind === 'scale' ? `x${p.value}` : `${p.value > 0 ? '+' : ''}${p.value}`);
+    const fo = this.falloff.radius > 0 ? `falloff ${this.falloff.radius}` : 'no falloff';
+    return `${MODAL_LABEL[d.kind]} ${v}${ax ? ` ${ax}` : ''} · ${fo}${p.note ? ` · ${p.note}` : ''}`;
+  }
+
+  private propMove(e: PointerEvent, d: NonNullable<SculptEditor['drag']>, p: PropState): void {
+    // no anchor yet (started from a button): the first move over the canvas sets it and changes nothing
+    if (Number.isNaN(d.x)) { if (e.target === this.view.canvas) { d.x = e.clientX; d.y = e.clientY; } return; }
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (Math.hypot(dx, dy) > 3) d.moved = true;
+    this.applyProp(d.kind === 'scale' ? factorFromMouse(p.pivot, [d.x, d.y], [e.clientX, e.clientY]) : blocksFromMouse(dx, dy, p.dirPx));
+  }
+
+  /** runs the edit for `value` (a factor, or blocks of move) from the unchanged base grid and shows it live; `force` redoes it for the same value (axis or radius changed) */
+  private applyProp(value: number, force = false): void {
+    const d = this.drag, p = d?.prop;
+    if (!d || !p || (!force && value === p.value)) return;
+    const neutral = d.kind === 'scale' ? Math.abs(value - 1) < 1e-9 : Math.abs(value) < 1e-9;
+    p.note = '';
+    if (neutral) {
+      p.value = value;
+      this.commit(d.base, d.faces, d.key, d.base);
+      return;
+    }
+    const r: EditResult | null = d.kind === 'scale'
+      ? scaleFaces(d.base, d.faces, clampFactor(value), { axes: scaleAxes(p.axis, p.auto), falloff: this.falloff, field: p.field })
+      : moveFacesSoft(d.base, d.faces, moveVector(p.axis, p.normal, value), this.falloff, p.field);
+    if (!r || r.grid.isEmpty()) { p.note = 'too big or nothing to do'; this.sync(); return; }
+    p.value = value;
+    this.commit(r.grid, r.faces, d.key, d.base);
+  }
+
+  private propKey(e: KeyboardEvent, d: NonNullable<SculptEditor['drag']>, p: PropState): void {
+    const k = e.key;
+    if (k === 'Escape') { this.endModal(false); return; }
+    if (k === 'Enter') { this.endModal(true); return; }
+    const ax = nextAxisState(p.axis, k, e.shiftKey);
+    if (ax) {
+      p.axis = ax;
+      if (d.kind === 'moveSoft') p.dirPx = this.moveDirPx(p);
+      this.applyProp(p.value, true);
+      return;
+    }
+    if (k === 'PageUp' || k === 'PageDown') { this.setFalloff({ radius: wheelRadius(this.falloff.radius, k === 'PageUp' ? -1 : 1, e.shiftKey) }, true); return; }
+    const t = typedEdit(d.typed, k);
+    if (t === null) return;
+    d.typed = t;
+    const n = parseTyped(t);
+    const neutral = d.kind === 'scale' ? 1 : 0;
+    this.applyProp(n === null ? neutral : d.kind === 'scale' ? clampFactor(n) : clamp(n, -SCULPT_MAX, SCULPT_MAX), true);
+    this.sync();
+  }
+
+  /** the mouse wheel steps the falloff radius while Scale / Move soft runs */
+  private propWheel(e: WheelEvent): void {
+    if (!this.drag?.prop || !this.editing) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    this.setFalloff({ radius: wheelRadius(this.falloff.radius, e.deltaY, e.shiftKey) }, true);
+  }
+
+  /** changes the falloff (toolbar box or select, wheel, PgUp / PgDn); a running Scale / Move soft rebuilds its weights and redraws */
+  private setFalloff(patch: Partial<Falloff>, updateBox: boolean): void {
+    this.falloff = cleanFalloff({ ...this.falloff, ...patch });
+    try { lsSet(FALLOFF_STORE, JSON.stringify(this.falloff)); } catch { /* ignore */ }
+    if (updateBox || document.activeElement !== this.falloffNum) this.falloffNum.value = String(this.falloff.radius);
+    this.falloffKindSel.value = this.falloff.kind;
+    const d = this.drag;
+    if (d?.prop) {
+      d.prop.field = buildField(d.base, d.faces, this.falloff);
+      this.showRadius(d.prop.field);
+      this.applyProp(d.prop.value, true);
+    }
+  }
+
+  /** the faint box round the selection that shows how far the falloff reaches; null (or radius 0) hides it */
+  private showRadius(field: Field | null): void {
+    const m = this.radiusBox, off = this.offset();
+    if (!field || this.falloff.radius <= 0 || typeof off === 'string') {
+      if (m.visible) { m.visible = false; this.view.invalidate(); }
+      return;
+    }
+    const r = this.falloff.radius;
+    const lo = [0, 1, 2].map((a) => field.selLo[a] + off[a] - r), hi = [0, 1, 2].map((a) => field.selHi[a] + off[a] + 1 + r);
+    m.position.set((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
+    m.scale.set(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+    m.visible = true;
+    this.view.invalidate();
+  }
 
   // ---------------------------------------------------------------------------------------------- Fill / Erase strokes
 
@@ -774,6 +967,7 @@ export class SculptEditor {
     if (!this.editing) return;
     if (this.drag) {
       take();
+      if (this.drag.prop) { this.propKey(e, this.drag, this.drag.prop); return; }
       if (k === 'Escape') this.endModal(false);
       else if (k === 'Enter') this.endModal(true);
       else if (/^[0-9]$/.test(k) || (k === '-' && this.drag.kind === 'extrude') || k === 'Backspace') {
@@ -802,6 +996,8 @@ export class SculptEditor {
       case 'e': take(); this.startModal('extrude'); return;
       case 'i': take(); this.startModal('inset'); return;
       case 'b': take(); this.startModal('bevel'); return;
+      case 's': take(); this.startProp('scale'); return;
+      case 'g': take(); this.startProp('moveSoft'); return;
       case 'k': take(); this.loopCut(); return;
       case 'f': take(); this.setTool(this.tool === 'fill' ? 'select' : 'fill'); return;
       case 'n': take(); this.setTool(this.tool === 'knife' ? 'select' : 'knife'); return;

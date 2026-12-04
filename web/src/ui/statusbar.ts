@@ -17,7 +17,7 @@ export const OBJECT_HINTS: readonly Hint[] = [
 ];
 export const SCULPT_HINTS: readonly Hint[] = [
   { keys: 'Click', text: 'face' }, { keys: 'Alt+click', text: 'whole flat face' }, { keys: 'Shift+click', text: 'add' }, { keys: 'Drag', text: 'box' }, { keys: 'Ctrl+click', text: 'loop' },
-  { keys: 'E', text: 'extrude' }, { keys: 'RMB', text: 'orbit' }, { keys: 'Tab', text: 'leave' },
+  { keys: 'E', text: 'extrude' }, { keys: 'S', text: 'scale' }, { keys: 'G', text: 'move soft' }, { keys: 'RMB', text: 'orbit' }, { keys: 'Tab', text: 'leave' },
 ];
 /** Same hints for the Blender navigation preset (middle mouse orbits, the left button only selects). */
 export const OBJECT_HINTS_BLENDER: readonly Hint[] = [
@@ -26,7 +26,7 @@ export const OBJECT_HINTS_BLENDER: readonly Hint[] = [
 ];
 export const SCULPT_HINTS_BLENDER: readonly Hint[] = [
   { keys: 'Click', text: 'face' }, { keys: 'Alt+click', text: 'whole flat face' }, { keys: 'Shift+click', text: 'add' }, { keys: 'Drag', text: 'box' }, { keys: 'Ctrl+click', text: 'loop' },
-  { keys: 'E', text: 'extrude' }, { keys: 'MMB', text: 'orbit' }, { keys: 'Tab', text: 'leave' },
+  { keys: 'E', text: 'extrude' }, { keys: 'S', text: 'scale' }, { keys: 'G', text: 'move soft' }, { keys: 'MMB', text: 'orbit' }, { keys: 'Tab', text: 'leave' },
 ];
 
 /** Accessible name of the 3D canvas for the active navigation preset and mode. */
