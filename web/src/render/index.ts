@@ -9,6 +9,7 @@
 // so the scene has no lights. Output colour space is linear pass-through: hex colours appear as written.
 
 import * as THREE from 'three';
+import { dragPose, easeOutCubic, lerpPose, offsetFromPose, poseFromOffset, quickTurn, type OrbitPose } from './viewCubeLogic';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { BlockGrid, GenResult } from '../gen/types';
 import {
@@ -623,8 +624,8 @@ void main() {`)
 
   // ---------------------------------------------------------------------------------------------- camera
 
-  /** Frame the content (or the default area when empty), keeping the current view direction unless `dir` is given. */
-  fitToContent(dir?: Vec3): void {
+  /** Where the camera must go to frame the content from direction `dir` (default: the current one). */
+  private computeFit(dir?: Vec3): { target: THREE.Vector3; dir: THREE.Vector3; dist: number; near: number; far: number; minD: number; maxD: number } {
     const d = this.data;
     const has = !!d && d.quadCount > 0;
     const min = has ? d!.bounds.min : [0, 0, 0];
@@ -641,15 +642,82 @@ void main() {`)
     const dist = (radius / Math.sin(Math.min(fovV, fovH) / 2)) * 1.05;
     // the orthographic mode is a very narrow lens far away, so every distance limit scales with it
     const k = this.lensScale();
-    this.controls.target.copy(center);
-    this.camera.position.copy(center).addScaledVector(v, dist);
-    this.camera.near = Math.max(0.02, radius * 0.01 * k);
-    this.camera.far = Math.max(200, radius * 60) * k;
+    return {
+      target: center, dir: v, dist,
+      near: Math.max(0.02, radius * 0.01 * k), far: Math.max(200, radius * 60) * k,
+      minD: Math.max(0.5, radius * 0.02) * k, maxD: radius * 30 * k,
+    };
+  }
+
+  /** Frame the content (or the default area when empty), keeping the current view direction unless `dir` is given. */
+  fitToContent(dir?: Vec3): void {
+    const f = this.computeFit(dir);
+    this.viewAnim = null;
+    this.controls.target.copy(f.target);
+    this.camera.position.copy(f.target).addScaledVector(f.dir, f.dist);
+    this.camera.near = f.near;
+    this.camera.far = f.far;
     this.camera.updateProjectionMatrix();
-    this.controls.minDistance = Math.max(0.5, radius * 0.02) * k;
-    this.controls.maxDistance = radius * 30 * k;
+    this.controls.minDistance = f.minD;
+    this.controls.maxDistance = f.maxD;
     this.controls.update();
     this.invalidate();
+  }
+
+  // ---- animated camera moves (View menu presets, ViewCube clicks, quick turns)
+
+  private viewAnim: { t0: number; dur: number; from: OrbitPose; to: OrbitPose; fromTarget: THREE.Vector3; toTarget: THREE.Vector3 } | null = null;
+  static readonly VIEW_ANIM_MS = 240;
+
+  /** Current camera position relative to the orbit target as spherical angles (for the ViewCube and quick turns). */
+  getPose(): OrbitPose {
+    const o = this.camera.position.clone().sub(this.controls.target);
+    return poseFromOffset(o.x, o.y, o.z);
+  }
+
+  /** Fly to `to` (and `toTarget`, default the current target) with the preset easing; instant when `ms` is 0 or motion is reduced. */
+  private animatePose(to: OrbitPose, toTarget?: THREE.Vector3, ms = VoxelView.VIEW_ANIM_MS): void {
+    const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.viewAnim = { t0: performance.now(), dur: reduce ? 0 : ms, from: this.getPose(), to, fromTarget: this.controls.target.clone(), toTarget: toTarget ?? this.controls.target.clone() };
+    this.invalidate();
+  }
+
+  /** Smooth version of fitToContent(dir): same framing, eased transition. */
+  animateToDir(dir: Vec3): void {
+    const f = this.computeFit(dir);
+    this.camera.near = f.near;
+    this.camera.far = f.far;
+    this.camera.updateProjectionMatrix();
+    this.controls.minDistance = f.minD;
+    this.controls.maxDistance = f.maxD;
+    this.animatePose(poseFromOffset(f.dir.x, f.dir.y, f.dir.z), f.target);
+    this.viewAnim!.to.dist = f.dist;
+  }
+
+  /** Orbit around the vertical axis by quarter turns (smooth), keeping distance, tilt and target. */
+  quickTurn(quarters: number): void { this.animatePose(quickTurn(this.getPose(), quarters)); }
+
+  /** Orbit by a pixel drag (immediate; cancels any running move). */
+  orbitByPixels(dx: number, dy: number): void {
+    this.viewAnim = null;
+    const p = dragPose(this.getPose(), dx, dy);
+    const o = offsetFromPose(p);
+    this.camera.position.set(this.controls.target.x + o[0], this.controls.target.y + o[1], this.controls.target.z + o[2]);
+    this.controls.update();
+    this.invalidate();
+  }
+
+  private stepViewAnim(): boolean {
+    const a = this.viewAnim;
+    if (!a) return false;
+    const t = a.dur <= 0 ? 1 : Math.min(1, (performance.now() - a.t0) / a.dur);
+    const e = easeOutCubic(t);
+    const p = lerpPose(a.from, a.to, e);
+    this.controls.target.copy(a.fromTarget).lerp(a.toTarget, e);
+    const o = offsetFromPose(p);
+    this.camera.position.set(this.controls.target.x + o[0], this.controls.target.y + o[1], this.controls.target.z + o[2]);
+    if (t >= 1) this.viewAnim = null;
+    return true;
   }
 
   /** how much farther the camera sits than with the normal lens (1 = perspective) */
@@ -700,11 +768,12 @@ void main() {`)
     Object.assign(mb, this.navButtons());
   }
 
-  setViewPreset(p: ViewPreset): void {
+  /** Smooth by default; `animate = false` jumps (screenshots / contact sheets need the final camera at once). */
+  setViewPreset(p: ViewPreset, animate = true): void {
     const dirs: Record<ViewPreset, Vec3> = {
       iso: [1, 0.8, 1.2], top: [0, 1, 0.0001], bottom: [0, -1, 0.0001], front: [0, 0, 1], back: [0, 0, -1], left: [-1, 0, 0], right: [1, 0, 0],
     };
-    this.fitToContent(dirs[p]);
+    if (animate) this.animateToDir(dirs[p]); else this.fitToContent(dirs[p]);
   }
 
   // ---------------------------------------------------------------------------------------------- picking
@@ -738,6 +807,7 @@ void main() {`)
   }
 
   private onPointerDown = (e: PointerEvent): void => {
+    this.viewAnim = null;
     this.downX = e.clientX; this.downY = e.clientY; this.downT = performance.now();
     this.dragging = true;
     if (this.hoverHighlight) this.setHighlight(null);
@@ -821,9 +891,10 @@ void main() {`)
     this.raf = 0;
     if (this.disposed) return;
     const flying = this.flyStep();
+    const animating = this.stepViewAnim();
     const moving = this.controls.update();
     this.render();
-    if (moving || flying) this.invalidate();
+    if (moving || flying || animating) this.invalidate();
   };
 
   /** Draw immediately. Returns the CPU time spent submitting, in ms. */

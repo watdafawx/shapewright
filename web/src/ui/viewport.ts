@@ -5,6 +5,7 @@ import { VoxelView, type HighlightSpec, type PickInfo, type ViewPreset } from '.
 import type { GenStats } from '../worker/protocol';
 import { ATLAS, atlasUrl, blockTitle } from './blocks';
 import type { Frame } from './client';
+import { ViewCube } from './viewCube';
 import { download, fmt, h, icon, iconButton, lsGet, lsSet, popover, toast } from './dom';
 import { defaultLabelColor } from '../render/mesh';
 import { VANILLA_ATLAS_ROWS, composeAtlas } from '../render/runtimeAtlas';
@@ -49,6 +50,7 @@ export class Viewport {
   private sliceBtn!: HTMLButtonElement;
   private viewBtn!: HTMLButtonElement;
   private orthoBtn!: HTMLButtonElement;
+  readonly cube: ViewCube;
   private navListeners = new Set<(n: Navigation) => void>();
   private labelOf: (label: number) => string = (l) => (l < 0 ? 'Main shape' : `Part ${l + 1}`);
   private lastPalette: string[] | null = null;
@@ -99,7 +101,8 @@ export class Viewport {
       iconButton('maximize', 'Fullscreen', () => this.fullscreen(), 'tb'),
       iconButton('camera', 'Screenshot (PNG)', () => this.screenshot(), 'tb'));
     this.el.append(h('div', { class: 'toolbar' }, views, this.extraBar, toggles, actions));
-    this.el.append(h('div', { class: 'hud' }, h('div', { class: 'hud-row' }, this.busyDot, this.hudStats), this.hudNote), this.hudHover);
+    this.cube = new ViewCube(this.view);
+    this.el.append(h('div', { class: 'hud' }, this.cube.axes, h('div', { class: 'hud-row' }, this.busyDot, this.hudStats), this.hudNote), this.hudHover, this.cube.el);
   }
 
   // ---------------------------------------------------------------------------------------------- display
@@ -160,7 +163,7 @@ export class Viewport {
     window.addEventListener('blur', () => { keys.clear(); sync(); });
   }
 
-  setTheme(light: boolean): void { this.view.setBackground(light ? 0xe6eaf0 : 0x12151a); }
+  setTheme(light: boolean): void { this.view.setBackground(light ? 0xe6eaf0 : 0x12151a); this.cube.sync(true); }
   setBusy(b: boolean): void { this.busyDot.classList.toggle('on', b); }
 
   /** Show a worker frame. */
@@ -346,7 +349,7 @@ export class Viewport {
     ctx.fillStyle = '#14171c'; ctx.fillRect(0, 0, sheet.width, sheet.height);
     ctx.font = '600 22px sans-serif';
     for (let i = 0; i < presets.length; i++) {
-      this.view.setViewPreset(presets[i]);
+      this.view.setViewPreset(presets[i], false);
       this.view.render();
       // toBlob must run in the same task as the draw: the buffer is cleared after compositing
       const blob = await new Promise<Blob | null>((res) => this.canvas.toBlob((b) => res(b), 'image/png'));
@@ -359,7 +362,7 @@ export class Viewport {
       bmp.close();
       ctx.fillStyle = '#e6c15a'; ctx.fillText(presets[i].toUpperCase(), (i % cols) * cell + 12, Math.floor(i / cols) * cell + 30);
     }
-    this.view.setViewPreset('iso');
+    this.view.setViewPreset('iso', false);
     const url = sheet.toDataURL('image/jpeg', 0.85);
     return { mediaType: 'image/jpeg', base64: url.slice(url.indexOf(',') + 1) };
   }
