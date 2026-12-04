@@ -153,6 +153,7 @@ export class SculptEditor {
     if (on) { mb.LEFT = -1; mb.MIDDLE = THREE.MOUSE.PAN; mb.RIGHT = THREE.MOUSE.ROTATE; }
     else { mb.LEFT = THREE.MOUSE.ROTATE; mb.MIDDLE = THREE.MOUSE.DOLLY; mb.RIGHT = THREE.MOUSE.PAN; this.boxCancel(); }
     this.faces = NONE;
+    this.selAt.clear();
     this.tool = 'select';
     for (const [t, b] of this.toolBtns) b.setAttribute('aria-pressed', String(t === 'select'));
     this.gizmo.setActive(this.active && !on);
@@ -181,7 +182,9 @@ export class SculptEditor {
     if (!this.isSculpt() || typeof this.offset() === 'string') { this.setEditing(false); this.sync(); return; }
     if (!this.drag) {
       const g = this.grid();
-      this.faces = g ? exposedOnly(g, this.faces) : NONE;
+      // undo / redo brings back the selection the sculpt had in that state
+      const saved = this.selAt.get(this.target()?.sculpt ?? '');
+      this.faces = g ? exposedOnly(g, saved ?? this.faces) : NONE;
     }
     this.draw();
     this.sync();
@@ -373,7 +376,16 @@ export class SculptEditor {
 
   // ---------------------------------------------------------------------------------------------- overlay
 
+  /** the selection each sculpt state had (by its cell code), so undo and redo restore it */
+  private selAt = new Map<string, Faces>();
+
   private draw(): void {
+    const code = this.target()?.sculpt;
+    if (this.editing && code) {
+      this.selAt.delete(code);
+      this.selAt.set(code, this.faces);
+      if (this.selAt.size > 300) this.selAt.delete(this.selAt.keys().next().value as string);
+    }
     const off = this.offset();
     if (!this.editing || !this.faces.length || typeof off === 'string') { this.overlay.visible = false; this.view.invalidate(); return; }
     this.fill(this.overlay, this.faces, off);
