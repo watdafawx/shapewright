@@ -102,5 +102,29 @@ export function itemsForFolder({ dir, files, meta, thumbs }) {
       url,
     });
   }
-  return { items, skipped };
+  return { items: dedupeFormats(items), skipped };
+}
+
+/** Same build saved in several formats (Bloodmoon.schem + Bloodmoon.litematic): one item per build, preferred format first. */
+export const FORMAT_PREFERENCE = ['schem', 'litematic', 'nbt', 'schematic'];
+const formatRank = (ext) => { const i = FORMAT_PREFERENCE.indexOf(ext); return i < 0 ? FORMAT_PREFERENCE.length : i; };
+export const dupeKey = (item) => item.folder + '/' + squash(stripExt(item.file.split('/').pop()).replace(/litematica|worldedit|schematic|schem|litematic/gi, ' '));
+
+export function dedupeFormats(items) {
+  const groups = new Map();
+  for (const it of items) {
+    const k = dupeKey(it);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(it);
+  }
+  const out = [];
+  for (const g of groups.values()) {
+    if (g.length === 1) { out.push(g[0]); continue; }
+    g.sort((a, b) => formatRank(a.ext) - formatRank(b.ext) || a.file.localeCompare(b.file));
+    const [best, ...rest] = g;
+    // a real preview image beats a rendered one if only a sibling has it
+    const preview = best.preview ?? rest.find((r) => r.preview)?.preview ?? null;
+    out.push({ ...best, preview, alts: rest.map((r) => ({ file: r.file, ext: r.ext, bytes: r.bytes })) });
+  }
+  return out;
 }

@@ -48,6 +48,22 @@ describe('pickPreview', () => {
   });
 });
 
+describe('format duplicates', () => {
+  it('keeps one item per build, schem first, others as alts', () => {
+    const files = [{ name: 'Litematica_5000Blocks.litematic', bytes: 9 }, { name: 'WorldEdit_5000Blocks.schem', bytes: 5 }, { name: 'Other.schem', bytes: 2 }];
+    const { items } = lib.itemsForFolder({ dir: 'D/Build', files, meta: null });
+    expect(items).toHaveLength(2);
+    const a = items.find((i: any) => i.file.includes('5000'));
+    expect(a.ext).toBe('schem');
+    expect(a.alts).toEqual([{ file: 'D/Build/Litematica_5000Blocks.litematic', ext: 'litematic', bytes: 9 }]);
+    expect(items.find((i: any) => i.file.endsWith('Other.schem')).alts).toBeUndefined();
+  });
+  it('different names in one folder stay separate', () => {
+    const { items } = lib.itemsForFolder({ dir: 'D/B', files: [{ name: 'A_1000Blocks.schem', bytes: 1 }, { name: 'A_5000Blocks.schem', bytes: 1 }], meta: null });
+    expect(items).toHaveLength(2);
+  });
+});
+
 describe('itemsForFolder', () => {
   it('builds items for a creator build folder with meta', () => {
     const { items, skipped } = lib.itemsForFolder({
