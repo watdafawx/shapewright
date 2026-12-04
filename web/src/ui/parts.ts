@@ -2,6 +2,7 @@
 
 import { defaultParams } from '../gen';
 import { promoteBlocker, promotePart } from '../gen/promote';
+import { toSculpt } from '../gen/sculpt';
 import type { Operation, Part, ShapeParams } from '../gen/types';
 import { defaultLabelColor } from '../render/mesh';
 import { blockThumb, blockTitle, openBlockPicker } from './blocks';
@@ -52,6 +53,7 @@ export class PartsPanel {
       h('div', { class: 'part-actions' },
         iconButton('down', 'Swap with the first part (it becomes the main shape)', () => this.swapMain()),
         iconButton('copy', 'Copy the main shape into a new part', () => this.duplicateMain()),
+        iconButton('hammer', 'Convert to sculpt: bake the shape and its modifiers into blocks you can edit face by face', () => this.convert(MAIN_SEL)),
         iconButton('trash', 'Remove the main shape (the first part takes over)', () => this.removeMain(), 'danger'))),
     this.mainBody);
 
@@ -108,6 +110,24 @@ export class PartsPanel {
   removeMain(): void {
     if (!this.ctx.store.state.params.parts.length) { toast('Main is the only shape. Add a part first, or pick another shape.', 'info'); return; }
     this.promote(0, false);
+  }
+
+  /** bakes the main shape (MAIN_SEL) or part `i` into a SCULPT in the same place; its turn stays a setting */
+  convert(i: number): void {
+    const { store } = this.ctx;
+    const shape = i === MAIN_SEL ? store.state.params : store.state.params.parts[i]?.shape;
+    if (!shape) return;
+    if (shape.type === 'SCULPT') { toast('Already a sculpt: select it and press the Sculpt button.', 'info'); return; }
+    if (shape.type === 'SCHEMATIC') { toast('Schematics cannot be converted to a sculpt yet.', 'info'); return; }
+    let next: ShapeParams;
+    try { next = toSculpt(shape); } catch (e) { toast((e as Error).message, 'error'); return; }
+    store.update((p) => {
+      if (i === MAIN_SEL) p.params = { ...next, parts: p.params.parts };
+      else { const part = p.params.parts[i]; if (part) part.shape = { ...next, parts: [] }; }
+    });
+    this.mark(i);
+    this.onSelect?.(i);
+    toast('Converted to a sculpt. Press Sculpt in the view toolbar to edit faces.', 'ok');
   }
 
   private mark(i: number): void {
@@ -208,7 +228,9 @@ export class PartsPanel {
     toggle.classList.toggle('open', !!this.expanded[i]);
     const actions = h('div', { class: 'part-actions' },
       iconButton('up', 'Move up', () => this.move(i, -1)), iconButton('down', 'Move down', () => this.move(i, 1)),
-      iconButton('copy', 'Duplicate part', () => this.duplicate(i)), iconButton('trash', 'Remove part', () => this.remove(i), 'danger'));
+      iconButton('copy', 'Duplicate part', () => this.duplicate(i)),
+      iconButton('hammer', 'Convert to sculpt: bake the shape and its modifiers into blocks you can edit face by face', () => this.convert(i)),
+      iconButton('trash', 'Remove part', () => this.remove(i), 'danger'));
     const head = h('div', { class: 'part-head' }, toggle, actions);
 
     // operation

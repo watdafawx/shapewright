@@ -64,6 +64,15 @@ export class VoxelView {
 }
 ```
 
+## Sculpt (free voxel editing)
+
+`SCULPT` is a web-only shape type: a block set edited face by face, Blender style. It is not in the shape picker; any object becomes one with the hammer button on its card in the Objects list ("Convert to sculpt"). That bakes the shape with its deforms and modifier stack into blocks in the same place; its turn, anchor and parts stay settings. Max 128 blocks per axis. Schematics cannot be converted yet.
+
+- Cells live in `ShapeParams.sculpt` as `"x0,y0,z0,sx,sy,sz;<base64url varint runs>"` (`src/gen/sculptCode.ts`), so presets, project files, `#p=` links and EBS1 codes carry them. Only filled / empty is stored; blocks come from the part's block override or the palette.
+- Edit ops are pure functions in `src/gen/sculpt.ts` (extrude / carve, inset, bevel, loop cut, brush, region select), tested in `tests/sculpt.test.ts`. The UI is `src/ui/sculptEdit.ts`.
+- In the view: select a sculpt object, press **Sculpt** in the toolbar. Click a face (Shift adds, Alt = connected flat region, A = all). **E** extrude (move the mouse or type a number, click / Enter applies, Esc cancels, negative carves), arrows / PgUp / PgDn / + - push or pull by the amount box, **I** inset (shrinks the selection, cuts the ring one block deep), **B** bevel (stepped chamfer of the selection's rim), **K** loop cut at the cursor across the chosen axis, **F** / **X** fill / erase brush. Esc: brush off, then clear faces, then leave. Every edit is one undo step.
+- Editing needs the main shape unturned with the default anchor and no Path sizing, and the edited part unturned (the clicks map straight onto the sculpt's own cells).
+
 ## Build and run
 
 `npm install`, `npm run dev`, `npm test`, `npm run build` (output `dist/`). Docker/nginx deployment lives in `docker/` and is deployed to rig under `G:\Storage\shapewright-web` (never anywhere else on rig).

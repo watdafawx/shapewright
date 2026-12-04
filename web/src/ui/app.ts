@@ -20,6 +20,7 @@ import { PalettePanel } from './palette';
 import { FitSetting } from './fitPanel';
 import { PartsPanel } from './parts';
 import { PartGizmo } from './partGizmo';
+import { SculptEditor } from './sculptEdit';
 import { SchematicRegistry } from './schematics';
 import { Store, decodeShare, defaultProject, parseAnyText, type ChangeKind, type Project } from './store';
 import { Thumbs } from './thumbs';
@@ -119,8 +120,10 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   parts.mountMain(editor.el);
   const partGizmo = new PartGizmo(viewport.view, ctx);
   viewport.extraBar.append(partGizmo.bar);
-  partGizmo.onSelect = (i) => parts.setSelected(i);
-  parts.onSelect = (i) => partGizmo.select(i, false);
+  const sculpt = new SculptEditor(viewport.view, ctx, partGizmo);
+  viewport.extraBar.append(sculpt.bar);
+  partGizmo.onSelect = (i) => { parts.setSelected(i); sculpt.select(i); };
+  parts.onSelect = (i) => { partGizmo.select(i, false); sculpt.select(i); };
   partGizmo.actions = { add: () => parts.add(), duplicate: (i) => parts.duplicate(i), remove: (i) => parts.remove(i), duplicateMain: () => parts.duplicateMain(), removeMain: () => parts.removeMain() };
   const palette = new PalettePanel(ctx);
   const materials = new MaterialsPanel(ctx);
@@ -276,6 +279,10 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
       row('Click', 'Select a part in the view'), row('G  R  T', 'Move, rotate, scale gizmo'), row('Del  X', 'Delete selected part'), row('Ctrl+D', 'Duplicate part'),
       row('Insert  +', 'Add part'), row('[  ]  Tab', 'Previous / next part'), row('Arrows  PgUp  PgDn', 'Nudge part (Shift = 5)'), row('Esc', 'Deselect'),
       row('W A S D  Space  C', 'Fly the camera (Shift = fast)'),
+      h('h3', { class: 'sub' }, 'Sculpt edit (Sculpt button on a sculpt object)'),
+      row('Click', 'Select a face (Shift adds, Alt = flat region)'), row('A', 'Select all faces / none'), row('E', 'Extrude: move or type a distance, click / Enter applies, - carves'),
+      row('↑ ↓  PgUp PgDn  + -', 'Push / pull the faces'), row('I  B', 'Inset, bevel by the amount'), row('K', 'Loop cut at the cursor (axis X Y Z)'),
+      row('F  X', 'Fill / erase brush'), row('Esc', 'Brush off, clear faces, then leave'),
       h('h3', { class: 'sub' }, 'Designers editor'),
       row('B  G  E  I', 'Brush, fill, eraser, eyedropper'), row('1 – 5', 'Pick a slot'), row('[  ]', 'Brush size'), row('T', 'Toggle grid'), row('Wheel / right drag', 'Zoom / pan'),
       h('h3', { class: 'sub' }, 'Sliders'),
@@ -394,6 +401,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     if (prev === 'concept') concept.deactivate();
     if (prev === 'tools') tools.deactivate();
     mode = next;
+    sculpt.setActive(next === 'shapes');
     partGizmo.setActive(next === 'shapes');
     lsSet('shapewright.mode', next);
     app.dataset.mode = next;
