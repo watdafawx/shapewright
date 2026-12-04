@@ -94,7 +94,7 @@ export function normalize(p: ShapeParams): ShapeParams {
   const path = new Int32Array(pathLen);
   for (let i = 0; i < pathLen; i++) path[i] = Math.round(pathIn[i]);
   const mods = normalizeMods(p.mods);
-  const groups = p.type === SCULPT || (p.parts ?? []).length === 0 ? [] : normalizeGroups(p.groups);
+  const groups = (p.parts ?? []).length === 0 ? [] : normalizeGroups(p.groups);
   const ids = new Set(groups.map((g) => g.id));
   for (const part of parts) if (part.group !== undefined && !ids.has(part.group)) delete part.group;
   return {

@@ -1,3 +1,8 @@
+## 5.14.1
+
+Fixed:
+- Groups on a Sculpt main shape were dropped when the shape was loaded or built; they are kept now.
+
 ## 5.14.0
 
 New:

@@ -53,7 +53,7 @@ export class ModStack {
       this.open[(this.host.get().mods?.length ?? 1) - 1] = true;
     });
     const body = h('div', { class: 'group-body' }, this.add, this.list,
-      h('p', { class: 'muted small' }, 'Modifiers run top to bottom after the sliders above. Order matters. Web editor only: the game ignores them.'));
+      h('p', { class: 'muted small' }, 'Modifiers run top to bottom after the sliders above. Order matters. The game builds them too (Shapewright 5.14.0 or newer).'));
     this.el = h('details', { class: 'group mod-stack', open: true }, h('summary', null, icon('chevron', 12), 'Modifier stack', this.count), body);
   }
 

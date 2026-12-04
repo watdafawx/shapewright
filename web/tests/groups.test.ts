@@ -81,3 +81,12 @@ describe('group labels survive the group transforms', () => {
     });
   }
 });
+
+describe('groups on a sculpt main', () => {
+  it('keeps groups when the main shape is a sculpt', () => {
+    const sculpt = { ...defaultParams('SCULPT'), parts: [part(5, 'UNITE', 'g1')], groups: [grp()] };
+    const p = normalize(sculpt);
+    expect(p.groups?.length).toBe(1);
+    expect(p.parts[0].group).toBe('g1');
+  });
+});

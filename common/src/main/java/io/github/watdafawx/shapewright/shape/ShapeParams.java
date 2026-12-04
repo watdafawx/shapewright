@@ -277,7 +277,7 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
         name = normalizeName(name);
         mods = ShapeMods.normalize(mods);
         sculpt = type == ShapeType.SCULPT ? SculptCodec.normalize(sculpt) : "";
-        groups = type == ShapeType.SCULPT || parts.isEmpty() ? List.of() : normalizeGroups(groups);
+        groups = parts.isEmpty() ? List.of() : normalizeGroups(groups);
         // A part naming a group that does not exist is ungrouped
         boolean stray = false;
         for (Part part : parts) if (!part.group().isEmpty() && !hasGroup(groups, part.group())) { stray = true; break; }
