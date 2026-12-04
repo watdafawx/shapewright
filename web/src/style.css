@@ -532,3 +532,14 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 .props-body { padding: var(--s2) var(--s3) var(--s3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); min-width: 0; }
 .props-body > * { min-width: 0; }
 .props-body[hidden] { display: none; }
+
+/* >>> gizmo-feedback (selection + transform feedback) */
+.gizmo-readout {
+  position: fixed; z-index: 1000; pointer-events: none; white-space: nowrap;
+  padding: 3px 8px; border-radius: 4px; font: 600 12px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #fff; background: rgba(20, 22, 28, 0.88); border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+.gizmo-readout[hidden] { display: none; }
+.btn.tb.is-disabled, .btn.tb.is-disabled:hover { opacity: 0.4; cursor: not-allowed; }
+/* <<< gizmo-feedback */

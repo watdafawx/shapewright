@@ -86,3 +86,41 @@ describe('partBoxes main entry', () => {
     expect(b.hi[0] - b.lo[0] + 1).toBe(13);
   });
 });
+
+describe('partBoxes in generated space', () => {
+  const cellsOf = (p: ReturnType<typeof defaultParams>, label: number): { lo: number[]; hi: number[] } => {
+    const res = generate(p);
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (let i = 0; i < res.labels.length; i++) {
+      if (res.labels[i] !== label) continue;
+      for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], res.cells[i * 3 + a]); hi[a] = Math.max(hi[a], res.cells[i * 3 + a]); }
+    }
+    return { lo, hi };
+  };
+  it('follows a quarter turn of the main shape', () => {
+    const p = defaultParams('CYLINDER');
+    p.size = 4;
+    p.values.rotate_y = 90;
+    p.parts = [part('BOX', 2, 12, 0, 3)];
+    const boxes = partBoxes(p);
+    expect(boxes[0]).toEqual(cellsOf(p, 0));
+  });
+  it('follows a turn about x together with a centre anchor', () => {
+    const p = defaultParams('CYLINDER');
+    p.size = 4;
+    p.values.rotate_x = 90;
+    p.values.anchor = 1;
+    p.parts = [part('BOX', 2, 0, 9, 4)];
+    const boxes = partBoxes(p);
+    expect(boxes[0]).toEqual(cellsOf(p, 0));
+  });
+  it('moves the main box with the anchor', () => {
+    const p = defaultParams('BOX');
+    p.size = 3;
+    p.values.anchor = 1;
+    p.values.anchor_x = 5;
+    p.parts = [part('BOX', 2, 10, 0, 0)];
+    const boxes = partBoxes(p);
+    expect(boxes[1]).toEqual(cellsOf(p, -1));
+  });
+});

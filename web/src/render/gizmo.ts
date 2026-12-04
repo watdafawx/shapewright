@@ -5,17 +5,20 @@ import * as THREE from 'three';
 import type { VoxelView } from './index';
 
 export type GizmoMode = 'move' | 'rotate' | 'scale';
-export type GizmoPhase = 'start' | 'move' | 'end';
+/** 'cancel': Esc or right-click during a drag; the caller restores the state from before the drag */
+export type GizmoPhase = 'start' | 'move' | 'end' | 'cancel';
 export interface GizmoDrag {
   mode: GizmoMode;
   /** 0 x, 1 y, 2 z */
   axis: 0 | 1 | 2;
-  /** move: blocks along the axis; rotate: degrees (-180..180, right-handed about the axis); scale: factor (1 = unchanged) */
+  /** move: blocks along the axis; rotate: degrees (-180..180, right-handed about the axis); scale: uniform factor (1 = unchanged), axis is 0 */
   value: number;
 }
 
 const COLORS = [0xe5484d, 0x30a46c, 0x3e63dd];
 const HOVER = [0xff8589, 0x6cdba0, 0x8da4ff];
+const UNIFORM = 0xe6e6e6;
+const UNIFORM_HOVER = 0xffffff;
 const DIRS = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
 /** plane basis for rotation about each axis, U x V = axis */
 const BASIS: [THREE.Vector3, THREE.Vector3][] = [[DIRS[1], DIRS[2]], [DIRS[2], DIRS[0]], [DIRS[0], DIRS[1]]];
@@ -37,7 +40,12 @@ export class Gizmo {
   private handles: THREE.Mesh[] = [];
   private raycaster = new THREE.Raycaster();
   private center = new THREE.Vector3();
-  private active: { axis: 0 | 1 | 2; mode: GizmoMode; start: number } | null = null;
+  private active: { axis: 0 | 1 | 2; mode: GizmoMode; start: number; pointerId: number } | null = null;
+  /** the handles are shown dimmed and cannot be grabbed */
+  private locked = false;
+  /** swallow the context menu that follows a right-click cancel */
+  private swallowMenu = false;
+  private guide: THREE.Line;
   private hover: THREE.Mesh | null = null;
   private disposed = false;
 
@@ -45,6 +53,13 @@ export class Gizmo {
     this.raycaster.params.Line = { threshold: 0.1 };
     this.group.visible = false;
     this.group.renderOrder = 1000;
+    // dashed axis guide while moving (in the scene, not the gizmo group: it is not scaled to screen size)
+    const gg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-2000, 0, 0), new THREE.Vector3(2000, 0, 0)]);
+    this.guide = new THREE.Line(gg, new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 1, gapSize: 0.8, depthTest: false, transparent: true, opacity: 0.75 }));
+    this.guide.computeLineDistances();
+    this.guide.visible = false;
+    this.guide.renderOrder = 999;
+    view.scene.add(this.guide);
     for (let a = 0; a < 3; a++) this.build(a as 0 | 1 | 2);
     for (const m of ['move', 'rotate', 'scale'] as const) this.group.add(this.groups[m]);
     this.setMode('move');
@@ -54,6 +69,8 @@ export class Gizmo {
     window.addEventListener('pointermove', this.onMove);
     window.addEventListener('pointerup', this.onUp);
     window.addEventListener('pointercancel', this.onUp);
+    window.addEventListener('keydown', this.onKey, true);
+    window.addEventListener('contextmenu', this.onMenu, true);
     c.addEventListener('pointerleave', this.clearHover);
     const prev = view.beforeRender;
     view.beforeRender = () => { prev?.(); this.fit(); };
@@ -73,6 +90,35 @@ export class Gizmo {
 
   get dragging(): boolean { return !!this.active; }
 
+  /** Dims the handles and stops them being grabbed (the selected shape cannot take this transform). */
+  setLocked(on: boolean): void {
+    if (this.locked === on) return;
+    this.locked = on;
+    for (const h of this.handles) {
+      const mm = h.material as THREE.MeshBasicMaterial;
+      if (mm.visible) mm.opacity = on ? 0.22 : 0.95;
+    }
+    if (on) this.setHover(null);
+    this.view.invalidate();
+  }
+
+  /** Abort the running drag: Esc or right-click. The caller gets phase 'cancel' and puts the model back. */
+  cancel(): boolean {
+    const act = this.active;
+    if (!act) return false;
+    this.finishDrag(act);
+    this.onDrag?.({ mode: act.mode, axis: act.axis, value: act.mode === 'scale' ? 1 : 0 }, 'cancel');
+    return true;
+  }
+
+  private finishDrag(act: NonNullable<Gizmo['active']>): void {
+    this.active = null;
+    this.guide.visible = false;
+    this.view.controls.enabled = true;
+    try { this.view.canvas.releasePointerCapture(act.pointerId); } catch { /* not captured */ }
+    this.view.invalidate();
+  }
+
   private build(a: 0 | 1 | 2): void {
     const dir = DIRS[a];
     const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
@@ -91,14 +137,12 @@ export class Gizmo {
     const ringGrab = new THREE.Mesh(new THREE.TorusGeometry(1, 0.1, 6, 48), new THREE.MeshBasicMaterial({ visible: false }));
     ringGrab.quaternion.copy(ring.quaternion);
     for (const m of [ring, ringGrab]) { tag(m, 'rotate'); this.groups.rotate.add(m); }
-    // scale: line + cube at the tip
-    const line = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.85, 6), mat(a));
-    line.position.copy(dir).multiplyScalar(0.5); line.quaternion.copy(quat);
-    const cube = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), mat(a));
-    cube.position.copy(dir);
-    const cubeGrab = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), new THREE.MeshBasicMaterial({ visible: false }));
-    cubeGrab.position.copy(dir);
-    for (const m of [line, cube, cubeGrab]) { tag(m, 'scale'); this.groups.scale.add(m); }
+    // scale is uniform (it edits one size): a single cube in the middle, built once
+    if (a === 0) {
+      const cube = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.36), new THREE.MeshBasicMaterial({ color: UNIFORM, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95 }));
+      const cubeGrab = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), new THREE.MeshBasicMaterial({ visible: false }));
+      for (const m of [cube, cubeGrab]) { tag(m, 'scale'); m.userData.uniform = true; this.groups.scale.add(m); }
+    }
   }
 
   /** constant on-screen size */
@@ -110,6 +154,8 @@ export class Gizmo {
     const world = 2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * SCREEN_FRACTION;
     this.group.scale.setScalar(Math.max(world, 0.01));
     this.group.updateMatrixWorld(true);
+    const dm = this.guide.material as THREE.LineDashedMaterial;
+    dm.dashSize = Math.max(world * 0.12, 0.05); dm.gapSize = dm.dashSize * 0.8;
     void h;
   }
 
@@ -121,7 +167,7 @@ export class Gizmo {
   }
 
   private hit(e: PointerEvent): THREE.Mesh | null {
-    if (!this.group.visible) return null;
+    if (!this.group.visible || this.locked) return null;
     this.ray(e);
     const list = this.handles.filter((m) => m.userData.mode === this.mode);
     const hits = this.raycaster.intersectObjects(list, false);
@@ -149,9 +195,21 @@ export class Gizmo {
     return Math.atan2(p.dot(V), p.dot(U));
   }
 
+  /** pixel distance from the pointer to the gizmo centre */
+  private screenDist(e: PointerEvent): number {
+    const r = this.view.canvas.getBoundingClientRect();
+    const p = this.center.clone().project(this.view.camera);
+    return Math.hypot(e.clientX - (r.left + ((p.x + 1) / 2) * r.width), e.clientY - (r.top + ((1 - p.y) / 2) * r.height));
+  }
+
   private measure(e: PointerEvent): number | null {
     const act = this.active;
     if (!act) return null;
+    if (act.mode === 'scale') {
+      // uniform: grows as the cursor moves away from the gizmo centre on screen
+      const d = this.screenDist(e);
+      return Math.min(20, Math.max(0.05, Math.exp((d - act.start) / (0.18 * (this.view.canvas.clientHeight || 600)))));
+    }
     const ray = this.ray(e);
     if (act.mode === 'rotate') {
       const ang = this.angle(ray, act.axis);
@@ -162,31 +220,39 @@ export class Gizmo {
     }
     const s = this.along(ray, act.axis);
     if (s === null) return null;
-    return act.mode === 'move' ? s - act.start : Math.abs(act.start) < 1e-3 ? 1 : Math.min(20, Math.max(0.05, s / act.start));
+    return s - act.start;
   }
 
   private onDown = (e: PointerEvent): void => {
-    if (this.disposed || e.button !== 0 || e.target !== this.view.canvas) return;
+    if (this.disposed) return;
+    if (this.active && e.button === 2) { e.stopImmediatePropagation(); e.preventDefault(); this.swallowMenu = true; this.cancel(); return; }
+    if (e.button !== 0 || e.target !== this.view.canvas) return;
     const m = this.hit(e);
     if (!m) return;
     const axis = m.userData.axis as 0 | 1 | 2;
     const mode = this.mode;
     const ray = this.ray(e);
-    const start = mode === 'rotate' ? this.angle(ray, axis) : this.along(ray, axis);
+    const uniform = !!m.userData.uniform;
+    const start = uniform ? this.screenDist(e) : mode === 'rotate' ? this.angle(ray, axis) : this.along(ray, axis);
     if (start === null) return;
     e.stopImmediatePropagation();
     e.preventDefault();
-    this.active = { axis, mode, start };
+    this.active = { axis, mode, start, pointerId: e.pointerId };
+    if (mode === 'move') {
+      this.guide.position.copy(this.center);
+      this.guide.quaternion.setFromUnitVectors(DIRS[0], DIRS[axis]);
+      this.guide.visible = true;
+    }
     this.view.controls.enabled = false;
     try { this.view.canvas.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
-    this.onDrag?.({ mode, axis, value: mode === 'scale' ? 1 : 0 }, 'start');
+    this.onDrag?.({ mode, axis: uniform ? 0 : axis, value: mode === 'scale' ? 1 : 0 }, 'start');
   };
 
   private onMove = (e: PointerEvent): void => {
     if (this.disposed) return;
     if (this.active) {
       const v = this.measure(e);
-      if (v !== null) this.onDrag?.({ mode: this.active.mode, axis: this.active.axis, value: v }, 'move');
+      if (v !== null) this.onDrag?.({ mode: this.active.mode, axis: this.active.mode === 'scale' ? 0 : this.active.axis, value: v }, 'move');
       return;
     }
     if (e.target !== this.view.canvas || e.buttons !== 0) return;
@@ -196,11 +262,23 @@ export class Gizmo {
   private onUp = (e: PointerEvent): void => {
     const act = this.active;
     if (!act) return;
+    if (e.button === 2) return; // a right-click during the drag cancels it (onDown); its release is not the end
     const v = this.measure(e);
-    this.active = null;
-    this.view.controls.enabled = true;
-    try { this.view.canvas.releasePointerCapture(e.pointerId); } catch { /* not captured */ }
-    this.onDrag?.({ mode: act.mode, axis: act.axis, value: v ?? (act.mode === 'scale' ? 1 : 0) }, 'end');
+    this.finishDrag(act);
+    this.onDrag?.({ mode: act.mode, axis: act.mode === 'scale' ? 0 : act.axis, value: v ?? (act.mode === 'scale' ? 1 : 0) }, 'end');
+  };
+
+  private onKey = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' || !this.active) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    this.cancel();
+  };
+
+  private onMenu = (e: Event): void => {
+    if (!this.swallowMenu && !this.active) return;
+    this.swallowMenu = false;
+    e.preventDefault();
   };
 
   private setHover(m: THREE.Mesh | null): void {
@@ -211,7 +289,8 @@ export class Gizmo {
       const mm = h.material as THREE.MeshBasicMaterial;
       if (!mm.visible) continue;
       const a = h.userData.axis as number;
-      mm.color.setHex(a === axis ? HOVER[a] : COLORS[a]);
+      if (h.userData.uniform) mm.color.setHex(m && h.userData.uniform ? UNIFORM_HOVER : UNIFORM);
+      else mm.color.setHex(a === axis ? HOVER[a] : COLORS[a]);
     }
     this.view.canvas.style.cursor = m ? 'grab' : '';
     this.view.invalidate();
@@ -225,12 +304,92 @@ export class Gizmo {
     window.removeEventListener('pointermove', this.onMove);
     window.removeEventListener('pointerup', this.onUp);
     window.removeEventListener('pointercancel', this.onUp);
+    window.removeEventListener('keydown', this.onKey, true);
+    window.removeEventListener('contextmenu', this.onMenu, true);
     this.view.canvas.removeEventListener('pointerleave', this.clearHover);
     this.view.scene.remove(this.group);
+    this.view.scene.remove(this.guide);
+    this.guide.geometry.dispose();
+    (this.guide.material as THREE.Material).dispose();
     this.group.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose();
       (m.material as THREE.Material | undefined)?.dispose();
     });
+  }
+}
+
+/** One box to draw over the model: lo..hi are inclusive cell coordinates. */
+export interface OverlayBox {
+  index: number;
+  lo: readonly number[];
+  hi: readonly number[];
+  color: number;
+  /** a cutter ghost (translucent fill, pickable) instead of a plain selection outline */
+  ghost: boolean;
+  selected: boolean;
+}
+
+/** Selection outline and cutter ghosts: crisp wire boxes (and faint filled ghosts) drawn over the voxels, never hiding them. */
+export class SelectionOverlay {
+  private group = new THREE.Group();
+  private pickables: THREE.Mesh[] = [];
+  private disposables: { dispose(): void }[] = [];
+  private raycaster = new THREE.Raycaster();
+
+  constructor(private view: VoxelView) {
+    this.group.renderOrder = 5;
+    view.scene.add(this.group);
+  }
+
+  set(items: readonly OverlayBox[]): void {
+    this.clear();
+    for (const it of items) {
+      const w = it.hi[0] - it.lo[0] + 1, h = it.hi[1] - it.lo[1] + 1, d = it.hi[2] - it.lo[2] + 1;
+      const cx = it.lo[0] + w / 2, cy = it.lo[1] + h / 2, cz = it.lo[2] + d / 2;
+      // a hair larger than the cells so the lines do not z-fight the voxel faces
+      const box = new THREE.BoxGeometry(w + 0.02, h + 0.02, d + 0.02);
+      const edges = new THREE.EdgesGeometry(box);
+      const lineMat = new THREE.LineBasicMaterial({ color: it.color, transparent: true, opacity: it.ghost && !it.selected ? 0.5 : 1, depthTest: false });
+      const lines = new THREE.LineSegments(edges, lineMat);
+      lines.position.set(cx, cy, cz);
+      lines.renderOrder = it.ghost ? 6 : 7;
+      this.group.add(lines);
+      this.disposables.push(box, edges, lineMat);
+      if (it.ghost) {
+        const fillMat = new THREE.MeshBasicMaterial({ color: it.color, transparent: true, opacity: it.selected ? 0.18 : 0.08, depthWrite: false, side: THREE.DoubleSide });
+        const fill = new THREE.Mesh(box, fillMat);
+        fill.position.set(cx, cy, cz);
+        fill.renderOrder = 4;
+        fill.userData.index = it.index;
+        this.group.add(fill);
+        this.pickables.push(fill);
+        this.disposables.push(fillMat);
+      }
+    }
+    this.view.invalidate();
+  }
+
+  /** The nearest cutter ghost under a client pixel, with its distance along the view ray. */
+  pickGhost(clientX: number, clientY: number): { index: number; distance: number } | null {
+    if (this.pickables.length === 0) return null;
+    const r = this.view.canvas.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return null;
+    this.raycaster.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -(((clientY - r.top) / r.height) * 2 - 1)), this.view.camera);
+    this.group.updateMatrixWorld(true);
+    const hit = this.raycaster.intersectObjects(this.pickables, false)[0];
+    return hit ? { index: hit.object.userData.index as number, distance: hit.distance } : null;
+  }
+
+  private clear(): void {
+    this.group.clear();
+    this.pickables = [];
+    for (const d of this.disposables) d.dispose();
+    this.disposables = [];
+  }
+
+  dispose(): void {
+    this.clear();
+    this.view.scene.remove(this.group);
   }
 }

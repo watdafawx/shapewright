@@ -69,7 +69,7 @@ function multiply(a: number[], b: number[]): number[] {
 }
 
 /** R = Rz * Ry * Rx for angles in degrees, row-major. */
-function rotationMatrix(rx: number, ry: number, rz: number): number[] {
+export function rotationMatrix(rx: number, ry: number, rz: number): number[] {
   const x = [1, 0, 0, 0, cosD(rx), -sinD(rx), 0, sinD(rx), cosD(rx)];
   const y = [cosD(ry), 0, sinD(ry), 0, 1, 0, -sinD(ry), 0, cosD(ry)];
   const z = [cosD(rz), -sinD(rz), 0, sinD(rz), cosD(rz), 0, 0, 0, 1];
@@ -86,7 +86,7 @@ export function isIdentityTurn(rx: number, ry: number, rz: number): boolean {
  * exact, other angles also count a block when enough of its corners fall inside the original. Labels (cell
  * values) come from the original block a result block maps back to.
  */
-export function rotateGrid(g: Grid, rx: number, ry: number, rz: number): Grid {
+export function rotateGrid(g: Grid, rx: number, ry: number, rz: number, info?: { dy: number }): Grid {
   if (isIdentityTurn(rx, ry, rz)) return g;
   const tb = g.tight();
   if (!tb) return g;
@@ -169,6 +169,7 @@ export function rotateGrid(g: Grid, rx: number, ry: number, rz: number): Grid {
     }
   const ob = out.tight();
   if (!ob) return Grid.empty();
+  if (info) info.dy = lo[1] - ob.lo[1];
   out.translate(0, lo[1] - ob.lo[1], 0);
   return out.cropped();
 }

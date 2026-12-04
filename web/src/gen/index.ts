@@ -6,8 +6,8 @@ import { defaultParams, normalize, specs } from './params';
 import { pathStops } from './pathCurve';
 import { buildShape } from './shapes';
 import { applyMods, reflectPlanes } from './mods';
-import { center, depthAxis, moveAnchor, repeatAround, rotateGrid } from './transform';
-import { toDeg } from './mathx';
+import { center, depthAxis, isIdentityTurn, moveAnchor, repeatAround, rotateGrid, rotationMatrix } from './transform';
+import { fdiv, toDeg } from './mathx';
 import { MAIN } from './types';
 import { SCULPT, decodeSculpt } from './sculptCode';
 import type { GenOptions, GenResult, ShapeParams } from './types';
@@ -78,12 +78,20 @@ function extract(g: Grid, maxAxis: number | null): GenResult {
 
 /** The finished grid of one placement: parts combined, turned, anchored (not yet clipped). */
 function combined(p: ShapeParams, o: GenOptions | undefined): Grid {
+  return finish(layout(p, o).res, p);
+}
+
+/** The main shape's turn and anchor, applied to the combination of main and parts. */
+function finish(res: Grid, p: ShapeParams): Grid {
+  return moveAnchor(turned(res, p), int(p, 'anchor'), int(p, 'anchor_x'), int(p, 'anchor_y'), int(p, 'anchor_z'));
+}
+
+/** Main and parts combined, before the main shape's own turn and anchor. `shown` is the main shape alone (mirrored). */
+function layout(p: ShapeParams, o: GenOptions | undefined): { res: Grid; shown: Grid } {
   const main = single(p, o);
   // hidden shapes stay out of the build; mirrored ones are joined by their reflection
   const shown = p.hidden ? Grid.empty() : reflectPlanes(main, p.mirror);
-  if (p.parts.length === 0) {
-    return moveAnchor(turned(shown, p), int(p, 'anchor'), int(p, 'anchor_x'), int(p, 'anchor_y'), int(p, 'anchor_z'));
-  }
+  if (p.parts.length === 0) return { res: shown, shown };
   const axis = depthAxis(p.orientation);
   const pivot = center(main);
   // each part turns on its own before it is placed at its offset
@@ -142,8 +150,7 @@ function combined(p: ShapeParams, o: GenOptions | undefined): Grid {
       }
     }
   }
-  // The main shape's rotation turns the whole combination
-  return moveAnchor(turned(res, p), int(p, 'anchor'), int(p, 'anchor_x'), int(p, 'anchor_y'), int(p, 'anchor_z'));
+  return { res, shown };
 }
 
 /** Copies the occupied cells of `from` into `into` with the given value (0 clears them). */
@@ -239,19 +246,53 @@ export function centeredOffset(params: ShapeParams, index: number, o?: GenOption
   return [Math.round(main[0] - mine[0]) || 0, Math.round(main[1] - mine[1]) || 0, Math.round(main[2] - mine[2]) || 0];
 }
 
-/** Where each part sits, then the main shape's own box as the last entry (first copy, after its own turn and offset), in the same coordinates as the cells. hi is inclusive. */
-export function partBoxes(params: ShapeParams, o?: GenOptions): ({ lo: number[]; hi: number[] } | null)[] {
+type Box = { lo: number[]; hi: number[] };
+
+/**
+ * Where each part sits, then the main shape's own box as the last entry (first copy), in the same coordinates as the
+ * cells of generate(): the main shape's turn and anchor are applied too. hi is inclusive. Boxes of turned groups are the
+ * bounds of the mapped corners (exact at quarter turns).
+ */
+export function partBoxes(params: ShapeParams, o?: GenOptions): (Box | null)[] {
   const p = normalize(params);
-  const boxes = p.parts.map((part) => {
+  const raw: (Box | null)[] = p.parts.map((part) => {
     try {
       const b = turned(single(part.shape, o), part.shape).translate(part.x, part.y, part.z).tight();
       return b ? { lo: [...b.lo], hi: [...b.hi] } : null;
     } catch { return null; }
   });
-  // the main shape's own box comes last
+  let res: Grid;
   try {
-    const b = turned(single(p, o), p).tight();
-    boxes.push(b ? { lo: [...b.lo], hi: [...b.hi] } : null);
-  } catch { boxes.push(null); }
-  return boxes;
+    const l = layout(p, o);
+    res = l.res;
+    const mb = l.shown.tight();
+    raw.push(mb ? { lo: [...mb.lo], hi: [...mb.hi] } : null);
+  } catch { raw.push(null); return raw.map(() => null); }
+  const rb = res.tight();
+  if (!rb) return raw;
+  // same turn pivot as rotateGrid and same shift as moveAnchor, taken from the real grids
+  const c = [fdiv(rb.lo[0] + rb.hi[0], 2), fdiv(rb.lo[1] + rb.hi[1], 2), fdiv(rb.lo[2] + rb.hi[2], 2)];
+  const { rotate_x: rx, rotate_y: ry, rotate_z: rz } = p.values;
+  const m = isIdentityTurn(rx, ry, rz) ? null : rotationMatrix(rx, ry, rz);
+  const turn = { dy: 0 };
+  const turnedGrid = rotateGrid(res, rx, ry, rz, turn);
+  const before = [turnedGrid.x0, turnedGrid.y0, turnedGrid.z0];
+  const done = moveAnchor(turnedGrid, int(p, 'anchor'), int(p, 'anchor_x'), int(p, 'anchor_y'), int(p, 'anchor_z'));
+  // rotateGrid keeps the lowest layer in place (turn.dy), then the anchor move follows
+  const shift = [done.x0 - before[0], done.y0 - before[1] + turn.dy, done.z0 - before[2]];
+  if (!m && shift[0] === 0 && shift[1] === 0 && shift[2] === 0) return raw;
+  return raw.map((b) => {
+    if (!b) return null;
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let corner = 0; corner < 8; corner++) {
+      const d = [((corner & 1) ? b.hi[0] : b.lo[0]) - c[0], ((corner & 2) ? b.hi[1] : b.lo[1]) - c[1], ((corner & 4) ? b.hi[2] : b.lo[2]) - c[2]];
+      for (let a = 0; a < 3; a++) {
+        const t = m ? Math.round(m[a * 3] * d[0] + m[a * 3 + 1] * d[1] + m[a * 3 + 2] * d[2]) : d[a];
+        const v = t + c[a] + shift[a];
+        if (v < lo[a]) lo[a] = v;
+        if (v > hi[a]) hi[a] = v;
+      }
+    }
+    return { lo, hi };
+  });
 }
