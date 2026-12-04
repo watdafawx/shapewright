@@ -55,6 +55,17 @@ Regenerate fixtures (from the repo root, Git Bash or PowerShell):
 - **Import / export**: structure `.nbt`, `.litematic`, `.schem` in; `.nbt`, `.litematic` out; preset `.json`, EBS1 share code (shape only, for the game) and `P1.` / `#p=` project links (shape, palette, seed).
 - **Export warning**: the Export panel names the web-only features in the current shape ("The Shapewright mod ignores: modifiers, groups (web only).") because the game ignores them.
 
+## Private schematic library (optional)
+
+A browser for a personal collection of schematics (the **Library** button in a Schematic shape's panel, and the folder button in the Parts header). It exists only where the files are mounted: the app probes `/schematics/index.json` once at startup (a HEAD request that must answer JSON) and keeps every Library button hidden when it is missing, as in dev and public builds.
+
+**The collection is private (paid builds). It is never committed to git and never baked into the Docker image.** `web/public` holds none of it, and `docker/nginx.conf` serves it with `alias` from a read-only volume.
+
+- Layout: creator folders with build sub-folders holding `.schem` / `.litematic` / `.nbt` files, preview images (`cover.png`, or an image named like the file), and optionally `_build.json` (`creator`, `build`, `post_url`); loose files in the root count as "Loose files".
+- Index: `node scripts/build-schematic-index.mjs [libraryRoot] [--out file]` walks the folder (default `G:/Storage/shapewright-schematics`) and writes `<root>/index.json` (`{version:1, generated, items:[{id, name, creator, folder, file, ext, bytes, preview, url}]}`). Files over 40 MB are skipped with a note. It only lists files; sizes in blocks appear after an import. Re-run it whenever the collection changes (the browser caches the index for the session; nginx for an hour).
+- Deploy: `docker/compose.yml` mounts `G:/Storage/shapewright-schematics` at `/usr/share/nginx/schematics` (read-only) and `docker/nginx.conf` serves it at `/schematics/`. Compose is not part of the image, so the volume path is a deployment setting.
+- UI (`src/ui/schematicLibrary.ts`, logic in `schematicLibraryLogic.ts`): search, creator filter, 60 cards at a time with "Show more", lazy preview images. Picking a card offers **Use for this shape** (from a shape's panel; the file is added to your imported schematics and set on that shape or part only) and **Add as new part**. Picking the same file again reuses the earlier import. `minecraft:__reserved__` filler is read as air.
+
 ## File format and generation order
 
 ### Files and versions

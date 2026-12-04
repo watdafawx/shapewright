@@ -11,6 +11,9 @@ services:
     restart: unless-stopped
     ports:
       - "8480:80"
+    volumes:
+      # private schematic library, read-only, served at /schematics/ (index.json via scripts/build-schematic-index.mjs). Not in the image.
+      - G:/Storage/shapewright-schematics:/usr/share/nginx/schematics:ro
     networks:
       - default
       - proxy
