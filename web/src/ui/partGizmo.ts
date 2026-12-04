@@ -22,6 +22,8 @@ export class PartGizmo {
   private active = false;
   private modeButtons = new Map<GizmoMode, HTMLButtonElement>();
   private start: { pos: number[]; size: number; rot: number[] } | null = null;
+  /** list operations, set by the app (the Parts panel owns them) */
+  actions: { add(): void; duplicate(i: number): void; remove(i: number): void } | null = null;
   /** called when selection changes (card highlight) */
   onSelect: ((index: number) => void) | null = null;
 
@@ -38,6 +40,7 @@ export class PartGizmo {
     window.addEventListener('keydown', track);
     window.addEventListener('keyup', track);
     window.addEventListener('pointermove', track);
+    window.addEventListener('keydown', (e) => this.key(e));
     view.onPick = (p, ev) => this.pick(p, ev);
     ctx.store.subscribe(() => this.refresh());
   }
@@ -133,4 +136,66 @@ export class PartGizmo {
   }
 
   private shift = false;
+
+  /** Hotkeys (only when no text field or button has focus): G R T mode, Del/X delete, Ctrl+D duplicate, Insert add, Esc deselect, [ ] or Tab cycle, arrows and PgUp/PgDn nudge, F frame. */
+  private key(e: KeyboardEvent): void {
+    if (!this.active || e.altKey || !this.view.canvas.offsetParent) return;
+    const t = e.target as HTMLElement | null;
+    if (t && t !== document.body && t !== this.view.canvas) return;
+    const n = this.ctx.store.state.params.parts.length;
+    const i = this.selected;
+    const k = e.key;
+    const lower = k.toLowerCase();
+    const done = (): void => { e.preventDefault(); };
+    if (e.ctrlKey || e.metaKey) {
+      if (lower === 'd' && i >= 0) { done(); this.duplicate(i); }
+      return;
+    }
+    if (k === 'Insert' || k === '+') { done(); this.actions?.add(); this.select(this.ctx.store.state.params.parts.length - 1); return; }
+    if (lower === 'g' && !e.shiftKey) { done(); this.setMode('move'); return; }
+    if (lower === 'r' && !e.shiftKey) { done(); this.setMode('rotate'); return; }
+    if (lower === 't' && !e.shiftKey) { done(); this.setMode('scale'); return; }
+    if (k === 'Escape') { if (i >= 0) { done(); this.select(-1); } return; }
+    if (k === '[' || k === ']' || k === 'Tab') {
+      if (n === 0) return;
+      done();
+      const dir = k === '[' || (k === 'Tab' && e.shiftKey) ? -1 : 1;
+      this.select(i < 0 ? (dir > 0 ? 0 : n - 1) : (i + dir + n) % n);
+      return;
+    }
+    if (i < 0) return;
+    if (k === 'Delete' || k === 'Backspace' || lower === 'x') { done(); this.actions?.remove(i); this.select(Math.min(i, n - 2)); return; }
+    const step = e.shiftKey ? 5 : 1;
+    const nudge = (axis: 0 | 1 | 2, d: number): void => {
+      done();
+      this.ctx.store.update((p) => { const q = p.params.parts[i]; if (q) q[POS_KEYS[axis]] = clamp(q[POS_KEYS[axis]] + d * step, -512, 512); }, { key: `part${i}:nudge${axis}` });
+    };
+    if (k === 'ArrowLeft') nudge(0, -1);
+    else if (k === 'ArrowRight') nudge(0, 1);
+    else if (k === 'ArrowUp') nudge(2, -1);
+    else if (k === 'ArrowDown') nudge(2, 1);
+    else if (k === 'PageUp') nudge(1, 1);
+    else if (k === 'PageDown') nudge(1, -1);
+  }
+
+  private duplicate(i: number): void {
+    this.actions?.duplicate(i);
+    this.select(i + 1);
+    this.setMode('move');
+  }
+
+  /** True when a part is selected, so F can frame it instead of fitting everything. */
+  frame(): boolean {
+    const b = this.boxes[this.selected];
+    if (!b) return false;
+    const c: [number, number, number] = [(b.lo[0] + b.hi[0] + 1) / 2, (b.lo[1] + b.hi[1] + 1) / 2, (b.lo[2] + b.hi[2] + 1) / 2];
+    const r = Math.max(b.hi[0] - b.lo[0] + 1, b.hi[1] - b.lo[1] + 1, b.hi[2] - b.lo[2] + 1, 4) * 0.9;
+    const cam = this.view.camera, ctl = this.view.controls;
+    const dir = cam.position.clone().sub(ctl.target).normalize();
+    ctl.target.set(c[0], c[1], c[2]);
+    cam.position.set(c[0], c[1], c[2]).addScaledVector(dir, r * 2.4);
+    ctl.update();
+    this.view.invalidate();
+    return true;
+  }
 }

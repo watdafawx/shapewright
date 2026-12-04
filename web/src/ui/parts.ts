@@ -91,7 +91,7 @@ export class PartsPanel {
     this.ctx.store.update((p) => { const part = p.params.parts[i]; if (part) fn(part); }, { key: `part${i}:${key}` });
   }
 
-  private add(): void {
+  add(): void {
     const { store } = this.ctx;
     if (store.state.params.parts.length >= MAX_PARTS) return;
     const base = defaultParams('SPHERE');
@@ -112,13 +112,13 @@ export class PartsPanel {
     this.rebuild();
   }
 
-  private remove(i: number): void {
+  remove(i: number): void {
     this.ctx.store.update((p) => { p.params.parts.splice(i, 1); });
     this.expanded.splice(i, 1);
     this.rebuild();
   }
 
-  private duplicate(i: number): void {
+  duplicate(i: number): void {
     const { store } = this.ctx;
     if (store.state.params.parts.length >= MAX_PARTS) return;
     store.update((p) => { const src = p.params.parts[i]; p.params.parts.splice(i + 1, 0, JSON.parse(JSON.stringify(src)) as Part); });

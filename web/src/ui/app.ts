@@ -120,6 +120,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   viewport.extraBar.append(partGizmo.bar);
   partGizmo.onSelect = (i) => parts.setSelected(i);
   parts.onSelect = (i) => partGizmo.select(i, false);
+  partGizmo.actions = { add: () => parts.add(), duplicate: (i) => parts.duplicate(i), remove: (i) => parts.remove(i) };
   const palette = new PalettePanel(ctx);
   const materials = new MaterialsPanel(ctx);
   const exportPanel = new ExportPanel(ctx, () => viewport.screenshot(`${store.state.name || 'shapewright'}`.replace(/[^\w.-]+/g, '_')));
@@ -269,7 +270,11 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     const row = (k: string, v: string): HTMLElement => h('div', { class: 'krow' }, h('kbd', null, k), h('span', null, v));
     popover(anchor, h('div', { class: 'help-pop' },
       h('h3', { class: 'sub' }, 'Shortcuts'),
-      row('Ctrl+Z', 'Undo'), row('Ctrl+Shift+Z', 'Redo'), row('F', 'Fit view'), row('1 – 7', 'Iso, top, front, back, left, right, bottom'), row('/', 'Search shapes'),
+      row('Ctrl+Z', 'Undo'), row('Ctrl+Shift+Z', 'Redo'), row('F', 'Frame selected part, or fit view'), row('Shift+F', 'Fit view'), row('1 – 7', 'Iso, top, front, back, left, right, bottom'), row('/', 'Search shapes'),
+      h('h3', { class: 'sub' }, 'Parts (Shapes tab)'),
+      row('Click', 'Select a part in the view'), row('G  R  T', 'Move, rotate, scale gizmo'), row('Del  X', 'Delete selected part'), row('Ctrl+D', 'Duplicate part'),
+      row('Insert  +', 'Add part'), row('[  ]  Tab', 'Previous / next part'), row('Arrows  PgUp  PgDn', 'Nudge part (Shift = 5)'), row('Esc', 'Deselect'),
+      row('W A S D  Space  C', 'Fly the camera (Shift = fast)'),
       h('h3', { class: 'sub' }, 'Designers editor'),
       row('B  G  E  I', 'Brush, fill, eraser, eyedropper'), row('1 – 5', 'Pick a slot'), row('[  ]', 'Brush size'), row('T', 'Toggle grid'), row('Wheel / right drag', 'Zoom / pan'),
       h('h3', { class: 'sub' }, 'Sliders'),
@@ -483,7 +488,8 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
       if (isTextField(e.target)) return;
       e.preventDefault(); redoCur();
     } else if (!mod && !e.altKey && !isTextField(e.target) && (e.target as HTMLElement).tagName !== 'SELECT') {
-      if (e.key === 'f' || e.key === 'F') { viewport.view.fitToContent(); }
+      if (e.key === 'F' && e.shiftKey) { viewport.view.fitToContent(); }
+      else if (e.key === 'f' || e.key === 'F') { if (!(mode === 'shapes' && partGizmo.frame())) viewport.view.fitToContent(); }
       else if (e.key === '/' && mode === 'shapes') { e.preventDefault(); if (app.classList.contains('hide-left')) togglePanel('left'); if (pickerBody.hidden) pickerToggle.click(); picker.focusSearch(); }
       else if (/^[1-7]$/.test(e.key)) { const v = (['iso', 'top', 'front', 'back', 'left', 'right', 'bottom'] as const)[Number(e.key) - 1]; viewport.view.setViewPreset(v); }
     }
