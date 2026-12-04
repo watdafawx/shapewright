@@ -252,3 +252,43 @@ describe('knife band', () => {
     expect(cut.get(8, 3, 0)).not.toBe(0);
   });
 });
+
+describe('sculpt ergonomics ops', () => {
+  it('brushCells fills and erases many cells in one edit', async () => {
+    const { brushCells } = await import('../src/gen/sculpt');
+    const g = box([0, 0, 0], [3, 0, 3]);
+    const cells = [0, 0, 0, 1, 0, 0, 2, 0, 0];
+    const up = brushCells(g, cells, UP, true)!;
+    expect(up.count()).toBe(16 + 3);
+    for (const x of [0, 1, 2]) expect(up.get(x, 1, 0)).not.toBe(0);
+    expect(up.get(3, 1, 0)).toBe(0);
+    const dn = brushCells(g, cells, UP, false)!;
+    expect(dn.count()).toBe(16 - 3);
+    expect(dn.get(1, 0, 0)).toBe(0);
+  });
+  it('brushCells skips cells that are not exposed / not filled and returns the same grid when nothing changes', async () => {
+    const { brushCells } = await import('../src/gen/sculpt');
+    const g = box([0, 0, 0], [2, 1, 0]);
+    expect(brushCells(g, [0, 0, 0], UP, true)).toBe(g); // covered by the cell above
+    expect(brushCells(g, [5, 0, 0], UP, false)).toBe(g); // empty cell
+  });
+  it('brushCells refuses to outgrow SCULPT_MAX', async () => {
+    const { brushCells } = await import('../src/gen/sculpt');
+    const g = box([0, 0, 0], [SCULPT_MAX - 1, 0, 0]);
+    expect(brushCells(g, [SCULPT_MAX - 1, 0, 0], 0, true)).toBeNull();
+  });
+  it('sliceFaces is the ring of exposed side faces of one slice', async () => {
+    const { sliceFaces } = await import('../src/gen/sculpt');
+    const g = box([0, 0, 0], [2, 2, 2]);
+    const ring = sliceFaces(g, 1, 1); // the middle y layer: 8 outer cells, a 4-face ring on each side of the 3x3
+    expect(ring.length / 4).toBe(12);
+    for (let i = 0; i < ring.length; i += 4) { expect(ring[i + 1]).toBe(1); expect(ring[i + 3] >> 1).not.toBe(1); }
+    expect(sliceFaces(g, 1, 5).length).toBe(0);
+  });
+  it('dominantDir picks the most common face direction', async () => {
+    const { dominantDir } = await import('../src/gen/sculpt');
+    expect(dominantDir(new Int32Array(0))).toBe(-1);
+    expect(dominantDir(Int32Array.of(0, 0, 0, 2, 1, 0, 0, 2, 0, 0, 0, 4))).toBe(2);
+    expect(dominantDir(Int32Array.of(0, 0, 0, 5, 1, 0, 0, 4))).toBe(4); // tie: lower index first
+  });
+});
