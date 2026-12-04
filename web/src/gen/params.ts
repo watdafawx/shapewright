@@ -3,7 +3,7 @@
 import specsJson from './specs.json';
 import { normalizeMods } from './mods';
 import { SCULPT, normalizeSculpt } from './sculptCode';
-import type { Operation, Orientation, ParamSpec, Part, ShapeParams, ShapeSpec, Sizing } from './types';
+import type { Group, Operation, Orientation, ParamSpec, Part, ShapeParams, ShapeSpec, Sizing } from './types';
 
 export const specs: ShapeSpec[] = specsJson as ShapeSpec[];
 
@@ -94,7 +94,11 @@ export function normalize(p: ShapeParams): ShapeParams {
   const path = new Int32Array(pathLen);
   for (let i = 0; i < pathLen; i++) path[i] = Math.round(pathIn[i]);
   const mods = normalizeMods(p.mods);
+  const groups = p.type === SCULPT || (p.parts ?? []).length === 0 ? [] : normalizeGroups(p.groups);
+  const ids = new Set(groups.map((g) => g.id));
+  for (const part of parts) if (part.group !== undefined && !ids.has(part.group)) delete part.group;
   return {
+    ...(groups.length ? { groups } : {}),
     ...(mods.length ? { mods } : {}),
     ...(normalizeShapeName(p.name) ? { name: normalizeShapeName(p.name) } : {}),
     ...(p.hidden ? { hidden: true } : {}),
@@ -111,6 +115,33 @@ export function normalize(p: ShapeParams): ShapeParams {
     centerBlock: p.centerBlock ?? '',
     path,
   };
+}
+
+export const MAX_GROUPS = 8;
+export const GROUP_ID = /^[A-Za-z0-9_-]{1,16}$/;
+
+function normalizeGroups(list: readonly Group[] | undefined): Group[] {
+  const out: Group[] = [];
+  const seen = new Set<string>();
+  const limit = MAX_SIZE * 2;
+  for (const g of (list ?? []).slice(0, MAX_GROUPS)) {
+    if (!g || typeof g.id !== 'string' || !GROUP_ID.test(g.id) || seen.has(g.id)) continue;
+    seen.add(g.id);
+    const mods = normalizeMods(g.mods);
+    const mirror = normalizeMirror(g.mirror);
+    const name = normalizeShapeName(g.name);
+    out.push({
+      id: g.id,
+      ...(name ? { name } : {}),
+      operation: OPERATIONS.includes(g.operation) ? g.operation : 'UNITE',
+      x: clampInt(g.x ?? 0, -limit, limit), y: clampInt(g.y ?? 0, -limit, limit), z: clampInt(g.z ?? 0, -limit, limit),
+      repeat: clampInt(g.repeat ?? 1, 1, MAX_REPEAT),
+      ...(g.hidden ? { hidden: true } : {}),
+      ...(mirror ? { mirror } : {}),
+      ...(mods.length ? { mods } : {}),
+    });
+  }
+  return out;
 }
 
 function normalizeMirror(m: ShapeParams['mirror']): ShapeParams['mirror'] {
@@ -132,6 +163,7 @@ function normalizePart(part: Part): Part {
     block: part.block ?? '',
     repeat: clampInt(part.repeat ?? 1, 1, MAX_REPEAT),
     camo: part.camo ?? '',
+    ...(typeof part.group === 'string' && part.group ? { group: part.group } : {}),
   };
 }
 

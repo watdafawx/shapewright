@@ -35,6 +35,24 @@ export interface Part {
   block: string;          // "" = use the main palette
   repeat: number;         // 1..64
   camo: string;
+  /** editor only: id of the Group this part belongs to (see ShapeParams.groups); omitted when ungrouped */
+  group?: string;
+}
+
+/**
+ * Editor-only (the Java mod ignores it). One level, no nesting. A group's member parts combine with each other by
+ * their own operations into one grid; that grid then gets the group's mods, mirror, offset and repeat, and is combined
+ * into the build with the group's operation. Members sit where they would without the group, shifted by x,y,z.
+ */
+export interface Group {
+  id: string;             // 1..16 chars of A-Za-z0-9_-, unique within the shape
+  name?: string;
+  operation: Operation;
+  x: number; y: number; z: number;
+  repeat: number;         // 1..64
+  hidden?: boolean;
+  mirror?: { x?: number; y?: number; z?: number };
+  mods?: Modifier[];
 }
 
 export type ModKind = 'extrude' | 'mirror' | 'array' | 'radial' | 'hollow' | 'smooth' | 'stretch' | 'taper' | 'twist' | 'bend' | 'shear' | 'wave' | 'grow' | 'noise' | 'decimate';
@@ -55,6 +73,8 @@ export interface ShapeParams {
   sizing: Sizing;
   schematic: string;      // schematic name, or the text for TEXT / the formula for EQUATION
   parts: Part[];          // max 16
+  /** editor only: part groups (max 8); omitted when none. Old code ignores it. */
+  groups?: Group[];
   centerBlock: string;
   /** editor only: custom outliner name (max 40 chars, trimmed); omitted when unset. Old code ignores it. */
   name?: string;

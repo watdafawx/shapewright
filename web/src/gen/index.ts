@@ -10,7 +10,7 @@ import { center, depthAxis, isIdentityTurn, moveAnchor, repeatAround, rotateGrid
 import { fdiv, toDeg } from './mathx';
 import { MAIN } from './types';
 import { SCULPT, decodeSculpt } from './sculptCode';
-import type { GenOptions, GenResult, ShapeParams } from './types';
+import type { GenOptions, GenResult, Group, Operation, ShapeParams } from './types';
 
 export { specs, defaultParams, normalize };
 export { pathStops } from './pathCurve';
@@ -99,15 +99,68 @@ function finish(res: Grid, p: ShapeParams, shiftOut?: number[]): Grid {
  * Main and parts combined, before the main shape's own turn and anchor. `shown` is the main shape alone (mirrored).
  * `boxesOut` (optional) receives each part's placed box (its own turn and offset), then the main shape's box last.
  */
-function layout(p: ShapeParams, o: GenOptions | undefined, boxesOut?: (Box | null)[]): { res: Grid; shown: Grid } {
+function layout(p: ShapeParams, o: GenOptions | undefined, boxesOut?: (Box | null)[]): { res: Grid; shown: Grid; groupBoxes: (Box | null)[] } {
   const main = single(p, o);
   // hidden shapes stay out of the build; mirrored ones are joined by their reflection
   const shown = p.hidden ? Grid.empty() : reflectPlanes(main, p.mirror);
-  if (p.parts.length === 0) { boxesOut?.push(boxOf(shown)); return { res: shown, shown }; }
+  if (p.parts.length === 0) { boxesOut?.push(boxOf(shown)); return { res: shown, shown, groupBoxes: [] }; }
   const axis = depthAxis(p.orientation);
   const pivot = center(main);
+  const groups = p.groups ?? [];
+  const groupOf = (i: number): Group | undefined => { const id = p.parts[i].group; return id === undefined ? undefined : groups.find((g) => g.id === id); };
   // each part turns on its own before it is placed at its offset
   const others: (Grid | null)[] = [];
+  const partBoxes: (Box | null)[] = [];
+  for (let i = 0; i < p.parts.length; i++) {
+    const part = p.parts[i];
+    const g = groupOf(i);
+    const at = turned(single(part.shape, o), part.shape).translate(part.x + (g?.x ?? 0), part.y + (g?.y ?? 0), part.z + (g?.z ?? 0));
+    partBoxes.push(boxOf(at)); // taken before the mirror or the repeat touch the grid
+    if (part.shape.hidden || g?.hidden) { others.push(null); continue; }
+    // inside a group the part is placed at its own offset only; the group's offset comes after the group's modifiers
+    const own = g ? turned(single(part.shape, o), part.shape).translate(part.x, part.y, part.z) : at;
+    others.push(repeatAround(reflectPlanes(own, part.shape.mirror), part.repeat, axis, pivot));
+  }
+  // items in order: an ungrouped part, or a group at its first member
+  type Item = { op: Operation; grid: Grid; label: number; part: number };
+  const items: Item[] = [];
+  const groupBoxes: (Box | null)[] = groups.map(() => null);
+  const done = new Set<string>();
+  for (let i = 0; i < p.parts.length; i++) {
+    const g = groupOf(i);
+    if (!g) { if (others[i]) items.push({ op: p.parts[i].operation, grid: others[i]!, label: cellOfPart(i), part: i }); continue; }
+    if (done.has(g.id)) continue;
+    done.add(g.id);
+    const members = p.parts.map((_, j) => j).filter((j) => groupOf(j) === g);
+    let grid = Grid.empty();
+    if (!g.hidden) {
+      let glo: number[] | null = null, ghi: number[] | null = null;
+      for (const j of members) {
+        if (p.parts[j].operation !== 'UNITE' && p.parts[j].operation !== 'EXCLUDE') continue;
+        const b = others[j]?.tight();
+        if (!b) continue;
+        glo = glo ? glo.map((v, a) => Math.min(v, b.lo[a])) : [...b.lo];
+        ghi = ghi ? ghi.map((v, a) => Math.max(v, b.hi[a])) : [...b.hi];
+      }
+      if (glo && ghi) {
+        grid = Grid.box(glo, ghi);
+        for (const j of members) if (others[j]) combine(grid, others[j]!, p.parts[j].operation, cellOfPart(j));
+        if (g.mods && g.mods.length) grid = applyMods(grid, { ...p, mods: g.mods });
+        grid = reflectPlanes(grid, g.mirror).translate(g.x, g.y, g.z);
+        grid = repeatAround(grid, g.repeat, axis, pivot);
+      }
+    }
+    if (!g.hidden) items.push({ op: g.operation, grid, label: -1, part: members[0] });
+    // the group's box: its members' boxes joined (grid already carries the group's offset)
+    let blo: number[] | null = null, bhi: number[] | null = null;
+    for (const j of members) {
+      const b = partBoxes[j];
+      if (!b) continue;
+      blo = blo ? blo.map((v, a) => Math.min(v, b.lo[a])) : [...b.lo];
+      bhi = bhi ? bhi.map((v, a) => Math.max(v, b.hi[a])) : [...b.hi];
+    }
+    groupBoxes[groups.indexOf(g)] = blo && bhi ? { lo: blo, hi: bhi } : null;
+  }
   let lo: number[] | null = null, hi: number[] | null = null;
   const grow = (g: Grid): void => {
     const b = g.tight();
@@ -116,16 +169,9 @@ function layout(p: ShapeParams, o: GenOptions | undefined, boxesOut?: (Box | nul
     for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], b.lo[a]); hi[a] = Math.max(hi[a], b.hi[a]); }
   };
   grow(shown);
+  for (const it of items) if (it.op === 'UNITE' || it.op === 'EXCLUDE') grow(it.grid);
   const mainBox = boxesOut ? boxOf(shown) : null;
-  for (const part of p.parts) {
-    const at = turned(single(part.shape, o), part.shape).translate(part.x, part.y, part.z);
-    boxesOut?.push(boxOf(at)); // taken before the mirror or the repeat touch the grid
-    if (part.shape.hidden) { others.push(Grid.empty()); continue; }
-    const placed = reflectPlanes(at, part.shape.mirror);
-    const other = repeatAround(placed, part.repeat, axis, pivot);
-    others.push(other);
-    if (part.operation === 'UNITE' || part.operation === 'EXCLUDE') grow(other);
-  }
+  boxesOut?.push(...partBoxes);
   let res: Grid;
   if (!lo || !hi) {
     res = Grid.empty();
@@ -133,24 +179,31 @@ function layout(p: ShapeParams, o: GenOptions | undefined, boxesOut?: (Box | nul
     res = Grid.box(lo, hi);
     paint(res, shown, CELL_MAIN);
   }
-  for (let i = 0; i < p.parts.length; i++) {
-    const other = others[i]!;
+  for (const it of items) {
     if (res.d.length === 0) break;
-    if (p.parts[i].shape.hidden) continue;
-    switch (p.parts[i].operation) {
-      case 'UNITE': paint(res, other, cellOfPart(i)); break;
-      case 'SUBTRACT': paint(res, other, 0); break;
-      case 'INTERSECT': {
-        const { d, sx, sy, sz } = res;
-        for (let j = 0; j < sy; j++)
-          for (let k = 0; k < sz; k++) {
-            const row = (j * sz + k) * sx;
-            for (let a = 0; a < sx; a++)
-              if (d[row + a] !== 0 && other.get(res.x0 + a, res.y0 + j, res.z0 + k) === 0) d[row + a] = 0;
-          }
-        break;
-      }
-      case 'EXCLUDE': {
+    combine(res, it.grid, it.op, it.label);
+  }
+  boxesOut?.push(mainBox);
+  return { res, shown, groupBoxes };
+}
+
+/** Combines `other` into `res` by `op`. `label` is the cell value written (-1 keeps the value each cell of `other` has). */
+function combine(res: Grid, other: Grid, op: Operation, label: number): void {
+  switch (op) {
+    case 'UNITE': if (label === -1) keep(res, other, false); else paint(res, other, label); break;
+    case 'SUBTRACT': paint(res, other, 0); break;
+    case 'INTERSECT': {
+      const { d, sx, sy, sz } = res;
+      for (let j = 0; j < sy; j++)
+        for (let k = 0; k < sz; k++) {
+          const row = (j * sz + k) * sx;
+          for (let a = 0; a < sx; a++)
+            if (d[row + a] !== 0 && other.get(res.x0 + a, res.y0 + j, res.z0 + k) === 0) d[row + a] = 0;
+        }
+      break;
+    }
+    case 'EXCLUDE':
+      if (label === -1) keep(res, other, true); else {
         const { d, sx, sy, sz } = other;
         for (let j = 0; j < sy; j++)
           for (let k = 0; k < sz; k++) {
@@ -158,15 +211,26 @@ function layout(p: ShapeParams, o: GenOptions | undefined, boxesOut?: (Box | nul
             for (let a = 0; a < sx; a++) {
               if (d[row + a] === 0) continue;
               const x = other.x0 + a, y = other.y0 + j, z = other.z0 + k;
-              res.set(x, y, z, res.get(x, y, z) !== 0 ? 0 : cellOfPart(i));
+              res.set(x, y, z, res.get(x, y, z) !== 0 ? 0 : label);
             }
           }
-        break;
+      }
+      break;
+  }
+}
+
+/** Copies cells of `from` into `into` keeping their own values; with `xor`, a cell already filled is cleared instead. */
+function keep(into: Grid, from: Grid, xor: boolean): void {
+  const { d, sx, sy, sz } = from;
+  for (let j = 0; j < sy; j++)
+    for (let k = 0; k < sz; k++) {
+      const row = (j * sz + k) * sx;
+      for (let a = 0; a < sx; a++) {
+        if (d[row + a] === 0) continue;
+        const x = from.x0 + a, y = from.y0 + j, z = from.z0 + k;
+        into.set(x, y, z, xor && into.get(x, y, z) !== 0 ? 0 : d[row + a]);
       }
     }
-  }
-  boxesOut?.push(mainBox);
-  return { res, shown };
 }
 
 /** Copies the occupied cells of `from` into `into` with the given value (0 clears them). */
@@ -190,7 +254,7 @@ function generateOne(p: ShapeParams, o: GenOptions | undefined): GenResult {
 }
 
 /** generateOne that also returns the part boxes, from the same layout pass. */
-function generateOneBoxed(p: ShapeParams, o: GenOptions | undefined): { res: GenResult; boxes: (Box | null)[] } {
+function generateOneBoxed(p: ShapeParams, o: GenOptions | undefined): { res: GenResult; boxes: (Box | null)[]; groupBoxes: (Box | null)[] } {
   const maxAxis = o?.maxAxis ?? 10_000;
   const raw: (Box | null)[] = [];
   const l = layout(p, o, raw);
@@ -198,7 +262,8 @@ function generateOneBoxed(p: ShapeParams, o: GenOptions | undefined): { res: Gen
   const pivot = pivotOf(l.res);
   const shift = [0, 0, 0];
   const grid = finish(l.res, p, shift);
-  return { res: extract(grid, maxAxis), boxes: pivot ? mapBoxes(raw, pivot, shift, p) : raw };
+  const mapped = pivot ? mapBoxes([...raw, ...l.groupBoxes], pivot, shift, p) : [...raw, ...l.groupBoxes];
+  return { res: extract(grid, maxAxis), boxes: mapped.slice(0, raw.length), groupBoxes: mapped.slice(raw.length) };
 }
 
 function pivotOf(res: Grid): number[] | null {
@@ -290,9 +355,9 @@ export function generate(params: ShapeParams, o?: GenOptions): GenResult {
  * generate() plus partBoxes(), from one evaluation (one layout pass, nothing generated twice). Path sizing copies the
  * shape along a curve; its boxes stay those of the single placement, as partBoxes() gives them.
  */
-export function generateWithBoxes(params: ShapeParams, o?: GenOptions): { res: GenResult; boxes: (PartBox | null)[] } {
+export function generateWithBoxes(params: ShapeParams, o?: GenOptions): { res: GenResult; boxes: (PartBox | null)[]; groupBoxes: (PartBox | null)[] } {
   const p = normalize(params);
-  if (p.sizing === 'PATH') return { res: generatePath(p, o), boxes: partBoxes(p, o) };
+  if (p.sizing === 'PATH') return { res: generatePath(p, o), boxes: partBoxes(p, o), groupBoxes: groupBoxes(p, o) };
   return generateOneBoxed(p, o);
 }
 
@@ -317,13 +382,23 @@ export function centeredOffset(params: ShapeParams, index: number, o?: GenOption
  */
 export function partBoxes(params: ShapeParams, o?: GenOptions): (Box | null)[] {
   const p = normalize(params);
-  try {
-    const raw: (Box | null)[] = [];
-    const l = layout(p, o, raw);
-    const pivot = pivotOf(l.res);
-    if (!pivot) return raw;
-    const shift = [0, 0, 0];
-    finish(l.res, p, shift);
-    return mapBoxes(raw, pivot, shift, p);
-  } catch { return new Array<Box | null>(p.parts.length + 1).fill(null); }
+  try { return boxesAndGroups(p, o).boxes; } catch { return new Array<Box | null>(p.parts.length + 1).fill(null); }
+}
+
+/** One box per group (in `groups` order; null for an empty or hidden-away one), in the coordinates of partBoxes(). */
+export function groupBoxes(params: ShapeParams, o?: GenOptions): (Box | null)[] {
+  const p = normalize(params);
+  try { return boxesAndGroups(p, o).groups; } catch { return new Array<Box | null>(p.groups?.length ?? 0).fill(null); }
+}
+
+function boxesAndGroups(p: ShapeParams, o: GenOptions | undefined): { boxes: (Box | null)[]; groups: (Box | null)[] } {
+  const raw: (Box | null)[] = [];
+  const l = layout(p, o, raw);
+  const pivot = pivotOf(l.res);
+  const all = [...raw, ...l.groupBoxes];
+  if (!pivot) return { boxes: raw, groups: l.groupBoxes };
+  const shift = [0, 0, 0];
+  finish(l.res, p, shift);
+  const mapped = mapBoxes(all, pivot, shift, p);
+  return { boxes: mapped.slice(0, raw.length), groups: mapped.slice(raw.length) };
 }

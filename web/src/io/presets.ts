@@ -1,7 +1,7 @@
 import { Gunzip, gzipSync, strFromU8, strToU8 } from 'fflate';
 import { SCULPT_SPEC, normalize, specs } from '../gen/params';
 import { MOD_KINDS, normalizeMods } from '../gen/mods';
-import type { ModKind, Modifier, Orientation, Part, ShapeParams, Sizing } from '../gen/types';
+import type { Group, ModKind, Modifier, Orientation, Part, ShapeParams, Sizing } from '../gen/types';
 
 type Json = Record<string, unknown>;
 function object(value: unknown): Json {
@@ -36,7 +36,7 @@ function decodeMods(value: unknown): Modifier[] | undefined {
   const out = normalizeMods(list);
   return out.length ? out : undefined;
 }
-function decodeShape(value: unknown, part = false): ShapeParams {
+export function decodeShape(value: unknown, part = false): ShapeParams {
   const o = object(value), spec = specs.find(s => s.name === o.type) ?? (o.type === SCULPT_SPEC.name ? SCULPT_SPEC : undefined);
   if (!spec) throw new Error(`Unknown shape type: ${String(o.type)}`);
   const supplied = o.values === undefined ? {} : object(o.values), values: Record<string, number> = {};
@@ -52,13 +52,26 @@ function decodeShape(value: unknown, part = false): ShapeParams {
       const p = object(value);
       parts.push({ shape: decodeShape(p.shape, true), operation: choice(p.operation, ['UNITE', 'SUBTRACT', 'INTERSECT', 'EXCLUDE'] as const, 'UNITE'),
         x: Math.trunc(numeric(p.x, 0)), y: Math.trunc(numeric(p.y, 0)), z: Math.trunc(numeric(p.z, 0)),
-        block: text(p.block), repeat: Math.trunc(numeric(p.repeat, 1)), camo: text(p.camo) });
+        block: text(p.block), repeat: Math.trunc(numeric(p.repeat, 1)), camo: text(p.camo),
+        ...(typeof p.group === 'string' ? { group: p.group } : {}) });
+    }
+  }
+  const groups: Group[] = [];
+  if (!part && Array.isArray(o.groups)) {
+    for (const value of o.groups.slice(0, 8)) {
+      const g = object(value);
+      groups.push({ id: text(g.id), ...(typeof g.name === 'string' ? { name: g.name } : {}),
+        operation: choice(g.operation, ['UNITE', 'SUBTRACT', 'INTERSECT', 'EXCLUDE'] as const, 'UNITE'),
+        x: Math.trunc(numeric(g.x, 0)), y: Math.trunc(numeric(g.y, 0)), z: Math.trunc(numeric(g.z, 0)),
+        repeat: Math.trunc(numeric(g.repeat, 1)), ...(g.hidden === true ? { hidden: true } : {}),
+        ...(g.mirror && typeof g.mirror === 'object' ? { mirror: g.mirror as Group['mirror'] } : {}),
+        mods: decodeMods(g.mods) });
     }
   }
   return normalize({ type: spec.name, size: Math.trunc(numeric(o.size, spec.defaultSize)), values,
     orientation: choice<Orientation>(o.orientation, ['FLAT', 'UPRIGHT_NS', 'UPRIGHT_EW'], spec.orientation as Orientation),
     hollow: Boolean(o.hollow), sizing,
-    schematic: text(o.schematic), centerBlock: text(o.center_block ?? o.centerBlock), parts, path: new Int32Array(), mods: decodeMods(o.mods),
+    schematic: text(o.schematic), centerBlock: text(o.center_block ?? o.centerBlock), parts, ...(groups.length ? { groups } : {}), path: new Int32Array(), mods: decodeMods(o.mods),
     ...(typeof o.sculpt === 'string' ? { sculpt: o.sculpt } : {}),
     ...(typeof o.name === 'string' ? { name: o.name } : {}),
     ...(o.hidden === true ? { hidden: true } : {}),
@@ -78,6 +91,16 @@ export function encodeShape(p: ShapeParams, part = false): Json {
     if (p.block) out.block = p.block;
     if (p.repeat > 1) out.repeat = p.repeat;
     if (p.camo) out.camo = p.camo;
+    if (p.group) out.group = p.group;
+    return out;
+  });
+  if (!part && p.groups && p.groups.length) shape.groups = p.groups.map((g) => {
+    const out: Json = { id: g.id, operation: g.operation, x: g.x, y: g.y, z: g.z };
+    if (g.name) out.name = g.name;
+    if (g.repeat > 1) out.repeat = g.repeat;
+    if (g.hidden) out.hidden = true;
+    if (g.mirror && Object.keys(g.mirror).length) out.mirror = g.mirror as Json;
+    if (g.mods && g.mods.length) out.mods = g.mods;
     return out;
   });
   return shape;
