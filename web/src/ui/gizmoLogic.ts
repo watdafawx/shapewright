@@ -3,7 +3,8 @@
 
 import { defaultLabelColor } from '../render/mesh';
 import type { GizmoMode } from '../render/gizmo';
-import type { ShapeParams } from '../gen/types';
+import type { Group, Modifier, ShapeParams } from '../gen/types';
+import { MAX_MODS, defaultMod } from '../gen/mods';
 import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
 import { isIdentityTurn, rotationMatrix } from '../gen/transform';
 
@@ -28,9 +29,68 @@ export function geometrySignature(params: ShapeParams): string {
   return JSON.stringify(params, (k, v) => (k === 'block' || k === 'camo' || k === 'centerBlock' ? undefined : v));
 }
 
-/** Why `mode` cannot be used on a selected group, or null when it can (groups only move). */
-export function groupModeBlockReason(mode: GizmoMode): string | null {
-  return mode === 'move' ? null : 'Groups can only be moved: rotate or scale their parts instead';
+/** Why `mode` cannot be used on a selected group, or null when it can (groups move, rotate about their pivot, and scale through a Stretch modifier). */
+export function groupModeBlockReason(_mode: GizmoMode): string | null {
+  return null;
+}
+
+const GROUP_TURN_KEYS = ['rx', 'ry', 'rz'] as const;
+
+/** `degrees` added to a group's turn `start`, wrapped into -180..180 and rounded like normalizeGroups does (0 means: remove the key) */
+export function groupTurnValue(start: number, degrees: number): number {
+  const v = ((((start + degrees + 180) % 360) + 360) % 360) - 180;
+  return Math.round(v * 100) / 100 || 0;
+}
+
+/** Writes the group's turn about `axis`; a 0 deletes the key, so stored data stays canonical */
+export function setGroupTurn(g: Group, axis: 0 | 1 | 2, value: number): void {
+  const k = GROUP_TURN_KEYS[axis];
+  if (value) g[k] = value; else delete g[k];
+}
+
+/** Where a group scale drag began: the Stretch modifier it edits (index in g.mods, -1 = none yet, the drag creates one) and its start factors */
+export interface StretchStart { index: number; created: boolean; v: [number, number, number] }
+
+/** The stretch modifier a scale drag on a group edits: the first existing one (on or off), else a new one is needed. null: no room for a new one (stack full). */
+export function stretchStart(mods: readonly Modifier[] | undefined): StretchStart | null {
+  const list = mods ?? [];
+  const index = list.findIndex((m) => m.kind === 'stretch');
+  if (index >= 0) { const v = list[index].v; return { index, created: false, v: [v.x ?? 1, v.y ?? 1, v.z ?? 1] }; }
+  if (list.length >= MAX_MODS) return null;
+  return { index: -1, created: true, v: [1, 1, 1] };
+}
+
+/** stretch factor on one axis for a drag factor: start * factor, clamped to the spec range 0.1..4 and rounded to its 0.05 step */
+export function stretchAxisValue(start: number, factor: number): number {
+  const v = Math.min(4, Math.max(0.1, Math.round((start * factor) / 0.05) * 0.05));
+  return Math.round(v * 10000) / 10000;
+}
+
+/**
+ * Sets the group's stretch for drag factor `factor` (idempotent, called on every pointer step). An existing modifier is edited
+ * (and switched on); one made by the drag is inserted at index 0 and removed again (with an emptied g.mods) when the result is all 1.
+ * Returns the factors written.
+ */
+export function applyGroupStretch(g: Group, st: StretchStart, factor: number): [number, number, number] {
+  const v = st.v.map((s) => stretchAxisValue(s, factor)) as [number, number, number];
+  const mods = g.mods ?? (g.mods = []);
+  if (!st.created) {
+    const m = mods[st.index];
+    if (m && m.kind === 'stretch') { m.on = true; m.v = { ...m.v, x: v[0], y: v[1], z: v[2] }; }
+    return v;
+  }
+  const at = mods.findIndex((m) => m.kind === 'stretch'); // there was none at the start, so any is ours
+  if (v.every((x) => x === 1)) {
+    if (at >= 0) mods.splice(at, 1);
+    if (!mods.length) delete g.mods;
+  } else if (at >= 0) mods[at].v = { x: v[0], y: v[1], z: v[2] };
+  else { const m = defaultMod('stretch'); m.v = { x: v[0], y: v[1], z: v[2] }; mods.unshift(m); }
+  return v;
+}
+
+/** short name for undo labels: 'Wing', or '2' for an unnamed second group ('Move group 2 X') */
+export function groupShortName(g: { name?: string }, index: number): string {
+  return groupLabel(g, index).replace(/^Group (\d+)$/, '$1');
 }
 
 export { isTypingTarget } from './keys';
@@ -88,9 +148,10 @@ const AXES = ['X', 'Y', 'Z'];
 const signed = (v: number): string => (v > 0 ? `+${v}` : `${v}`);
 
 /** Text next to the cursor while dragging: `+4 X`, `+30°`, `Size 18`. */
-export function dragReadout(mode: GizmoMode, axis: number, applied: number, extra?: { total?: number }): string {
+export function dragReadout(mode: GizmoMode, axis: number, applied: number, extra?: { total?: number; factor?: number }): string {
   if (mode === 'move') return `${signed(applied)} ${AXES[axis]}`;
   if (mode === 'rotate') return `${signed(applied)}°${extra?.total !== undefined ? ` (${extra.total}°)` : ''} ${AXES[axis]}`;
+  if (extra?.factor !== undefined) return `Scale ${extra.factor}x`;
   return `Size ${applied} (uniform)`;
 }
 
@@ -134,7 +195,7 @@ export function dragTargetKey(params: ShapeParams, index: number): string | null
     const grp = params.groups?.[gi];
     if (!grp) return null;
     const members = params.parts.map((q, k) => (q.group === grp.id ? k : -1)).filter((k) => k >= 0);
-    return `group${gi}:${params.groups?.length ?? 0}:${JSON.stringify({ ...grp, x: 0, y: 0, z: 0 })}:${members.join(',')}`;
+    return `group${gi}:${params.groups?.length ?? 0}:${JSON.stringify({ ...grp, x: 0, y: 0, z: 0, rx: undefined, ry: undefined, rz: undefined, mods: undefined })}:${members.join(',')}`;
   }
   if (index === MAIN_SEL) return `main:${params.parts.length}:${geometrySignature(strip(params))}`;
   const part = params.parts[index];

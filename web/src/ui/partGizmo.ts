@@ -7,7 +7,7 @@ import type { Ctx } from './ctx';
 import type { ShapeParams } from '../gen/types';
 import { clamp, h } from './dom';
 import type { GenFrame } from './client';
-import { DRIFT_ROUNDS, DriftTracker, LatestWins, MAIN_SEL, boxesUsable, groupBoxAt, dragReadout, dragTargetKey, geometrySignature, groupHoverName, groupLabel, groupModeBlockReason, groupOfPart, inBox, isTypingTarget, mainTurn, modeBlockReason, moveLabel, movableIds, moveReadout, multiModeBlockReason, overlayItemsMulti, resolveGroupPick, toggleInSet, unionBox, validMulti, worldToStoredDelta, type Box } from './gizmoLogic';
+import { DRIFT_ROUNDS, DriftTracker, LatestWins, MAIN_SEL, boxesUsable, groupBoxAt, dragReadout, dragTargetKey, geometrySignature, groupHoverName, applyGroupStretch, groupLabel, groupModeBlockReason, groupShortName, groupTurnValue, setGroupTurn, stretchStart, type StretchStart, groupOfPart, inBox, isTypingTarget, mainTurn, modeBlockReason, moveLabel, movableIds, moveReadout, multiModeBlockReason, overlayItemsMulti, resolveGroupPick, toggleInSet, unionBox, validMulti, worldToStoredDelta, type Box } from './gizmoLogic';
 import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
 import { isModifierKey } from './keys';
 import { isIdentityTurn } from '../gen/transform';
@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import { SNAP_THRESHOLD, shiftBox, snapCandidates, snapReadout, snapTargets, type SnapGuide } from './snapLogic';
 
 /** what a running drag (mouse or modal) edits and how it began; `ids` is every object it moves (several only for a multi move) */
-interface DragStart { pos: number[]; size: number; rot: number[]; all: number[][]; grp: number[][]; turn: [number, number, number]; sel: number; ids: number[]; key: string; count: number; /** corner of the dragged box when the drag began (null: no drift correction) */ lo: number[] | null; /** box of the dragged object(s) when the drag began (null: no snapping) */ box0: Box; /** boxes this drag may snap to, as they were when it began */ others: Box[] }
+interface DragStart { pos: number[]; size: number; rot: number[]; all: number[][]; grp: number[][]; turn: [number, number, number]; /** a group's rx/ry/rz when the drag began */ grot: [number, number, number]; /** the Stretch modifier a group scale edits */ stretch: StretchStart | null; sel: number; ids: number[]; key: string; count: number; /** corner of the dragged box when the drag began (null: no drift correction) */ lo: number[] | null; /** box of the dragged object(s) when the drag began (null: no snapping) */ box0: Box; /** boxes this drag may snap to, as they were when it began */ others: Box[] }
 
 const SNAP_KEY = 'shapewright.snapToObjects';
 function loadSnap(): boolean { try { return localStorage.getItem(SNAP_KEY) !== '0'; } catch { return true; } }
@@ -98,6 +98,8 @@ export class PartGizmo {
   private alt = false;
   private snapBtn: HTMLButtonElement;
   private selected = -1;
+  /** the mode the gizmo shows right now */
+  private shownMode: GizmoMode = 'move';
   private boxes: Box[] = [];
   /** box of each group (in `groups` order), same evaluation as `boxes` */
   private groupBoxes: Box[] = [];
@@ -154,7 +156,7 @@ export class PartGizmo {
     this.pivotMarker = new PivotMarker(view);
     document.body.append(this.readout);
     this.gizmo.onDrag = (d, phase) => this.drag(d, phase);
-    const modes: [GizmoMode, string, string][] = [['move', 'Move', 'Drag the arrows (or a corner square for two axes) to move the selection. G with the pointer over the view: type or drag a move, X / Y / Z to constrain'], ['rotate', 'Rotate', 'Drag a ring to turn the selected part (15° steps, Shift = 5°). R with the pointer over the view: turn by keyboard'], ['scale', 'Scale', 'Drag the cube to resize the selected shape (uniform: one size for all axes). S with the pointer over the view: scale by keyboard (T just switches to this mode)']];
+    const modes: [GizmoMode, string, string][] = [['move', 'Move', 'Drag the arrows (or a corner square for two axes) to move the selection. G with the pointer over the view: type or drag a move, X / Y / Z to constrain'], ['rotate', 'Rotate', 'Drag a ring to turn the selected part or group (15° steps, Shift = 5°). R with the pointer over the view: turn by keyboard'], ['scale', 'Scale', 'Drag the cube to resize the selected shape (uniform: one size for all axes). A group scales through a Stretch modifier. S with the pointer over the view: scale by keyboard (T just switches to this mode)']];
     for (const [m, label, title] of modes) {
       const b = h('button', { class: 'btn tb toggle', type: 'button', title, 'aria-pressed': String(m === 'move'), onClick: () => { if (!this.blocked(m)) this.setMode(m); } }, label);
       this.modeButtons.set(m, b);
@@ -333,6 +335,7 @@ export class PartGizmo {
     const bare = this.selected === MAIN_SEL && this.wanted === 'move' && !!this.blocked('move');
     const shown: GizmoMode | null = bare ? null : this.selected === -1 ? this.wanted : order.find((m) => !this.blocked(m)) ?? 'rotate';
     if (bare !== this.noGizmo) { this.noGizmo = bare; if (!this.gizmo.dragging) this.place(); }
+    if (shown && shown !== this.shownMode) { this.shownMode = shown; if (!this.gizmo.dragging) this.place(); }
     if (shown) { this.gizmo.setMode(shown); this.gizmo.setLocked(this.selected !== -1 && !!this.blocked(shown)); }
     for (const [k, btn] of this.modeButtons) btn.setAttribute('aria-pressed', String(k === shown));
   }
@@ -426,6 +429,9 @@ export class PartGizmo {
   private place(): void {
     const b = this.box();
     if (!this.active || !b || this.noGizmo) { this.gizmo.setCenter(null); return; }
+    // turning a group: the rings sit at its pivot, the point it turns about
+    const pivot = this.shownMode === 'rotate' && this.multi.length <= 1 && isGroupSel(this.selected) ? (b as Box & { pivot?: number[] }).pivot : undefined;
+    if (pivot && pivot.length === 3) { this.gizmo.setCenter([pivot[0] + 0.5, pivot[1] + 0.5, pivot[2] + 0.5]); return; }
     this.gizmo.setCenter([(b.lo[0] + b.hi[0] + 1) / 2, (b.lo[1] + b.hi[1] + 1) / 2, (b.lo[2] + b.hi[2] + 1) / 2]);
   }
 
@@ -575,6 +581,8 @@ export class PartGizmo {
     } else if (d.mode === 'rotate') {
       const step = this.shift ? 5 : 15;
       this.applyRotate(s, d.axis, Math.round((d.value * ROT_SIGN[d.axis]) / step) * step);
+    } else if (isGroupSel(s.sel)) {
+      this.applyGroupScale(s, d.value);
     } else {
       this.applyScale(s, clamp(Math.round(s.size * d.value), 1, 256));
     }
@@ -601,9 +609,13 @@ export class PartGizmo {
     const key = this.keyFor(ids);
     if (!shape || key === null || (!multi && isGroupSel(i) && !grp)) return false;
     if (this.blocked(mode)) return false; // cannot take this transform: change nothing, record nothing
+    // scaling a group edits its Stretch modifier: with no stretch yet and a full stack there is no room for one
+    const stretch = grp && mode === 'scale' ? stretchStart(grp.mods) : null;
+    if (grp && mode === 'scale' && !stretch) { this.flash('Modifier stack is full: remove one to scale this group'); return false; }
     this.start = {
       pos: grp ? [grp.x, grp.y, grp.z] : part ? [part.x, part.y, part.z] : [0, 0, 0], size: shape.size, rot: ROT_KEYS.map((k) => shape.values[k] ?? 0),
       all: params.parts.map((q) => [q.x, q.y, q.z]), grp: (params.groups ?? []).map((g) => [g.x, g.y, g.z]), turn: mainTurn(params),
+      grot: [grp?.rx ?? 0, grp?.ry ?? 0, grp?.rz ?? 0], stretch,
       sel: i, ids, key, count: params.parts.length, lo: null, box0: null, others: [],
     };
     this.snapSetup(this.start, mode, params);
@@ -691,7 +703,7 @@ export class PartGizmo {
     const base = multi ? 'multi' : id0 === MAIN_SEL ? 'main' : isGroupSel(id0) ? `group${groupIndexOf(id0)}` : `part${id0}`;
     const key = `${base}:gizmo:move${planar ? axes.map((a) => 'XYZ'[a]).join('') : axes[0]}`;
     let label: string | undefined;
-    if (!multi && isGroupSel(id0) && !planar) label = `Move group ${groupLabel(store.state.params.groups?.[groupIndexOf(id0)] ?? {}, groupIndexOf(id0)).replace(/^Group (\d+)$/, '$1')} ${'XYZ'[axes[0]]}`;
+    if (!multi && isGroupSel(id0) && !planar) label = `Move group ${groupShortName(store.state.params.groups?.[groupIndexOf(id0)] ?? {}, groupIndexOf(id0))} ${'XYZ'[axes[0]]}`;
     else if (multi || planar) label = moveLabel(store.state.params, s.ids, axes);
     store.update((p) => {
       for (const id of s.ids) {
@@ -709,6 +721,15 @@ export class PartGizmo {
 
   private applyRotate(s: DragStart, axis: 0 | 1 | 2, degrees: number, hud = ''): void {
     const { store } = this.ctx;
+    if (isGroupSel(s.sel)) {
+      const gi = groupIndexOf(s.sel);
+      const v = groupTurnValue(s.grot[axis], degrees);
+      const text = dragReadout('rotate', axis, degrees, { total: v });
+      this.showReadout(hud ? `${hud} · ${text}` : text);
+      const name = groupShortName(store.state.params.groups?.[gi] ?? {}, gi);
+      store.update((p) => { const g = p.params.groups?.[gi]; if (g) setGroupTurn(g, axis, v); }, { key: `group${gi}:gizmo:rotate${axis}`, label: `Rotate group ${name} ${'XYZ'[axis]}` });
+      return;
+    }
     const main = s.sel === MAIN_SEL;
     const k = ROT_KEYS[axis];
     let v = s.rot[axis] + degrees;
@@ -716,6 +737,19 @@ export class PartGizmo {
     const text = dragReadout('rotate', axis, degrees, { total: v });
     this.showReadout(hud ? `${hud} · ${text}` : text);
     store.update((p) => { const q = main ? p.params : p.params.parts[s.sel]?.shape; if (q) q.values[k] = v; }, { key: `${main ? 'main' : `part${s.sel}`}:gizmo:rotate${axis}` });
+  }
+
+  /** scaling a group edits its Stretch modifier (made by the drag when the group had none), uniform on all three axes */
+  private applyGroupScale(s: DragStart, factor: number, hud = ''): void {
+    const { store } = this.ctx;
+    const st = s.stretch;
+    const gi = groupIndexOf(s.sel);
+    if (!st) return;
+    const name = groupShortName(store.state.params.groups?.[gi] ?? {}, gi);
+    const shown = Math.round(factor * 100) / 100;
+    const text = dragReadout('scale', 0, 0, { factor: shown });
+    this.showReadout(hud ? `${hud} · ${text}` : text);
+    store.update((p) => { const g = p.params.groups?.[gi]; if (g) applyGroupStretch(g, st, factor); }, { key: `group${gi}:gizmo:scale0`, label: `Scale group ${name}` });
   }
 
   private applyScale(s: DragStart, size: number, hud = ''): void {
@@ -809,6 +843,8 @@ export class PartGizmo {
     } else if (m.st.mode === 'rotate') {
       const r = modalRotate(m.st, mouse[0], typed, this.shift);
       this.applyRotate(s, r.axis, r.degrees, modalHud(m.st, [r.axis]));
+    } else if (isGroupSel(s.sel)) {
+      this.applyGroupScale(s, modalScale(mouse[0], typed, this.view.canvas.clientHeight), modalHud(m.st));
     } else {
       this.applyScale(s, clamp(Math.round(s.size * modalScale(mouse[0], typed, this.view.canvas.clientHeight)), 1, 256), modalHud(m.st));
     }

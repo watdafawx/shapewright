@@ -76,15 +76,17 @@ describe('group selection logic', () => {
     const hidden = { ...p, groups: [{ ...p.groups![0], hidden: true }, p.groups![1]] };
     expect(overlayItems(hidden, [], groupSel(0), [{ lo: [0, 0, 0], hi: [1, 1, 1] }, null])).toHaveLength(0);
   });
-  it('groups only move', () => {
+  it('groups take move, rotate and scale', () => {
     expect(groupModeBlockReason('move')).toBeNull();
-    expect(groupModeBlockReason('rotate')).not.toBeNull();
-    expect(groupModeBlockReason('scale')).not.toBeNull();
+    expect(groupModeBlockReason('rotate')).toBeNull();
+    expect(groupModeBlockReason('scale')).toBeNull();
   });
   it('drag key ignores the offset but not the identity', () => {
     const k = dragTargetKey(p, groupSel(0));
     const moved = grouped(); moved.groups![0].x = 9;
     expect(dragTargetKey(moved, groupSel(0))).toBe(k);
+    const turned = grouped(); turned.groups![0].ry = 45; turned.groups![0].mods = [{ kind: 'stretch', on: true, v: { x: 2, y: 2, z: 2 } }];
+    expect(dragTargetKey(turned, groupSel(0))).toBe(k); // turn and stretch are what a drag writes
     const renamed = grouped(); renamed.groups![0].id = 'zz'; renamed.parts[1].group = 'zz'; renamed.parts[2].group = 'zz';
     expect(dragTargetKey(renamed, groupSel(0))).not.toBe(k);
     expect(dragTargetKey(p, groupSel(5))).toBeNull();
