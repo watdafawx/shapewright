@@ -11,6 +11,7 @@ import { DRIFT_ROUNDS, DriftTracker, LatestWins, MAIN_SEL, boxesUsable, groupBox
 import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
 import { isModifierKey } from './keys';
 import { isIdentityTurn } from '../gen/transform';
+import { isDerivedPart } from '../gen/instances';
 import { modalHud, modalKey, modalOwnsKey, modalMoveDelta, modalRotate, modalScale, modalStart, typedValue, type ModalMode, type ModalState, type ScreenAxes } from './modalTransform';
 import * as THREE from 'three';
 import { SNAP_THRESHOLD, shiftBox, snapCandidates, snapReadout, snapTargets, type SnapGuide } from './snapLogic';
@@ -145,7 +146,7 @@ export class PartGizmo {
   private unsubStore: () => void;
   private unsubFrames: () => void;
   /** list operations, set by the app (the Parts panel owns them) */
-  actions: { add(): void; duplicate(i: number): void; remove(i: number): void; duplicateMain(): void; removeMain(): void; toggleHidden(i: number): void; showAll(): void } | null = null;
+  actions: { add(): void; duplicate(i: number): void; remove(i: number): void; duplicateMain(): void; removeMain(): void; toggleHidden(i: number): void; showAll(): void; instance?(i: number): void } | null = null;
   /** called when selection changes (card highlight) */
   onSelect: ((index: number) => void) | null = null;
 
@@ -316,7 +317,7 @@ export class PartGizmo {
   private blocked(m: GizmoMode): string | null {
     const { params } = this.ctx.store.state;
     if (this.multi.length > 1) return multiModeBlockReason(m);
-    if (isGroupSel(this.selected)) return groupModeBlockReason(m);
+    if (isGroupSel(this.selected)) return groupModeBlockReason(m, params.groups?.[groupIndexOf(this.selected)]?.instanceOf !== undefined);
     const main = this.selected === MAIN_SEL;
     const shape = main ? params : params.parts[this.selected]?.shape ?? null;
     return modeBlockReason(m, shape, main, params.parts.length);
@@ -342,6 +343,8 @@ export class PartGizmo {
 
   select(i: number, notify = true): void {
     const params = this.ctx.store.state.params;
+    // a member of an instance group is a copy kept in step with the original: the group is the object ([ ] and Tab can land here)
+    if (i >= 0 && isDerivedPart(params, i)) { const gi = groupOfPart(params, i); if (gi >= 0) i = groupSel(gi); }
     const n = params.parts.length;
     const next = i === MAIN_SEL || (i >= 0 && i < n) || (isGroupSel(i) && groupIndexOf(i) < (params.groups?.length ?? 0)) ? i : -1;
     const prevSel = this.selected;
@@ -854,8 +857,19 @@ export class PartGizmo {
 
   /** Hotkeys (only when no text field or button has focus; with the pointer over the viewport G / R / S start a modal transform instead, see onModalKey): G R T mode, Del/X delete, Ctrl+D duplicate, Insert add, Esc deselect, [ ] or Tab cycle, arrows and PgUp/PgDn nudge, F frame. */
   private key(e: KeyboardEvent): void {
-    if (!this.active || e.altKey || !this.view.canvas.offsetParent) return;
+    if (!this.active || !this.view.canvas.offsetParent) return;
     if (isTypingTarget(e.target)) return;
+    // Alt+D (Blender's linked duplicate): an instance of the selected part or group. Every other Alt chord is left alone.
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat && (e.key.toLowerCase() === 'd' || e.code === 'KeyD') && !this.modal) {
+      const i = this.selected;
+      if (i === -1 || i === MAIN_SEL || !this.actions?.instance) return;
+      e.preventDefault();
+      this.abortDrag(true);
+      this.actions.instance(i);
+      this.setMode('move');
+      return;
+    }
+    if (e.altKey) return;
     // Tab keeps its normal job (moving focus) on buttons and rows; it cycles objects only with the viewport or nothing focused
     const t = e.target as HTMLElement | null;
     const plain = !t || t === document.body || t === this.view.canvas;

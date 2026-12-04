@@ -1,6 +1,7 @@
 // Features the web editor has that Shapewright mod versions before 5.14.0 ignore (in an EBS1 share code or a design
 // file). 5.14.0 and later read them all. Used to warn at export time. Pure.
 
+import { hasInstances } from '../gen/instances';
 import type { Modifier, ShapeParams } from '../gen/types';
 
 const some = (mods: Modifier[] | undefined, f: (m: Modifier) => boolean): boolean => !!mods && mods.some(f);
@@ -30,8 +31,19 @@ export function webOnlyFeatures(p: ShapeParams): string[] {
   return order.filter((k) => found.has(k));
 }
 
+/**
+ * Instances (linked copies, gen/instances.ts) are web only too, but nothing is ignored: the design file and the EBS1 code
+ * carry every instance as an ordinary part / group (a real copy, expandInstances), so the mod builds the same blocks and
+ * only the links are lost. '' when the shape has no instances.
+ */
+export function instanceNote(p: ShapeParams): string {
+  return hasInstances(p) ? 'Instances are saved as plain copies for the game (the links stay in the web project only).' : '';
+}
+
 /** One line for the export panel, or '' when nothing is lost. */
 export function webOnlyWarning(p: ShapeParams): string {
   const f = webOnlyFeatures(p);
-  return f.length ? `Needs Shapewright 5.14.0 or newer; older versions ignore: ${f.join(', ')}.` : '';
+  const base = f.length ? `Needs Shapewright 5.14.0 or newer; older versions ignore: ${f.join(', ')}.` : '';
+  const note = instanceNote(p);
+  return base && note ? `${base} ${note}` : base || note;
 }

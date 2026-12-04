@@ -2,6 +2,7 @@
 // No DOM, no three. Boxes are the inclusive cell boxes the generator reports (world coordinates, hi inclusive), so the
 // max face of a box sits at hi + 1. Tested in tests/snap-logic.test.ts.
 
+import { isDerivedPart } from '../gen/instances';
 import type { ShapeParams } from '../gen/types';
 import { MAIN_SEL, objectName, type Box } from './gizmoLogic';
 import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
@@ -131,6 +132,7 @@ export function alignTargets(params: ShapeParams, moving: number): AlignTarget[]
   params.parts.forEach((p, i) => {
     if (i === moving) return;
     if (ownGroup !== undefined && p.group === ownGroup) return;
+    if (isDerivedPart(params, i)) return; // a copy inside an instance group: its group is the target
     out.push({ id: i, key: `part:${i}`, label: objectName(params, i) });
   });
   groups.forEach((g, gi) => {

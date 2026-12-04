@@ -516,6 +516,16 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 .out-row .btn.icon { width: 22px; height: 22px; background: transparent; border-color: transparent; flex: none; }
 .out-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
 .out-meta { flex: none; font-size: 11px; white-space: nowrap; }
+.out-link { flex: none; display: inline-flex; align-items: center; color: var(--accent, #3e63dd); margin: 0 2px; }
+.out-link.original { color: var(--fg-dim); }
+.out-link[hidden] { display: none; }
+/* instance banner (parts.ts linkBanner): "Linked to <original>" with Select original / Make unique */
+.link-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; margin-bottom: 8px; border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--accent, #3e63dd) 55%, transparent); background: color-mix(in srgb, var(--accent, #3e63dd) 12%, transparent); }
+.link-banner[hidden] { display: none; }
+.link-banner .link-text { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-banner.original { border-color: var(--border, transparent); background: var(--surface-3); color: var(--fg-dim); }
+.instance-own[hidden] { display: none; }
 .out-row.is-hidden .out-name, .out-row.is-hidden .out-meta { opacity: .45; text-decoration: line-through; }
 .props { margin-top: var(--s3); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); min-width: 0; }
 .props-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 4px 4px 4px var(--s3); border-bottom: 1px solid var(--line); }

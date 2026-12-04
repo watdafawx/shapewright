@@ -185,6 +185,8 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   }
   function pickShape(type: string): void {
     const { id, shape } = pickTarget();
+    // a linked instance takes its shape from its original (gen/instances.ts): changing it here would be undone at once
+    if (id >= 0 && store.state.params.parts[id]?.instanceOf !== undefined) { toast('This part is a linked instance: change the shape of its original, or press Make unique.', 'info'); return; }
     if (shape.type === 'SCULPT' && type !== 'SCULPT' && !window.confirm('Replace the sculpt with a new shape? The edited blocks are lost (Undo brings them back).')) return;
     store.update((p) => {
       if (id === MAIN_SEL) p.params = reshape(p.params, type, true);
@@ -215,7 +217,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   viewport.hoverInfo = (p) => partGizmo.hoverName(p);
   // start with the main shape selected everywhere so the Sculpt button and highlights match on first load
   partGizmo.select(MAIN_SEL, false); sculpt.select(MAIN_SEL);
-  partGizmo.actions = { add: () => parts.add(), duplicate: (i) => parts.duplicate(i), remove: (i) => parts.remove(i), duplicateMain: () => parts.duplicateMain(), removeMain: () => parts.removeMain(), toggleHidden: (i) => parts.toggleHidden(i), showAll: () => parts.showAll() };
+  partGizmo.actions = { add: () => parts.add(), duplicate: (i) => parts.duplicate(i), remove: (i) => parts.remove(i), duplicateMain: () => parts.duplicateMain(), removeMain: () => parts.removeMain(), toggleHidden: (i) => parts.toggleHidden(i), showAll: () => parts.showAll(), instance: (i) => parts.instance(i) };
   ['move', 'rotate', 'scale'].forEach((id, i) => mirrorRail(id, gizmoBtn(i), partGizmo.bar));
   mirrorRail('sculpt', sculptBtn(), sculpt.bar, 'Select a sculpt object to edit it face by face');
   // tool ring: the sculpt amount box means the brush radius for Fill / Erase, the knife width for Knife; Loop cut and the face tools show a line / the face cell

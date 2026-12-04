@@ -1,6 +1,7 @@
 // ShapeParams handling: the shape table (specs.json), defaults and the clamping constructor of ShapeParams.java.
 
 import specsJson from './specs.json';
+import { LINK_ID, resolveInstances } from './instances';
 import { normalizeMods } from './mods';
 import { SCULPT, normalizeSculpt } from './sculptCode';
 import type { Group, Operation, Orientation, ParamSpec, Part, ShapeParams, ShapeSpec, Sizing } from './types';
@@ -89,6 +90,9 @@ export function normalize(p: ShapeParams): ShapeParams {
   if (!resizable && sizing === 'CLICKS') sizing = 'SCREEN';
   const parts: Part[] = [];
   for (const part of (p.parts ?? []).slice(0, MAX_PARTS)) parts.push(normalizePart(part));
+  // part ids are unique: a later duplicate (a copy of an original) loses its id
+  const partIds = new Set<string>();
+  for (const part of parts) { if (part.id === undefined) continue; if (partIds.has(part.id)) delete part.id; else partIds.add(part.id); }
   const pathIn = p.path ?? [];
   const pathLen = Math.min(pathIn.length - (pathIn.length % 3), MAX_PATH_POINTS * 3);
   const path = new Int32Array(pathLen);
@@ -97,7 +101,8 @@ export function normalize(p: ShapeParams): ShapeParams {
   const groups = (p.parts ?? []).length === 0 ? [] : normalizeGroups(p.groups);
   const ids = new Set(groups.map((g) => g.id));
   for (const part of parts) if (part.group !== undefined && !ids.has(part.group)) delete part.group;
-  return {
+  // linked instances become concrete copies of their originals (gen/instances.ts); a no-op without links
+  return resolveInstances({
     ...(groups.length ? { groups } : {}),
     ...(mods.length ? { mods } : {}),
     ...(normalizeShapeName(p.name) ? { name: normalizeShapeName(p.name) } : {}),
@@ -114,7 +119,7 @@ export function normalize(p: ShapeParams): ShapeParams {
     parts,
     centerBlock: p.centerBlock ?? '',
     path,
-  };
+  }, MAX_PARTS);
 }
 
 export const MAX_GROUPS = 8;
@@ -144,6 +149,7 @@ export function normalizeGroups(list: readonly Group[] | undefined): Group[] {
       ...(normalizeTurn(g.ry) ? { ry: normalizeTurn(g.ry) } : {}),
       ...(normalizeTurn(g.rz) ? { rz: normalizeTurn(g.rz) } : {}),
       ...(pivot ? { pivot } : {}),
+      ...(typeof g.instanceOf === 'string' && LINK_ID.test(g.instanceOf) ? { instanceOf: g.instanceOf } : {}),
     });
   }
   return out;
@@ -184,6 +190,8 @@ function normalizePart(part: Part): Part {
     repeat: clampInt(part.repeat ?? 1, 1, MAX_REPEAT),
     camo: part.camo ?? '',
     ...(typeof part.group === 'string' && part.group ? { group: part.group } : {}),
+    ...(typeof part.id === 'string' && LINK_ID.test(part.id) ? { id: part.id } : {}),
+    ...(typeof part.instanceOf === 'string' && LINK_ID.test(part.instanceOf) ? { instanceOf: part.instanceOf } : {}),
   };
 }
 
