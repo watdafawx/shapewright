@@ -3,7 +3,6 @@
 
 import { defaultParams } from '../gen';
 import { promoteBlocker, promotePart } from '../gen/promote';
-import { toSculpt } from '../gen/sculpt';
 import type { Operation, Part, ShapeParams } from '../gen/types';
 import { defaultLabelColor } from '../render/mesh';
 import { blockThumb, blockTitle, openBlockPicker } from './blocks';
@@ -224,18 +223,26 @@ export class PartsPanel {
   }
 
   /** bakes the main shape (MAIN_SEL) or part `i` into a SCULPT in the same place; its turn stays a setting. On a multi-selection it converts every selected object. */
-  convert(i: number): void {
+  async convert(i: number): Promise<void> {
     const { store } = this.ctx;
     const ids = this.targets(i);
+    const rev = this.layoutRev;
     const done: { id: number; next: ShapeParams }[] = [];
     let why = '';
+    const jobs: { id: number; shape: ShapeParams }[] = [];
     for (const id of ids) {
       const shape = this.shapeOf(id);
       if (!shape) continue;
       if (shape.type === 'SCULPT') { why ||= 'Already a sculpt: select it and press the Sculpt button.'; continue; }
       if (shape.type === 'SCHEMATIC') { why ||= 'Schematics cannot be converted to a sculpt yet.'; continue; }
-      try { done.push({ id, next: { ...toSculpt(shape), ...(shape.name ? { name: shape.name } : {}) } }); } catch (e) { why ||= (e as Error).message; }
+      jobs.push({ id, shape });
     }
+    // baking runs in the worker, so a big shape cannot freeze the page
+    const baked = await Promise.all(jobs.map(async ({ id, shape }) => {
+      try { return { id, next: { ...(await this.ctx.client.toSculpt(shape)), ...(shape.name ? { name: shape.name } : {}) } as ShapeParams }; } catch (e) { why ||= (e as Error).message; return null; }
+    }));
+    if (rev !== this.layoutRev) { toast('The object list changed while converting. Convert again.', 'info'); return; }
+    for (const b of baked) if (b) done.push(b);
     if (!done.length) { if (why) toast(why, why.startsWith('Already') || why.startsWith('Schematics') ? 'info' : 'error'); return; }
     store.update((p) => {
       for (const { id, next } of done) {
