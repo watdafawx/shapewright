@@ -16,6 +16,23 @@ export interface EditorHost {
   edit(fn: (s: ShapeParams) => void, key: string): void;
 }
 
+/** Name of the accordion for settings only the Shapewright mod uses (the web preview ignores them). */
+export const IN_GAME_GROUP = 'In-game only';
+export const IN_GAME_NOTE = 'Only used by the Shapewright mod in game';
+
+/** Types with no curved outer surface to fit slabs / stairs onto: flat or fixed block data. */
+const NO_SURFACE_FIT = new Set(['TEXT', 'FLOOR', 'SCHEMATIC', 'SCULPT']);
+
+/**
+ * Whether an in-game-only row is worth showing for `type`. Surface smoothing (smooth, fit) means nothing on shapes without a curved
+ * surface. A row that is switched on (`value` != 0) always shows, so nothing set is ever hidden.
+ */
+export function inGameRowRelevant(key: string, type: string, value: number): boolean {
+  if (value) return true;
+  if ((key === 'smooth' || key === 'fit') && NO_SURFACE_FIT.has(type)) return false;
+  return true;
+}
+
 const ORIENT: { v: Orientation; label: string }[] = [{ v: 'FLAT', label: 'Flat' }, { v: 'UPRIGHT_NS', label: 'Upright N–S' }, { v: 'UPRIGHT_EW', label: 'Upright E–W' }];
 
 function openGroups(): Record<string, boolean> {
@@ -32,6 +49,8 @@ export class ShapeEditor {
   private extra: { sync(s: ShapeParams): void } | null = null;
   private sizeRow!: HTMLElement;
   private stack: ModStack;
+  /** the In-game only accordion: its rows by param key, so rows irrelevant to the shape type can hide */
+  private inGame: { det: HTMLElement; count: HTMLElement; keys: string[] } | null = null;
 
   constructor(private host: EditorHost, private ctx: Ctx, private opts: { groupPrefix?: string } = {}) {
     this.stack = new ModStack(host, ctx);
@@ -49,13 +68,30 @@ export class ShapeEditor {
     this.hollow.el.hidden = !spec.hollowable;
     this.hollow.sync(s.hollow ? 1 : 0, s.size);
     for (const [k, c] of this.ctls) c.sync(s.values[k], s.size);
+    this.syncInGame(s);
     this.extra?.sync(s);
     this.stack.sync(s);
+  }
+
+  private syncInGame(s: ShapeParams): void {
+    const g = this.inGame;
+    if (!g) return;
+    let shown = 0;
+    for (const k of g.keys) {
+      const c = this.ctls.get(k);
+      if (!c) continue;
+      const ok = inGameRowRelevant(k, s.type, s.values[k] ?? 0);
+      c.el.hidden = !ok;
+      if (ok) shown++;
+    }
+    g.det.hidden = shown === 0;
+    g.count.textContent = String(shown);
   }
 
   private build(type: string): void {
     this.builtType = type;
     this.ctls.clear();
+    this.inGame = null;
     this.el.textContent = '';
     const spec = specOf(type);
     const host = this.host;
@@ -88,7 +124,7 @@ export class ShapeEditor {
     for (const g of GROUP_ORDER) {
       const list = byGroup.get(g);
       if (!list?.length) continue;
-      const defaultOpen = g === 'Shape';
+      const defaultOpen = g === 'Shape'; // every other accordion starts closed (a saved open / closed choice wins)
       const id = prefix + g;
       const body = h('div', { class: 'group-body' });
       for (const p of list) {
@@ -96,7 +132,10 @@ export class ShapeEditor {
         this.ctls.set(p.key, c);
         body.appendChild(c.el);
       }
-      const det = h('details', { class: 'group', open: open[id] ?? defaultOpen }, h('summary', null, icon('chevron', 12), g, h('span', { class: 'count' }, list.length)), body);
+      if (g === IN_GAME_GROUP) body.prepend(h('p', { class: 'muted small' }, IN_GAME_NOTE));
+      const count = h('span', { class: 'count' }, list.length);
+      const det = h('details', { class: 'group', open: open[id] ?? defaultOpen }, h('summary', null, icon('chevron', 12), g, count), body);
+      if (g === IN_GAME_GROUP) this.inGame = { det, count, keys: list.map((p) => p.key) };
       det.addEventListener('toggle', () => { const o = openGroups(); o[id] = det.open; lsSet('shapewright.groups', JSON.stringify(o)); });
       this.el.appendChild(det);
     }

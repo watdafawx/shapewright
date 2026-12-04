@@ -679,3 +679,6 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 /* block picker: option that keyboard navigation currently points at (focus stays in the search box) */
 .bcell.active { outline: 2px solid var(--focus); outline-offset: -2px; background: var(--surface-3); }
 /* <<< left-tool-shelf */
+/* outliner gaps: group rows are draggable blocks; the In-game only accordion carries a one-line note */
+.out-row.group[draggable="true"] { cursor: grab; }
+.group-body > p.muted.small:first-child { margin: 0 0 var(--s1, 4px); }

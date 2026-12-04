@@ -340,3 +340,65 @@ export function decodeClipboardG(text: string | null | undefined): { parts: Part
     return { parts: parts.map((q) => { if (q.group !== undefined && !gs.some((g) => g.id === q.group)) { const c = { ...q }; delete c.group; return c; } return q; }), groups: gs };
   } catch { return null; }
 }
+
+// ------------------------------------------------------------------------------------------------ selection across undo / redo (index mapping)
+
+/**
+ * What the outliner remembers of a project to carry its selection across undo / redo. There is no stable part id in the
+ * schema, so parts are matched by comparing before / after: `parts` = a fingerprint of the whole part, `keys` = type|name only.
+ */
+export interface HistorySnap { parts: string[]; keys: string[]; groups: string[] }
+
+/** Long strings (sculpt codes, schematic names, formulas) are cut to head + tail + length: cheap, still tells edits apart. */
+const brief = (_k: string, v: unknown): unknown => {
+  if (ArrayBuffer.isView(v)) return Array.from(v as unknown as ArrayLike<number>);
+  return typeof v === 'string' && v.length > 96 ? `${v.length}:${v.slice(0, 40)}:${v.slice(-40)}` : v;
+};
+
+export function historySnap(p: ShapeParams): HistorySnap {
+  return { parts: p.parts.map((q) => JSON.stringify(q, brief)), keys: structureKeys(p.parts), groups: (p.groups ?? []).map((g) => g.id) };
+}
+
+/**
+ * Which new index each old part index became (-1 = gone). Rules, in order:
+ *  1. the common prefix and suffix of identical parts keep their index (the usual undo of an add / delete at one spot);
+ *  2. in the middle, identical parts are paired, preferring the same index, then the nearest unused one (reorders, moves);
+ *  3. what is left pairs by the same index when type and name still match (an in-place edit of the part).
+ */
+export function mapPartIndices(before: HistorySnap, after: HistorySnap): number[] {
+  const n = before.parts.length, m = after.parts.length;
+  const out = new Array<number>(n).fill(-1);
+  const used = new Array<boolean>(m).fill(false);
+  let pre = 0;
+  while (pre < n && pre < m && before.parts[pre] === after.parts[pre]) { out[pre] = pre; used[pre] = true; pre++; }
+  let suf = 0;
+  while (suf < n - pre && suf < m - pre && before.parts[n - 1 - suf] === after.parts[m - 1 - suf]) { out[n - 1 - suf] = m - 1 - suf; used[m - 1 - suf] = true; suf++; }
+  for (let i = pre; i < n - suf; i++) {
+    let best = -1;
+    for (let j = pre; j < m - suf; j++) {
+      if (used[j] || after.parts[j] !== before.parts[i]) continue;
+      if (best < 0 || Math.abs(j - i) < Math.abs(best - i)) best = j;
+    }
+    if (best >= 0) { out[i] = best; used[best] = true; }
+  }
+  for (let i = pre; i < n - suf; i++) {
+    if (out[i] < 0 && i < m && !used[i] && before.keys[i] === after.keys[i]) { out[i] = i; used[i] = true; }
+  }
+  return out;
+}
+
+/** Selection after undo / redo replaced the project: parts follow mapPartIndices, groups follow their id. Falls back to main when nothing is left. */
+export function selectionAfterHistoryMap(sel: readonly number[], primary: number, before: HistorySnap, after: HistorySnap): { sel: number[]; primary: number } {
+  const map = mapPartIndices(before, after);
+  const to = (id: number): number | undefined => {
+    if (isGroupSel(id)) { const gid = before.groups[groupIndexOf(id)]; const j = gid === undefined ? -1 : after.groups.indexOf(gid); return j < 0 ? undefined : groupSel(j); }
+    if (id < 0) return id;
+    const j = map[id];
+    return j === undefined || j < 0 ? undefined : j;
+  };
+  const kept: number[] = [];
+  for (const id of sel) { const t = to(id); if (t !== undefined && !kept.includes(t)) kept.push(t); }
+  if (!kept.length) return { sel: [MAIN_SEL], primary: MAIN_SEL };
+  const pm = to(primary);
+  return { sel: kept, primary: pm !== undefined ? pm : kept[kept.length - 1] };
+}
