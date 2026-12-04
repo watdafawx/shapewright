@@ -1,11 +1,13 @@
 import './style.css';
 import { startApp } from './ui/app';
+import { installDrawerBackdrop } from './ui/drawerBackdrop';
 
 startApp()
   .then((app) => {
     // handy for tests and the console
     (window as unknown as { shapewright: unknown }).shapewright = app;
     document.documentElement.classList.add('ready');
+    installDrawerBackdrop();
   })
   .catch((e: unknown) => {
     console.error(e);

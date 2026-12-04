@@ -1,6 +1,6 @@
 // Material list and export panels.
 
-import { paramsToJson, paramsToShareCode } from '../io';
+import { paramsToJson, paramsToShareCode, webOnlyWarning } from '../io';
 import type { GenStats } from '../worker/protocol';
 import { baseId, blockThumb, blockTitle } from './blocks';
 import type { Ctx } from './ctx';
@@ -85,6 +85,7 @@ export class ExportPanel {
   readonly el = h('div', { class: 'export' });
   private nameInput = h('input', { class: 'input', type: 'text', 'aria-label': 'File name', spellcheck: 'false', maxlength: 60 });
   private info = h('p', { class: 'muted small' });
+  private webOnly = h('p', { class: 'export-warn small', role: 'status', hidden: true });
   private busy = false;
   private buttons: HTMLButtonElement[] = [];
 
@@ -121,6 +122,7 @@ export class ExportPanel {
         btn('Copy share code', 'copy', async () => { toast(await copyText(paramsToShareCode(store.state.params)) ? 'Shape share code (EBS1) copied' : 'Copy failed', 'ok'); }),
         btn('Copy project link', 'link', async () => { toast(await copyText(this.link()) ? 'Link copied. It holds the whole project.' : 'Copy failed', 'ok'); }),
         btn('Screenshot .png', 'camera', () => this.screenshot())),
+      this.webOnly,
       h('p', { class: 'muted small' }, 'The share code (EBS1:…) imports straight into the Shapewright mod. The project link also holds the palette. Drop any schematic, preset, or code on this page to import it.'));
   }
 
@@ -146,5 +148,7 @@ export class ExportPanel {
   sync(): void {
     const s = this.ctx.store.state;
     if (document.activeElement !== this.nameInput) this.nameInput.value = s.name;
+    const warn = webOnlyWarning(s.params);
+    if (this.webOnly.textContent !== warn) { this.webOnly.textContent = warn; this.webOnly.hidden = !warn; }
   }
 }
