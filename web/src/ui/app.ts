@@ -29,6 +29,7 @@ import { Store, decodeShare, defaultProject, parseAnyText, type ChangeKind, type
 import { Thumbs } from './thumbs';
 import { Viewport } from './viewport';
 import { installBlurOnRelease, isTextEntryTarget, isTypingTarget } from './keys';
+import { SculptCard } from './sculptCard';
 import { OBJECT_HINTS, OBJECT_HINTS_BLENDER, SCULPT_HINTS, SCULPT_HINTS_BLENDER, StatusBar } from './statusbar';
 import { setHighlightTarget } from './highlight';
 import { game, gameButton } from './game';
@@ -200,7 +201,9 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   const sculpt = new SculptEditor(viewport.view, ctx, partGizmo);
   viewport.extraBar.append(sculpt.bar);
   sculpt.statusBar = statusBar;
-  sculpt.onEditingChange((on) => { sculptEditing = on; viewport.setSculpting(on); refreshHints(); });
+  const sculptCard = new SculptCard();
+  $('stage').appendChild(sculptCard.el);
+  sculpt.onEditingChange((on) => { sculptEditing = on; viewport.setSculpting(on); sculptCard.show(on); refreshHints(); });
   // a group id (groupSel) drives the gizmo only; the sculpt editor knows parts and the main shape
   viewport.setSelectionCenter(() => partGizmo.selectionCenter());
   partGizmo.onSelect = (i) => { parts.setSelected(i); sculpt.select(isGroupSel(i) ? -1 : i); if (viewport.orbitsSelection) viewport.refocus(); };

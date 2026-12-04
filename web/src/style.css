@@ -525,9 +525,16 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 .props-body[hidden] { display: none; }
 
 /* ==== status bar, view menu, history (nav/undo labels) ==== */
-.statusbar { position: absolute; left: 0; right: 0; bottom: 0; height: 26px; display: none; align-items: center; gap: 10px; padding: 0 var(--s2, 8px); background: var(--surface); border-top: 1px solid var(--line); font-size: 12px; color: var(--fg-dim); overflow: hidden; white-space: nowrap; z-index: 4; }
+.sculpt-card { position: absolute; left: 12px; bottom: 40px; z-index: 5; width: 270px; max-width: calc(100% - 24px); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.35); font-size: 12px; color: var(--fg); }
+.sculpt-card[hidden] { display: none; }
+.sculpt-card .sc-head { width: 100%; text-align: left; background: none; border: 0; color: var(--accent); font: 600 12px inherit; font-family: inherit; padding: 7px 10px; cursor: pointer; }
+.sculpt-card .sc-body { padding: 2px 10px 8px; display: grid; gap: 5px; }
+.sculpt-card .sc-row { display: grid; grid-template-columns: 82px 1fr; gap: 8px; align-items: baseline; }
+.sculpt-card kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-2); color: var(--fg); justify-self: start; white-space: nowrap; }
+@media (max-width: 700px) { .sculpt-card { bottom: 12px; } }
+.statusbar { position: absolute; left: 0; right: 0; bottom: 0; height: 30px; display: none; align-items: center; gap: 10px; padding: 0 var(--s2, 8px); background: var(--surface); border-top: 1px solid var(--line); font-size: 13px; color: var(--fg); overflow: hidden; white-space: nowrap; z-index: 4; }
 #app[data-mode='shapes'] .statusbar { display: flex; }
-#app[data-mode='shapes'] .viewport { bottom: 26px; }
+#app[data-mode='shapes'] .viewport { bottom: 30px; }
 .statusbar .sb-mode { font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; font-size: 11px; flex: none; }
 .statusbar .sb-hints { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .statusbar .sb-hint { flex: none; }
