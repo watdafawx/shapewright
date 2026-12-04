@@ -37,6 +37,15 @@ export interface Part {
   camo: string;
 }
 
+export type ModKind = 'mirror' | 'array' | 'radial' | 'hollow' | 'smooth' | 'stretch' | 'taper' | 'twist' | 'bend' | 'shear' | 'wave' | 'grow' | 'noise' | 'decimate';
+
+/** One entry of a shape's modifier stack (web only; the Java mod ignores it). */
+export interface Modifier {
+  kind: ModKind;
+  on: boolean;
+  v: Record<string, number>;
+}
+
 export interface ShapeParams {
   type: string;           // ShapeSpec.name
   size: number;           // 1..256
@@ -47,6 +56,8 @@ export interface ShapeParams {
   schematic: string;      // schematic name, or the text for TEXT / the formula for EQUATION
   parts: Part[];          // max 16
   centerBlock: string;
+  /** modifier stack, run in order after the built-in deform sliders (omitted when empty) */
+  mods?: Modifier[];
   /** PATH sizing control points, x,y,z triples (max 64 points) */
   path: Int32Array | number[];
 }

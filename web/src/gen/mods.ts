@@ -1,0 +1,232 @@
+// Modifier stack (Blender style): an ordered list of modifiers on a shape, each switchable and repeatable. They run on the
+// finished shape after the built-in deform sliders. Web-only: the Java mod ignores them.
+
+import { Grid } from './grid';
+import { applyModifiers } from './modifiers';
+import { center, repeatAround } from './transform';
+import type { ModKind, Modifier, ParamSpec, ShapeParams } from './types';
+
+export const MAX_MODS = 8;
+
+const spec = (key: string, def: number, min: number, max: number, step: number, integer = true, options: string[] = []): ParamSpec =>
+  ({ key, default: def, min, max, scales: false, integer, step, options });
+
+const AXIS_OPTS = ['Shape axis', 'X', 'Y', 'Z'];
+const ORIGIN_OPTS = ['Start', 'Center', 'End'];
+
+export interface ModDef {
+  label: string;
+  hint: string;
+  params: ParamSpec[];
+}
+
+export const MOD_DEFS: Record<ModKind, ModDef> = {
+  mirror: { label: 'Mirror', hint: 'Reflect the shape across an axis', params: [
+    spec('x', 1, 0, 1, 1), spec('y', 0, 0, 1, 1), spec('z', 0, 0, 1, 1), spec('mode', 0, 0, 1, 1, true, ['Past the edge', 'Make symmetric']),
+  ] },
+  array: { label: 'Array', hint: 'Repeat the shape in a line', params: [
+    spec('count', 3, 1, 32, 1), spec('dx', 6, -128, 128, 1), spec('dy', 0, -128, 128, 1), spec('dz', 0, -128, 128, 1),
+  ] },
+  radial: { label: 'Radial array', hint: 'Repeat the shape around a ring', params: [
+    spec('count', 6, 2, 32, 1), spec('radius', 8, 0, 128, 1), spec('axis', 1, 0, 2, 1, true, ['X', 'Y (up)', 'Z']),
+  ] },
+  hollow: { label: 'Hollow', hint: 'Keep only a shell of this thickness', params: [spec('thickness', 1, 1, 8, 1)] },
+  smooth: { label: 'Smooth', hint: 'Round off jagged blocks', params: [spec('passes', 1, 1, 4, 1)] },
+  stretch: { label: 'Stretch', hint: 'Scale each axis on its own', params: [
+    spec('x', 1, 0.1, 4, 0.05, false), spec('y', 1, 0.1, 4, 0.05, false), spec('z', 1, 0.1, 4, 0.05, false),
+  ] },
+  taper: { label: 'Taper', hint: 'Narrow (or widen) along an axis', params: [spec('amount', 0.5, -3, 0.95, 0.05, false), spec('axis', 0, 0, 3, 1, true, AXIS_OPTS), spec('origin', 0, 0, 2, 1, true, ORIGIN_OPTS)] },
+  twist: { label: 'Twist', hint: 'Turn layers progressively', params: [spec('degrees', 90, -720, 720, 15, false), spec('axis', 0, 0, 3, 1, true, AXIS_OPTS), spec('origin', 0, 0, 2, 1, true, ORIGIN_OPTS)] },
+  bend: { label: 'Bend', hint: 'Curve the shape', params: [spec('degrees', 45, -180, 180, 15, false), spec('axis', 0, 0, 3, 1, true, AXIS_OPTS), spec('origin', 0, 0, 2, 1, true, ORIGIN_OPTS)] },
+  shear: { label: 'Shear', hint: 'Slide layers sideways', params: [spec('amount', 4, -64, 64, 1, false), spec('axis', 0, 0, 3, 1, true, AXIS_OPTS), spec('origin', 0, 0, 2, 1, true, ORIGIN_OPTS)] },
+  wave: { label: 'Wave', hint: 'Ripple the layers', params: [spec('amount', 3, -32, 32, 1, false), spec('length', 12, 2, 128, 1, false), spec('axis', 0, 0, 3, 1, true, AXIS_OPTS), spec('origin', 0, 0, 2, 1, true, ORIGIN_OPTS)] },
+  grow: { label: 'Grow / shrink', hint: 'Fatten or thin the shape', params: [spec('amount', 1, -8, 8, 1)] },
+  noise: { label: 'Roughen', hint: 'Erode and bump the surface randomly', params: [spec('amount', 1, 0, 8, 1), spec('seed', 0, 0, 9999, 1)] },
+  decimate: { label: 'Decimate', hint: 'Randomly remove blocks', params: [spec('percent', 20, 0, 95, 5), spec('seed', 0, 0, 9999, 1)] },
+};
+
+export const MOD_KINDS = Object.keys(MOD_DEFS) as ModKind[];
+
+export function defaultMod(kind: ModKind): Modifier {
+  const v: Record<string, number> = {};
+  for (const s of MOD_DEFS[kind].params) v[s.key] = s.default;
+  return { kind, on: true, v };
+}
+
+const clampTo = (s: ParamSpec, x: number): number => {
+  const c = Math.min(s.max, Math.max(s.min, Number.isFinite(x) ? x : s.default));
+  return s.integer ? Math.round(c) : Math.round(c * 10000) / 10000;
+};
+
+/** Clamp and complete a list of modifiers (unknown kinds are dropped). */
+export function normalizeMods(list: readonly Modifier[] | undefined): Modifier[] {
+  const out: Modifier[] = [];
+  for (const m of (list ?? []).slice(0, MAX_MODS)) {
+    const def = m && MOD_DEFS[m.kind];
+    if (!def) continue;
+    const v: Record<string, number> = {};
+    for (const s of def.params) v[s.key] = clampTo(s, (m.v ?? {})[s.key] ?? s.default);
+    out.push({ kind: m.kind, on: m.on !== false, v });
+  }
+  return out;
+}
+
+// -- grid helpers --------------------------------------------------------------------------------------------------
+
+function fromCells(cells: number[]): Grid {
+  if (cells.length === 0) return Grid.empty();
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < cells.length; i += 3) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], cells[i + a]); hi[a] = Math.max(hi[a], cells[i + a]); }
+  const g = Grid.box(lo, hi);
+  for (let i = 0; i < cells.length; i += 3) g.set(cells[i], cells[i + 1], cells[i + 2], 1);
+  return g;
+}
+
+function cellsOf(g: Grid): number[] {
+  const out: number[] = [];
+  const { d, sx, sy, sz } = g;
+  for (let j = 0; j < sy; j++) for (let k = 0; k < sz; k++) {
+    const row = (j * sz + k) * sx;
+    for (let i = 0; i < sx; i++) if (d[row + i] !== 0) out.push(g.x0 + i, g.y0 + j, g.z0 + k);
+  }
+  return out;
+}
+
+function mirror(g: Grid, m: Modifier): Grid {
+  let cur = g;
+  const symmetric = m.v.mode === 1;
+  for (let axis = 0; axis < 3; axis++) {
+    if (!m.v['xyz'[axis]]) continue;
+    const tb = cur.tight();
+    if (!tb) return cur;
+    const cells = cellsOf(cur);
+    const n = cells.length;
+    for (let i = 0; i < n; i += 3) {
+      const c = cells[i + axis];
+      const r = symmetric ? tb.lo[axis] + tb.hi[axis] - c : 2 * tb.lo[axis] - 1 - c;
+      cells.push(cells[i], cells[i + 1], cells[i + 2]);
+      cells[cells.length - 3 + axis] = r;
+    }
+    cur = fromCells(cells);
+  }
+  return cur;
+}
+
+function array(g: Grid, m: Modifier): Grid {
+  const count = m.v.count;
+  if (count <= 1 || (!m.v.dx && !m.v.dy && !m.v.dz)) return g;
+  const cells = cellsOf(g);
+  const out: number[] = [];
+  for (let n = 0; n < count; n++) for (let i = 0; i < cells.length; i += 3) out.push(cells[i] + m.v.dx * n, cells[i + 1] + m.v.dy * n, cells[i + 2] + m.v.dz * n);
+  return fromCells(out);
+}
+
+function radial(g: Grid, m: Modifier): Grid {
+  const tb = g.tight();
+  if (!tb) return g;
+  const axis = m.v.axis;
+  const pivot = center(g);
+  const a = (axis + 1) % 3;
+  const moved = new Grid(g.x0, g.y0, g.z0, g.sx, g.sy, g.sz, g.d.slice());
+  const shift = [0, 0, 0];
+  shift[a] = m.v.radius;
+  moved.translate(shift[0], shift[1], shift[2]);
+  return repeatAround(moved, m.v.count, axis, pivot);
+}
+
+const NEIGHBOURS6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+
+function hollow(g: Grid, m: Modifier): Grid {
+  let inner = new Grid(g.x0 - 1, g.y0 - 1, g.z0 - 1, g.sx + 2, g.sy + 2, g.sz + 2);
+  for (let j = 0; j < g.sy; j++) for (let k = 0; k < g.sz; k++) for (let i = 0; i < g.sx; i++) if (g.d[(j * g.sz + k) * g.sx + i]) inner.set(g.x0 + i, g.y0 + j, g.z0 + k, 1);
+  const shell = inner.d.slice();
+  for (let pass = 0; pass < m.v.thickness; pass++) {
+    const next = new Uint8Array(inner.d.length);
+    for (let j = 0; j < inner.sy; j++) for (let k = 0; k < inner.sz; k++) for (let i = 0; i < inner.sx; i++) {
+      const idx = (j * inner.sz + k) * inner.sx + i;
+      if (!inner.d[idx]) continue;
+      let keep = 1;
+      for (const [dx, dy, dz] of NEIGHBOURS6) if (!inner.get(inner.x0 + i + dx, inner.y0 + j + dy, inner.z0 + k + dz)) { keep = 0; break; }
+      next[idx] = keep;
+    }
+    inner = new Grid(inner.x0, inner.y0, inner.z0, inner.sx, inner.sy, inner.sz, next);
+  }
+  const out = new Grid(inner.x0, inner.y0, inner.z0, inner.sx, inner.sy, inner.sz);
+  for (let i = 0; i < out.d.length; i++) out.d[i] = shell[i] && !inner.d[i] ? 1 : 0;
+  return out;
+}
+
+function smooth(g: Grid, m: Modifier): Grid {
+  let cur = g;
+  for (let pass = 0; pass < m.v.passes; pass++) {
+    const tb = cur.tight();
+    if (!tb) return cur;
+    const out = Grid.box([tb.lo[0] - 1, tb.lo[1] - 1, tb.lo[2] - 1], [tb.hi[0] + 1, tb.hi[1] + 1, tb.hi[2] + 1]);
+    for (let y = tb.lo[1] - 1; y <= tb.hi[1] + 1; y++) for (let z = tb.lo[2] - 1; z <= tb.hi[2] + 1; z++) for (let x = tb.lo[0] - 1; x <= tb.hi[0] + 1; x++) {
+      let n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy || dz) && cur.get(x + dx, y + dy, z + dz)) n++;
+      const on = cur.get(x, y, z) !== 0;
+      // a block survives with 9 or more of its 26 neighbours, an empty spot fills with 14 or more
+      if (on ? n >= 9 : n >= 14) out.set(x, y, z, 1);
+    }
+    cur = out;
+  }
+  return cur;
+}
+
+function stretch(g: Grid, m: Modifier): Grid {
+  const tb = g.tight();
+  if (!tb) return g;
+  const f = [m.v.x, m.v.y, m.v.z];
+  const span = [0, 1, 2].map((a) => tb.hi[a] - tb.lo[a] + 1);
+  const outSpan = span.map((s, a) => Math.max(1, Math.round(s * f[a])));
+  const lo = [0, 1, 2].map((a) => (a === 1 ? tb.lo[1] : Math.round((tb.lo[a] + tb.hi[a] + 1) / 2 - outSpan[a] / 2)));
+  const out = Grid.box(lo, lo.map((l, a) => l + outSpan[a] - 1));
+  for (let j = 0; j < outSpan[1]; j++) for (let k = 0; k < outSpan[2]; k++) for (let i = 0; i < outSpan[0]; i++) {
+    const sx = tb.lo[0] + Math.min(span[0] - 1, Math.floor(i / f[0]));
+    const sy = tb.lo[1] + Math.min(span[1] - 1, Math.floor(j / f[1]));
+    const sz = tb.lo[2] + Math.min(span[2] - 1, Math.floor(k / f[2]));
+    if (g.get(sx, sy, sz)) out.set(lo[0] + i, lo[1] + j, lo[2] + k, 1);
+  }
+  return out;
+}
+
+const ZERO_DEFORM = { twist: 0, taper: 0, shear: 0, wave: 0, bend_angle: 0, grow: 0, noise: 0, decimate: 0, origin_x: 0, origin_y: 0, origin_z: 0 };
+
+/** The deform kinds reuse the classic modifier code by feeding it a ShapeParams with only this modifier's value set. */
+function deformKind(g: Grid, m: Modifier, p: ShapeParams): Grid {
+  const v: Record<string, number> = { ...p.values, ...ZERO_DEFORM, deform_axis: m.v.axis ?? 0, deform_origin: m.v.origin ?? 0 };
+  switch (m.kind) {
+    case 'taper': v.taper = m.v.amount; break;
+    case 'twist': v.twist = m.v.degrees; break;
+    case 'bend': v.bend_angle = m.v.degrees; break;
+    case 'shear': v.shear = m.v.amount; break;
+    case 'wave': v.wave = m.v.amount; v.wave_length = m.v.length; break;
+    case 'grow': v.grow = m.v.amount; break;
+    case 'noise': v.noise = m.v.amount; v.seed = m.v.seed; break;
+    case 'decimate': v.decimate = m.v.percent; v.seed = m.v.seed; break;
+    default: return g;
+  }
+  return applyModifiers(g, { ...p, values: v });
+}
+
+/** Runs the enabled modifiers in order. */
+export function applyMods(g: Grid, p: ShapeParams): Grid {
+  const mods = p.mods;
+  if (!mods || mods.length === 0) return g;
+  let cur = g;
+  for (const m of mods) {
+    if (!m.on) continue;
+    if (!cur.tight()) return cur;
+    switch (m.kind) {
+      case 'mirror': cur = mirror(cur, m); break;
+      case 'array': cur = array(cur, m); break;
+      case 'radial': cur = radial(cur, m); break;
+      case 'hollow': cur = hollow(cur, m); break;
+      case 'smooth': cur = smooth(cur, m); break;
+      case 'stretch': cur = stretch(cur, m); break;
+      default: cur = deformKind(cur, m, p);
+    }
+  }
+  return cur;
+}

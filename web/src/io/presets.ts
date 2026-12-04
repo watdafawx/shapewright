@@ -1,6 +1,7 @@
 import { gunzipSync, gzipSync, strFromU8, strToU8 } from 'fflate';
 import { normalize, specs } from '../gen/params';
-import type { Orientation, Part, ShapeParams, Sizing } from '../gen/types';
+import { MOD_KINDS, normalizeMods } from '../gen/mods';
+import type { ModKind, Modifier, Orientation, Part, ShapeParams, Sizing } from '../gen/types';
 
 type Json = Record<string, unknown>;
 function object(value: unknown): Json {
@@ -20,6 +21,20 @@ function choice<T extends string>(value: unknown, choices: readonly T[], fallbac
   if (value === undefined) return fallback;
   if (typeof value !== 'string' || !choices.includes(value as T)) throw new Error(`Invalid preset choice: ${String(value)}`);
   return value as T;
+}
+function decodeMods(value: unknown): Modifier[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const list: Modifier[] = [];
+  for (const m of value) {
+    if (!m || typeof m !== 'object') continue;
+    const o = m as Json;
+    if (typeof o.kind !== 'string' || !MOD_KINDS.includes(o.kind as ModKind)) continue;
+    const v: Record<string, number> = {};
+    if (o.v && typeof o.v === 'object') for (const [k, x] of Object.entries(o.v as Json)) if (typeof x === 'number' && Number.isFinite(x)) v[k] = x;
+    list.push({ kind: o.kind as ModKind, on: o.on !== false, v });
+  }
+  const out = normalizeMods(list);
+  return out.length ? out : undefined;
 }
 function decodeShape(value: unknown, part = false): ShapeParams {
   const o = object(value), spec = specs.find(s => s.name === o.type);
@@ -43,11 +58,12 @@ function decodeShape(value: unknown, part = false): ShapeParams {
   return normalize({ type: spec.name, size: Math.trunc(numeric(o.size, spec.defaultSize)), values,
     orientation: choice<Orientation>(o.orientation, ['FLAT', 'UPRIGHT_NS', 'UPRIGHT_EW'], spec.orientation as Orientation),
     hollow: Boolean(o.hollow), sizing,
-    schematic: text(o.schematic), centerBlock: text(o.center_block ?? o.centerBlock), parts, path: new Int32Array() });
+    schematic: text(o.schematic), centerBlock: text(o.center_block ?? o.centerBlock), parts, path: new Int32Array(), mods: decodeMods(o.mods) });
 }
 function encodeShape(p: ShapeParams, part = false): Json {
   const shape: Json = { type: p.type, size: p.size, orientation: p.orientation, hollow: p.hollow, sizing: p.sizing, schematic: p.schematic, values: p.values };
   if (p.centerBlock) shape.center_block = p.centerBlock;
+  if (p.mods && p.mods.length) shape.mods = p.mods;
   if (!part && p.parts.length) shape.parts = p.parts.slice(0, 16).map(p => {
     const out: Json = { shape: encodeShape(p.shape, true), operation: p.operation, x: p.x, y: p.y, z: p.z };
     if (p.block) out.block = p.block;

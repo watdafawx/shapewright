@@ -1,0 +1,102 @@
+// Modifier stack panel (Blender style): add modifiers from a list, reorder, switch off, remove. They run top to bottom.
+
+import { MAX_MODS, MOD_DEFS, defaultMod } from '../gen/mods';
+import type { ModKind, Modifier, ParamSpec, ShapeParams } from '../gen/types';
+import { paramControl, type ParamCtl } from './controls';
+import type { Ctx } from './ctx';
+import type { EditorHost } from './editor';
+import { h, icon, iconButton } from './dom';
+
+const LABELS: Record<string, string> = { dx: 'Offset X', dy: 'Offset Y', dz: 'Offset Z', passes: 'Passes', percent: 'Amount %', degrees: 'Degrees', amount: 'Amount', count: 'Copies', radius: 'Radius', thickness: 'Thickness', axis: 'Axis', origin: 'Origin', mode: 'Mode', length: 'Wave length', seed: 'Seed', x: 'X', y: 'Y', z: 'Z' };
+
+const GROUPS: [string, ModKind[]][] = [
+  ['Copies', ['mirror', 'array', 'radial']],
+  ['Shape', ['hollow', 'smooth', 'stretch', 'grow', 'noise', 'decimate']],
+  ['Deform', ['taper', 'twist', 'bend', 'shear', 'wave']],
+];
+
+interface Card { el: HTMLElement; sync(m: Modifier, size: number): void }
+
+export class ModStack {
+  readonly el: HTMLElement;
+  private list = h('div', { class: 'mod-list' });
+  private add = h('select', { class: 'input', 'aria-label': 'Add modifier' }) as HTMLSelectElement;
+  private count = h('span', { class: 'count' }, '0');
+  private cards: Card[] = [];
+  private sig = '';
+  private open: boolean[] = [];
+
+  constructor(private host: EditorHost, private ctx: Ctx) {
+    this.add.append(h('option', { value: '' }, 'Add modifier…'));
+    for (const [name, kinds] of GROUPS) {
+      this.add.append(h('optgroup', { label: name }, kinds.map((k) => h('option', { value: k, title: MOD_DEFS[k].hint }, MOD_DEFS[k].label))));
+    }
+    this.add.addEventListener('change', () => {
+      const kind = this.add.value as ModKind | '';
+      this.add.value = '';
+      if (!kind) return;
+      this.edit((m) => { if (m.length < MAX_MODS) m.push(defaultMod(kind)); }, 'add');
+      this.open[(this.host.get().mods?.length ?? 1) - 1] = true;
+    });
+    const body = h('div', { class: 'group-body' }, this.add, this.list,
+      h('p', { class: 'muted small' }, 'Modifiers run top to bottom after the sliders above. Order matters. Web editor only: the game ignores them.'));
+    this.el = h('details', { class: 'group mod-stack', open: true }, h('summary', null, icon('chevron', 12), 'Modifier stack', this.count), body);
+  }
+
+  private edit(fn: (mods: Modifier[]) => void, key: string): void {
+    this.host.edit((s) => { const m = (s.mods ??= []); fn(m); if (m.length === 0) delete s.mods; }, `mods:${key}`);
+  }
+
+  sync(s: ShapeParams): void {
+    const mods = s.mods ?? [];
+    this.count.textContent = String(mods.length);
+    const sig = mods.map((m) => m.kind).join(',');
+    if (sig !== this.sig) this.rebuild(mods);
+    mods.forEach((m, i) => this.cards[i]?.sync(m, s.size));
+  }
+
+  private rebuild(mods: Modifier[]): void {
+    this.sig = mods.map((m) => m.kind).join(',');
+    this.list.textContent = '';
+    this.cards = mods.map((m, i) => this.card(m.kind, i, mods.length));
+    for (const c of this.cards) this.list.append(c.el);
+  }
+
+  private card(kind: ModKind, i: number, n: number): Card {
+    const def = MOD_DEFS[kind];
+    const mod = (): Modifier => this.host.get().mods![i];
+    const body = h('div', { class: 'mod-body', hidden: !(this.open[i] ?? true) });
+    const title = h('span', { class: 'part-title' }, def.label);
+    const toggle = h('button', { class: 'part-toggle', type: 'button', 'aria-expanded': String(!body.hidden), title: def.hint }, icon('chevron', 12), title);
+    toggle.classList.toggle('open', !body.hidden);
+    toggle.addEventListener('click', () => { body.hidden = !body.hidden; this.open[i] = !body.hidden; toggle.setAttribute('aria-expanded', String(!body.hidden)); toggle.classList.toggle('open', !body.hidden); });
+    const eye = h('button', { class: 'btn icon-btn', type: 'button', 'aria-pressed': 'true', title: 'Enable or disable this modifier', onClick: () => this.edit((m) => { m[i].on = !m[i].on; }, `on${i}`) }, icon('eye', 14));
+    const actions = h('div', { class: 'part-actions' }, eye,
+      iconButton('up', 'Move up', () => { if (i > 0) this.swap(i, i - 1); }),
+      iconButton('down', 'Move down', () => { if (i < n - 1) this.swap(i, i + 1); }),
+      iconButton('copy', 'Duplicate modifier', () => this.edit((m) => { if (m.length < MAX_MODS) m.splice(i + 1, 0, JSON.parse(JSON.stringify(m[i])) as Modifier); }, `dup${i}`)),
+      iconButton('trash', 'Remove modifier', () => this.edit((m) => { m.splice(i, 1); }, `del${i}`), 'danger'));
+    const ctls: { spec: ParamSpec; ctl: ParamCtl }[] = def.params.map((spec) => {
+      const ctl = paramControl(spec, this.ctx, (v) => this.edit((m) => { m[i].v[spec.key] = v; }, `v${i}:${spec.key}`));
+      const label = ctl.el.querySelector('.plabel');
+      if (label?.firstChild) label.firstChild.textContent = LABELS[spec.key] ?? spec.key;
+      body.append(ctl.el);
+      return { spec, ctl };
+    });
+    const el = h('section', { class: 'part mod' }, h('div', { class: 'part-head' }, toggle, actions), body);
+    return {
+      el,
+      sync: (m, size) => {
+        el.classList.toggle('off', !m.on);
+        eye.setAttribute('aria-pressed', String(m.on));
+        for (const { spec, ctl } of ctls) ctl.sync(m.v[spec.key] ?? spec.default, size);
+        void mod;
+      },
+    };
+  }
+
+  private swap(a: number, b: number): void {
+    this.edit((m) => { [m[a], m[b]] = [m[b], m[a]]; }, `swap${a}${b}`);
+    [this.open[a], this.open[b]] = [this.open[b], this.open[a]];
+  }
+}

@@ -5,6 +5,7 @@ import { applyModifiers, modifiersActive } from './modifiers';
 import { defaultParams, normalize, specs } from './params';
 import { pathStops } from './pathCurve';
 import { buildShape } from './shapes';
+import { applyMods } from './mods';
 import { center, depthAxis, moveAnchor, repeatAround, rotateGrid } from './transform';
 import { toDeg } from './mathx';
 import { MAIN } from './types';
@@ -22,8 +23,9 @@ function single(p: ShapeParams, o: GenOptions | undefined): Grid {
   const base = p.type === 'SCHEMATIC'
     ? Grid.fromList((o?.schematics ?? (() => NO_CELLS))(p.schematic))
     : buildShape(p);
-  if (base.d.length === 0 || !modifiersActive(p)) return base;
-  return applyModifiers(base, p);
+  if (base.d.length === 0) return base;
+  const classic = modifiersActive(p) ? applyModifiers(base, p) : base;
+  return applyMods(classic, p);
 }
 
 function turned(g: Grid, p: ShapeParams): Grid {

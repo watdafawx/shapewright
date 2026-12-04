@@ -5,6 +5,7 @@ import { specs } from '../gen';
 import { ParseException, parse } from '../gen/expr';
 import { ALL as EQ_PRESETS, match as matchPreset, type Preset } from '../gen/equationPresets';
 import type { Orientation, ParamSpec, ShapeParams, ShapeSpec } from '../gen/types';
+import { ModStack } from './modStack';
 import { GROUP_ORDER, groupOf, paramControl, segmentedControl, sliderControl, switchControl, type ParamCtl } from './controls';
 import type { Ctx } from './ctx';
 import { h, humanize, icon, lsGet, lsSet } from './dom';
@@ -31,6 +32,7 @@ export class ShapeEditor {
   private ctls = new Map<string, ParamCtl>();
   private extra: { sync(s: ShapeParams): void } | null = null;
   private sizeRow!: HTMLElement;
+  private stack!: ModStack;
 
   constructor(private host: EditorHost, private ctx: Ctx, private opts: { groupPrefix?: string } = {}) {}
 

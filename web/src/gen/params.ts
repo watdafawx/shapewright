@@ -1,6 +1,7 @@
 // ShapeParams handling: the shape table (specs.json), defaults and the clamping constructor of ShapeParams.java.
 
 import specsJson from './specs.json';
+import { normalizeMods } from './mods';
 import type { Operation, Orientation, ParamSpec, Part, ShapeParams, ShapeSpec, Sizing } from './types';
 
 export const specs: ShapeSpec[] = specsJson as ShapeSpec[];
@@ -70,7 +71,9 @@ export function normalize(p: ShapeParams): ShapeParams {
   const pathLen = Math.min(pathIn.length - (pathIn.length % 3), MAX_PATH_POINTS * 3);
   const path = new Int32Array(pathLen);
   for (let i = 0; i < pathLen; i++) path[i] = Math.round(pathIn[i]);
+  const mods = normalizeMods(p.mods);
   return {
+    ...(mods.length ? { mods } : {}),
     type: p.type,
     size: clampInt(p.size, 1, MAX_SIZE),
     values,
