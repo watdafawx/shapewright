@@ -5,6 +5,7 @@ import { defaultLabelColor } from '../render/mesh';
 import type { GizmoMode } from '../render/gizmo';
 import type { ShapeParams } from '../gen/types';
 import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
+import { isIdentityTurn, rotationMatrix } from '../gen/transform';
 
 export type Box = { lo: number[]; hi: number[] } | null;
 
@@ -174,4 +175,114 @@ export function groupHoverName(params: ShapeParams, part: number): string | null
 /** display name of a group: its own name, else 'Group N' */
 export function groupLabel(g: { name?: string }, index: number): string {
   return g.name?.trim() || `Group ${index + 1}`;
+}
+
+// ------------------------------------------------------------------------------------------------ rotated main shape, planar and multi moves
+
+/** the main shape's turn (degrees about x, y, z); part and group offsets live in the space before it */
+export function mainTurn(params: Pick<ShapeParams, 'values'>): [number, number, number] {
+  const v = params.values ?? {};
+  return [v.rotate_x ?? 0, v.rotate_y ?? 0, v.rotate_z ?? 0];
+}
+
+/**
+ * Turns a move in the world (what the gizmo shows) into the offset change stored on the part. The generator turns the whole
+ * build (parts included) by R = rotationMatrix(rx, ry, rz) about the main shape's middle (see mapBoxes in gen/index.ts), so a
+ * stored offset `s` shows up in the world as R*s; the stored change for a world move `w` is therefore round(R^-1 * w) = round(R^T * w)
+ * (R is orthogonal). At quarter turns this is exact; at other angles the part lands within a block of the cursor.
+ */
+export function worldToStoredDelta(world: readonly number[], turn: readonly [number, number, number]): [number, number, number] {
+  const [rx, ry, rz] = turn;
+  if (isIdentityTurn(rx, ry, rz)) return [world[0] + 0, world[1] + 0, world[2] + 0];
+  const m = rotationMatrix(rx, ry, rz);
+  const out: [number, number, number] = [0, 0, 0];
+  for (let i = 0; i < 3; i++) out[i] = Math.round(m[i] * world[0] + m[3 + i] * world[1] + m[6 + i] * world[2]) + 0; // + 0: no -0
+  return out;
+}
+
+/** the other way: where a stored offset change shows up in the world (rounded to blocks) */
+export function storedToWorldDelta(stored: readonly number[], turn: readonly [number, number, number]): [number, number, number] {
+  const [rx, ry, rz] = turn;
+  if (isIdentityTurn(rx, ry, rz)) return [stored[0] + 0, stored[1] + 0, stored[2] + 0];
+  const m = rotationMatrix(rx, ry, rz);
+  const out: [number, number, number] = [0, 0, 0];
+  for (let i = 0; i < 3; i++) out[i] = Math.round(m[i * 3] * stored[0] + m[i * 3 + 1] * stored[1] + m[i * 3 + 2] * stored[2]) + 0;
+  return out;
+}
+
+/** Why `mode` cannot be used when several objects are selected (only moving works), or null. */
+export function multiModeBlockReason(mode: GizmoMode): string | null {
+  return mode === 'move' ? null : 'Select a single object to rotate or scale it';
+}
+
+/** Selection ids a multi move acts on: parts and groups, each once; the main shape is dropped and a part whose group is selected rides with the group. */
+export function movableIds(params: Pick<ShapeParams, 'parts' | 'groups'>, ids: readonly number[]): number[] {
+  const seen = new Set<number>();
+  const groupsIn = new Set<string>();
+  for (const id of ids) if (isGroupSel(id)) { const g = params.groups?.[groupIndexOf(id)]; if (g) groupsIn.add(g.id); }
+  const out: number[] = [];
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if (isGroupSel(id)) { if (params.groups?.[groupIndexOf(id)]) out.push(id); continue; }
+    const part = params.parts[id];
+    if (id < 0 || !part) continue;
+    if (part.group !== undefined && groupsIn.has(part.group)) continue;
+    out.push(id);
+  }
+  return out;
+}
+
+/** display name of a selection id: part name or 'Part N', group label, 'main shape' */
+export function objectName(params: ShapeParams, id: number): string {
+  if (id === MAIN_SEL) return params.name?.trim() || 'main shape';
+  if (isGroupSel(id)) return groupLabel(params.groups?.[groupIndexOf(id)] ?? {}, groupIndexOf(id));
+  return params.parts[id]?.shape.name?.trim() || `Part ${id + 1}`;
+}
+
+/** undo label of a move: 'Move Wing XZ', 'Move 3 parts X' ('objects' when groups are among them) */
+export function moveLabel(params: ShapeParams, ids: readonly number[], axes: readonly number[]): string {
+  const ax = axes.map((a) => AXES[a]).join('');
+  if (ids.length === 1) return `Move ${objectName(params, ids[0])} ${ax}`;
+  return `Move ${ids.length} ${ids.some(isGroupSel) ? 'objects' : 'parts'} ${ax}`;
+}
+
+/** Readout of a move over one or two axes: `+3 X, -2 Z` (the axes always both show, even at 0). */
+export function moveReadout(world: readonly number[], axes: readonly number[], count = 1): string {
+  const text = axes.map((a) => `${signed(world[a] + 0)} ${AXES[a]}`).join(', ');
+  return count > 1 ? `${text} (${count})` : text;
+}
+
+/** Union of cell boxes (null boxes skipped); null when none. */
+export function unionBox(boxes: readonly Box[]): Box {
+  let lo: number[] | null = null, hi: number[] | null = null;
+  for (const b of boxes) {
+    if (!b) continue;
+    if (!lo || !hi) { lo = [...b.lo]; hi = [...b.hi]; continue; }
+    for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], b.lo[a]); hi[a] = Math.max(hi[a], b.hi[a]); }
+  }
+  return lo && hi ? { lo, hi } : null;
+}
+
+/** Like overlayItems, with every id of `ids` outlined (a cutter ghost among them shows as selected). */
+export function overlayItemsMulti(params: ShapeParams, boxes: Box[], ids: readonly number[], groupBoxes: Box[] = []): OverlayItem[] {
+  if (ids.length <= 1) return overlayItems(params, boxes, ids[0] ?? -1, groupBoxes);
+  const out = overlayItems(params, boxes, -1, groupBoxes).map((it) => (it.ghost && ids.includes(it.index) ? { ...it, selected: true } : it));
+  for (const id of ids) for (const it of overlayItems(params, boxes, id, groupBoxes)) if (!it.ghost && it.selected) out.push(it);
+  return out;
+}
+
+/** Keeps only the ids that still point at an object (a stale multi-selection never moves anything it should not). */
+export function validMulti(params: Pick<ShapeParams, 'parts' | 'groups'>, ids: readonly number[]): number[] {
+  const out: number[] = [];
+  for (const id of ids) {
+    const ok = id === MAIN_SEL || (id >= 0 && id < params.parts.length) || (isGroupSel(id) && groupIndexOf(id) < (params.groups?.length ?? 0));
+    if (ok && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+/** Shift / Ctrl / Cmd click adds or removes `id` from the set (`current` is the multi set, or the single selection when none). Never empties into the main shape. */
+export function toggleInSet(current: readonly number[], id: number): number[] {
+  return current.includes(id) ? current.filter((v) => v !== id) : [...current, id];
 }
