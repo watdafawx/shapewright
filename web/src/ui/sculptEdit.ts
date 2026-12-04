@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import type { Grid } from '../gen/grid';
-import { allFaces, bevel, brush, dirOf, DIRS, exposedOnly, extrude, faceKey, faceKeys, inset, isExposed, knifeCut, knifeLoop, loopCut, mirrorEdit, selectRegion, shiftFaces, type Faces } from '../gen/sculpt';
+import { allFaces, bevel, brush, dirOf, DIRS, exposedOnly, extrude, faceKey, faceKeys, inset, isExposed, knifeBand, knifeCut, knifeLoop, knifeSliceCut, loopCut, mirrorEdit, selectRegion, shiftFaces, type Faces } from '../gen/sculpt';
 import { SCULPT, SCULPT_MAX, decodeSculpt, encodeSculpt } from '../gen/sculptCode';
 import type { ShapeParams } from '../gen/types';
 import type { PickInfo, VoxelView } from '../render/index';
@@ -42,7 +42,7 @@ export class SculptEditor {
   constructor(private view: VoxelView, private ctx: Ctx, private gizmo: PartGizmo) {
     this.editBtn.addEventListener('click', () => this.setEditing(!this.editing));
     const tb = (label: string, title: string, fn: () => void): HTMLButtonElement => h('button', { class: 'btn tb', type: 'button', title, onClick: fn }, label);
-    for (const [t, label, title] of [['select', 'Faces', 'Select faces: click, or drag a box (Shift adds), Alt-click picks the flat region, Ctrl-click the loop around the whole part at that distance from the edge (click an edge block for the rim), A all. Right mouse orbits, middle pans'], ['fill', 'Fill', 'Fill brush: click a face to add a block (F)'], ['erase', 'Erase', 'Erase brush: click to remove a block (X)'], ['knife', 'Knife', 'Knife (N): the line shows the contour around the whole connected part at the same distance from its edge; click to cut it through. The amount box sets the cut width']] as [Tool, string, string][]) {
+    for (const [t, label, title] of [['select', 'Faces', 'Select faces: click, or drag a box (Shift adds), Alt-click picks the flat region, Ctrl-click the loop around the whole part at that distance from the edge (click an edge block for the rim), A all. Right mouse orbits, middle pans'], ['fill', 'Fill', 'Fill brush: click a face to add a block (F)'], ['erase', 'Erase', 'Erase brush: click to remove a block (X)'], ['knife', 'Knife', 'Knife (N): hover a face. On a face across the chosen axis (X/Y/Z buttons) the line is the contour round the whole part, at the same distance from its edge. On any other face (e.g. a wall with Y chosen) it is the band round the part at that level, and a click cuts the part through there. The amount box sets the cut width']] as [Tool, string, string][]) {
       const b = h('button', { class: 'btn tb toggle', type: 'button', title, 'aria-pressed': String(t === 'select'), onClick: () => this.setTool(t) }, label);
       this.toolBtns.set(t, b);
       this.tools.append(b);
@@ -248,8 +248,7 @@ export class SculptEditor {
     if (!g) return;
     if (this.tool === 'knife') {
       if (!f) return;
-      const line = knifeLoop(g, f[0], f[1], f[2], f[3], this.amountValue());
-      const out = knifeCut(g, line);
+      const out = this.knifeAcross(f[3]) ? knifeCut(g, knifeLoop(g, f[0], f[1], f[2], f[3], this.amountValue())) : knifeSliceCut(g, f[0], f[1], f[2], this.axis, this.amountValue());
       if (!out) { toast('That would remove the whole sculpt.', 'info'); return; }
       this.commit(out, exposedOnly(out, this.faces), `knife${++this.seq}`);
       return;
@@ -266,7 +265,7 @@ export class SculptEditor {
       if (!ev.shiftKey) { this.faces = NONE; this.draw(); this.sync(); }
       return;
     }
-    const picked = ev.altKey ? selectRegion(g, f[0], f[1], f[2], f[3]) : ev.ctrlKey || ev.metaKey ? knifeLoop(g, f[0], f[1], f[2], f[3], 1) : Int32Array.of(f[0], f[1], f[2], f[3]);
+    const picked = ev.altKey ? selectRegion(g, f[0], f[1], f[2], f[3]) : ev.ctrlKey || ev.metaKey ? this.knifeLine(g, f, 1) : Int32Array.of(f[0], f[1], f[2], f[3]);
     if (!ev.shiftKey) this.faces = picked;
     else {
       const keys = faceKeys(this.faces);
@@ -354,13 +353,20 @@ export class SculptEditor {
     this.sync();
   }
 
+  /** true when the knife runs across the face's own axis (a top face with Y chosen): it follows the silhouette; otherwise it cuts round the part at that level */
+  private knifeAcross(d: number): boolean { return d >> 1 === this.axis; }
+
+  private knifeLine(g: Grid, f: [number, number, number, number], width = this.amountValue()): Faces {
+    return this.knifeAcross(f[3]) ? knifeLoop(g, f[0], f[1], f[2], f[3], width) : knifeBand(g, f[0], f[1], f[2], this.axis);
+  }
+
   private setHover(p: PickInfo | null): void {
     this.hover = p;
     const f = this.editing ? this.local(p) : null;
     const off = this.offset();
     if (!f || typeof off === 'string') { if (this.hoverQuad.visible) { this.hoverQuad.visible = false; this.view.invalidate(); } return; }
     const g = this.grid();
-    const shown = this.tool === 'knife' && g ? knifeLoop(g, f[0], f[1], f[2], f[3], this.amountValue()) : Int32Array.of(f[0], f[1], f[2], f[3]);
+    const shown = this.tool === 'knife' && g ? this.knifeLine(g, f) : Int32Array.of(f[0], f[1], f[2], f[3]);
     this.fill(this.hoverQuad, shown, off);
     this.view.invalidate();
   }

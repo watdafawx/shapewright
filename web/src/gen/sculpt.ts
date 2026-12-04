@@ -209,6 +209,52 @@ export function knifeCut(g: Grid, line: Faces): Grid | null {
   return out.isEmpty() ? null : out;
 }
 
+/**
+ * The band round the part at one level: the exposed faces, in the plane across `slice`, along the outer boundary of the
+ * connected part's cross-section at this block's level (an edge loop). Follows the wall round corners and curves.
+ */
+export function knifeBand(g: Grid, x: number, y: number, z: number, slice: number): Faces {
+  if (g.get(x, y, z) === 0) return new Int32Array(0);
+  const body = bodyOf(g, x, y, z);
+  const level = [x, y, z][slice];
+  const [ua, va] = [(slice + 1) % 3, (slice + 2) % 3];
+  const dirsIn = DIRS.map((_, i) => i).filter((i) => i >> 1 !== slice);
+  const key = (u: number, v: number): number => (u + 4096) * 8192 + (v + 4096);
+  const layer = new Map<number, number[]>();
+  for (let i = 0; i < body.cells.length; i += 3) if (body.cells[i + slice] === level) layer.set(key(body.cells[i + ua], body.cells[i + va]), [body.cells[i], body.cells[i + 1], body.cells[i + 2]]);
+  const edge = (c: number[]): number[] => dirsIn.filter((d) => g.get(c[0] + DIRS[d][0], c[1] + DIRS[d][1], c[2] + DIRS[d][2]) === 0);
+  const start = key([x, y, z][ua], [x, y, z][va]);
+  if (edge(layer.get(start)!).length === 0) return new Int32Array(0);
+  const seen = new Set<number>([start]);
+  const queue = [start];
+  const out: number[] = [];
+  for (let q = 0; q < queue.length; q++) {
+    const c = layer.get(queue[q])!;
+    for (const d of edge(c)) out.push(c[0], c[1], c[2], d);
+    const u = c[ua], v = c[va];
+    for (let dv = -1; dv <= 1; dv++) for (let du = -1; du <= 1; du++) {
+      if (!du && !dv) continue;
+      const k = key(u + du, v + dv), n = layer.get(k);
+      if (!n || seen.has(k) || edge(n).length === 0) continue;
+      seen.add(k);
+      queue.push(k);
+    }
+  }
+  return Int32Array.from(out);
+}
+
+/** Cuts all the way round the part at one level: the part's blocks in `width` layers (across `slice`, from this block up) are removed. Null when nothing is left. */
+export function knifeSliceCut(g: Grid, x: number, y: number, z: number, slice: number, width = 1): Grid | null {
+  const body = bodyOf(g, x, y, z);
+  const level = [x, y, z][slice];
+  const out = new Grid(g.x0, g.y0, g.z0, g.sx, g.sy, g.sz, g.d.slice());
+  for (let i = 0; i < body.cells.length; i += 3) {
+    const l = body.cells[i + slice];
+    if (l >= level && l < level + Math.max(1, width)) out.set(body.cells[i], body.cells[i + 1], body.cells[i + 2], 0);
+  }
+  return out.isEmpty() ? null : out;
+}
+
 /** a copy of `g` grown by m cells on every side (values 0 / 1) */
 function grown(g: Grid, m: number): Grid {
   const out = new Grid(g.x0 - m, g.y0 - m, g.z0 - m, g.sx + 2 * m, g.sy + 2 * m, g.sz + 2 * m);

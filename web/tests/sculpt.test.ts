@@ -234,3 +234,21 @@ describe('knife', () => {
     expect(cut.get(7, 0, 0)).toBe(0);
   });
 });
+
+describe('knife band', () => {
+  it('runs round a ring wall at one level and cuts it through', async () => {
+    const { knifeBand, knifeSliceCut } = await import('../src/gen/sculpt');
+    const g = Grid.box([-12, 0, -12], [12, 3, 12]);
+    for (let y = 0; y <= 3; y++) for (let x = -12; x <= 12; x++) for (let z = -12; z <= 12; z++) { const r = Math.hypot(x, z); if (r <= 12 && r >= 5) g.set(x, y, z, 1); }
+    // an outer wall block at the +x side, level 2
+    const f = knifeBand(g, 12, 2, 0, 1);
+    expect(f.length / 4).toBeGreaterThan(40);
+    for (let i = 0; i < f.length; i += 4) expect(f[i + 1]).toBe(2);
+    // goes round to the far side
+    expect(Array.from({ length: f.length / 4 }, (_, i) => f[i * 4]).some((x) => x < -9)).toBe(true);
+    const cut = knifeSliceCut(g, 12, 2, 0, 1)!;
+    expect(cut.get(8, 2, 0)).toBe(0);
+    expect(cut.get(8, 1, 0)).not.toBe(0);
+    expect(cut.get(8, 3, 0)).not.toBe(0);
+  });
+});
