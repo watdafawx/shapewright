@@ -97,11 +97,14 @@ function createRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
   throw last instanceof Error ? last : new Error('Error creating WebGL context.');
 }
 
+const PERSPECTIVE_FOV = 45;
+const ORTHO_FOV = 2;
+
 export class VoxelView {
   readonly canvas: HTMLCanvasElement;
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(45, 1, 0.1, 5000);
+  readonly camera = new THREE.PerspectiveCamera(PERSPECTIVE_FOV, 1, 0.1, 5000);
   readonly controls: OrbitControls;
 
   /** called when the cursor moves over the canvas (null when over nothing). Not called while dragging. */
@@ -636,15 +639,65 @@ void main() {`)
     const fovV = THREE.MathUtils.degToRad(this.camera.fov);
     const fovH = 2 * Math.atan(Math.tan(fovV / 2) * this.camera.aspect);
     const dist = (radius / Math.sin(Math.min(fovV, fovH) / 2)) * 1.05;
+    // the orthographic mode is a very narrow lens far away, so every distance limit scales with it
+    const k = this.lensScale();
     this.controls.target.copy(center);
     this.camera.position.copy(center).addScaledVector(v, dist);
-    this.camera.near = Math.max(0.02, radius * 0.01);
-    this.camera.far = Math.max(200, radius * 60);
+    this.camera.near = Math.max(0.02, radius * 0.01 * k);
+    this.camera.far = Math.max(200, radius * 60) * k;
     this.camera.updateProjectionMatrix();
-    this.controls.minDistance = Math.max(0.5, radius * 0.02);
-    this.controls.maxDistance = radius * 30;
+    this.controls.minDistance = Math.max(0.5, radius * 0.02) * k;
+    this.controls.maxDistance = radius * 30 * k;
     this.controls.update();
     this.invalidate();
+  }
+
+  /** how much farther the camera sits than with the normal lens (1 = perspective) */
+  private lensScale(): number {
+    return Math.tan(THREE.MathUtils.degToRad(PERSPECTIVE_FOV) / 2) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
+  }
+
+  /** true while the view is orthographic */
+  get orthographic(): boolean { return this.camera.fov < PERSPECTIVE_FOV; }
+
+  /**
+   * Perspective / orthographic. Orthographic is the same camera with a very narrow lens moved back, so picking, gizmos,
+   * fit, orbit and zoom-to-cursor keep working unchanged. The framing (what is in view) stays the same.
+   */
+  setOrthographic(on: boolean): void {
+    if (on === this.orthographic) return;
+    const before = this.lensScale();
+    this.camera.fov = on ? ORTHO_FOV : PERSPECTIVE_FOV;
+    const ratio = this.lensScale() / before;
+    const off = this.camera.position.clone().sub(this.controls.target).multiplyScalar(ratio);
+    this.camera.position.copy(this.controls.target).add(off);
+    this.camera.near *= ratio;
+    this.camera.far *= ratio;
+    this.controls.minDistance *= ratio;
+    this.controls.maxDistance *= ratio;
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+    this.invalidate();
+  }
+
+  // ---------------------------------------------------------------------------------------------- navigation
+
+  /** mouse mapping: classic = left orbit, right pan, middle dolly. blender = middle orbit, Shift+middle pan, wheel zoom (left selects) */
+  private nav: 'classic' | 'blender' = 'classic';
+  private navSculpting = false;
+  get navigation(): 'classic' | 'blender' { return this.nav; }
+  /** Sculpt editing remaps the mouse itself; it (or the app) tells the view so a navigation change keeps that mapping. */
+  setSculptNav(editing: boolean): void { this.navSculpting = editing; this.applyNav(); }
+  setNavigation(mode: 'classic' | 'blender'): void { this.nav = mode; this.applyNav(); }
+  /** the mapping the current navigation preset wants (-1 = button unused); sculpt editing remaps the classic one */
+  navButtons(): { LEFT: number; MIDDLE: number; RIGHT: number } {
+    if (this.nav === 'blender') return { LEFT: -1, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: -1 };
+    if (this.navSculpting) return { LEFT: -1, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
+    return { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+  }
+  private applyNav(): void {
+    const mb = this.controls.mouseButtons as { LEFT: number; MIDDLE: number; RIGHT: number };
+    Object.assign(mb, this.navButtons());
   }
 
   setViewPreset(p: ViewPreset): void {

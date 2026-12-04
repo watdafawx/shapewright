@@ -5,7 +5,7 @@ import { VoxelView, type HighlightSpec, type PickInfo, type ViewPreset } from '.
 import type { GenStats } from '../worker/protocol';
 import { ATLAS, atlasUrl, blockTitle } from './blocks';
 import type { Frame } from './client';
-import { download, fmt, h, icon, iconButton, popover, toast } from './dom';
+import { download, fmt, h, icon, iconButton, lsGet, lsSet, popover, toast } from './dom';
 import { defaultLabelColor } from '../render/mesh';
 import { VANILLA_ATLAS_ROWS, composeAtlas } from '../render/runtimeAtlas';
 
@@ -13,6 +13,22 @@ const VIEWS: { v: ViewPreset; label: string; key: string }[] = [
   { v: 'iso', label: 'Iso', key: '1' }, { v: 'top', label: 'Top', key: '2' }, { v: 'front', label: 'Front', key: '3' },
   { v: 'back', label: 'Back', key: '4' }, { v: 'left', label: 'Left', key: '5' }, { v: 'right', label: 'Right', key: '6' }, { v: 'bottom', label: 'Bottom', key: '7' },
 ];
+
+export type Navigation = 'classic' | 'blender';
+export const NAV_KEY = 'shapewright.nav';
+export const NAV_LABELS: Record<Navigation, string> = {
+  classic: 'Classic (left orbit, right pan)',
+  blender: 'Blender (MMB orbit, Shift+MMB pan, wheel zoom)',
+};
+
+/** Typing target: a field where plain keys are text, number boxes included (digits there must never reach the view hotkeys). */
+export function isTypingTarget(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null;
+  if (!el || !el.tagName) return false;
+  if (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
+  if (el.tagName === 'INPUT') return !['range', 'checkbox', 'radio', 'button', 'submit', 'file', 'color'].includes((el as HTMLInputElement).type);
+  return false;
+}
 
 export interface HudInfo { stats: GenStats | null; mode: 'fast' | 'full'; genMs: number; busy: boolean }
 
@@ -23,7 +39,7 @@ export class Viewport {
   /** extra toolbar group (the part gizmo's mode buttons go here) */
   readonly extraBar = h('div', { class: 'tb-group', role: 'group', 'aria-label': 'Part tools' });
   private hudStats = h('div', { class: 'hud-stats', 'aria-live': 'off' });
-  private hudHover = h('div', { class: 'hud-hover' });
+  private hudHover = h('div', { class: 'hud-hover', hidden: true });
   private hudNote = h('div', { class: 'hud-note', role: 'status' });
   private busyDot = h('span', { class: 'busy', title: 'Building', 'aria-hidden': 'true' });
   private fpsText = '';
@@ -31,6 +47,9 @@ export class Viewport {
   private lastMove = 0;
   private slice = { lo: [0, 0, 0], hi: [0, 0, 0], min: [0, 0, 0], max: [0, 0, 0] };
   private sliceBtn!: HTMLButtonElement;
+  private viewBtn!: HTMLButtonElement;
+  private orthoBtn!: HTMLButtonElement;
+  private navListeners = new Set<(n: Navigation) => void>();
   private labelOf: (label: number) => string = (l) => (l < 0 ? 'Main shape' : `Part ${l + 1}`);
   private lastPalette: string[] | null = null;
   private hasMesh = false;
@@ -51,9 +70,16 @@ export class Viewport {
     this.view.onHover = (p) => this.hover(p);
     this.installFlyKeys();
     this.view.controls.addEventListener('change', () => this.pulse());
+    {
+      const saved = lsGet(NAV_KEY);
+      if (saved === 'blender' || saved === 'classic') this.view.setNavigation(saved);
+    }
 
-    const views = h('div', { class: 'tb-group', role: 'group', 'aria-label': 'Camera views' },
-      VIEWS.map((v) => h('button', { class: 'btn tb', type: 'button', title: `${v.label} view (${v.key})`, onClick: () => this.view.setViewPreset(v.v) }, v.label)));
+    this.viewBtn = h('button', { class: 'btn tb', type: 'button', title: 'Camera view, projection and navigation (keys 1-7)', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, icon('cube', 14), 'View', icon('chevron', 12));
+    this.viewBtn.addEventListener('click', () => this.openViewMenu());
+    this.orthoBtn = h('button', { class: 'btn tb toggle', type: 'button', 'aria-pressed': 'false', title: 'Perspective / orthographic (Numpad 5)' }, 'Ortho');
+    this.orthoBtn.addEventListener('click', () => this.setOrthographic(!this.view.orthographic));
+    const views = h('div', { class: 'tb-group', role: 'group', 'aria-label': 'Camera' }, this.viewBtn, this.orthoBtn);
     const toggle = (label: string, title: string, on: boolean, fn: (b: boolean) => void): HTMLButtonElement => {
       const b = h('button', { class: 'btn tb toggle', type: 'button', 'aria-pressed': String(on), title }, label);
       b.addEventListener('click', () => { const v = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(v)); fn(v); });
@@ -118,6 +144,7 @@ export class Viewport {
     };
     window.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || !this.canvas.offsetParent) return;
+      if (e.code === 'Numpad5') { e.preventDefault(); this.setOrthographic(!this.view.orthographic); return; }
       const k = e.key.toLowerCase();
       if (!'wasdeqc '.includes(k) || k.length !== 1) return;
       if (k === ' ') e.preventDefault();
@@ -148,7 +175,7 @@ export class Viewport {
     const t = s.ms;
     this.hudStats.textContent = s.cells === 0
       ? 'Empty shape'
-      : `${s.cells.toLocaleString()} blocks   ${s.size[0]} × ${s.size[1]} × ${s.size[2]}   ${Math.round(t.total)} ms${f.mode === 'fast' && f.stage === 'fast' ? ' (preview)' : ''}   ${this.fpsText}`;
+      : `${s.cells.toLocaleString()} blocks   ${s.size[0]} × ${s.size[1]} × ${s.size[2]}   ${Math.round(t.total)} ms${f.mode === 'fast' && f.stage === 'fast' ? ' (preview)' : ''}${this.fpsText ? `   ${this.fpsText}` : ''}`;
     this.hudStats.title = `generate ${Math.round(t.gen)} ms · palette ${Math.round(t.palette)} ms · mesh ${Math.round(t.mesh)} ms · round trip ${Math.round(f.roundTrip)} ms · ${s.quads.toLocaleString()} quads`;
     this.pulse();
   }
@@ -164,6 +191,41 @@ export class Viewport {
     this.hudHover.hidden = false;
     this.hudHover.textContent = `${p.x}, ${p.y}, ${p.z}   ${what}`;
     if (p.label !== null) this.hudHover.style.setProperty('--dot', `#${defaultLabelColor(p.label).toString(16).padStart(6, '0')}`);
+  }
+
+  // ---------------------------------------------------------------------------------------------- camera options
+
+  get navigation(): Navigation { return this.view.navigation; }
+  /** Navigation preset (saved in this browser). Sculpt editing keeps its own mapping through view.setSculptNav. */
+  setNavigation(n: Navigation): void {
+    this.view.setNavigation(n);
+    lsSet(NAV_KEY, n);
+    for (const l of this.navListeners) l(n);
+  }
+  onNavigation(fn: (n: Navigation) => void): void { this.navListeners.add(fn); }
+
+  setOrthographic(on: boolean): void {
+    this.view.setOrthographic(on);
+    this.orthoBtn.setAttribute('aria-pressed', String(this.view.orthographic));
+  }
+
+  private openViewMenu(): void {
+    const body = h('div', { class: 'view-menu' });
+    const pop = popover(this.viewBtn, body, { width: 270 });
+    body.append(h('div', { class: 'plabel' }, 'View'));
+    const grid = h('div', { class: 'view-grid' });
+    for (const v of VIEWS) grid.append(h('button', { class: 'btn', type: 'button', title: `${v.label} view (${v.key})`, onClick: () => { this.view.setViewPreset(v.v); pop.close(); } }, h('kbd', null, v.key), ' ', v.label));
+    body.append(grid, h('div', { class: 'plabel' }, 'Navigation'));
+    const nav = h('div', { class: 'view-nav', role: 'radiogroup', 'aria-label': 'Navigation' });
+    (Object.keys(NAV_LABELS) as Navigation[]).forEach((n) => {
+      const b = h('button', { class: 'btn', type: 'button', role: 'radio', 'aria-checked': String(this.navigation === n), onClick: () => {
+        this.setNavigation(n);
+        for (const c of Array.from(nav.children)) c.setAttribute('aria-checked', String((c as HTMLElement).dataset.nav === n));
+      } }, NAV_LABELS[n]);
+      b.dataset.nav = n;
+      nav.append(b);
+    });
+    body.append(nav, h('p', { class: 'muted small' }, 'Blender: left button only selects. In sculpt, right orbits in Classic.'));
   }
 
   // ---------------------------------------------------------------------------------------------- fps
@@ -182,7 +244,13 @@ export class Viewport {
         this.hudStats.textContent = cur.replace(/\s{3}\d+ fps$/, '') + (cur ? `   ${this.fpsText}` : '');
         frames = 0; t0 = t;
       }
-      if (t - this.lastMove < 700) this.fpsTimer = requestAnimationFrame(tick); else this.fpsTimer = 0;
+      if (t - this.lastMove < 700) this.fpsTimer = requestAnimationFrame(tick);
+      else {
+        // idle: the last sample (often 1-2 fps from a nearly still frame) would otherwise stick on screen
+        this.fpsTimer = 0;
+        this.fpsText = '';
+        this.hudStats.textContent = (this.hudStats.textContent ?? '').replace(/\s+\d+ fps$/, '');
+      }
     };
     this.fpsTimer = requestAnimationFrame(tick);
   }

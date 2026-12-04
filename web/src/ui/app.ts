@@ -24,7 +24,8 @@ import { SculptEditor } from './sculptEdit';
 import { SchematicRegistry } from './schematics';
 import { Store, decodeShare, defaultProject, parseAnyText, type ChangeKind, type Project } from './store';
 import { Thumbs } from './thumbs';
-import { Viewport } from './viewport';
+import { Viewport, isTypingTarget } from './viewport';
+import { OBJECT_HINTS, OBJECT_HINTS_BLENDER, SCULPT_HINTS, SCULPT_HINTS_BLENDER, StatusBar } from './statusbar';
 import { setHighlightTarget } from './highlight';
 import { game, gameButton } from './game';
 
@@ -77,6 +78,18 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   const savedTheme = lsGet('shapewright.theme');
   const viewport = new Viewport();
   $('stage').appendChild(viewport.el);
+  // bottom status bar: mouse / key hints of the active mode (tools can add their own via statusBar.pushTool)
+  const statusBar = new StatusBar();
+  $('stage').appendChild(statusBar.el);
+  let sculptEditing = false;
+  function refreshHints(): void {
+    const blender = viewport.navigation === 'blender';
+    statusBar.setContext(sculptEditing
+      ? { mode: 'Sculpt', hints: blender ? SCULPT_HINTS_BLENDER : SCULPT_HINTS }
+      : { mode: 'Object', hints: blender ? OBJECT_HINTS_BLENDER : OBJECT_HINTS });
+  }
+  viewport.onNavigation(() => refreshHints());
+  refreshHints();
   setHighlightTarget((spec) => viewport.highlightBlocks(spec));
   const themeBtn = iconButton('sun', 'Toggle light / dark theme', () => {
     const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
@@ -122,6 +135,14 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   viewport.extraBar.append(partGizmo.bar);
   const sculpt = new SculptEditor(viewport.view, ctx, partGizmo);
   viewport.extraBar.append(sculpt.bar);
+  // sculpt.ts does not announce editing, so watch its toolbar: the tool row is only shown while editing
+  new MutationObserver(() => {
+    const on = !!sculpt.bar.querySelector('.sculpt-tools:not([hidden])') && !sculpt.bar.hidden;
+    if (on === sculptEditing) return;
+    sculptEditing = on;
+    viewport.view.setSculptNav(on);
+    refreshHints();
+  }).observe(sculpt.bar, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
   partGizmo.onSelect = (i) => { parts.setSelected(i); sculpt.select(i); };
   parts.onSelect = (i) => { partGizmo.select(i, false); sculpt.select(i); };
   partGizmo.actions = { add: () => parts.add(), duplicate: (i) => parts.duplicate(i), remove: (i) => parts.remove(i), duplicateMain: () => parts.duplicateMain(), removeMain: () => parts.removeMain(), toggleHidden: (i) => parts.toggleHidden(i), showAll: () => parts.showAll() };
@@ -175,6 +196,20 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   nameInput.addEventListener('input', () => store.update((p) => { p.name = nameInput.value.slice(0, 80); }, { key: 'name' }));
   const undoBtn = iconButton('undo', 'Undo (Ctrl+Z)', () => undoCur());
   const redoBtn = iconButton('redo', 'Redo (Ctrl+Shift+Z)', () => redoCur());
+  const historyBtn = iconButton('chevron', 'History: jump back or forward to any recent step', () => openHistory(historyBtn), 'only-shapes');
+  historyBtn.setAttribute('aria-haspopup', 'dialog');
+  function openHistory(anchor: HTMLElement): void {
+    const redo = store.redoLabels(), undo = store.undoLabels();
+    const list = h('div', { class: 'hist-list', role: 'list' });
+    const item = (label: string, cls: string, fn: (() => void) | null): HTMLElement => fn
+      ? h('button', { class: `menu-item ${cls}`, type: 'button', role: 'listitem', onClick: () => { pop.close(); fn(); } }, h('span', null, label))
+      : h('div', { class: `menu-item ${cls}`, role: 'listitem', 'aria-current': 'step' }, h('span', null, label));
+    for (let j = redo.length - 1; j >= 0; j--) list.append(item(redo[j], 'redo', () => store.redoSteps(j + 1)));
+    list.append(item('Now', 'current', null));
+    undo.forEach((l, i) => list.append(item(l, 'undo', () => store.undoSteps(i + 1))));
+    if (!redo.length && !undo.length) list.append(h('p', { class: 'muted pad' }, 'No history yet.'));
+    const pop = popover(anchor, h('div', { class: 'hist-pop' }, list), { width: 240, align: 'end' });
+  }
   const modeButtons = new Map<Mode, HTMLButtonElement>();
   const modeSwitch = h('div', { class: 'mode-switch', role: 'radiogroup', 'aria-label': 'Mode' }, MODES.map((m) => {
     const b = h('button', { class: 'mode-btn', type: 'button', role: 'radio', 'aria-checked': 'false', title: m.hint, onClick: () => setMode(m.id) }, icon(m.icon, 14), h('span', { class: 'lbl' }, m.label));
@@ -193,12 +228,12 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   } }, icon('upload', 14), h('span', { class: 'lbl' }, 'Import'), fileInput);
   const leftToggle = iconButton('panelLeft', 'Toggle shape panel', () => togglePanel('left'), 'panel-toggle');
   const rightToggle = iconButton('panelRight', 'Toggle project panel', () => togglePanel('right'), 'panel-toggle');
-  const helpBtn = iconButton('help', 'Shortcuts and tips', () => openHelp(helpBtn), 'hide-phone');
+  const helpBtn = iconButton('help', 'Shortcuts and tips', () => openHelp(helpBtn));
   $('topbar').append(
     h('div', { class: 'brand' }, h('span', { class: 'logo', 'aria-hidden': 'true' }, icon('cube', 18)), h('span', { class: 'brand-name' }, 'Shapewright')),
     modeSwitch,
     nameInput,
-    h('div', { class: 'tb-group' }, undoBtn, redoBtn),
+    h('div', { class: 'tb-group' }, undoBtn, redoBtn, historyBtn),
     presetsBtn, importBtn,
     h('div', { class: 'spacer' }),
     gameButton(), helpBtn, themeBtn, leftToggle, rightToggle);
@@ -274,21 +309,21 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     const row = (k: string, v: string): HTMLElement => h('div', { class: 'krow' }, h('kbd', null, k), h('span', null, v));
     popover(anchor, h('div', { class: 'help-pop' },
       h('h3', { class: 'sub' }, 'Shortcuts'),
-      row('Ctrl+Z', 'Undo'), row('Ctrl+Shift+Z', 'Redo'), row('F', 'Frame selected part, or fit view'), row('Shift+F', 'Fit view'), row('1 – 7', 'Iso, top, front, back, left, right, bottom'), row('/', 'Search shapes'),
+      row('Ctrl+Z', 'Undo'), row('Ctrl+Shift+Z', 'Redo'), row('Ctrl+Y', 'Redo (also Ctrl+Shift+Z)'), row('F', 'Frame selected part, or fit view'), row('Shift+F', 'Fit view'), row('1 – 7', 'Iso, top, front, back, left, right, bottom'), row('Numpad 5', 'Perspective / orthographic'), row('/', 'Search shapes'),
       h('h3', { class: 'sub' }, 'Parts (Shapes tab)'),
-      row('Click', 'Select a part in the view'), row('G  R  T', 'Move, rotate, scale gizmo'), row('Del  X', 'Delete selected part'), row('Ctrl+D', 'Duplicate part'), row('H  Shift+H', 'Hide / show the selected object; show all'),
-      row('Insert  +', 'Add part'), row('[  ]  Tab', 'Previous / next part'), row('Arrows  PgUp  PgDn', 'Nudge part (Shift = 5)'), row('Esc', 'Deselect'),
+      row('Click', 'Select a part in the view'), row('Drag', 'Box select'), row('G  R  T', 'Move, rotate, scale gizmo'), row('Del  X', 'Delete selected part'), row('Ctrl+D', 'Duplicate part'), row('H  Shift+H', 'Hide / show the selected object; show all'),
+      row('Insert  +', 'Add part'), row('[  ]  Tab', 'Previous / next part (Shift+Tab back)'), row('Arrows  PgUp  PgDn', 'Nudge part (Shift = 5)'), row('Esc', 'Deselect'),
       row('W A S D  Space  C', 'Fly the camera (Shift = fast)'),
       h('h3', { class: 'sub' }, 'Sculpt edit (Sculpt button on a sculpt object)'),
-      row('Click', 'Select a face (Shift adds, Alt = flat region)'), row('A', 'Select all faces / none'), row('E', 'Extrude: move or type a distance, click / Enter applies, - carves'),
-      row('↑ ↓  PgUp PgDn  + -', 'Push / pull the faces'), row('I  B', 'Inset, bevel by the amount'), row('K', 'Loop cut at the cursor (axis X Y Z)'),
+      row('Click', 'Select a face (Shift adds, Alt = flat region, drag = box)'), row('Ctrl+click', 'Select the loop around the part'), row('Right drag', 'Orbit (middle drag pans)'), row('A', 'Select all faces / none'), row('E', 'Extrude: move or type a distance, click / Enter applies, - carves'),
+      row('↑ ↓  PgUp PgDn  + -', 'Push / pull the faces'), row('I  B', 'Inset, bevel by the amount'), row('K', 'Loop cut at the cursor (axis X Y Z)'), row('N', 'Knife: cut the band under the cursor'),
       row('F  X', 'Fill / erase brush'), row('Esc', 'Brush off, clear faces, then leave'),
       h('h3', { class: 'sub' }, 'Designers editor'),
       row('B  G  E  I', 'Brush, fill, eraser, eyedropper'), row('1 – 5', 'Pick a slot'), row('[  ]', 'Brush size'), row('T', 'Toggle grid'), row('Wheel / right drag', 'Zoom / pan'),
       h('h3', { class: 'sub' }, 'Sliders'),
       row('Shift', 'Fine steps while dragging'), row('Double-click', 'Reset to default'),
       h('h3', { class: 'sub' }, 'Mouse'),
-      row('Left drag', 'Orbit'), row('Right drag', 'Pan'), row('Wheel', 'Zoom to cursor'),
+      row('Left drag', 'Orbit'), row('Right drag', 'Pan'), row('Wheel', 'Zoom to cursor'), row('View menu', 'Navigation: Classic or Blender (middle mouse orbits)'),
       h('p', { class: 'muted small' }, 'Everything saves to this browser automatically. Drop a .nbt, .litematic or .schem file, a preset .json or a share code anywhere to import it.')),
     { align: 'end', width: 320 });
   }
@@ -383,12 +418,15 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   designers.stageEl.hidden = true;
   docs.onBusy = (b) => { viewport.setBusy(b); app.classList.toggle('is-busy', b); };
 
-  function undoCur(): void { if (mode === 'shapes') store.undo(); else if (mode === 'designers') designers.undo(); else if (mode === 'rooms') rooms.undo(); else if (mode === 'tools') tools.undo(); }
-  function redoCur(): void { if (mode === 'shapes') store.redo(); else if (mode === 'designers') designers.redo(); else if (mode === 'rooms') rooms.redo(); else if (mode === 'tools') tools.redo(); }
+  function undoCur(): void { if (mode === 'shapes') store.undo(); else if (mode === 'designers') designers.undo(); else if (mode === 'rooms') rooms.undo(); else if (mode === 'concept') concept.undo(); else if (mode === 'tools') tools.undo(); }
+  function redoCur(): void { if (mode === 'shapes') store.redo(); else if (mode === 'designers') designers.redo(); else if (mode === 'rooms') rooms.redo(); else if (mode === 'concept') concept.redo(); else if (mode === 'tools') tools.redo(); }
   function syncUndo(): void {
     const u = mode === 'shapes' ? store.canUndo : mode === 'designers' ? designers.canUndo : mode === 'rooms' ? rooms.canUndo : mode === 'concept' ? concept.canUndo : tools.canUndo;
     const r = mode === 'shapes' ? store.canRedo : mode === 'designers' ? designers.canRedo : mode === 'rooms' ? rooms.canRedo : mode === 'concept' ? concept.canRedo : tools.canRedo;
     undoBtn.disabled = !u; redoBtn.disabled = !r;
+    const ul = mode === 'shapes' ? store.undoLabel : null, rl = mode === 'shapes' ? store.redoLabel : null;
+    undoBtn.title = undoBtn.ariaLabel = ul ? `Undo ${ul} (Ctrl+Z)` : 'Undo (Ctrl+Z)';
+    redoBtn.title = redoBtn.ariaLabel = rl ? `Redo ${rl} (Ctrl+Shift+Z)` : 'Redo (Ctrl+Shift+Z)';
   }
   designers.setHistoryListener(syncUndo);
   rooms.setHistoryListener(syncUndo);
@@ -497,10 +535,11 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
       if (isTextField(e.target)) return;
       e.preventDefault(); redoCur();
     } else if (!mod && !e.altKey && !isTextField(e.target) && (e.target as HTMLElement).tagName !== 'SELECT') {
+      if (isTypingTarget(e.target)) return; // number boxes too: digits, F and / are text there
       if (e.key === 'F' && e.shiftKey) { viewport.view.fitToContent(); }
       else if (e.key === 'f' || e.key === 'F') { if (!(mode === 'shapes' && partGizmo.frame())) viewport.view.fitToContent(); }
       else if (e.key === '/' && mode === 'shapes') { e.preventDefault(); if (app.classList.contains('hide-left')) togglePanel('left'); if (pickerBody.hidden) pickerToggle.click(); picker.focusSearch(); }
-      else if (/^[1-7]$/.test(e.key)) { const v = (['iso', 'top', 'front', 'back', 'left', 'right', 'bottom'] as const)[Number(e.key) - 1]; viewport.view.setViewPreset(v); }
+      else if (/^[1-7]$/.test(e.key) && e.code !== 'Numpad5' && !isTypingTarget(e.target)) { const v = (['iso', 'top', 'front', 'back', 'left', 'right', 'bottom'] as const)[Number(e.key) - 1]; viewport.view.setViewPreset(v); }
     }
   });
   window.addEventListener('beforeunload', () => store.saveNow());

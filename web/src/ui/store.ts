@@ -97,7 +97,14 @@ type Listener = (kind: ChangeKind) => void;
 export interface UpdateOptions {
   /** consecutive updates with the same key within 700 ms share one undo step (slider drags) */
   key?: string;
+  /** human-readable name of this edit, shown as "Undo <label>" and in the history list (default "Edit") */
+  label?: string;
 }
+
+/** One undo / redo step: the serialized project on the other side of the step, and what the step did. */
+export interface HistoryEntry { state: string; label: string }
+export const DEFAULT_LABEL = 'Edit';
+export const HISTORY_LIST_LIMIT = 20;
 
 function storageGet(key: string): string | null { try { return localStorage.getItem(key); } catch { return null; } }
 function storageSet(key: string, value: string): void { try { localStorage.setItem(key, value); } catch { /* quota or blocked */ } }
@@ -108,8 +115,10 @@ export class Store {
   state: Project;
   /** true while a slider is being dragged: the app renders cheap previews */
   dragging = false;
-  private undoStack: string[] = [];
-  private redoStack: string[] = [];
+  private undoStack: HistoryEntry[] = [];
+  private redoStack: HistoryEntry[] = [];
+  /** open transaction: every update until commit / cancel folds into one undo step */
+  private tx: { base: string; label: string } | null = null;
   private listeners = new Set<Listener>();
   private lastKey = '';
   private lastTime = 0;
@@ -122,6 +131,20 @@ export class Store {
 
   get canUndo(): boolean { return this.undoStack.length > 0; }
   get canRedo(): boolean { return this.redoStack.length > 0; }
+  /** label of the step Ctrl+Z would undo (null when nothing to undo) */
+  get undoLabel(): string | null { return this.undoStack.at(-1)?.label ?? null; }
+  /** label of the step Ctrl+Shift+Z would redo */
+  get redoLabel(): string | null { return this.redoStack.at(-1)?.label ?? null; }
+  /** Newest-first labels of the undo steps (index 0 = the next undo), at most `limit`. */
+  undoLabels(limit = HISTORY_LIST_LIMIT): string[] { return this.undoStack.slice(-limit).reverse().map((e) => e.label); }
+  /** Next-first labels of the redo steps (index 0 = the next redo), at most `limit`. */
+  redoLabels(limit = HISTORY_LIST_LIMIT): string[] { return this.redoStack.slice(-limit).reverse().map((e) => e.label); }
+  get inTransaction(): boolean { return this.tx !== null; }
+
+  private pushUndo(e: HistoryEntry): void {
+    this.undoStack.push(e);
+    if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift();
+  }
 
   /** Mutate the project. The shape is re-normalised (clamped) afterwards. */
   update(fn: (p: Project) => void, opt: UpdateOptions = {}): void {
@@ -131,11 +154,15 @@ export class Store {
     this.state.params = normalize(this.state.params);
     this.state.palette = cleanPalette(this.state.palette);
     if (serialize(this.state) === before) return;
-    const coalesce = opt.key !== undefined && opt.key === this.lastKey && now - this.lastTime < COALESCE_MS && this.undoStack.length > 0;
-    if (!coalesce) {
-      this.undoStack.push(before);
-      if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift();
+    if (this.tx) {
+      // inside a transaction the undo entry is made at commit; redo is already invalid
+      this.redoStack.length = 0;
+      this.emit('edit');
+      return;
     }
+    const coalesce = opt.key !== undefined && opt.key === this.lastKey && now - this.lastTime < COALESCE_MS && this.undoStack.length > 0;
+    if (!coalesce) this.pushUndo({ state: before, label: opt.label ?? DEFAULT_LABEL });
+    else if (opt.label) this.undoStack[this.undoStack.length - 1].label = opt.label;
     this.redoStack.length = 0;
     this.lastKey = opt.key ?? '';
     this.lastTime = now;
@@ -143,8 +170,9 @@ export class Store {
   }
 
   /** Replace the whole project (import, preset load). Undoable. */
-  load(next: Project, undoable = true): void {
-    if (undoable) { this.undoStack.push(serialize(this.state)); if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift(); }
+  load(next: Project, undoable = true, label = 'Load project'): void {
+    this.tx = null;
+    if (undoable) this.pushUndo({ state: serialize(this.state), label });
     else this.undoStack = [];
     this.redoStack.length = 0;
     this.state = { ...next, params: normalize(next.params), palette: cleanPalette(next.palette) };
@@ -153,21 +181,72 @@ export class Store {
   }
 
   undo(): boolean {
+    this.commitTransaction();
     const prev = this.undoStack.pop();
     if (prev === undefined) return false;
-    this.redoStack.push(serialize(this.state));
-    this.state = deserialize(prev);
+    this.redoStack.push({ state: serialize(this.state), label: prev.label });
+    this.state = deserialize(prev.state);
     this.lastKey = '';
     this.emit('history');
     return true;
   }
 
   redo(): boolean {
+    this.commitTransaction();
     const next = this.redoStack.pop();
     if (next === undefined) return false;
-    this.undoStack.push(serialize(this.state));
-    this.state = deserialize(next);
+    this.undoStack.push({ state: serialize(this.state), label: next.label });
+    this.state = deserialize(next.state);
     this.lastKey = '';
+    this.emit('history');
+    return true;
+  }
+
+  /** Undo `steps` steps in one go (history list). Emits one change per step. Returns how many were undone. */
+  undoSteps(steps: number): number {
+    let n = 0;
+    while (n < steps && this.undo()) n++;
+    return n;
+  }
+  redoSteps(steps: number): number {
+    let n = 0;
+    while (n < steps && this.redo()) n++;
+    return n;
+  }
+
+  // ---------------------------------------------------------------------------------------------- transactions
+
+  /**
+   * Group every update until commitTransaction into ONE undo step named `label` (no 700 ms timer involved), or throw
+   * the lot away with cancelTransaction. Additive: plain update() callers and setDragging are unaffected. Starting a
+   * second transaction while one is open commits the first.
+   */
+  beginTransaction(label = DEFAULT_LABEL): void {
+    this.commitTransaction();
+    this.tx = { base: serialize(this.state), label };
+    this.lastKey = '';
+  }
+
+  /** Close the open transaction. Makes one undo entry if the project changed. Returns whether it did. */
+  commitTransaction(): boolean {
+    const tx = this.tx;
+    if (!tx) return false;
+    this.tx = null;
+    this.lastKey = '';
+    if (serialize(this.state) === tx.base) return false;
+    this.pushUndo({ state: tx.base, label: tx.label });
+    this.redoStack.length = 0;
+    return true;
+  }
+
+  /** Roll the project back to where beginTransaction found it. No undo entry is left behind. */
+  cancelTransaction(): boolean {
+    const tx = this.tx;
+    if (!tx) return false;
+    this.tx = null;
+    this.lastKey = '';
+    if (serialize(this.state) === tx.base) return true;
+    this.state = deserialize(tx.base);
     this.emit('history');
     return true;
   }
