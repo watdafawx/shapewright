@@ -18,13 +18,9 @@ type Modal = 'extrude' | 'inset' | 'bevel';
 const NONE: Faces = new Int32Array(0);
 const AXES = ['X', 'Y', 'Z'] as const;
 const MODAL_LABEL: Record<Modal, string> = { extrude: 'Extrude', inset: 'Inset', bevel: 'Bevel' };
-/** the store merges updates with the same key closer together than this (store.ts COALESCE_MS) */
-const COALESCE_MS = 700;
 /** pixels of mouse travel per unit of inset / bevel */
 const MODAL_PX = 24;
 
-/** undo steps a burst of commits has pushed, mirrored from the store's coalescing rule, so a cancel can roll back exactly those */
-interface Track { pushes: number; lastT: number; lastCode: string }
 
 /** true when keystrokes belong to a text field (not merely a focused button or list row) */
 function isTypingTarget(t: EventTarget | null): boolean {
@@ -51,7 +47,7 @@ export class SculptEditor {
   private cache = { code: '', grid: null as Grid | null };
   private seq = 0;
   /** the running modal edit (extrude / inset / bevel): live in the store, rolled back whole on cancel */
-  private drag: { kind: Modal; base: Grid; baseCode: string; faces: Faces; x: number; y: number; dir: [number, number]; n: number; typed: string; key: string; moved: boolean; track: Track } | null = null;
+  private drag: { kind: Modal; base: Grid; baseCode: string; faces: Faces; x: number; y: number; dir: [number, number]; n: number; typed: string; key: string; moved: boolean } | null = null;
   /** the running Fill / Erase stroke: locked to the plane of the face it started on */
   private stroke: { d: number; layer: number; plane: number; add: boolean; key: string; px: number; py: number; seen: Set<number> } | null = null;
   private ptr: { x: number; y: number } | null = null;
@@ -237,7 +233,7 @@ export class SculptEditor {
   }
 
   /** writes new cells into the selected sculpt (one undo step per `key` burst) */
-  private commit(g: Grid, faces: Faces, key: string, before: Grid | null = this.grid(), track?: Track): void {
+  private commit(g: Grid, faces: Faces, key: string, before: Grid | null = this.grid()): void {
     if (before && this.planes.some((p) => p !== null)) {
       const m = mirrorEdit(before, g, this.planes);
       if (!m) { this.tooBig(); return; }
@@ -247,13 +243,6 @@ export class SculptEditor {
     this.faces = faces;
     this.cache = { code, grid: g };
     const sel = this.sel;
-    // same rule as Store.update: a changed state with a new key, or more than 700 ms after the last change, is a new undo step
-    if (track && code !== track.lastCode) {
-      const now = Date.now();
-      if (track.pushes === 0 || now - track.lastT >= COALESCE_MS) track.pushes++;
-      track.lastT = now;
-      track.lastCode = code;
-    }
     this.ctx.store.update((p) => {
       const s = sel === MAIN_SEL ? p.params : p.params.parts[sel]?.shape;
       if (s && s.type === SCULPT) s.sculpt = code;
@@ -573,7 +562,7 @@ export class SculptEditor {
     const baseCode = this.target()?.sculpt ?? '';
     this.drag = {
       kind, base: g, baseCode, faces: this.faces, x: this.ptr?.x ?? NaN, y: this.ptr?.y ?? NaN, dir, n: 0, typed: '', moved: false,
-      key: `${kind}${++this.seq}`, track: { pushes: 0, lastT: 0, lastCode: baseCode },
+      key: `${kind}${++this.seq}`,
     };
     this.ctx.store.setDragging(true);
     this.setHover(null);
@@ -600,7 +589,7 @@ export class SculptEditor {
     else r = bevel(d.base, d.faces, n);
     if (!r || r.grid.isEmpty()) return;
     d.n = n;
-    this.commit(r.grid, r.faces, d.key, d.base, d.track);
+    this.commit(r.grid, r.faces, d.key, d.base);
   }
 
   private dragDown(e: PointerEvent): void {
@@ -614,24 +603,15 @@ export class SculptEditor {
     const d = this.drag;
     if (!d) return;
     if (apply && d.kind !== 'extrude' && d.n === 0 && !d.typed && !d.moved) this.applyModal(this.amountValue()); // a bare Enter / click uses the amount box
-    if (!apply) this.rollback(d);
+    // the whole modal edit is one drag: cancelling restores project, undo and redo exactly, with no undo entry
+    if (apply) this.ctx.store.setDragging(false); else this.ctx.store.cancelDrag();
     this.drag = null;
-    this.ctx.store.setDragging(false);
+    if (!apply) this.afterCancel(d);
     this.sync();
   }
 
-  /** puts the sculpt back as it was before the modal edit began, leaving no undo entry behind (the steps it pushed are undone) */
-  private rollback(d: NonNullable<SculptEditor['drag']>): void {
-    const store = this.ctx.store;
-    const code = (): string | undefined => this.target()?.sculpt;
-    let undone = 0;
-    while (undone < d.track.pushes && store.canUndo) {
-      store.undo();
-      undone++;
-      if (code() === d.baseCode) break;
-    }
-    // the count can fall short by a step if the store merged differently; never go on once the sculpt is back
-    for (let i = 0; i < 8 && code() !== d.baseCode && store.canUndo; i++) store.undo();
+  /** after a cancelled modal edit the store is back at the base state: refresh the face selection and overlay */
+  private afterCancel(d: NonNullable<SculptEditor['drag']>): void {
     const g = this.grid();
     this.faces = g ? exposedOnly(g, d.faces) : NONE;
     this.draw();
@@ -659,6 +639,7 @@ export class SculptEditor {
     const a = f[3] >> 1, sign = DIRS[f[3]][a];
     // the stroke stays on the plane of the face it started on, so a mesh that has not caught up yet cannot stack layers
     this.stroke = { d: f[3], layer: f[a], plane: off[a] + f[a] + (sign > 0 ? 1 : 0), add: this.tool === 'fill', key: `stroke${++this.seq}`, px: e.clientX, py: e.clientY, seen: new Set() };
+    this.ctx.store.setDragging(true); // the whole stroke is one undo step, however long it pauses
     this.paint(e.clientX, e.clientY, e.clientX, e.clientY);
   }
 
@@ -670,7 +651,11 @@ export class SculptEditor {
     s.px = e.clientX; s.py = e.clientY;
   }
 
-  private strokeEnd(): void { this.stroke = null; }
+  private strokeEnd(): void {
+    if (!this.stroke) return;
+    this.stroke = null;
+    this.ctx.store.setDragging(false);
+  }
 
   /** paints the cells under the pointer path (x0,y0) -> (x1,y1) in one edit */
   private paint(x0: number, y0: number, x1: number, y1: number): void {
@@ -691,9 +676,9 @@ export class SculptEditor {
     }
     if (!cells.length) return;
     const out = brushCells(g, cells, s.d, s.add);
-    if (!out) { this.tooBig(); this.stroke = null; return; }
+    if (!out) { this.tooBig(); this.strokeEnd(); return; }
     if (out === g) return;
-    if (out.isEmpty()) { toast('That is the last block of the sculpt.', 'info'); this.stroke = null; return; }
+    if (out.isEmpty()) { toast('That is the last block of the sculpt.', 'info'); this.strokeEnd(); return; }
     this.commit(out, exposedOnly(out, this.faces), s.key);
   }
 
