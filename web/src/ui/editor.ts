@@ -2,6 +2,7 @@
 // per-type extras (formula / text / schematic) and the grouped, auto-generated parameter controls.
 
 import { specOf } from '../gen/params';
+import { usesSavedBlocks } from '../gen/savedBlocks';
 import { ParseException, parse } from '../gen/expr';
 import { ALL as EQ_PRESETS, match as matchPreset, type Preset } from '../gen/equationPresets';
 import type { Orientation, ParamSpec, ShapeParams, ShapeSpec } from '../gen/types';
@@ -253,7 +254,7 @@ function schematicBlock(host: EditorHost, ctx: Ctx): { el: HTMLElement; sync(s: 
   const importBtn = h('button', { class: 'btn', type: 'button', onClick: () => picker.click() }, icon('upload', 14), 'Import file');
   const removeBtn = h('button', { class: 'btn', type: 'button', title: 'Remove this schematic from the library', onClick: () => { if (sel.value) ctx.schematics.remove(sel.value); } }, icon('trash', 14), 'Remove');
   sel.addEventListener('change', () => { const v = sel.value; host.edit((s) => { s.schematic = v; }, 'schem'); });
-  const fill = (cur: string): void => {
+  const fill = (cur: string, saved: boolean): void => {
     const names = ctx.schematics.list().map((i) => i.name);
     const want = ['', ...names];
     if (cur && !names.includes(cur)) want.push(cur);
@@ -264,13 +265,16 @@ function schematicBlock(host: EditorHost, ctx: Ctx): { el: HTMLElement; sync(s: 
     }
     sel.value = cur;
     const i = ctx.schematics.get(cur);
-    info.textContent = i ? `${i.size[0]} × ${i.size[1]} × ${i.size[2]} blocks, ${i.blocks.toLocaleString()} solid, ${i.distinct} block types. Uses its shape only; the palette decides the blocks.`
+    info.textContent = i ? `${i.size[0]} × ${i.size[1]} × ${i.size[2]} blocks, ${i.blocks.toLocaleString()} solid, ${i.distinct} block types. ${saved
+      ? 'Saved: builds with its own blocks, turned and mirrored with the shape. Turns that are not quarter turns and modifiers that move blocks (stretch, taper, twist, bend, shear, wave) use the palette; a block override wins.'
+      : 'Held: uses its shape only; the palette decides the blocks.'}`
       : names.length ? 'Pick one of your imported schematics.' : 'Import a .nbt, .litematic or .schem file (or drop it anywhere on the page). It becomes a shape you can transform, combine and repaint.';
     removeBtn.disabled = !i;
   };
   let last = '';
-  ctx.schematics.onChange(() => fill(last));
+  let lastSaved = true;
+  ctx.schematics.onChange(() => fill(last, lastSaved));
   const el = h('div', { class: 'special' }, h('div', { class: 'prm' }, h('label', { class: 'plabel' }, 'Schematic'), sel),
     h('div', { class: 'row gap' }, importBtn, removeBtn, picker), info);
-  return { el, sync(s) { last = s.schematic; fill(s.schematic); } };
+  return { el, sync(s) { last = s.schematic; lastSaved = usesSavedBlocks(s); fill(last, lastSaved); } };
 }

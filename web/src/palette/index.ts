@@ -51,6 +51,7 @@ export {
 
 export {
   applyPalette,
+  overlaySaved,
   type ApplyPaletteOptions,
 } from './apply.js';
 

@@ -11,7 +11,8 @@ import { center, depthAxis, isIdentityTurn, moveAnchor, repeatAround, rotateGrid
 import { fdiv, toDeg } from './mathx';
 import { MAIN } from './types';
 import { SCULPT, decodeSculpt } from './sculptCode';
-import type { GenOptions, GenResult, Group, Operation, ShapeParams } from './types';
+import { SavedTable, type SavedTracker } from './savedBlocks';
+import type { GenOptions, GenResult, Group, Operation, SavedState, ShapeParams } from './types';
 
 export { specs, defaultParams, normalize };
 export { pathStops } from './pathCurve';
@@ -20,14 +21,23 @@ export { MAIN };
 
 const NO_CELLS = new Int32Array(0);
 
-/** One shape (its parts ignored), oriented and anchored, modifiers applied, not clipped. */
-function single(p: ShapeParams, o: GenOptions | undefined): Grid {
+/**
+ * One shape (its parts ignored), oriented and anchored, modifiers applied, not clipped. `tr` (saved schematic blocks)
+ * follows what the modifiers do to the shape with label `label`.
+ */
+function single(p: ShapeParams, o: GenOptions | undefined, tr: SavedTracker | null = null, label = MAIN): Grid {
   const base = p.type === 'SCHEMATIC'
     ? Grid.fromList((o?.schematics ?? (() => NO_CELLS))(p.schematic))
     : p.type === SCULPT ? decodeSculpt(p.sculpt) : buildShape(p);
   if (base.d.length === 0) return base;
-  const classic = modifiersActive(p) ? applyModifiers(base, p) : base;
-  return applyMods(classic, p);
+  const track = tr && tr.has(label) ? tr : null;
+  let classic = base;
+  if (modifiersActive(p)) {
+    const info = { lift: 0 };
+    classic = applyModifiers(base, p, info);
+    track?.classic(label, p, info.lift);
+  }
+  return applyMods(classic, p, track ? (m, before, lift) => track.mod([label], m, before, lift) : undefined);
 }
 
 /**
@@ -42,8 +52,13 @@ function turned(g: Grid, p: ShapeParams): Grid {
   return rotateGrid(g, p.values.rotate_x, p.values.rotate_y, p.values.rotate_z);
 }
 
+/** Saved-block lookup for extract(): the state id of a cell (grid value v at x,y,z, grid index i), -1 for the palette. */
+interface SavedOut { at: (v: number, x: number, y: number, z: number, i: number) => number; states: SavedState[] }
+
+const savedOut = (tr: SavedTracker, table: SavedTable): SavedOut => ({ at: (v, x, y, z) => tr.at(v, x, y, z), states: table.states });
+
 /** Writes the occupied cells inside the size limit, bottom layer first. */
-function extract(g: Grid, maxAxis: number | null): GenResult {
+function extract(g: Grid, maxAxis: number | null, saved?: SavedOut): GenResult {
   const { d, sx, sy, sz } = g;
   // clip: a span of at most maxAxis blocks, centered on the anchor
   let i0 = 0, i1 = sx, j0 = 0, j1 = sy, k0 = 0, k1 = sz;
@@ -62,6 +77,25 @@ function extract(g: Grid, maxAxis: number | null): GenResult {
   const cells = new Int32Array(n * 3);
   const labels = new Int16Array(n);
   let o = 0, l = 0;
+  if (saved) {
+    const ids = new Int32Array(n);
+    const at = saved.at;
+    for (let j = j0; j < j1; j++) {
+      const y = g.y0 + j;
+      for (let k = k0; k < k1; k++) {
+        const z = g.z0 + k, row = (j * sz + k) * sx;
+        for (let i = i0; i < i1; i++) {
+          const c = d[row + i];
+          if (c === 0) continue;
+          const x = g.x0 + i;
+          cells[o++] = x; cells[o++] = y; cells[o++] = z;
+          ids[l] = at(c, x, y, z, row + i);
+          labels[l++] = c === CELL_MAIN ? MAIN : c - 2;
+        }
+      }
+    }
+    return { cells, labels, saved: { ids, states: saved.states } };
+  }
   for (let j = j0; j < j1; j++) {
     const y = g.y0 + j;
     for (let k = k0; k < k1; k++) {
@@ -101,9 +135,10 @@ function finish(res: Grid, p: ShapeParams, shiftOut?: number[]): Grid {
  * Main and parts combined, before the main shape's own turn and anchor. `shown` is the main shape alone (mirrored).
  * `boxesOut` (optional) receives each part's placed box (its own turn and offset), then the main shape's box last.
  */
-function layout(p: ShapeParams, o: GenOptions | undefined, boxesOut?: (Box | null)[]): { res: Grid; shown: Grid; groupBoxes: (Box | null)[] } {
-  const main = single(p, o);
+function layout(p: ShapeParams, o: GenOptions | undefined, boxesOut?: (Box | null)[], tr: SavedTracker | null = null): { res: Grid; shown: Grid; groupBoxes: (Box | null)[] } {
+  const main = single(p, o, tr, MAIN);
   // hidden shapes stay out of the build; mirrored ones are joined by their reflection
+  if (!p.hidden) tr?.reflect([MAIN], p.mirror);
   const shown = p.hidden ? Grid.empty() : reflectPlanes(main, p.mirror);
   if (p.parts.length === 0) { boxesOut?.push(boxOf(shown)); return { res: shown, shown, groupBoxes: [] }; }
   const axis = depthAxis(p.orientation);
@@ -116,11 +151,18 @@ function layout(p: ShapeParams, o: GenOptions | undefined, boxesOut?: (Box | nul
   for (let i = 0; i < p.parts.length; i++) {
     const part = p.parts[i];
     const g = groupOf(i);
-    const at = turned(single(part.shape, o), part.shape).translate(part.x + (g?.x ?? 0), part.y + (g?.y ?? 0), part.z + (g?.z ?? 0));
+    const base = single(part.shape, o, tr, i);
+    if (tr?.has(i)) {
+      // saved schematic blocks follow the part's own turn and offset (the group's offset comes with the group)
+      const b = base.tight();
+      tr.turn([i], part.shape.values.rotate_x, part.shape.values.rotate_y, part.shape.values.rotate_z, b?.lo, b?.hi, [part.x, part.y, part.z]);
+    }
+    const at = turned(base, part.shape).translate(part.x + (g?.x ?? 0), part.y + (g?.y ?? 0), part.z + (g?.z ?? 0));
     partBoxes.push(boxOf(at)); // taken before the mirror or the repeat touch the grid
     if (part.shape.hidden || g?.hidden) { others.push(null); continue; }
     // inside a group the part is placed at its own offset only; the group's offset comes after the group's modifiers
     const own = g ? turned(single(part.shape, o), part.shape).translate(part.x, part.y, part.z) : at;
+    if (tr?.has(i)) { tr.reflect([i], part.shape.mirror); tr.repeat([i], part.repeat, axis, pivot); }
     others.push(repeatAround(reflectPlanes(own, part.shape.mirror), part.repeat, axis, pivot));
   }
   // items in order: an ungrouped part, or a group at its first member
@@ -150,15 +192,24 @@ function layout(p: ShapeParams, o: GenOptions | undefined, boxesOut?: (Box | nul
         for (const j of members) if (others[j]) combine(grid, others[j]!, p.parts[j].operation, cellOfPart(j));
         const mp = { ...p, mods: g.mods };
         const turn = groupTurned(g);
+        // saved schematic blocks of the members follow the whole group's transform (its first call)
+        const tracked = tr ? members.filter((j) => others[j] && tr.has(j)) : [];
+        let whole = true;
         const transform = (src: Grid): Grid => {
-          let t = g.mods && g.mods.length ? applyMods(src, mp) : src;
+          const t0 = whole && tracked.length > 0 ? tr : null;
+          whole = false;
+          let t = g.mods && g.mods.length ? applyMods(src, mp, t0 ? (m, before, lift) => t0.mod(tracked, m, before, lift) : undefined) : src;
+          t0?.reflect(tracked, g.mirror);
           t = reflectPlanes(t, g.mirror);
           // the first call is the whole group: its bounds fix the pivot for every later (per-member) call too
           if (!turnFrame.length) { const tb = t.tight(); if (tb) turnFrame.push({ c: boundsCenter(tb), p: groupPivotPoint(tb, g.pivot) }); }
           if (turn) {
             if (turnFrame.length) t = rotateAboutPivot(t, g.rx ?? 0, g.ry ?? 0, g.rz ?? 0, turnFrame[0].p);
+            t0?.turnAbout(tracked, g.rx ?? 0, g.ry ?? 0, g.rz ?? 0, turnFrame[0]?.p);
           }
           t = t.translate(g.x, g.y, g.z);
+          t0?.shift(tracked, [g.x, g.y, g.z]);
+          t0?.repeat(tracked, g.repeat, axis, pivot);
           return repeatAround(t, g.repeat, axis, pivot);
         };
         const flattens = turn || (g.mods && g.mods.length > 0) || (g.mirror && Object.keys(g.mirror).length > 0) || g.repeat > 1;
@@ -303,22 +354,33 @@ function paint(into: Grid, from: Grid, value: number): void {
 
 const int = (p: ShapeParams, key: string): number => Math.round(p.values[key]);
 
-function generateOne(p: ShapeParams, o: GenOptions | undefined): GenResult {
+function generateOne(p: ShapeParams, o: GenOptions | undefined, table: SavedTable | null): GenResult {
   const maxAxis = o?.maxAxis ?? 10_000;
-  return extract(finish(layout(p, o).res, p), maxAxis);
+  const tr = table?.tracker(p) ?? null;
+  if (!tr || !table) return extract(finish(layout(p, o).res, p), maxAxis);
+  const res = layout(p, o, undefined, tr).res;
+  const pivot = pivotOf(res); // before finish(), which can move the grid in place
+  const shift = [0, 0, 0];
+  const grid = finish(res, p, shift);
+  tr.finish(p.values.rotate_x, p.values.rotate_y, p.values.rotate_z, pivot, shift);
+  return extract(grid, maxAxis, savedOut(tr, table));
 }
 
 /** generateOne that also returns the part boxes, from the same layout pass. */
 function generateOneBoxed(p: ShapeParams, o: GenOptions | undefined): { res: GenResult; boxes: (Box | null)[]; groupBoxes: (Box | null)[] } {
   const maxAxis = o?.maxAxis ?? 10_000;
   const raw: (Box | null)[] = [];
-  const l = layout(p, o, raw);
+  const table = SavedTable.of(p, o?.schematicBlocks);
+  const tr = table?.tracker(p) ?? null;
+  const l = layout(p, o, raw, tr);
   // the turn pivot is read before the grid is turned and moved (both can happen in place)
   const pivot = pivotOf(l.res);
   const shift = [0, 0, 0];
   const grid = finish(l.res, p, shift);
+  tr?.finish(p.values.rotate_x, p.values.rotate_y, p.values.rotate_z, pivot, shift);
   const mapped = pivot ? mapBoxes([...raw, ...l.groupBoxes], pivot, shift, p) : [...raw, ...l.groupBoxes];
-  return { res: extract(grid, maxAxis), boxes: mapped.slice(0, raw.length), groupBoxes: mapped.slice(raw.length) };
+  const res = extract(grid, maxAxis, tr && table ? savedOut(tr, table) : undefined);
+  return { res, boxes: mapped.slice(0, raw.length), groupBoxes: mapped.slice(raw.length) };
 }
 
 function pivotOf(res: Grid): number[] | null {
@@ -360,6 +422,7 @@ function generatePath(p: ShapeParams, o: GenOptions | undefined): GenResult {
   const spacing = Math.max(1, int(p, 'path_spacing'));
   const align = int(p, 'path_align') === 1;
   const plain: ShapeParams = { ...p, sizing: 'SCREEN', path: new Int32Array(0) };
+  const table = SavedTable.of(p, o?.schematicBlocks);
   const cache = new Map<number, GenResult>();
   const placed: { at: [number, number, number]; res: GenResult }[] = [];
   for (const stop of pathStops(points, spacing)) {
@@ -373,7 +436,7 @@ function generatePath(p: ShapeParams, o: GenOptions | undefined): GenResult {
     let res = cache.get(rotY);
     if (!res) {
       const copy = rotY === plain.values.rotate_y ? plain : normalize({ ...plain, values: { ...plain.values, rotate_y: rotY } });
-      res = generateOne(copy, o);
+      res = generateOne(copy, o, table);
       cache.set(rotY, res);
     }
     placed.push({ at, res });
@@ -391,13 +454,19 @@ function generatePath(p: ShapeParams, o: GenOptions | undefined): GenResult {
       }
     }
   }
-  if (!lo || !hi) return { cells: new Int32Array(0), labels: new Int16Array(0) };
+  if (!lo || !hi) return table ? { cells: new Int32Array(0), labels: new Int16Array(0), saved: { ids: new Int32Array(0), states: table.states } } : { cells: new Int32Array(0), labels: new Int16Array(0) };
   const g = Grid.box(lo, hi);
+  // saved schematic blocks: the state id of each grid voxel (a later copy owns the blocks it covers, as for labels)
+  const sv = table ? new Int32Array(g.d.length).fill(-1) : null;
   for (const { at, res } of placed) {
-    const c = res.cells, l = res.labels;
-    for (let i = 0, n = 0; i < c.length; i += 3, n++) g.set(c[i] + at[0], c[i + 1] + at[1], c[i + 2] + at[2], l[n] === MAIN ? CELL_MAIN : l[n] + 2);
+    const c = res.cells, l = res.labels, ids = res.saved?.ids;
+    for (let i = 0, n = 0; i < c.length; i += 3, n++) {
+      const x = c[i] + at[0], y = c[i + 1] + at[1], z = c[i + 2] + at[2];
+      g.set(x, y, z, l[n] === MAIN ? CELL_MAIN : l[n] + 2);
+      if (sv) sv[((y - g.y0) * g.sz + (z - g.z0)) * g.sx + (x - g.x0)] = ids ? ids[n] : -1;
+    }
   }
-  return extract(g, null);
+  return extract(g, null, sv && table ? { at: (_v, _x, _y, _z, i) => sv[i], states: table.states } : undefined);
 }
 
 /**
@@ -406,7 +475,7 @@ function generatePath(p: ShapeParams, o: GenOptions | undefined): GenResult {
  */
 export function generate(params: ShapeParams, o?: GenOptions): GenResult {
   const p = normalize(params);
-  return p.sizing === 'PATH' ? generatePath(p, o) : generateOne(p, o);
+  return p.sizing === 'PATH' ? generatePath(p, o) : generateOne(p, o, SavedTable.of(p, o?.schematicBlocks));
 }
 
 /**

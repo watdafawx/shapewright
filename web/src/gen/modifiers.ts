@@ -40,7 +40,7 @@ export function modifierOrigin(g: Grid, p: ShapeParams): [number, number, number
 }
 
 /** Applies the modifiers and puts the shape back on its base (the lowest block stays where it was). */
-export function applyModifiers(g: Grid, p: ShapeParams): Grid {
+export function applyModifiers(g: Grid, p: ShapeParams, info?: { lift: number }): Grid {
   if (!modifiersActive(p)) return g;
   const before = g.tight();
   if (!before) return g;
@@ -48,6 +48,7 @@ export function applyModifiers(g: Grid, p: ShapeParams): Grid {
   const after = out.tight();
   if (!after) return out;
   const lift = before.lo[1] - after.lo[1];
+  if (info) info.lift = lift;
   return lift === 0 ? out : out.translate(0, lift, 0);
 }
 

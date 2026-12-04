@@ -408,3 +408,45 @@ export function applyPalette(
     voxels,
   };
 }
+
+/** Largest palette a BlockGrid can index (Uint16 voxels). */
+const MAX_GRID_PALETTE = 65535;
+
+/**
+ * Puts saved schematic blocks over a grid that applyPalette() built from the same result: every cell with a saved
+ * state id (GenResult.saved) takes `states[id]`, except cells of a part with a block override (the override wins, like
+ * in the mod). `states` are the final blockstate strings per id (already turned / mirrored). Changes `grid` in place.
+ */
+export function overlaySaved(grid: BlockGrid, res: GenResult, states: readonly string[], partBlocks?: readonly string[]): BlockGrid {
+  const ids = res.saved?.ids;
+  if (!ids || states.length === 0) return grid;
+  const cells = res.cells, labels = res.labels;
+  const [minX, minY, minZ] = grid.origin;
+  const [sx, , sz] = grid.size;
+  const voxels = grid.voxels, palette = grid.palette;
+  const index = new Map<string, number>();
+  for (let i = 0; i < palette.length; i++) if (!index.has(palette[i])) index.set(palette[i], i);
+  const toGrid = new Int32Array(states.length).fill(-1);
+  const overridden = new Uint8Array(partBlocks ? partBlocks.length : 0);
+  if (partBlocks) for (let i = 0; i < partBlocks.length; i++) overridden[i] = partBlocks[i] ? 1 : 0;
+  for (let c = 0, i = 0; c < ids.length; c++, i += 3) {
+    const id = ids[c];
+    if (id < 0) continue;
+    const lbl = labels[c];
+    if (lbl >= 0 && lbl < overridden.length && overridden[lbl]) continue;
+    let g = toGrid[id];
+    if (g < 0) {
+      const st = states[id];
+      let at = index.get(st);
+      if (at === undefined) {
+        if (palette.length >= MAX_GRID_PALETTE) continue; // no room: the palette block stays
+        at = palette.length;
+        palette.push(st);
+        index.set(st, at);
+      }
+      g = toGrid[id] = at;
+    }
+    voxels[(cells[i] - minX) + sx * ((cells[i + 2] - minZ) + sz * (cells[i + 1] - minY))] = g;
+  }
+  return grid;
+}

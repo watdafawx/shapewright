@@ -56,8 +56,8 @@ function hslHex(h: number, s: number, l: number): number {
   return (Math.round(f(0) * 255) << 16) | (Math.round(f(8) * 255) << 8) | Math.round(f(4) * 255);
 }
 
-/** Guess a colour from the block name: dye colours, common materials, otherwise a stable hash colour. */
-export function defaultBlockColor(state: string): number {
+/** A colour guessed from the block name (dye colours, common materials), or null when the name gives no hint. */
+export function guessBlockColor(state: string): number | null {
   const name = blockName(state);
   for (const [k, c] of COLORS) {
     if (name.startsWith(k + '_')) {
@@ -66,6 +66,14 @@ export function defaultBlockColor(state: string): number {
     }
   }
   for (const [k, c] of KEYWORDS) if (name.includes(k)) return c;
+  return null;
+}
+
+/** Guess a colour from the block name: dye colours, common materials, otherwise a stable hash colour. */
+export function defaultBlockColor(state: string): number {
+  const guess = guessBlockColor(state);
+  if (guess !== null) return guess;
+  const name = blockName(state);
   const h = hashStr(name);
   return hslHex((h % 360) / 360, 0.35 + ((h >> 9) % 30) / 100, 0.45 + ((h >> 17) % 20) / 100);
 }

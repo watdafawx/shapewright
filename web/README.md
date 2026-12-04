@@ -80,6 +80,16 @@ Then, in `layout()`:
 
 The palette and block overrides are applied after generation, never inside it.
 
+### Saved schematic blocks (`schematic_blocks`, `src/gen/savedBlocks.ts`)
+
+A SCHEMATIC shape (main or part) has **Schematic blocks: Held / Saved** (default Saved). Held: only the shape counts, the palette decides every block. Saved: each cell keeps the block it has in the file. Generation tracks this beside the voxels (only when `GenOptions.schematicBlocks` is given; otherwise output is unchanged): every placed copy of the schematic is an integer map back to the file's cells, and `GenResult.saved` gives each cell a state id (`-1` = palette) plus the turn / mirror it went through. The worker puts those states over the palette grid (`overlaySaved`, block states turned with `tools/state.ts` `transformState`), so the preview, Materials, `.nbt` / `.litematic` export and the Tools document all use them.
+
+- Follows: offsets, quarter turns (part, group about its pivot, the main shape's turn), mirror planes, part and group repeat copies at quarter angles (repeat 2 or 4), the mirror / array / radial modifiers (radial copies at quarter angles), the anchor and path copies.
+- In place: hollow, smooth, extrude, grow, roughen, decimate add or remove cells where they are; cells that stay keep their block, new cells use the palette.
+- Palette instead: a turn that is not a quarter turn (the game does the same for any turned schematic), and modifiers that move cells (stretch other than 1, taper, twist, bend, shear, wave). Repeat copies at other angles use the palette.
+- The cell's owner decides: a later part that covers a schematic cell paints it with its own blocks (palette, or its own saved blocks); a part's block override beats saved blocks. Where several copies of one schematic overlap, the earliest copy wins (original before mirror, before repeat copies).
+- Blocks missing from the block catalog show a colour guessed from the name, else neutral grey. Smooth fit (slabs / stairs) ignores saved blocks.
+
 ### Coordinates
 
 - Cells are integer block positions `x, y, z` (y up). The anchor settings decide which point of the main shape is the origin.

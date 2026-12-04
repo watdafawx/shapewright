@@ -4,7 +4,9 @@
 import { centeredOffset, defaultParams, generate, generateWithBoxes, groupBoxes as groupBoxesOf, partBoxes } from '../gen';
 import { toSculpt } from '../gen/sculpt';
 import type { BlockGrid, GenOptions, GenResult, ShapeParams } from '../gen/types';
-import { applyPalette, rgbOf, setBlocks, type BlockInfo } from '../palette';
+import { applyPalette, overlaySaved, rgbOf, setBlocks, type BlockInfo } from '../palette';
+import { matIsIdentity, transformState } from '../tools/state';
+import { defaultBlockStyle, guessBlockColor } from '../render/style';
 import { buildGridMesh, buildMesh, defaultLabelColor, type MeshData } from '../render/mesh';
 import { blockName, makePaletteTable, type BlockStyle } from '../render/style';
 import { exportLitematic, exportStructureNbt, importAny } from '../io';
@@ -14,6 +16,8 @@ import type { ExportResult, GenArgs, GenMode, GenStats, PaletteState, PartBox, S
 const MAX_FLAT_VOLUME = 1 << 28;
 const NO_CELLS = new Int32Array(0);
 const FOLIAGE = 0x6fa43a;
+/** blocks missing from the catalog (modded, renamed) with no colour to guess from the name */
+export const NEUTRAL_BLOCK = 0x9a9a9a;
 const now = (): number => performance.now();
 const isAirState = (s: string): boolean => /^(minecraft:)?(air|cave_air|void_air)$/.test(s.split('[')[0]);
 
@@ -23,10 +27,17 @@ export class Pipeline {
   private info = new Map<string, BlockInfo>();
   private atlas: { cols: number; rows: number } | null = null;
   private schem = new Map<string, Int32Array>();
+  /** each schematic's own blocks, same coordinates as its cells in `schem` (for shapes set to use their saved blocks) */
+  private schemBlocks = new Map<string, BlockGrid>();
   private cache: { key: string; grid: BlockGrid; res: GenResult } | null = null;
   readonly style: BlockStyle = (state) => {
     const b = this.info.get(state.includes('[') ? state.slice(0, state.indexOf('[')) : state);
-    if (!b) return undefined;
+    if (!b) {
+      // not in the block catalog (e.g. a modded block from a schematic): a colour guessed from the name, else neutral grey
+      if (this.info.size === 0) return undefined;
+      const d = defaultBlockStyle(state);
+      return d === null ? null : { color: guessBlockColor(state) ?? NEUTRAL_BLOCK };
+    }
     // grass tops and leaves ship grey in the atlas; Minecraft tints them by biome
     const tinted = b.tint === true || b.id.endsWith('grass_block') || b.id.endsWith('_leaves') || b.id.endsWith(':grass') || b.id.endsWith('fern') || b.id.endsWith('vine');
     return { color: rgbOf(b.color), tiles: [b.tex.top, b.tex.side, b.tex.bottom], tint: tinted ? FOLIAGE : undefined };
@@ -38,7 +49,9 @@ export class Pipeline {
     this.atlas = atlas;
   }
 
-  options(): GenOptions { return { schematics: (name) => this.schem.get(name) ?? NO_CELLS }; }
+  options(): GenOptions {
+    return { schematics: (name) => this.schem.get(name) ?? NO_CELLS, schematicBlocks: (name) => this.schemBlocks.get(name) };
+  }
 
   // ------------------------------------------------------------------------------------------ schematics
 
@@ -56,10 +69,12 @@ export class Pipeline {
       cells[o++] = x; cells[o++] = y; cells[o++] = z;
     }
     this.schem.set(name, cells);
+    // cells start at 0,0,0 like the grid's voxels, so the grid itself is the saved-block lookup
+    this.schemBlocks.set(name, { origin: [0, 0, 0], size: [sx, sy, sz], palette: g.palette, voxels: g.voxels });
     return { name, size: [sx, sy, sz], blocks: n, distinct: used.size };
   }
 
-  dropSchematic(name: string): void { this.schem.delete(name); }
+  dropSchematic(name: string): void { this.schem.delete(name); this.schemBlocks.delete(name); }
 
   // ------------------------------------------------------------------------------------------ generation
 
@@ -158,8 +173,15 @@ export class Pipeline {
       if (family) return fitGenerate(a.params, a.fit.mode, family);
     }
     const pal: PaletteState = a.palette;
-    return applyPalette(res, { entries: pal.entries.map((e) => ({ block: e.block, weight: e.weight })), pattern: pal.pattern, band: pal.band },
-      a.seed, { partBlocks: a.params.parts.map((p) => p.block) });
+    const partBlocks = a.params.parts.map((p) => p.block);
+    const grid = applyPalette(res, { entries: pal.entries.map((e) => ({ block: e.block, weight: e.weight })), pattern: pal.pattern, band: pal.band },
+      a.seed, { partBlocks });
+    // schematics set to use their saved blocks: those cells take the file's block (turned / mirrored with the cell)
+    if (res.saved && res.saved.states.length > 0) {
+      const states = res.saved.states.map((st) => (matIsIdentity(st.m) ? st.state : transformState(st.state, st.m)));
+      overlaySaved(grid, res, states, partBlocks);
+    }
+    return grid;
   }
 
   private count(grid: BlockGrid): [string, number][] {

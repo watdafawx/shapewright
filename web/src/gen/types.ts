@@ -109,6 +109,20 @@ export interface GenResult {
   cells: Int32Array;
   /** one per cell: MAIN or part index */
   labels: Int16Array;
+  /**
+   * Saved schematic blocks (see gen/savedBlocks.ts). Only present when GenOptions.schematicBlocks is given and a
+   * schematic shape uses its saved blocks (`schematic_blocks` = 1). `ids[i]` is an index into `states` for cell i, or -1
+   * where the palette (or the part's block override) decides.
+   */
+  saved?: { ids: Int32Array; states: SavedState[] };
+}
+
+/** A schematic's block as written in its file, and the turn / mirror the cell went through to get where it is. */
+export interface SavedState {
+  /** blockstate string from the schematic's palette, e.g. "minecraft:oak_stairs[facing=north,half=bottom]" */
+  state: string;
+  /** forward signed permutation matrix (row-major, x/y/z = east/up/south) to apply to the state's direction properties */
+  m: number[];
 }
 
 export interface GenOptions {
@@ -116,6 +130,12 @@ export interface GenOptions {
   maxAxis?: number;
   /** cells (x,y,z triples) of a named schematic, anchored like every other shape */
   schematics?: (name: string) => Int32Array;
+  /**
+   * The blocks of a named schematic (palette index per voxel, index 0 air) in the same coordinates as the cells of
+   * `schematics(name)`: voxel (x - origin[0]) + sx * ((z - origin[2]) + sz * (y - origin[1])). With it, schematic shapes
+   * set to use their saved blocks fill GenResult.saved. Omit it and generation output is unchanged.
+   */
+  schematicBlocks?: (name: string) => BlockGrid | undefined;
 }
 
 /** A block volume ready to render and export. */

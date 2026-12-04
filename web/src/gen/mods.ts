@@ -285,7 +285,7 @@ function stretch(g: Grid, m: Modifier): Grid {
 const ZERO_DEFORM = { twist: 0, taper: 0, shear: 0, wave: 0, bend_angle: 0, grow: 0, noise: 0, decimate: 0, origin_x: 0, origin_y: 0, origin_z: 0 };
 
 /** The deform kinds reuse the classic modifier code by feeding it a ShapeParams with only this modifier's value set. */
-function deformKind(g: Grid, m: Modifier, p: ShapeParams): Grid {
+function deformKind(g: Grid, m: Modifier, p: ShapeParams, info?: { lift: number }): Grid {
   const v: Record<string, number> = { ...p.values, ...ZERO_DEFORM, deform_axis: m.v.axis ?? 0, deform_origin: m.v.origin ?? 0 };
   switch (m.kind) {
     case 'taper': v.taper = m.v.amount; break;
@@ -298,7 +298,7 @@ function deformKind(g: Grid, m: Modifier, p: ShapeParams): Grid {
     case 'decimate': v.decimate = m.v.percent; v.seed = m.v.seed; break;
     default: return g;
   }
-  return applyModifiers(g, { ...p, values: v });
+  return applyModifiers(g, { ...p, values: v }, info);
 }
 
 /**
@@ -326,7 +326,7 @@ export function reflectPlanes(g: Grid, m: { x?: number; y?: number; z?: number }
  * Runs the enabled modifiers in order. A modifier whose output or work would be too big is skipped (the shape goes on
  * without it) and listed in `skipped`, so the UI can say why it did nothing.
  */
-export function applyModsChecked(g: Grid, p: ShapeParams): { grid: Grid; skipped: ModSkip[] } {
+export function applyModsChecked(g: Grid, p: ShapeParams, trace?: ModTrace): { grid: Grid; skipped: ModSkip[] } {
   const mods = p.mods;
   const skipped: ModSkip[] = [];
   if (!mods || mods.length === 0) return { grid: g, skipped };
@@ -336,6 +336,8 @@ export function applyModsChecked(g: Grid, p: ShapeParams): { grid: Grid; skipped
     const m = mods[index];
     if (!m.on) continue;
     if (!cur.tight()) break;
+    const before = cur;
+    const info = { lift: 0 };
     try {
       // the deform kinds and hollow / smooth / stretch scan or allocate the whole bounding box
       switch (m.kind) {
@@ -361,8 +363,9 @@ export function applyModsChecked(g: Grid, p: ShapeParams): { grid: Grid; skipped
         }
         default:
           budget.charge(cur.d.length * 2, m.kind);
-          cur = deformKind(cur, m, p);
+          cur = deformKind(cur, m, p, info);
       }
+      trace?.(m, before, info.lift);
     } catch (e) {
       if (e instanceof ModLimit || e instanceof RangeError) { skipped.push({ index, kind: m.kind, reason: e.message }); continue; }
       throw e;
@@ -371,7 +374,10 @@ export function applyModsChecked(g: Grid, p: ShapeParams): { grid: Grid; skipped
   return { grid: cur, skipped };
 }
 
+/** Called after each modifier that ran: the grid it got, and how far a deform kind lifted its result back onto the base. */
+export type ModTrace = (m: Modifier, before: Grid, lift: number) => void;
+
 /** Runs the enabled modifiers in order (see applyModsChecked for the ones it had to skip). */
-export function applyMods(g: Grid, p: ShapeParams): Grid {
-  return applyModsChecked(g, p).grid;
+export function applyMods(g: Grid, p: ShapeParams, trace?: ModTrace): Grid {
+  return applyModsChecked(g, p, trace).grid;
 }
