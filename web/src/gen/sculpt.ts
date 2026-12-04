@@ -450,6 +450,47 @@ export function brush(g: Grid, x: number, y: number, z: number, d: number, add: 
   return capped(out);
 }
 
+/**
+ * Brush over many cells at once (one drag-paint step). Every listed cell (x,y,z triples) is the cell of a face with direction
+ * `d`: `add` fills the cell in front of each exposed one; otherwise each filled cell is removed. Null when the result would
+ * exceed SCULPT_MAX. Returns `g` itself when nothing changes.
+ */
+export function brushCells(g: Grid, cells: readonly number[], d: number, add: boolean): Grid | null {
+  const v = DIRS[d];
+  const todo: number[] = [];
+  for (let i = 0; i < cells.length; i += 3) {
+    const x = cells[i], y = cells[i + 1], z = cells[i + 2];
+    if (add ? isExposed(g, x, y, z, d) : g.get(x, y, z) !== 0) todo.push(x, y, z);
+  }
+  if (todo.length === 0) return g;
+  const out = grown(g, add ? 1 : 0);
+  for (let i = 0; i < todo.length; i += 3) {
+    if (add) out.set(todo[i] + v[0], todo[i + 1] + v[1], todo[i + 2] + v[2], CELL_MAIN);
+    else out.set(todo[i], todo[i + 1], todo[i + 2], 0);
+  }
+  return capped(out);
+}
+
+/**
+ * The slice a loop cut across `axis` at `at` would duplicate, as the exposed faces round it: every exposed face of the cells
+ * with coordinate `at` on `axis` that does not face along the axis (the ring a hover preview draws).
+ */
+export function sliceFaces(g: Grid, axis: number, at: number): Faces {
+  const out: number[] = [];
+  const all = allFaces(g);
+  for (let i = 0; i < all.length; i += 4) if (all[i + axis] === at && all[i + 3] >> 1 !== axis) out.push(all[i], all[i + 1], all[i + 2], all[i + 3]);
+  return Int32Array.from(out);
+}
+
+/** The direction most faces of a selection point to (ties: the first one counted), or -1 for an empty selection. */
+export function dominantDir(faces: Faces): number {
+  const n = [0, 0, 0, 0, 0, 0];
+  for (let i = 3; i < faces.length; i += 4) n[faces[i]]++;
+  let best = -1, most = 0;
+  for (let d = 0; d < 6; d++) if (n[d] > most) { most = n[d]; best = d; }
+  return best;
+}
+
 // ------------------------------------------------------------------------------------------------ convert
 
 /** values that survive the conversion (placement and build settings); deforms and modifiers are baked in */
