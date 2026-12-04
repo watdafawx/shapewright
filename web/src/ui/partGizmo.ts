@@ -7,7 +7,8 @@ import type { Ctx } from './ctx';
 import type { ShapeParams } from '../gen/types';
 import { clamp, h } from './dom';
 import type { GenFrame } from './client';
-import { LatestWins, MAIN_SEL, boxesUsable, dragReadout, dragTargetKey, geometrySignature, inBox, isTypingTarget, modeBlockReason, overlayItems, type Box } from './gizmoLogic';
+import { LatestWins, MAIN_SEL, boxesUsable, dragReadout, dragTargetKey, geometrySignature, groupHoverName, groupLabel, groupModeBlockReason, inBox, isTypingTarget, modeBlockReason, overlayItems, resolveGroupPick, type Box } from './gizmoLogic';
+import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
 
 export { MAIN_SEL };
 
@@ -22,6 +23,12 @@ export class PartGizmo {
   private overlay: SelectionOverlay;
   private selected = -1;
   private boxes: Box[] = [];
+  /** box of each group (in `groups` order), same evaluation as `boxes` */
+  private groupBoxes: Box[] = [];
+  /** id of the selected group: the selection id is an index, so a removed or reordered group is followed by id */
+  private selGroupId = '';
+  /** the cell of the click that selected the group (a second click on it drills into the member part) */
+  private groupCell: string | null = null;
   /** geometry signature the boxes were generated for ('' = none yet) */
   private boxesSig = '';
   /** revision of the frame the boxes came from (older frames never replace newer boxes) */
@@ -116,6 +123,7 @@ export class PartGizmo {
     if (f.revision < this.boxesRev) return;
     if (f.sig !== this.liveSig && !this.start) return;
     this.boxes = f.boxes as Box[];
+    this.groupBoxes = (f.groupBoxes ?? []) as Box[];
     this.boxesSig = f.sig;
     this.boxesRev = f.revision;
     if (this.fallbackTimer) { clearTimeout(this.fallbackTimer); this.fallbackTimer = 0; }
@@ -126,12 +134,14 @@ export class PartGizmo {
 
   /** the boxes were made for the document as it is now (safe to pick or act on) */
   private valid(): boolean {
-    return boxesUsable(this.boxesSig, this.liveSig, this.boxes.length, this.ctx.store.state.params.parts.length);
+    const p = this.ctx.store.state.params;
+    return boxesUsable(this.boxesSig, this.liveSig, this.boxes.length, p.parts.length, this.groupBoxes.length, p.groups?.length ?? 0);
   }
 
   /** boxes that can be drawn: same object count (a brief lag after an edit is fine for an outline, never for picking) */
   private drawable(): boolean {
-    return this.boxes.length === this.ctx.store.state.params.parts.length + 1;
+    const p = this.ctx.store.state.params;
+    return this.boxes.length === p.parts.length + 1 && this.groupBoxes.length === (p.groups?.length ?? 0);
   }
 
   /**
@@ -167,6 +177,7 @@ export class PartGizmo {
   /** why `m` cannot be used on the current selection (null: it can) */
   private blocked(m: GizmoMode): string | null {
     const { params } = this.ctx.store.state;
+    if (isGroupSel(this.selected)) return groupModeBlockReason(m);
     const main = this.selected === MAIN_SEL;
     const shape = main ? params : params.parts[this.selected]?.shape ?? null;
     return modeBlockReason(m, shape, main, params.parts.length);
@@ -190,10 +201,14 @@ export class PartGizmo {
   }
 
   select(i: number, notify = true): void {
-    const n = this.ctx.store.state.params.parts.length;
-    const next = i === MAIN_SEL || (i >= 0 && i < n) ? i : -1;
+    const params = this.ctx.store.state.params;
+    const n = params.parts.length;
+    const next = i === MAIN_SEL || (i >= 0 && i < n) || (isGroupSel(i) && groupIndexOf(i) < (params.groups?.length ?? 0)) ? i : -1;
+    const prevSel = this.selected;
     if (next !== this.selected) this.abortDrag(true); // a drag belongs to the object it started on
     this.selected = next;
+    this.selGroupId = isGroupSel(next) ? params.groups![groupIndexOf(next)].id : '';
+    if (next !== prevSel || !isGroupSel(next)) this.groupCell = null;
     if (notify) this.onSelect?.(this.selected);
     if (!this.drawable()) this.refresh();
     this.syncModes();
@@ -209,6 +224,12 @@ export class PartGizmo {
     if (!this.active || this.disposed) return;
     const params = this.ctx.store.state.params;
     if (this.selected >= params.parts.length) this.select(-1);
+    else if (isGroupSel(this.selected)) {
+      // follow the group by id: removing or moving another group shifts the index, removing this one deselects
+      const at = (params.groups ?? []).findIndex((g) => g.id === this.selGroupId);
+      if (at < 0) this.select(-1);
+      else if (at !== groupIndexOf(this.selected)) this.select(groupSel(at));
+    }
     this.syncModes();
     this.syncOverlay();
     if (!this.valid()) this.scheduleFallback(force ? 0 : 400);
@@ -229,9 +250,10 @@ export class PartGizmo {
     const params = this.ctx.store.state.params;
     const sig = geometrySignature(params);
     try {
-      const b = await this.ctx.client.partBoxes(params);
+      const [b, gb] = await Promise.all([this.ctx.client.partBoxes(params), this.ctx.client.groupBoxes(params)]);
       if (this.disposed || geometrySignature(this.ctx.store.state.params) !== sig) return; // stale: the document moved on
       this.boxes = b;
+      this.groupBoxes = gb;
       this.boxesSig = sig;
       if (!this.gizmo.dragging) this.place();
       this.syncOverlay();
@@ -240,7 +262,7 @@ export class PartGizmo {
 
   /** selection outline and cutter ghosts follow the boxes */
   private syncOverlay(): void {
-    const items = this.active && this.drawable() ? overlayItems(this.ctx.store.state.params, this.boxes, this.selected) : [];
+    const items = this.active && this.drawable() ? overlayItems(this.ctx.store.state.params, this.boxes, this.selected, this.groupBoxes) : [];
     const key = JSON.stringify(items);
     if (key === this.overlayKey) return;
     this.overlayKey = key;
@@ -250,6 +272,7 @@ export class PartGizmo {
   /** box of the selection (the main shape's box comes last in the list) */
   private box(): Box {
     if (!this.drawable()) return null;
+    if (isGroupSel(this.selected)) return this.groupBoxes[groupIndexOf(this.selected)] ?? null;
     return this.boxes[this.selected === MAIN_SEL ? this.boxes.length - 1 : this.selected] ?? null;
   }
 
@@ -266,12 +289,18 @@ export class PartGizmo {
     const ghost = live ? this.overlay.pickGhost(ev.clientX, ev.clientY) : null;
     if (ghost) {
       const gb = this.boxes[ghost.index];
-      if (!p || (gb && ghost.distance < p.distance && inBox(gb, p.x, p.y, p.z))) { this.select(ghost.index); return; }
+      if (!p || (gb && ghost.distance < p.distance && inBox(gb, p.x, p.y, p.z))) { this.pickPart(ghost.index, `ghost${ghost.index}`); return; }
     }
     if (!p) { this.select(-1); return; }
+    const cell = `${p.x},${p.y},${p.z}`;
     // boxes and mesh labels describe the document they were made for: while that is not the current one, picking is off
-    if (p.label !== null) { if (this.meshSig === this.liveSig) this.select(p.label >= 0 ? p.label : MAIN_SEL); return; }
+    if (p.label !== null) { if (this.meshSig === this.liveSig) this.pickPart(p.label >= 0 ? p.label : MAIN_SEL, cell); return; }
     if (!live) return;
+    this.pickPart(this.partAt(p), cell);
+  }
+
+  /** the part (or MAIN_SEL, or -1 for nothing) whose box is the smallest one around the picked cell; needs valid boxes */
+  private partAt(p: PickInfo): number {
     let best = -1, bestVol = Infinity;
     this.boxes.forEach((b, k) => {
       if (!b) return;
@@ -280,7 +309,28 @@ export class PartGizmo {
       const vol = (b.hi[0] - b.lo[0] + 1) * (b.hi[1] - b.lo[1] + 1) * (b.hi[2] - b.lo[2] + 1);
       if (vol < bestVol) { best = i; bestVol = vol; }
     });
-    this.select(best);
+    return best;
+  }
+
+  /**
+   * A click in the view landed on part `part` (or MAIN_SEL / -1). A part inside a group selects the whole group first;
+   * a second click on the same cell while the group is selected selects the member part.
+   */
+  private pickPart(part: number, cell: string): void {
+    if (part < 0) { this.select(part); return; }
+    const r = resolveGroupPick(this.ctx.store.state.params, part, this.selected, cell, this.groupCell);
+    this.select(r.sel);
+    if (isGroupSel(r.sel)) this.groupCell = r.groupCell; // select() clears it; remember the cell that picked the group
+  }
+
+  /** HUD text for a hovered cell inside a grouped part ('Wing > Part 2'); null when the cell is not in a group */
+  hoverName(p: PickInfo): string | null {
+    const params = this.ctx.store.state.params;
+    if (!params.groups?.length || !this.active) return null;
+    let part = -1;
+    if (p.label !== null) { if (this.meshSig === this.liveSig) part = p.label; }
+    else if (this.valid()) part = this.partAt(p);
+    return part >= 0 ? groupHoverName(params, part) : null;
   }
 
   private moveReadout(): void {
@@ -305,13 +355,14 @@ export class PartGizmo {
     if (phase === 'start') {
       const i = this.selected;
       const main = i === MAIN_SEL;
-      const shape = main ? store.state.params : store.state.params.parts[i]?.shape;
-      const part = main ? null : store.state.params.parts[i];
+      const grp = isGroupSel(i) ? store.state.params.groups?.[groupIndexOf(i)] : undefined;
+      const shape = main ? store.state.params : grp ? store.state.params : store.state.params.parts[i]?.shape;
+      const part = main || grp ? null : store.state.params.parts[i];
       const key = dragTargetKey(store.state.params, i);
-      if (!shape || key === null) return;
+      if (!shape || key === null || (isGroupSel(i) && !grp)) return;
       if (this.blocked(d.mode)) return; // cannot take this transform: change nothing, record nothing
       this.start = {
-        pos: part ? [part.x, part.y, part.z] : [0, 0, 0], size: shape.size, rot: ROT_KEYS.map((k) => shape.values[k] ?? 0),
+        pos: grp ? [grp.x, grp.y, grp.z] : part ? [part.x, part.y, part.z] : [0, 0, 0], size: shape.size, rot: ROT_KEYS.map((k) => shape.values[k] ?? 0),
         all: store.state.params.parts.map((q) => [q.x, q.y, q.z]),
         sel: i, key, count: store.state.params.parts.length,
       };
@@ -326,8 +377,16 @@ export class PartGizmo {
     const main = i === MAIN_SEL;
     // the main shape is the origin: moving it shifts every part the other way
     const target = (p: typeof store.state): ShapeParams | undefined => (main ? p.params : p.params.parts[i]?.shape);
-    const key = `${main ? 'main' : `part${i}`}:gizmo:${d.mode}${d.axis}`;
-    if (d.mode === 'move') {
+    const gi = isGroupSel(i) ? groupIndexOf(i) : -1;
+    const key = `${main ? 'main' : gi >= 0 ? `group${gi}` : `part${i}`}:gizmo:${d.mode}${d.axis}`;
+    if (gi >= 0) {
+      // groups move only: the offset of the group shifts every member (and the group's mods, mirror and repeat follow it)
+      if (d.mode !== 'move') return;
+      const v = Math.round(d.value);
+      this.showReadout(dragReadout('move', d.axis, v));
+      const name = groupLabel(store.state.params.groups?.[gi] ?? {}, gi).replace(/^Group (\d+)$/, '$1');
+      store.update((p) => { const q = p.params.groups?.[gi]; if (q) q[POS_KEYS[d.axis]] = clamp(s.pos[d.axis] + v, -512, 512); }, { key, label: `Move group ${name} ${'XYZ'[d.axis]}` });
+    } else if (d.mode === 'move') {
       const v = Math.round(d.value);
       this.showReadout(dragReadout('move', d.axis, v));
       store.update((p) => {
@@ -370,11 +429,11 @@ export class PartGizmo {
     const lower = k.toLowerCase();
     const done = (): void => { e.preventDefault(); };
     if (e.ctrlKey || e.metaKey) {
-      if (lower === 'd' && i !== -1) { done(); this.abortDrag(true); this.duplicate(i); }
+      if (lower === 'd' && i !== -1 && !isGroupSel(i)) { done(); this.abortDrag(true); this.duplicate(i); }
       return;
     }
     if (k === 'Insert' || k === '+') { done(); this.abortDrag(true); this.actions?.add(); this.select(this.ctx.store.state.params.parts.length - 1); return; }
-    if (lower === 'h') { done(); this.abortDrag(true); if (e.shiftKey) this.actions?.showAll(); else if (i !== -1) this.actions?.toggleHidden(i); return; }
+    if (lower === 'h') { done(); this.abortDrag(true); if (e.shiftKey) this.actions?.showAll(); else if (isGroupSel(i)) this.toggleGroupHidden(groupIndexOf(i)); else if (i !== -1) this.actions?.toggleHidden(i); return; }
     const mode = (m: GizmoMode): void => { done(); this.abortDrag(true); if (!this.blocked(m)) this.setMode(m); };
     if (lower === 'g' && !e.shiftKey) { mode('move'); return; }
     if (lower === 'r' && !e.shiftKey) { mode('rotate'); return; }
@@ -385,12 +444,13 @@ export class PartGizmo {
       this.abortDrag(true);
       // order: main, part 1 .. n
       const dir = k === '[' || (k === 'Tab' && e.shiftKey) ? -1 : 1;
-      const at = i === MAIN_SEL ? 0 : i + 1;
+      const at = i === MAIN_SEL || isGroupSel(i) ? 0 : i + 1;
       const next = i === -1 ? (dir > 0 ? 0 : n) : (at + dir + n + 1) % (n + 1);
       this.select(next === 0 ? MAIN_SEL : next - 1);
       return;
     }
     if (i === -1) return;
+    if (isGroupSel(i) && (k === 'Delete' || k === 'Backspace' || lower === 'x')) return; // groups are removed from the outliner
     const removing = k === 'Delete' || k === 'Backspace' || lower === 'x';
     if (removing) this.abortDrag(true); // delete changes what the indices mean: end the drag on the old state first
     if (i === MAIN_SEL && (k === 'Delete' || k === 'Backspace' || lower === 'x')) { done(); this.actions?.removeMain(); return; }
@@ -400,9 +460,10 @@ export class PartGizmo {
       done();
       this.abortDrag(true);
       this.ctx.store.update((p) => {
-        if (i === MAIN_SEL) for (const q of p.params.parts) q[POS_KEYS[axis]] = clamp(q[POS_KEYS[axis]] - d * step, -512, 512);
+        if (isGroupSel(i)) { const q = p.params.groups?.[groupIndexOf(i)]; if (q) q[POS_KEYS[axis]] = clamp(q[POS_KEYS[axis]] + d * step, -512, 512); }
+        else if (i === MAIN_SEL) for (const q of p.params.parts) q[POS_KEYS[axis]] = clamp(q[POS_KEYS[axis]] - d * step, -512, 512);
         else { const q = p.params.parts[i]; if (q) q[POS_KEYS[axis]] = clamp(q[POS_KEYS[axis]] + d * step, -512, 512); }
-      }, { key: `${i === MAIN_SEL ? 'main' : `part${i}`}:nudge${axis}` });
+      }, isGroupSel(i) ? { key: `group${groupIndexOf(i)}:nudge${axis}`, label: `Nudge group ${groupLabel(this.ctx.store.state.params.groups?.[groupIndexOf(i)] ?? {}, groupIndexOf(i))}` } : { key: `${i === MAIN_SEL ? 'main' : `part${i}`}:nudge${axis}` });
     };
     if (k === 'ArrowLeft') nudge(0, -1);
     else if (k === 'ArrowRight') nudge(0, 1);
@@ -410,6 +471,10 @@ export class PartGizmo {
     else if (k === 'ArrowDown') nudge(2, 1);
     else if (k === 'PageUp') nudge(1, 1);
     else if (k === 'PageDown') nudge(1, -1);
+  }
+
+  private toggleGroupHidden(gi: number): void {
+    this.ctx.store.update((p) => { const g = p.params.groups?.[gi]; if (g) { if (g.hidden) delete g.hidden; else g.hidden = true; } }, { label: 'Hide / show group' });
   }
 
   private duplicate(i: number): void {

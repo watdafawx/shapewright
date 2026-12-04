@@ -141,6 +141,14 @@ export function keyLabel(key: string | undefined): string | undefined {
   if (!key) return undefined;
   const sc = /^sculpt(?:-?\d+):([a-zA-Z]+)\d*/.exec(key);
   if (sc) return `Sculpt ${words(sc[1])}`;
+  const grp = /^group(\d+):(.*)$/.exec(key);
+  if (grp) {
+    const gm = /^gizmo:(move|rotate|scale)(.*)$/.exec(grp[2]);
+    const n = Number(grp[1]) + 1;
+    if (gm) return `${cap(gm[1])} group ${n}${gm[2] ? ` ${String(gm[2]).toUpperCase()}` : ''}`;
+    if (grp[2].startsWith('nudge')) return `Nudge group ${n}`;
+    return `Edit group ${n}`;
+  }
   let obj = '';
   let rest = key;
   const m = /^(main|part(\d+)):(.*)$/.exec(key);

@@ -298,3 +298,11 @@ describe('keyLabel', () => {
     expect(keyLabel('zzz')).toBeUndefined();
   });
 });
+
+describe('keyLabel groups', () => {
+  it('names group gizmo moves, nudges and edits', () => {
+    expect(keyLabel('group2:gizmo:moveX')).toBe('Move group 3 X');
+    expect(keyLabel('group0:nudge1')).toBe('Nudge group 1');
+    expect(keyLabel('group1:op')).toBe('Edit group 2');
+  });
+});

@@ -1,7 +1,7 @@
 // Generation pipeline: params -> generate() -> (palette | flat labels) -> mesh. Pure (no DOM, no three): runs inside the
 // worker and in node tests.
 
-import { centeredOffset, defaultParams, generate, generateWithBoxes, partBoxes } from '../gen';
+import { centeredOffset, defaultParams, generate, generateWithBoxes, groupBoxes as groupBoxesOf, partBoxes } from '../gen';
 import { toSculpt } from '../gen/sculpt';
 import type { BlockGrid, GenOptions, GenResult, ShapeParams } from '../gen/types';
 import { applyPalette, rgbOf, setBlocks, type BlockInfo } from '../palette';
@@ -17,7 +17,7 @@ const FOLIAGE = 0x6fa43a;
 const now = (): number => performance.now();
 const isAirState = (s: string): boolean => /^(minecraft:)?(air|cave_air|void_air)$/.test(s.split('[')[0]);
 
-export interface GenOutput { stage: GenMode; final: boolean; mode: GenMode; mesh: MeshData; gridPalette: string[] | null; stats: GenStats; boxes: (PartBox | null)[] }
+export interface GenOutput { stage: GenMode; final: boolean; mode: GenMode; mesh: MeshData; gridPalette: string[] | null; stats: GenStats; boxes: (PartBox | null)[]; groupBoxes: (PartBox | null)[] }
 
 export class Pipeline {
   private info = new Map<string, BlockInfo>();
@@ -112,43 +112,43 @@ export class Pipeline {
   /** Runs the pipeline. `emit` receives an early flat preview (progressive) before the returned final result. */
   run(a: GenArgs, emit: (o: GenOutput) => void): GenOutput {
     const t0 = now();
-    const { res, boxes } = generateWithBoxes(a.params, this.options());
+    const { res, boxes, groupBoxes } = generateWithBoxes(a.params, this.options());
     const gen = now() - t0;
     if (a.mode === 'fast') {
       const f = this.flat(res);
-      return { stage: 'fast', final: true, mode: 'fast', mesh: f.mesh, gridPalette: null, boxes,
+      return { stage: 'fast', final: true, mode: 'fast', mesh: f.mesh, gridPalette: null, boxes, groupBoxes,
         stats: this.stats(f.mesh, res, { gen, palette: 0, mesh: f.ms, total: now() - t0 }, null) };
     }
     let meshMs = 0;
     if (a.progressive && res.cells.length > 90_000) {
       const f = this.flat(res);
       meshMs += f.ms;
-      emit({ stage: 'fast', final: false, mode: 'full', mesh: f.mesh, gridPalette: null, boxes,
+      emit({ stage: 'fast', final: false, mode: 'full', mesh: f.mesh, gridPalette: null, boxes, groupBoxes,
         stats: this.stats(f.mesh, res, { gen, palette: 0, mesh: f.ms, total: now() - t0 }, null) });
     }
     const t1 = now();
     let grid: BlockGrid;
-    try { grid = this.grid(res, a); } catch (err) { return this.tooBig(res, boxes, gen, t0, err); }
+    try { grid = this.grid(res, a); } catch (err) { return this.tooBig(res, boxes, groupBoxes, gen, t0, err); }
     const palette = now() - t1;
     this.cache = { key: this.key(a), grid, res };
     const t2 = now();
     const { table, visible } = makePaletteTable(grid.palette, this.style, this.atlas);
     let mesh: MeshData;
     try { mesh = buildGridMesh(grid.origin, grid.size, grid.voxels, table, { greedy: true, shade: true, visible }); }
-    catch (err) { return this.tooBig(res, boxes, gen, t0, err, this.count(grid)); }
+    catch (err) { return this.tooBig(res, boxes, groupBoxes, gen, t0, err, this.count(grid)); }
     meshMs = now() - t2;
     const counts = this.count(grid);
     const stats = this.stats(mesh, res, { gen, palette, mesh: meshMs, total: now() - t0 }, counts);
     if (a.fit) stats.cells = counts.reduce((n, c) => n + c[1], 0); // the fit adds and drops cells
-    return { stage: 'full', final: true, mode: 'full', mesh, gridPalette: grid.palette, stats, boxes };
+    return { stage: 'full', final: true, mode: 'full', mesh, gridPalette: grid.palette, stats, boxes, groupBoxes };
   }
 
   /** The textured grid does not fit in memory: show the flat preview instead (export still works). */
-  private tooBig(res: GenResult, boxes: (PartBox | null)[], gen: number, t0: number, err: unknown, counts: GenStats['counts'] = null): GenOutput {
+  private tooBig(res: GenResult, boxes: (PartBox | null)[], groupBoxes: (PartBox | null)[], gen: number, t0: number, err: unknown, counts: GenStats['counts'] = null): GenOutput {
     const f = this.flat(res);
     const stats = this.stats(f.mesh, res, { gen, palette: 0, mesh: f.ms, total: now() - t0 }, counts);
     stats.note = `Too large for a textured preview (${err instanceof Error ? err.message : String(err)}). Showing flat colours; export still works.`;
-    return { stage: 'fast', final: true, mode: 'full', mesh: f.mesh, gridPalette: null, stats, boxes };
+    return { stage: 'fast', final: true, mode: 'full', mesh: f.mesh, gridPalette: null, stats, boxes, groupBoxes };
   }
 
   private grid(res: GenResult, a: Pick<GenArgs, 'params' | 'palette' | 'seed' | 'fit'>): BlockGrid {
@@ -198,6 +198,10 @@ export class Pipeline {
 
   boxes(params: ShapeParams): ({ lo: number[]; hi: number[] } | null)[] {
     return partBoxes(params, this.options());
+  }
+
+  groupBoxes(params: ShapeParams): ({ lo: number[]; hi: number[] } | null)[] {
+    return groupBoxesOf(params, this.options());
   }
 
   /** Bakes a shape (its deforms and modifiers) into a free-edit sculpt; throws when it is too large. Same as gen/sculpt toSculpt. */

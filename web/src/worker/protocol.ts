@@ -63,6 +63,7 @@ export type Req =
   | { t: 'gen'; id: number; rev: number; args: GenArgs }
   | { t: 'center'; id: number; params: ShapeParams; index: number }
   | { t: 'boxes'; id: number; params: ShapeParams }
+  | { t: 'groupBoxes'; id: number; params: ShapeParams }
   | { t: 'toSculpt'; id: number; params: ShapeParams }
   | { t: 'export'; id: number; format: 'nbt' | 'litematic'; name: string; args: Omit<GenArgs, 'mode' | 'progressive'> }
   | { t: 'grid'; id: number; args: Omit<GenArgs, 'mode' | 'progressive'> }
@@ -70,7 +71,7 @@ export type Req =
 
 export type Res =
   | { t: 'ready' }
-  | { t: 'frame'; id: number; rev: number; stage: GenMode; final: boolean; mode: GenMode; mesh: MeshData; gridPalette: string[] | null; stats: GenStats; boxes: (PartBox | null)[] }
+  | { t: 'frame'; id: number; rev: number; stage: GenMode; final: boolean; mode: GenMode; mesh: MeshData; gridPalette: string[] | null; stats: GenStats; boxes: (PartBox | null)[]; groupBoxes: (PartBox | null)[] }
   | { t: 'result'; id: number; value: unknown }
   | { t: 'error'; id: number; message: string };
 

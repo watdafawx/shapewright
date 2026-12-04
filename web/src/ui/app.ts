@@ -21,6 +21,7 @@ import { FitSetting } from './fitPanel';
 import { PartsPanel } from './parts';
 import { displayName, reshape, rowOf } from './outlinerLogic';
 import { MAIN_SEL, PartGizmo } from './partGizmo';
+import { isGroupSel } from './groupSel';
 import { SculptEditor } from './sculptEdit';
 import { SchematicRegistry } from './schematics';
 import { Store, decodeShare, defaultProject, parseAnyText, type ChangeKind, type Project } from './store';
@@ -143,8 +144,10 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   viewport.extraBar.append(sculpt.bar);
   sculpt.statusBar = statusBar;
   sculpt.onEditingChange((on) => { sculptEditing = on; viewport.setSculpting(on); refreshHints(); });
-  partGizmo.onSelect = (i) => { parts.setSelected(i); sculpt.select(i); };
-  parts.onSelect = (i) => { partGizmo.select(i, false); sculpt.select(i); };
+  // a group id (groupSel) drives the gizmo only; the sculpt editor knows parts and the main shape
+  partGizmo.onSelect = (i) => { parts.setSelected(i); sculpt.select(isGroupSel(i) ? -1 : i); };
+  parts.onSelect = (i) => { partGizmo.select(i, false); sculpt.select(isGroupSel(i) ? -1 : i); };
+  viewport.hoverInfo = (p) => partGizmo.hoverName(p);
   // start with the main shape selected everywhere so the Sculpt button and highlights match on first load
   partGizmo.select(MAIN_SEL, false); sculpt.select(MAIN_SEL);
   partGizmo.actions = { add: () => parts.add(), duplicate: (i) => parts.duplicate(i), remove: (i) => parts.remove(i), duplicateMain: () => parts.duplicateMain(), removeMain: () => parts.removeMain(), toggleHidden: (i) => parts.toggleHidden(i), showAll: () => parts.showAll() };
@@ -313,7 +316,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
       h('h3', { class: 'sub' }, 'Shortcuts'),
       row('Ctrl+Z', 'Undo'), row('Ctrl+Shift+Z', 'Redo'), row('Ctrl+Y', 'Redo (also Ctrl+Shift+Z)'), row('F', 'Frame selected part, or fit view'), row('Shift+F', 'Fit view'), row('1 – 7', 'Iso, top, front, back, left, right, bottom'), row('Numpad 5', 'Perspective / orthographic'), row('/', 'Search shapes'),
       h('h3', { class: 'sub' }, 'Parts (Shapes tab)'),
-      row('Click', 'Select a part in the view'), row('G  R  T', 'Move, rotate, scale gizmo'), row('Esc  right-click', 'Cancel a gizmo drag; Esc also deselects'), row('Del  X', 'Delete selected part'), row('Ctrl+D', 'Duplicate part'), row('Ctrl+C  Ctrl+V', 'Copy / paste the selected parts'), row('F2', 'Rename the selected object'), row('H  Shift+H', 'Hide / show the selected object; show all'),
+      row('Click', 'Select a part in the view; a part in a group selects its group first, click the same spot again to select the part'), row('G  R  T', 'Move, rotate, scale gizmo'), row('Esc  right-click', 'Cancel a gizmo drag; Esc also deselects'), row('Del  X', 'Delete selected part'), row('Ctrl+D', 'Duplicate part'), row('Ctrl+C  Ctrl+V', 'Copy / paste the selected parts'), row('F2', 'Rename the selected object'), row('H  Shift+H', 'Hide / show the selected object; show all'),
       row('Insert  +', 'Add part'), row('[  ]  Tab', 'Previous / next part (Shift+Tab back)'), row('Arrows  PgUp  PgDn', 'Nudge part (Shift = 5)'),
       row('W A S D  Q  E  Space  C', 'Fly the camera (Q down, E up, Shift = fast)'), row('ViewCube', 'Click a face, edge or corner to snap the view; drag to orbit'),
       h('h3', { class: 'sub' }, 'Sculpt edit (Sculpt button on a sculpt object)'),

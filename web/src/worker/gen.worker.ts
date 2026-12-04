@@ -37,6 +37,9 @@ ctx.onmessage = (e) => {
       case 'boxes':
         ctx.postMessage({ t: 'result', id: r.id, value: pipe.boxes(r.params) });
         break;
+      case 'groupBoxes':
+        ctx.postMessage({ t: 'result', id: r.id, value: pipe.groupBoxes(r.params) });
+        break;
       case 'toSculpt':
         ctx.postMessage({ t: 'result', id: r.id, value: pipe.toSculpt(r.params) });
         break;

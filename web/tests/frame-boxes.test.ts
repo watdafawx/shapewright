@@ -98,7 +98,7 @@ class FakeWorker implements WorkerLike {
 
 const emptyMesh = {} as never;
 const frameMsg = (id: number, rev: number, final = true): Res => ({
-  t: 'frame', id, rev, stage: 'full', final, mode: 'full', mesh: emptyMesh, gridPalette: null, stats: {} as never, boxes: [{ lo: [rev], hi: [rev] }],
+  t: 'frame', id, rev, stage: 'full', final, mode: 'full', mesh: emptyMesh, gridPalette: null, stats: {} as never, boxes: [{ lo: [rev], hi: [rev] }], groupBoxes: [],
 });
 const argsOf = (size: number): GenArgs => {
   const params = defaultParams('BOX'); params.size = size;

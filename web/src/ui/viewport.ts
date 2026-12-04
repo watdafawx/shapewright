@@ -46,6 +46,8 @@ export class Viewport {
   readonly cube: ViewCube;
   private sculpting = false;
   private navListeners = new Set<(n: Navigation) => void>();
+  /** extra hover text for a cell (the group a part sits in); set by the app */
+  hoverInfo: ((p: PickInfo) => string | null) | null = null;
   private labelOf: (label: number) => string = (l) => (l < 0 ? 'Main shape' : `Part ${l + 1}`);
   private lastPalette: string[] | null = null;
   private hasMesh = false;
@@ -202,7 +204,8 @@ export class Viewport {
     if (!p) { this.hudHover.textContent = ''; this.hudHover.hidden = true; return; }
     const what = p.state ? blockTitle(p.state) + (p.state.includes('[') ? ` ${p.state.slice(p.state.indexOf('['))}` : '') : this.labelOf(p.label ?? -1);
     this.hudHover.hidden = false;
-    this.hudHover.textContent = `${p.x}, ${p.y}, ${p.z}   ${what}`;
+    const extra = this.hoverInfo?.(p) ?? null;
+    this.hudHover.textContent = `${p.x}, ${p.y}, ${p.z}   ${extra ? (p.state ? `${what} · ${extra}` : extra) : what}`;
     if (p.label !== null) this.hudHover.style.setProperty('--dot', `#${defaultLabelColor(p.label).toString(16).padStart(6, '0')}`);
   }
 

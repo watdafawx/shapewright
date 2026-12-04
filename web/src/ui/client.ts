@@ -26,6 +26,8 @@ export interface GenFrame extends Frame {
   sig: string;
   /** placed box of every part, then the main shape's last; same evaluation as the mesh */
   boxes: (PartBox | null)[];
+  /** placed box of every group (in `groups` order; null when empty or hidden); same evaluation as the mesh */
+  groupBoxes: (PartBox | null)[];
 }
 
 /** The slice of Worker the client uses (a fake in tests). */
@@ -119,7 +121,7 @@ export class GenClient {
         if (!stale) {
           this.lastDeliver = now;
           const frame: GenFrame = { stage: m.stage, final: m.final, mode: m.mode, mesh: m.mesh, gridPalette: m.gridPalette, stats: m.stats, roundTrip: now - cur.at,
-            revision: cur.revision, sig: cur.sig, boxes: m.boxes };
+            revision: cur.revision, sig: cur.sig, boxes: m.boxes, groupBoxes: m.groupBoxes ?? [] };
           this.onFrame(frame);
           for (const l of this.frameListeners) l(frame);
         }
@@ -163,6 +165,10 @@ export class GenClient {
    */
   partBoxes(params: GenArgs['params']): Promise<({ lo: number[]; hi: number[] } | null)[]> {
     return this.call({ t: 'boxes', params });
+  }
+  /** Fallback only, like partBoxes: the box of each group. */
+  groupBoxes(params: GenArgs['params']): Promise<({ lo: number[]; hi: number[] } | null)[]> {
+    return this.call({ t: 'groupBoxes', params });
   }
   /** Bakes a shape (its deforms and modifiers) into a SCULPT shape in the worker. Rejects when it is too large. */
   toSculpt(params: ShapeParams): Promise<ShapeParams> {
