@@ -10,5 +10,12 @@ startApp()
   .catch((e: unknown) => {
     console.error(e);
     const msg = document.getElementById('boot-error');
-    if (msg) { msg.hidden = false; msg.textContent = `Shapewright failed to start: ${(e as Error).message}`; }
+    if (msg) {
+      msg.hidden = false;
+      const text = (e as Error).message;
+      msg.textContent = `Shapewright failed to start: ${text}`;
+      if (/webgl/i.test(text)) {
+        msg.textContent += ' The 3D view needs WebGL. Firefox: Settings > General > Performance > untick "Use recommended performance settings" and tick "Use hardware acceleration when available", and check that webgl.disabled and privacy.resistFingerprinting are false in about:config. about:support shows the WebGL status. Chrome and Edge normally work.';
+      }
+    }
   });

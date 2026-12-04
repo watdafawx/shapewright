@@ -80,6 +80,23 @@ type Source =
   | { kind: 'mesh' }
   | null;
 
+/**
+ * Some browsers (Firefox with a blocklisted GPU, resistFingerprinting, no hardware acceleration) refuse the
+ * preferred context. Try progressively plainer settings before giving up.
+ */
+function createRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
+  const attempts: THREE.WebGLRendererParameters[] = [
+    { canvas, antialias: true, powerPreference: 'high-performance' },
+    { canvas, antialias: false },
+    { canvas, antialias: false, failIfMajorPerformanceCaveat: false, preserveDrawingBuffer: false, stencil: false, depth: true },
+  ];
+  let last: unknown;
+  for (const options of attempts) {
+    try { return new THREE.WebGLRenderer(options); } catch (e) { last = e; }
+  }
+  throw last instanceof Error ? last : new Error('Error creating WebGL context.');
+}
+
 export class VoxelView {
   readonly canvas: HTMLCanvasElement;
   readonly renderer: THREE.WebGLRenderer;
@@ -147,7 +164,7 @@ export class VoxelView {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = createRenderer(canvas);
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.renderer.localClippingEnabled = true;
     this.renderer.setClearColor(rgb(0x14171c));
