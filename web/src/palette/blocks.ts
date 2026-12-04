@@ -2,7 +2,8 @@
  * Block catalog & color cache (port of BlockColorCache.java, backed by public/blocks/blocks.json).
  */
 
-export type BlockShape = 'cube' | 'stairs' | 'slab' | 'wall' | 'fence';
+/** 'other' = modded blocks that are not plain solid cubes (rendered as cubes in the preview, never suggested). */
+export type BlockShape = 'cube' | 'stairs' | 'slab' | 'wall' | 'fence' | 'other';
 
 export interface BlockTex {
   top: number;
@@ -20,6 +21,10 @@ export interface BlockInfo {
   transparent: boolean;
   category: string;
   tags: string[];
+  /** from the game bridge (not in the bundled catalog) */
+  modded?: boolean;
+  /** biome-tinted texture (grass, leaves): multiplied with the foliage colour */
+  tint?: boolean;
 }
 
 export interface Swatch {
@@ -39,6 +44,7 @@ const cubeColors = new Map<string, number>();
 let distinctCubeColors = new Map<string, number>();
 let distinctDirty = true;
 let loaded = false;
+let version = 0;
 let loadPromise: Promise<BlockInfo[]> | null = null;
 
 export function rgbOf(color: readonly [number, number, number]): number {
@@ -79,6 +85,7 @@ export function setBlocks(list: readonly BlockInfo[]): void {
     blocks.push(list[i]);
   }
   loaded = true;
+  version++;
   loadPromise = Promise.resolve(blocks);
   rebuildIndices();
 }
@@ -103,6 +110,11 @@ export function loadBlocks(url = '/blocks/blocks.json'): Promise<BlockInfo[]> {
       throw err;
     });
   return loadPromise;
+}
+
+/** Bumps on every setBlocks: caches keyed by the (in-place mutated) `blocks` array must check it. */
+export function catalogVersion(): number {
+  return version;
 }
 
 export function isBlocksLoaded(): boolean {

@@ -5,6 +5,7 @@ import type { GenStats } from '../worker/protocol';
 import { baseId, blockThumb, blockTitle } from './blocks';
 import type { Ctx } from './ctx';
 import { copyText, download, h, icon, safeFileName, toast } from './dom';
+import { sendToGameButton } from './game';
 import { bindBlockHover } from './highlight';
 import { encodeShare } from './store';
 
@@ -107,6 +108,12 @@ export class ExportPanel {
       h('div', { class: 'btn-grid' },
         btn('Structure .nbt', 'download', () => this.exportBlocks('nbt'), true),
         btn('Litematic', 'download', () => this.exportBlocks('litematic'))),
+      sendToGameButton(async () => {
+        const s = store.state;
+        const r = await ctx.client.export('nbt', s.name || 'Shapewright', { params: s.params, palette: s.palette, seed: s.seed, fit: ctx.fit.args() });
+        if (r.blocks === 0) { toast('Nothing to send: the shape is empty', 'info'); return null; }
+        return { name: this.fileBase(), bytes: r.bytes };
+      }),
       this.info,
       h('h3', { class: 'sub' }, 'Shapewright'),
       h('div', { class: 'btn-grid' },

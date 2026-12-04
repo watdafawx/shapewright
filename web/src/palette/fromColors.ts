@@ -6,7 +6,7 @@
  * stations, leaves, TNT, ...) are never picked; sand, concrete powder, snow and glazed terracotta are allowed.
  */
 
-import { rgbOf, type BlockInfo } from './blocks.js';
+import { catalogVersion, rgbOf, type BlockInfo } from './blocks.js';
 import type { PalettePattern } from './pattern.js';
 import type { ColorPalette } from './colorPalettes.js';
 import type { PalettePreset } from './presets.js';
@@ -65,7 +65,7 @@ const MAP_EXCLUDE: readonly string[] = [
 ];
 
 interface Pool { ids: string[]; labs: Float64Array; rgbs: number[] }
-const pools = new WeakMap<readonly BlockInfo[], { cube?: Pool; any?: Pool }>();
+const pools = new WeakMap<readonly BlockInfo[], { v: number; cube?: Pool; any?: Pool }>();
 
 function preferredId(a: string, b: string): string {
   const va = a.startsWith('minecraft:'), vb = b.startsWith('minecraft:');
@@ -76,7 +76,7 @@ function preferredId(a: string, b: string): string {
 
 function poolOf(catalog: readonly BlockInfo[], cubeOnly: boolean): Pool {
   let entry = pools.get(catalog);
-  if (!entry) { entry = {}; pools.set(catalog, entry); }
+  if (!entry || entry.v !== catalogVersion()) { entry = { v: catalogVersion() }; pools.set(catalog, entry); }
   const key = cubeOnly ? 'cube' : 'any';
   const cached = entry[key];
   if (cached) return cached;
@@ -84,6 +84,7 @@ function poolOf(catalog: readonly BlockInfo[], cubeOnly: boolean): Pool {
   const candidates: BlockInfo[] = [];
   for (const b of catalog) {
     if (cubeOnly ? b.shape !== 'cube' : false) continue;
+    if (b.shape === 'other') continue;
     if (!b.solid && b.shape === 'cube') continue;
     if (b.transparent) continue;
     const path = b.id.slice(b.id.indexOf(':') + 1);

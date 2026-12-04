@@ -27,7 +27,7 @@ export function setAtlas(a: { cols: number; rows: number } | null): void { atlas
 export const catalogStyle: BlockStyle = (state) => {
   const b = getBlock(state.includes('[') ? state.slice(0, state.indexOf('[')) : state);
   if (!b) return undefined;
-  const tinted = b.id.endsWith('grass_block') || b.id.endsWith('_leaves') || b.id.endsWith(':grass') || b.id.endsWith('fern') || b.id.endsWith('vine');
+  const tinted = b.tint === true || b.id.endsWith('grass_block') || b.id.endsWith('_leaves') || b.id.endsWith(':grass') || b.id.endsWith('fern') || b.id.endsWith('vine');
   return { color: rgbOf(b.color), tiles: [b.tex.top, b.tex.side, b.tex.bottom], tint: tinted ? FOLIAGE : undefined };
 };
 

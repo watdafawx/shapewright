@@ -3,6 +3,7 @@
 
 import { blockTitle, paintThumb } from './blocks';
 import { bindBlockHover } from './highlight';
+import { sendToGameButton } from './game';
 import { download, h, icon, safeFileName, toast } from './dom';
 import { checkField, fieldRow, helpLine, numField, segField, selectField } from './form';
 import type { ToolsApi } from './toolsApi';
@@ -279,6 +280,12 @@ export class ExportView extends Panel {
       h('h3', { class: 'sub first' }, 'Export'),
       h('label', { class: 'prm' }, h('span', { class: 'plabel' }, 'File name'), this.nameInput),
       h('div', { class: 'btn-grid' }, btn('Structure .nbt', 'download', () => this.save('nbt'), true), btn('Litematic', 'download', () => this.save('litematic'))),
+      sendToGameButton(async () => {
+        const g = this.api.grid();
+        if (!g || g.voxels.length === 0) { toast('Nothing to send: the document is empty', 'info'); return null; }
+        const name = safeFileName(this.nameInput.value || this.api.name());
+        return { name, bytes: (await this.api.docs.export(g, 'nbt', name)).bytes };
+      }),
       btn('Screenshot (PNG)', 'camera', screenshot),
       this.info,
       helpLine('Saves the current document, exactly as you see it (the view slice only hides layers, it does not cut the file). .nbt loads with a structure block, .litematic with Litematica.'),

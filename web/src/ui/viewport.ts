@@ -7,6 +7,7 @@ import { ATLAS, atlasUrl, blockTitle } from './blocks';
 import type { Frame } from './client';
 import { download, fmt, h, icon, iconButton, popover, toast } from './dom';
 import { defaultLabelColor } from '../render/mesh';
+import { VANILLA_ATLAS_ROWS, composeAtlas } from '../render/runtimeAtlas';
 
 const VIEWS: { v: ViewPreset; label: string; key: string }[] = [
   { v: 'iso', label: 'Iso', key: '1' }, { v: 'top', label: 'Top', key: '2' }, { v: 'front', label: 'Front', key: '3' },
@@ -33,6 +34,8 @@ export class Viewport {
   private hasMesh = false;
   /** resolves once the block atlas texture is on the GPU (or failed to load) */
   readonly atlasLoaded: Promise<void>;
+  private vanillaTex: THREE.Texture | null = null;
+  private extraTex: THREE.Texture | null = null;
 
   constructor() {
     this.el.append(this.canvas);
@@ -41,7 +44,7 @@ export class Viewport {
     this.view.setMeshOptions({ greedy: true, ao: false, shade: true });
     const loader = new THREE.TextureLoader();
     this.atlasLoaded = new Promise<void>((resolve) => {
-      loader.load(atlasUrl(), (tex) => { this.view.setAtlas({ texture: tex, cols: ATLAS.cols, rows: ATLAS.rows }); resolve(); }, undefined, () => resolve());
+      loader.load(atlasUrl(), (tex) => { this.vanillaTex = tex; this.view.setAtlas({ texture: tex, cols: ATLAS.cols, rows: ATLAS.rows }); resolve(); }, undefined, () => resolve());
     });
     this.view.onHover = (p) => this.hover(p);
     this.view.controls.addEventListener('change', () => this.pulse());
@@ -71,6 +74,30 @@ export class Viewport {
   }
 
   // ---------------------------------------------------------------------------------------------- display
+
+  /**
+   * Show modded textures: the vanilla atlas plus the game's tiles below it (null = vanilla only). Returns the atlas grid the
+   * mesh builders must use. Meshes built before this call keep the old uv layout, so callers rebuild right after.
+   */
+  async setExtraAtlas(png: Uint8Array | null): Promise<{ cols: number; rows: number }> {
+    await this.atlasLoaded;
+    const vanilla = this.vanillaTex;
+    if (!vanilla) return { cols: ATLAS.cols, rows: ATLAS.rows };
+    let next: { texture: THREE.Texture; cols: number; rows: number } = { texture: vanilla, cols: ATLAS.cols, rows: VANILLA_ATLAS_ROWS };
+    if (png) {
+      try {
+        const bmp = await createImageBitmap(new Blob([png as BlobPart], { type: 'image/png' }));
+        const c = composeAtlas(vanilla.image as CanvasImageSource, bmp, bmp.width, bmp.height);
+        bmp.close();
+        const tex = new THREE.CanvasTexture(c.canvas);
+        next = { texture: tex, cols: c.cols, rows: c.rows };
+      } catch { /* undecodable atlas: modded blocks fall back to flat colours */ }
+    }
+    this.view.setAtlas(next);
+    this.extraTex?.dispose();
+    this.extraTex = next.texture === vanilla ? null : next.texture;
+    return { cols: next.cols, rows: next.rows };
+  }
 
   setTheme(light: boolean): void { this.view.setBackground(light ? 0xe6eaf0 : 0x12151a); }
   setBusy(b: boolean): void { this.busyDot.classList.toggle('on', b); }

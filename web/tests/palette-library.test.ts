@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { communityPresets } from '../src/palette/presets3.js';
+import { sciFiPresets } from '../src/palette/presets4.js';
 import {
   basePresets, blocksFromColors, colorPalettes, hexToRgb, matchColors, paletteFromColorPalette, patternFor, presetTags, presets,
   rgbToHex, themeFromColors, thinColors, isPalettePattern, type BlockInfo,
@@ -155,10 +156,11 @@ describe('block palette presets', () => {
 describe('community block palettes (presets3)', () => {
   it('adds 80+ palettes after the earlier presets, in order', () => {
     expect(communityPresets.length).toBeGreaterThanOrEqual(80);
-    expect(presets.slice(presets.length - communityPresets.length)).toEqual([...communityPresets]);
+    const at = presets.length - sciFiPresets.length - communityPresets.length;
+    expect(presets.slice(at, at + communityPresets.length)).toEqual([...communityPresets]);
   });
   it('has unique names (also against every other preset), valid patterns and 2+ distinct full-cube blocks', () => {
-    const others = new Set(presets.filter((p) => !communityPresets.includes(p)).map((p) => p.name));
+    const others = new Set(presets.filter((p) => !communityPresets.includes(p) && !sciFiPresets.includes(p)).map((p) => p.name));
     const own = new Set<string>();
     for (const p of communityPresets) {
       expect(others.has(p.name)).toBe(false);
@@ -185,5 +187,30 @@ describe('community block palettes (presets3)', () => {
       expect(seen.has(t), t).toBe(true);
     expect(communityPresets.filter((p) => presetTags(p).includes('popular')).length).toBeGreaterThanOrEqual(5);
     expect(communityPresets.filter((p) => presetTags(p).includes('community')).length).toBeGreaterThanOrEqual(20);
+  });
+});
+
+describe('sci-fi block palettes (presets4)', () => {
+  it('adds 14 palettes at the very end, all tagged scifi, opaque full cubes, unique names', () => {
+    expect(sciFiPresets.length).toBeGreaterThanOrEqual(14);
+    expect(presets.slice(presets.length - sciFiPresets.length)).toEqual([...sciFiPresets]);
+    const others = new Set(presets.filter((p) => !sciFiPresets.includes(p)).map((p) => p.name));
+    const own = new Set<string>();
+    for (const p of sciFiPresets) {
+      expect(others.has(p.name)).toBe(false);
+      expect(own.has(p.name)).toBe(false);
+      own.add(p.name);
+      expect(presetTags(p)).toContain('scifi');
+      for (const t of presetTags(p)) expect(t).toMatch(/^[a-z][a-z0-9-]*$/);
+      expect(isPalettePattern(p.pattern)).toBe(true);
+      expect(new Set(p.blocks).size).toBe(p.blocks.length);
+      expect(p.blocks.length).toBeGreaterThanOrEqual(4);
+      for (const b of p.blocks) {
+        const info = byId.get(b);
+        if (!info) throw new Error(`${p.name}: ${b} not in catalog`);
+        expect(info.shape).toBe('cube'); expect(info.solid).toBe(true); expect(info.transparent).toBe(false);
+      }
+    }
+    expect(sciFiPresets.filter((p) => presetTags(p).includes('popular')).length).toBeGreaterThanOrEqual(2);
   });
 });

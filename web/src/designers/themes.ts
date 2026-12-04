@@ -1,5 +1,6 @@
 import { extraThemes, type ThemeDef } from './themes2';
 import { communityThemes } from './themes3';
+import { sciFiThemes } from './themes4';
 
 export type { ThemeDef };
 
@@ -117,5 +118,5 @@ export const baseThemes: ThemeDef[] = [
   }
 ];
 
-/** Every theme: the originals first, then the extras (themes2.ts), then the community themes (themes3.ts). */
-export const themes: ThemeDef[] = [...baseThemes, ...extraThemes, ...communityThemes];
+/** Every theme: the originals first, then the extras (themes2.ts), then the community themes (themes3.ts), then the sci-fi themes (themes4.ts). */
+export const themes: ThemeDef[] = [...baseThemes, ...extraThemes, ...communityThemes, ...sciFiThemes];

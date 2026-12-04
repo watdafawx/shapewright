@@ -11,6 +11,7 @@ import { DesignEditor } from './designEditor';
 import { CONTROLS, DesignerModel, SLOT_NAMES, TABS, isNewStyle, paramSpecOf, randomSeed, sizeLimits, type DesignerTab } from './designerState';
 import { VariantsGallery } from './designVariants';
 import { sizeSection } from './designTiling';
+import { sendToGameButton } from './game';
 import { clear, download, h, humanize, icon, lsGet, lsSet, safeFileName, toast } from './dom';
 import { accordion, blockField, helpLine, selectField, type Field } from './form';
 import { themeField } from './themePicker';
@@ -137,6 +138,12 @@ export class DesignersMode {
         h('h3', { class: 'sub' }, 'Export'),
         nameRow,
         h('div', { class: 'btn-grid' }, btn('Structure .nbt', 'download', () => this.exportAs('nbt'), true), btn('Litematic', 'download', () => this.exportAs('litematic'))),
+        sendToGameButton(async () => {
+          const grid = this.model.grid();
+          if (grid.voxels.length === 0) { toast('Nothing to send: the design is empty', 'info'); return null; }
+          const name = safeFileName(this.nameInput.value || `shapewright-${this.model.tab}`);
+          return { name, bytes: (await this.deps.docs.export(grid, 'nbt', name)).bytes };
+        }),
         btn('Open in Tools', 'arrowRight', () => this.send()),
         this.info,
         helpLine('The design is exported with its backing blocks, exactly as the in-game screen places it. Open in Tools to rotate, replace blocks or make a blueprint.')),

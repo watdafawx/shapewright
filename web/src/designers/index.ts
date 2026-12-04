@@ -6,6 +6,7 @@ export * from './types';
 export { themes, baseThemes, type ThemeDef } from './themes';
 export { extraThemes, themeTags, themeGroup, THEME_GROUPS } from './themes2';
 export { communityThemes } from './themes3';
+export { sciFiThemes } from './themes4';
 export { reliefFor };
 export * from './core';
 export * from './tiling';

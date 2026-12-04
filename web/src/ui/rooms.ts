@@ -6,6 +6,7 @@ import type { BlockGrid } from '../gen/types';
 import type { Opening } from '../rooms';
 import type { RoomJobResult } from '../worker/docProtocol';
 import type { DocClient } from './docClient';
+import { sendToGameButton } from './game';
 import { clear, download, h, humanize, icon, lsGet, lsSet, safeFileName, toast } from './dom';
 import { accordion, blockField, checkField, fieldRow, helpLine, numField, segField, selectField, type Field } from './form';
 import { themeField } from './themePicker';
@@ -199,6 +200,13 @@ export class RoomsMode {
         h('h3', { class: 'sub' }, 'Export'),
         h('label', { class: 'prm' }, h('span', { class: 'plabel' }, 'File name'), this.nameInput),
         h('div', { class: 'btn-grid' }, btn('Structure .nbt', 'download', () => this.exportAs('nbt'), true), btn('Litematic', 'download', () => this.exportAs('litematic'))),
+        sendToGameButton(async () => {
+          const grid = await this.currentGrid();
+          if (!grid) return null;
+          if (grid.voxels.length === 0) { toast('Nothing to send: the room is empty', 'info'); return null; }
+          const name = safeFileName(this.nameInput.value || 'shapewright-room');
+          return { name, bytes: (await this.deps.docs.export(grid, 'nbt', name)).bytes };
+        }),
         btn('Open in Tools', 'arrowRight', () => this.send()),
         this.info,
         helpLine('The room is built exactly as shown, including doors and windows. Open in Tools to rotate it, replace blocks or smooth it with slabs and stairs.')),

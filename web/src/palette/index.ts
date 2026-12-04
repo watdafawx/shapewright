@@ -11,6 +11,7 @@ export {
   loadBlocks,
   setBlocks,
   isBlocksLoaded,
+  catalogVersion,
   getBlock,
   rgbOf,
   BlockColorCache,

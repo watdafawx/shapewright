@@ -23,6 +23,7 @@ import { Store, decodeShare, defaultProject, parseAnyText, type ChangeKind, type
 import { Thumbs } from './thumbs';
 import { Viewport } from './viewport';
 import { setHighlightTarget } from './highlight';
+import { game, gameButton } from './game';
 
 type Mode = 'shapes' | 'designers' | 'rooms' | 'tools';
 const MODES: { id: Mode; label: string; icon: string; hint: string }[] = [
@@ -188,7 +189,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     h('div', { class: 'tb-group' }, undoBtn, redoBtn),
     presetsBtn, importBtn,
     h('div', { class: 'spacer' }),
-    helpBtn, themeBtn, leftToggle, rightToggle);
+    gameButton(), helpBtn, themeBtn, leftToggle, rightToggle);
   const app = $('app');
   function togglePanel(side: 'left' | 'right'): void {
     const other = side === 'left' ? 'hide-right' : 'hide-left';
@@ -481,6 +482,22 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   await viewport.atlasLoaded;
   await client.init(blocks, { cols: ATLAS.cols, rows: ATLAS.rows });
   await docs.init(blocks, { cols: ATLAS.cols, rows: ATLAS.rows });
+  // modded blocks from the game (live or stored): catalog + atlas change -> workers and views follow
+  let started = false;
+  await game.start({
+    catalogChanged: async (png) => {
+      const grid = await viewport.setExtraAtlas(png);
+      await client.init(blocks, grid);
+      await docs.init(blocks, grid);
+      if (!started) return;
+      syncAll('load');
+      palette.sync();
+      if (mode === 'shapes') request('full', true);
+      else if (mode === 'designers') designers.activate();
+      else if (mode === 'rooms') rooms.activate();
+      else tools.activate();
+    },
+  });
   await schematics.restore();
   void tools.restore();
   syncAll('load');
@@ -488,6 +505,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   const startMode: Mode = MODES.some((m) => m.id === savedMode) ? (savedMode as Mode) : 'shapes';
   setMode('shapes');
   if (startMode !== 'shapes') setMode(startMode);
+  started = true;
   palette.sync();
   // shape icons: a few shapes at a time so a pending build is never kept waiting long
   void (async () => {

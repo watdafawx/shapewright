@@ -27,7 +27,7 @@ export class Pipeline {
     const b = this.info.get(state.includes('[') ? state.slice(0, state.indexOf('[')) : state);
     if (!b) return undefined;
     // grass tops and leaves ship grey in the atlas; Minecraft tints them by biome
-    const tinted = b.id.endsWith('grass_block') || b.id.endsWith('_leaves') || b.id.endsWith(':grass') || b.id.endsWith('fern') || b.id.endsWith('vine');
+    const tinted = b.tint === true || b.id.endsWith('grass_block') || b.id.endsWith('_leaves') || b.id.endsWith(':grass') || b.id.endsWith('fern') || b.id.endsWith('vine');
     return { color: rgbOf(b.color), tiles: [b.tex.top, b.tex.side, b.tex.bottom], tint: tinted ? FOLIAGE : undefined };
   };
 

@@ -1,6 +1,6 @@
 // Palette-aware helpers: pick the five slot blocks from a colour source, extract colours from images,
 // and read slot colours back. Uses the CIELAB / HSL maths of src/palette (suggester.ts, surface.ts).
-import { rgbOf } from '../palette/blocks';
+import { catalogVersion, rgbOf } from '../palette/blocks';
 import type { BlockInfo } from '../palette/blocks';
 import { MIN_DIFFERENCE, distance, lab, lch } from '../palette/suggester';
 import { EXCLUDE_FRAGMENTS, LIGHT_BLOCKS, rgbToHsl } from '../palette/surface';
@@ -23,7 +23,7 @@ const stripState = (id: string): string => { const i = id.indexOf('['); return i
 const withNs = (id: string): string => (id.includes(':') ? id : `minecraft:${id}`);
 
 // ---------------------------------------------------------------------------------------------- catalog cache
-interface Pool { ids: string[]; labs: Float64Array; byId: Map<string, BlockInfo>; lightIdx: number[] }
+interface Pool { v: number; ids: string[]; labs: Float64Array; byId: Map<string, BlockInfo>; lightIdx: number[] }
 const pools = new WeakMap<readonly BlockInfo[], Pool>();
 
 function preferredId(a: string, b: string): string {
@@ -34,7 +34,7 @@ function preferredId(a: string, b: string): string {
 }
 function poolOf(catalog: readonly BlockInfo[]): Pool {
   let p = pools.get(catalog);
-  if (p) return p;
+  if (p && p.v === catalogVersion()) return p;
   const byId = new Map<string, BlockInfo>();
   for (const b of catalog) byId.set(b.id, b);
   const byTex = new Map<number, string>();
@@ -53,7 +53,7 @@ function poolOf(catalog: readonly BlockInfo[]): Pool {
     const l = lab(rgbOf(b.color)); labs[i * 3] = l[0]; labs[i * 3 + 1] = l[1]; labs[i * 3 + 2] = l[2];
     ids.push(b.id); if (LIGHT_BLOCKS.includes(b.id)) lightIdx.push(i);
   });
-  p = { ids, labs, byId, lightIdx };
+  p = { v: catalogVersion(), ids, labs, byId, lightIdx };
   pools.set(catalog, p);
   return p;
 }

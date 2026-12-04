@@ -18,9 +18,9 @@ type Kind = 'blocks' | 'colors' | 'import';
 const KEY = 'shapewright.library.v1';
 const PAGE = 48;
 
-const BLOCK_TAGS = ['popular', 'community', 'medieval', 'modern', 'fantasy', 'cozy', 'industrial', 'gothic', 'asian', 'nether', 'end', 'roof', 'floor', 'biome-colour', 'gradient', 'biome', 'architecture', 'monochrome', 'pastel', 'neon', 'wood', 'rainbow', 'stone', 'ocean', 'warm', 'cool', 'dark', 'light'];
+const BLOCK_TAGS = ['popular', 'community', 'scifi', 'medieval', 'modern', 'fantasy', 'cozy', 'industrial', 'gothic', 'asian', 'nether', 'end', 'roof', 'floor', 'biome-colour', 'gradient', 'biome', 'architecture', 'monochrome', 'pastel', 'neon', 'wood', 'rainbow', 'stone', 'ocean', 'warm', 'cool', 'dark', 'light'];
 const COLOR_TAGS = ['scheme', 'lospec', 'curated', 'pastel', 'neon', 'monochrome', 'dark', 'light', 'warm', 'cool', 'earth', 'retro', 'biome'];
-const TAG_LABEL: Record<string, string> = { lospec: 'Lospec', scheme: 'Scheme', 'biome-colour': 'Biome colour' };
+const TAG_LABEL: Record<string, string> = { lospec: 'Lospec', scheme: 'Scheme', 'biome-colour': 'Biome colour', scifi: 'SciFi' };
 const tagLabel = (t: string): string => TAG_LABEL[t] ?? humanize(t);
 
 interface Saved { count: number; avoid: string; order: 'given' | 'light-dark' | 'dark-light'; kind: Kind }
