@@ -20,9 +20,9 @@ ctx.onmessage = (e) => {
         break;
       case 'gen': {
         const out = pipe.run(r.args, (early) => {
-          ctx.postMessage({ t: 'frame', id: r.id, ...early }, meshTransferables(early.mesh));
+          ctx.postMessage({ t: 'frame', id: r.id, rev: r.rev, ...early }, meshTransferables(early.mesh));
         });
-        ctx.postMessage({ t: 'frame', id: r.id, ...out }, meshTransferables(out.mesh));
+        ctx.postMessage({ t: 'frame', id: r.id, rev: r.rev, ...out }, meshTransferables(out.mesh));
         break;
       }
       case 'import':
@@ -36,6 +36,9 @@ ctx.onmessage = (e) => {
         break;
       case 'boxes':
         ctx.postMessage({ t: 'result', id: r.id, value: pipe.boxes(r.params) });
+        break;
+      case 'toSculpt':
+        ctx.postMessage({ t: 'result', id: r.id, value: pipe.toSculpt(r.params) });
         break;
       case 'export': {
         const v = pipe.export(r.format, r.name, r.args);

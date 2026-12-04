@@ -48,6 +48,8 @@ export class Gizmo {
   private guide: THREE.Line;
   private hover: THREE.Mesh | null = null;
   private disposed = false;
+  private prevBeforeRender: (() => void) | null = null;
+  private wrappedBeforeRender: (() => void) | null = null;
 
   constructor(private view: VoxelView) {
     this.raycaster.params.Line = { threshold: 0.1 };
@@ -73,7 +75,9 @@ export class Gizmo {
     window.addEventListener('contextmenu', this.onMenu, true);
     c.addEventListener('pointerleave', this.clearHover);
     const prev = view.beforeRender;
-    view.beforeRender = () => { prev?.(); this.fit(); };
+    this.prevBeforeRender = prev;
+    this.wrappedBeforeRender = () => { prev?.(); this.fit(); };
+    view.beforeRender = this.wrappedBeforeRender;
   }
 
   setCenter(c: readonly [number, number, number] | null): void {
@@ -299,7 +303,11 @@ export class Gizmo {
   private clearHover = (): void => this.setHover(null);
 
   dispose(): void {
+    if (this.disposed) return;
+    if (this.active) this.finishDrag(this.active);
     this.disposed = true;
+    if (this.view.beforeRender === this.wrappedBeforeRender) this.view.beforeRender = this.prevBeforeRender;
+    this.view.canvas.style.cursor = '';
     window.removeEventListener('pointerdown', this.onDown, true);
     window.removeEventListener('pointermove', this.onMove);
     window.removeEventListener('pointerup', this.onUp);

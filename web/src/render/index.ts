@@ -553,7 +553,16 @@ void main() {`)
     this.content.add(this.edges);
   }
 
+  /** what the current helpers were built for (bounds, or none); the colours are fixed, so nothing else changes them */
+  private helperKey = '';
+
   private rebuildHelpers(): void {
+    const dd = this.data;
+    const hasContent = !!dd && dd.quadCount > 0;
+    const key = hasContent ? `${dd!.bounds.min.join(',')}|${dd!.bounds.max.join(',')}` : 'empty';
+    // an edit that leaves the bounds alone (most are) keeps the grid, axes, box and size label: no dispose, no canvas redraw
+    if (key === this.helperKey && this.gridHelper && this.axesHelper) { this.updateHelperVisibility(); return; }
+    this.helperKey = key;
     for (const o of [this.bboxHelper, this.gridHelper, this.axesHelper, this.label]) {
       if (!o) continue;
       this.scene.remove(o);
