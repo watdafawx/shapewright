@@ -4,7 +4,11 @@ import * as THREE from 'three';
 import { VoxelView, type HighlightSpec, type PickInfo, type ViewPreset } from '../render';
 import type { GenStats } from '../worker/protocol';
 import { ATLAS, atlasUrl, blockTitle } from './blocks';
-import type { Frame } from './client';
+import type { Frame, GenFrame } from './client';
+import {
+  CLAY_KEY, CLAY_MODES, CLAY_MODE_KEY, ENV_KEY, ENV_PRESETS, parseClayMode, parseClayOn, parseEnvSettings, presetInfo,
+  serializeEnvSettings, type ClayMode, type EnvSettings,
+} from '../render/envLogic';
 import { ViewCube } from './viewCube';
 import { isTypingTarget } from './keys';
 import { navAriaLabel } from './statusbar';
@@ -110,6 +114,13 @@ export class Viewport {
       toggle('Axes', 'XYZ axes', true, (v) => this.view.setAxesVisible(v)),
       toggle('Box', 'Bounding box and size label', true, (v) => this.view.setBoundsVisible(v)),
       this.sliceBtn);
+    this.envBtn = h('button', { class: 'btn tb', type: 'button', title: 'Environment: sky, studio backdrop, ground; clay view options', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, icon('sun', 14), 'Scene', icon('chevron', 12));
+    this.envBtn.setAttribute('aria-label', 'Environment and clay view');
+    this.envBtn.addEventListener('click', () => this.openEnvMenu());
+    this.clayBtn = h('button', { class: 'btn tb toggle', type: 'button', 'aria-pressed': 'false' }, 'Clay');
+    this.clayBtn.addEventListener('click', () => this.setClayOn(!this.clayOn));
+    const look = h('div', { class: 'tb-group', role: 'group', 'aria-label': 'Look' }, this.envBtn, this.clayBtn);
+    this.restoreLook();
     const actions = h('div', { class: 'tb-group' },
       iconButton('fit', 'Fit to view (F)', () => this.view.fitToContent(), 'tb'),
       iconButton('maximize', 'Fullscreen', () => this.fullscreen(), 'tb'),
@@ -117,7 +128,7 @@ export class Viewport {
     this.touchBtn = h('button', { class: 'btn tb touch-mode', type: 'button' });
     this.touchBtn.addEventListener('click', () => this.setTouchMode(this.touchMode === 'edit' ? 'orbit' : 'edit'));
     this.touchGroup = h('div', { class: 'tb-group touch-group', role: 'group', 'aria-label': 'Touch' }, this.touchBtn);
-    const toolbar = h('div', { class: 'toolbar' }, views, this.extraBar, toggles, actions, this.touchGroup);
+    const toolbar = h('div', { class: 'toolbar' }, views, this.extraBar, toggles, look, actions, this.touchGroup);
     try { this.touchMode = parseTouchMode(lsGet(TOUCH_KEY)); } catch { /* storage blocked */ }
     this.syncTouch();
     this.coarse?.addEventListener?.('change', () => this.syncTouch());
@@ -238,6 +249,8 @@ export class Viewport {
   show(f: Frame): void {
     this.lastPalette = f.gridPalette;
     this.view.setMesh(f.mesh, { palette: f.gridPalette });
+    // "By part" clay on block-grid meshes finds parts by their boxes (only the shape builder's frames have them)
+    this.view.setPartBoxes('boxes' in f ? (f as GenFrame).boxes : null);
     this.hasMesh = f.mesh.quadCount > 0;
     this.updateSliceBounds(f.stats);
     this.hudNote.textContent = f.stats.note ?? '';
@@ -325,6 +338,100 @@ export class Viewport {
       nav.append(b);
     });
     body.append(nav, h('p', { class: 'muted small' }, 'Blender: left button only selects. In sculpt, right orbits in Classic.'));
+  }
+
+  // ---------------------------------------------------------------------------------------------- look: environment + clay
+
+  private envBtn!: HTMLButtonElement;
+  private clayBtn!: HTMLButtonElement;
+  private clayOn = false;
+  private clayMode: ClayMode = 'clay';
+
+  private restoreLook(): void {
+    this.view.setEnvironment(parseEnvSettings(lsGet(ENV_KEY)));
+    this.clayMode = parseClayMode(lsGet(CLAY_MODE_KEY));
+    this.clayOn = parseClayOn(lsGet(CLAY_KEY));
+    this.applyClay();
+    window.addEventListener('keydown', (e) => {
+      // Z: clay view on / off (Ctrl+Z stays undo; a running G/R/S modal takes Z as an axis before this sees it)
+      if (e.key !== 'z' && e.key !== 'Z') return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat || e.defaultPrevented) return;
+      if (isTypingTarget(e.target) || (e.target as HTMLElement | null)?.tagName === 'SELECT' || !this.canvas.offsetParent) return;
+      e.preventDefault();
+      this.setClayOn(!this.clayOn);
+    });
+  }
+
+  /** Untextured view: neutral matte colours shaded by face direction (Z). Remembered in this browser. */
+  setClayOn(on: boolean): void {
+    this.clayOn = on;
+    lsSet(CLAY_KEY, on ? '1' : '0');
+    this.applyClay();
+  }
+
+  setClayMode(m: ClayMode): void {
+    this.clayMode = m;
+    lsSet(CLAY_MODE_KEY, m);
+    this.applyClay();
+  }
+
+  private applyClay(): void {
+    this.view.setClay(this.clayOn ? this.clayMode : null);
+    const label = CLAY_MODES.find((c) => c.id === this.clayMode)?.label ?? 'Clay';
+    this.clayBtn.textContent = this.clayOn && this.clayMode !== 'clay' ? `Clay: ${label}` : 'Clay';
+    this.clayBtn.setAttribute('aria-pressed', String(this.clayOn));
+    this.clayBtn.title = `Clay view: shapes without textures, shaded by face (Z). Style: ${label} (change it in Scene)`;
+  }
+
+  setEnvironment(s: EnvSettings): void {
+    this.view.setEnvironment(s);
+    lsSet(ENV_KEY, serializeEnvSettings(s));
+  }
+
+  private openEnvMenu(): void {
+    const body = h('div', { class: 'env-menu' });
+    popover(this.envBtn, body, { width: 280 });
+    const render = (): void => {
+      // re-rendering replaces the buttons: keep keyboard focus on the one that was used
+      const focusKey = (document.activeElement as HTMLElement | null)?.closest?.('.env-menu') ? (document.activeElement as HTMLElement).dataset.k : undefined;
+      const s = this.view.getEnvironment();
+      const info = presetInfo(s.preset);
+      const set = (patch: Partial<EnvSettings>): void => { this.setEnvironment({ ...this.view.getEnvironment(), ...patch }); render(); };
+      const presets = h('div', { class: 'env-presets', role: 'radiogroup', 'aria-label': 'Environment' });
+      for (const p of ENV_PRESETS) {
+        presets.append(h('button', { class: 'btn', type: 'button', role: 'radio', 'data-k': `p-${p.id}`, 'aria-checked': String(s.preset === p.id), onClick: () => set({ preset: p.id }) }, p.label));
+      }
+      const check = (label: string, on: boolean, disabled: boolean, title: string, fn: (v: boolean) => void): HTMLElement => {
+        const b = h('button', { class: 'btn tb toggle', type: 'button', 'data-k': `o-${label}`, 'aria-pressed': String(on), title, onClick: () => fn(!on) }, label);
+        b.disabled = disabled;
+        return b;
+      };
+      const opts = h('div', { class: 'env-opts' },
+        check('Ground', s.ground, false, 'A floor under the model with a soft shadow, fading into the horizon', (v) => set({ ground: v })),
+        check('Animate clouds', s.animate, !info.clouds, info.clouds ? 'Let the clouds drift (off when the system asks for reduced motion)' : 'This environment has no clouds', (v) => set({ animate: v })));
+      body.replaceChildren(h('div', { class: 'plabel' }, 'Environment'), presets, opts);
+      if (info.body) {
+        const r = h('input', { class: 'range', type: 'range', min: '0', max: '90', step: '1', value: String(s.sun), 'aria-label': info.body === 'sun' ? 'Sun height' : 'Moon height' });
+        const out = h('output', { class: 'num-out' }, `${s.sun}°`);
+        r.addEventListener('input', () => {
+          out.textContent = `${r.valueAsNumber}°`;
+          this.setEnvironment({ ...this.view.getEnvironment(), sun: r.valueAsNumber });
+        });
+        body.append(h('div', { class: 'slice-row' }, h('span', { class: 'plabel' }, info.body === 'sun' ? 'Sun height' : 'Moon height'), r, out));
+      }
+      const clay = h('div', { class: 'env-presets', role: 'radiogroup', 'aria-label': 'Clay view style' });
+      for (const c of CLAY_MODES) {
+        clay.append(h('button', { class: 'btn', type: 'button', role: 'radio', 'data-k': `c-${c.id}`, title: c.title, 'aria-checked': String(this.clayOn && this.clayMode === c.id), onClick: () => {
+          if (this.clayOn && this.clayMode === c.id) this.setClayOn(false);
+          else { this.setClayMode(c.id); if (!this.clayOn) this.setClayOn(true); }
+          render();
+        } }, c.label));
+      }
+      body.append(h('div', { class: 'plabel' }, 'Clay view (Z)'), clay,
+        h('p', { class: 'muted small' }, 'Clay hides textures so the form reads clearly. Click the active style again to turn it off.'));
+      if (focusKey) (body.querySelector(`[data-k="${focusKey}"]`) as HTMLElement | null)?.focus();
+    };
+    render();
   }
 
   // ---------------------------------------------------------------------------------------------- fps

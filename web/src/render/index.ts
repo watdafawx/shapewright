@@ -19,6 +19,12 @@ import {
 import { raycastVoxels, type VoxelRange } from './pick';
 import { makePaletteTable, type BlockStyle } from './style';
 import { flagsFor, type HighlightSpec } from './highlight';
+import { Environment } from './environment';
+import { injectClay } from './clayShader';
+import {
+  CLAY_BASE, CLAY_MODE_INDEX, MAX_CLAY_BOXES, clayBoxes, clayIdColors, hexToRgb, partClayColor,
+  type ClayMode, type EnvSettings,
+} from './envLogic';
 
 export type { MeshData, MeshOptions, Vec3 } from './mesh';
 export { buildMesh, buildGridMesh, buildEdgeIndices, meshTransferables, defaultLabelColor, DEFAULT_LABEL_COLORS } from './mesh';
@@ -29,6 +35,7 @@ export type { BlockStyle, BlockStyleInfo } from './style';
 export { MeshBuilder } from './async';
 export { matchPalette, flagsFor, parseState, familyPaths } from './highlight';
 export type { HighlightSpec } from './highlight';
+export type { ClayMode, EnvSettings, EnvPreset } from './envLogic';
 
 /** A texture atlas of square tiles laid out in a cols x rows grid (tile 0 = top-left, row-major). */
 export interface AtlasInfo {
@@ -147,6 +154,32 @@ export class VoxelView {
   private hlSpec: HighlightSpec = null;
   private hlActive = false;
 
+  /** the backdrop (sky / studio / ground); hidden for the plain clear colour */
+  private env = new Environment();
+  private bgHex = 0x14171c;
+  /** the material the mesh uses when the clay view is off */
+  private baseMaterial: THREE.MeshBasicMaterial | null = null;
+  /** untextured view: neutral colour shaded by face direction (render-time material swap, no remesh) */
+  private clayMaterial: THREE.MeshBasicMaterial;
+  private clay: ClayMode | null = null;
+  private clayFailed = false;
+  private clayChecked = false;
+  private clayPalFor: MeshData | null = null;
+  private clayPartBoxes: ReturnType<typeof clayBoxes> = [];
+  private clayUniforms = {
+    uClayMode: { value: 1 },
+    uClayBase: { value: new THREE.Vector3(...hexToRgb(CLAY_BASE)) },
+    uClayMain: { value: new THREE.Vector3(...hexToRgb(partClayColor(-1))) },
+    uClayPal: { value: null as THREE.DataTexture | null },
+    uClayBoxCount: { value: 0 },
+    uClayBoxLo: { value: Array.from({ length: MAX_CLAY_BOXES }, () => new THREE.Vector3()) },
+    uClayBoxHi: { value: Array.from({ length: MAX_CLAY_BOXES }, () => new THREE.Vector3()) },
+    uClayBoxCol: { value: Array.from({ length: MAX_CLAY_BOXES }, () => new THREE.Vector3()) },
+  };
+  private clayPalTex: THREE.DataTexture | null = null;
+  private envTimer = 0;
+  private reduceMotion: MediaQueryList | null = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+
   private showEdges = false;
   private showBounds = true;
   private showGrid = true;
@@ -173,7 +206,7 @@ export class VoxelView {
     this.renderer = createRenderer(canvas);
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.renderer.localClippingEnabled = true;
-    this.renderer.setClearColor(rgb(0x14171c));
+    this.renderer.setClearColor(rgb(this.bgHex));
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
     this.flatMaterial = new THREE.MeshBasicMaterial({
@@ -197,7 +230,21 @@ export class VoxelView {
         #endif`,
       );
     };
+    this.clayMaterial = new THREE.MeshBasicMaterial({
+      vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+    });
+    this.clayMaterial.onBeforeCompile = (shader) => { this.injectHighlight(shader); injectClay(shader, this.clayUniforms); };
     this.edgeMaterial = new THREE.LineBasicMaterial({ color: rgb(0x000000), transparent: true, opacity: 0.4 });
+    {
+      // the "By part" lookup needs some texture bound before the first mesh arrives
+      const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+      t.needsUpdate = true;
+      this.clayUniforms.uClayPal.value = t;
+      this.clayPalTex = t;
+    }
+    this.env.setBackground(this.bgHex);
+    this.scene.add(this.env.mesh);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisibility);
 
     const hb = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02, 1.02, 1.02));
     this.highlight = new THREE.LineSegments(hb, new THREE.LineBasicMaterial({ color: rgb(0xffffff), depthTest: false }));
@@ -428,7 +475,8 @@ void main() {`)
         this.texMaterial.map = atlas!.texture;
         this.texMaterial.needsUpdate = true;
       }
-      this.mesh = new THREE.Mesh(g, textured ? this.texMaterial : this.flatMaterial);
+      this.baseMaterial = textured ? this.texMaterial : this.flatMaterial;
+      this.mesh = new THREE.Mesh(g, this.meshMaterial());
       this.mesh.position.set(data.origin[0], data.origin[1], data.origin[2]);
       this.mesh.matrixAutoUpdate = false;
       this.mesh.updateMatrix();
@@ -443,6 +491,7 @@ void main() {`)
       buildMs: buildMs || data.buildMs, uploadMs: performance.now() - t0,
     };
     this.applyHighlight();
+    if (this.clay === 'part') this.ensureClayPalette();
     if (data.quadCount > 0 && (this.autoFit === 'always' || (this.autoFit === 'first' && !hadContent))) this.fitToContent();
     this.invalidate();
   }
@@ -479,8 +528,90 @@ void main() {`)
   setSizeLabelVisible(on: boolean): void { this.showLabel = on; this.updateHelperVisibility(); this.invalidate(); }
 
   setBackground(hex: number): void {
+    this.bgHex = hex;
     this.renderer.setClearColor(rgb(hex));
+    this.env.setBackground(hex);
     this.invalidate();
+  }
+
+  /**
+   * Backdrop behind the model: None (flat clear colour), Studio, Day sky, Sunset, Night, Space, plus an optional ground
+   * with a soft contact shadow. One fullscreen pass drawn first; picking, grid, gizmos and slices are unaffected.
+   */
+  setEnvironment(s: EnvSettings): void {
+    this.env.set(s);
+    this.updateHelperVisibility();
+    this.invalidate();
+  }
+
+  getEnvironment(): EnvSettings { return this.env.current; }
+
+  /**
+   * Clay view: null = normal colours / textures. 'clay' = one neutral colour, 'part' = a pastel colour per part (block
+   * type when the mesh carries no parts), 'normals' = face direction as colour. Shaded by face direction. A material
+   * swap plus a uniform: instant, nothing is re-meshed; edges, wireframe, slices and block highlight keep working.
+   */
+  setClay(mode: ClayMode | null): void {
+    this.clay = mode;
+    if (mode) this.clayUniforms.uClayMode.value = CLAY_MODE_INDEX[mode];
+    if (mode === 'part') this.ensureClayPalette();
+    if (this.mesh) this.mesh.material = this.meshMaterial();
+    this.invalidate();
+  }
+
+  getClay(): ClayMode | null { return this.clayFailed ? null : this.clay; }
+
+  /**
+   * Part boxes of the current build (each part's box, then the main shape's last; hi inclusive), for "By part" on
+   * block-grid meshes, which carry block ids instead of part labels. null = unknown (colour by block type instead).
+   */
+  setPartBoxes(boxes: readonly ({ lo: readonly number[]; hi: readonly number[] } | null)[] | null): void {
+    const list = clayBoxes(boxes);
+    this.clayPartBoxes = list;
+    this.applyClayBoxes();
+    if (this.clay === 'part') this.invalidate();
+  }
+
+  private applyClayBoxes(): void {
+    const u = this.clayUniforms;
+    // only block-grid meshes need the boxes: cell meshes know each voxel's part already
+    const use = this.data?.idKind === 'palette' ? this.clayPartBoxes : [];
+    u.uClayBoxCount.value = use.length;
+    use.forEach((b, i) => {
+      u.uClayBoxLo.value[i].set(b.lo[0], b.lo[1], b.lo[2]);
+      u.uClayBoxHi.value[i].set(b.hi[0], b.hi[1], b.hi[2]);
+      u.uClayBoxCol.value[i].set(...hexToRgb(b.color));
+    });
+  }
+
+  private meshMaterial(): THREE.MeshBasicMaterial {
+    if (this.clay && !this.clayFailed) return this.clayMaterial;
+    return this.baseMaterial ?? this.flatMaterial;
+  }
+
+  /** "By part" colour per mesh id (cell meshes: part labels; block grids without boxes: block types). */
+  private ensureClayPalette(): void {
+    this.applyClayBoxes();
+    const d = this.data;
+    if (!d || d.quadCount === 0 || this.clayPalFor === d) return;
+    this.clayPalFor = d;
+    let maxId = 0;
+    if (d.idKind === 'palette' && this.palette) maxId = this.palette.length - 1;
+    else for (let i = 0; i < d.vertexIds.length; i++) if (d.vertexIds[i] > maxId) maxId = d.vertexIds[i];
+    const colors = clayIdColors(d.idKind, maxId + 1);
+    const w = 256, rows = Math.max(1, Math.ceil(colors.length / w));
+    const buf = new Uint8Array(w * rows * 4);
+    for (let i = 0; i < colors.length; i++) {
+      const c = colors[i];
+      buf[i * 4] = (c >> 16) & 255; buf[i * 4 + 1] = (c >> 8) & 255; buf[i * 4 + 2] = c & 255; buf[i * 4 + 3] = 255;
+    }
+    const t = new THREE.DataTexture(buf, w, rows, THREE.RGBAFormat, THREE.UnsignedByteType);
+    t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
+    t.colorSpace = THREE.NoColorSpace;
+    t.needsUpdate = true;
+    this.clayPalTex?.dispose();
+    this.clayPalTex = t;
+    this.clayUniforms.uClayPal.value = t;
   }
 
   /**
@@ -528,7 +659,7 @@ void main() {`)
 
   private applyMaterialState(recompile = true): void {
     const clipped = this.clipPlanes.length > 0;
-    for (const m of [this.flatMaterial, this.texMaterial]) {
+    for (const m of [this.flatMaterial, this.texMaterial, this.clayMaterial]) {
       m.clippingPlanes = clipped ? this.clipPlanes : null;
       m.side = clipped ? THREE.DoubleSide : THREE.FrontSide;
       m.wireframe = this.wire;
@@ -575,6 +706,7 @@ void main() {`)
     const min = has ? d!.bounds.min : [0, 0, 0];
     const max = has ? d!.bounds.max : [8, 8, 8];
     const ext = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+    this.env.setContent(min, max);
     const maxExt = Math.max(ext[0], ext[1], ext[2]);
 
     // grid on the floor of the content, snapped to the block lattice
@@ -603,7 +735,13 @@ void main() {`)
 
   private updateHelperVisibility(): void {
     if (this.bboxHelper) this.bboxHelper.visible = this.showBounds;
-    if (this.gridHelper) this.gridHelper.visible = this.showGrid;
+    if (this.gridHelper) {
+      this.gridHelper.visible = this.showGrid;
+      // over the environment's ground the grid recedes a little so the floor reads as one surface
+      const m = this.gridHelper.material as THREE.Material;
+      const ground = this.env.groundOn;
+      if (m.transparent !== ground) { m.transparent = ground; m.opacity = ground ? 0.45 : 1; m.needsUpdate = true; }
+    }
     if (this.axesHelper) this.axesHelper.visible = this.showAxes;
     if (this.label) this.label.visible = this.showLabel && this.showBounds;
   }
@@ -928,7 +1066,19 @@ void main() {`)
     const moving = this.controls.update();
     this.render();
     if (moving || flying || animating) this.invalidate();
+    else this.scheduleEnvFrame();
   };
+
+  /** Drifting clouds: ~30 fps, only while the canvas is shown, the tab is visible and motion is not reduced. */
+  private scheduleEnvFrame(): void {
+    if (this.envTimer || !this.env.animating || this.reduceMotion?.matches) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if (!this.canvas.isConnected || this.canvas.offsetParent === null || this.canvas.clientWidth === 0) return;
+    this.envTimer = window.setTimeout(() => { this.envTimer = 0; this.invalidate(); }, 33);
+  }
+
+  /** back to a visible tab: one frame restarts the cloud clock */
+  private onVisibility = (): void => { if (document.visibilityState === 'visible') this.invalidate(); };
 
   /** Draw immediately. Returns the CPU time spent submitting, in ms. */
   render(): number {
@@ -941,8 +1091,31 @@ void main() {`)
       const s = (dist * 2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * 22) / h;
       this.label.scale.set(s * this.labelAspect, s, 1);
     }
+    this.env.update(this.camera);
     this.renderer.render(this.scene, this.camera);
+    if (this.afterRenderChecks()) this.renderer.render(this.scene, this.camera);
     return performance.now() - t0;
+  }
+
+  /**
+   * A shader the GPU refuses (old drivers) must not leave a black view: once each program has run, check it and fall
+   * back (flat background / normal colours) with a console warning. True when something changed and a redraw is due.
+   */
+  private afterRenderChecks(): boolean {
+    let again = this.env.checkProgram(this.renderer);
+    if (this.clay && !this.clayChecked && !this.clayFailed && this.mesh?.material === this.clayMaterial) {
+      const prog = (this.renderer.properties.get(this.clayMaterial) as { currentProgram?: { diagnostics?: { runnable: boolean; programLog?: string } } }).currentProgram;
+      if (prog) {
+        this.clayChecked = true;
+        if (prog.diagnostics && !prog.diagnostics.runnable) {
+          this.clayFailed = true;
+          console.warn('Shapewright: the clay view shader did not compile; showing normal colours.', prog.diagnostics.programLog ?? '');
+          this.mesh.material = this.meshMaterial();
+          again = true;
+        }
+      }
+    }
+    return again;
   }
 
   /** Orbit the camera for `frames` animation frames and report timing (rAF-paced, so capped by the display rate). */
@@ -974,6 +1147,9 @@ void main() {`)
     this.disposed = true;
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
+    if (this.envTimer) clearTimeout(this.envTimer);
+    this.envTimer = 0;
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibility);
     this.resizeObserver?.disconnect();
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
@@ -986,6 +1162,9 @@ void main() {`)
     this.hlTex?.dispose();
     this.flatMaterial.dispose();
     this.texMaterial.dispose();
+    this.clayMaterial.dispose();
+    this.clayPalTex?.dispose();
+    this.env.dispose();
     this.edgeMaterial.dispose();
     this.renderer.dispose();
     this.data = null;
