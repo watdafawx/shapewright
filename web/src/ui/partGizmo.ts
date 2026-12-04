@@ -11,6 +11,8 @@ import { DRIFT_ROUNDS, DriftTracker, LatestWins, MAIN_SEL, boxesUsable, groupBox
 import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
 import { isModifierKey } from './keys';
 import { isIdentityTurn } from '../gen/transform';
+import { ModGizmo } from './modGizmo';
+import { ownerOfSelection } from './modGizmoLogic';
 import { modalHud, modalKey, modalOwnsKey, modalMoveDelta, modalRotate, modalScale, modalStart, typedValue, type ModalMode, type ModalState, type ScreenAxes } from './modalTransform';
 import * as THREE from 'three';
 import { SNAP_THRESHOLD, shiftBox, snapCandidates, snapReadout, snapTargets, type SnapGuide } from './snapLogic';
@@ -78,6 +80,7 @@ class PivotMarker {
   dispose(): void { this.lines.geometry.dispose(); (this.lines.material as THREE.Material).dispose(); this.view.scene.remove(this.lines); }
 }
 const SNAP_TITLE = 'Snap to objects: while dragging, line faces and centres up with other objects (hold Alt to turn it off for one drag)';
+const HANDLES_TITLE = 'Modifier handles: small boxes in the view that drag the active modifier (click a modifier card in the stack to pick it). Key M';
 const FALLBACK_AXES: ScreenAxes = [[20, 0], [0, -20], [-14, 14]];
 
 export { MAIN_SEL };
@@ -93,6 +96,9 @@ export class PartGizmo {
   private overlay: SelectionOverlay;
   private guides: SnapGuides;
   private pivotMarker: PivotMarker;
+  /** draggable boxes for the modifier that is active in the modifier stack (see ui/modGizmo.ts); hidden while any drag of this class runs */
+  readonly modHandles: ModGizmo;
+  private handlesBtn: HTMLButtonElement;
   /** snap to other objects while dragging (the toolbar toggle; Alt held turns it off for the moment) */
   private snapOn = loadSnap();
   private alt = false;
@@ -154,6 +160,7 @@ export class PartGizmo {
     this.overlay = new SelectionOverlay(view);
     this.guides = new SnapGuides(view);
     this.pivotMarker = new PivotMarker(view);
+    this.modHandles = new ModGizmo(view, ctx); // after the gizmo: its pointer handlers run second, so an arrow wins where they overlap
     document.body.append(this.readout);
     this.gizmo.onDrag = (d, phase) => this.drag(d, phase);
     const modes: [GizmoMode, string, string][] = [['move', 'Move', 'Drag the arrows (or a corner square for two axes) to move the selection. G with the pointer over the view: type or drag a move, X / Y / Z to constrain'], ['rotate', 'Rotate', 'Drag a ring to turn the selected part or group (15° steps, Shift = 5°). R with the pointer over the view: turn by keyboard'], ['scale', 'Scale', 'Drag the cube to resize the selected shape (uniform: one size for all axes). A group scales through a Stretch modifier. S with the pointer over the view: scale by keyboard (T just switches to this mode)']];
@@ -165,6 +172,9 @@ export class PartGizmo {
     }
     this.snapBtn = h('button', { class: 'btn tb toggle', type: 'button', 'aria-pressed': String(this.snapOn), title: SNAP_TITLE, 'aria-label': 'Snap to objects', onClick: () => this.setSnap(!this.snapOn) }, 'Snap');
     this.bar.append(this.snapBtn);
+    this.handlesBtn = h('button', { class: 'btn tb toggle', type: 'button', 'aria-pressed': String(this.modHandles.enabled), title: HANDLES_TITLE, 'aria-label': 'Modifier handles', onClick: () => this.modHandles.setEnabled(!this.modHandles.enabled) }, 'Handles');
+    this.modHandles.onChange = (on) => this.handlesBtn.setAttribute('aria-pressed', String(on));
+    this.bar.append(this.handlesBtn);
     this.liveSig = geometrySignature(ctx.store.state.params);
     window.addEventListener('keydown', this.onTrack);
     window.addEventListener('keyup', this.onTrack);
@@ -188,6 +198,7 @@ export class PartGizmo {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.modHandles.dispose(); // first: it wrapped the gizmo's render hook
     this.abortDrag(true);
     window.removeEventListener('keydown', this.onTrack);
     window.removeEventListener('keyup', this.onTrack);
@@ -301,6 +312,7 @@ export class PartGizmo {
   setActive(on: boolean): void {
     this.active = on;
     this.bar.hidden = !on;
+    this.modHandles.setActive(on);
     if (!on) { this.abortDrag(true); this.gizmo.setCenter(null); this.overlay.set([]); this.overlayKey = ''; this.hideReadout(); } else this.refresh(true);
   }
 
@@ -407,10 +419,20 @@ export class PartGizmo {
     const items = this.active && this.drawable() ? overlayItemsMulti(this.ctx.store.state.params, this.boxes, this.multi.length > 1 ? this.multi : [this.selected], this.groupBoxes) : [];
     const sel = this.selected;
     this.pivotMarker.set(this.active && this.drawable() && this.multi.length <= 1 && isGroupSel(sel) ? (this.groupBoxes[groupIndexOf(sel)] as Box & { pivot?: number[] })?.pivot : null);
+    this.syncModHandles();
     const key = JSON.stringify(items);
     if (key === this.overlayKey) return;
     this.overlayKey = key;
     this.overlay.set(items);
+  }
+
+  /** the modifier handles follow the single selected object; they hide while a gizmo drag, a modal transform or its settling wait runs */
+  private syncModHandles(): void {
+    const params = this.ctx.store.state.params;
+    const busy = !!this.start || this.gizmo.dragging || !!this.modal || this.settling;
+    const owner = this.active && !busy && this.multi.length <= 1 ? ownerOfSelection(params, this.selected, MAIN_SEL) : null;
+    this.modHandles.setSuppressed(busy);
+    this.modHandles.sync({ owner, box: owner && this.drawable() ? this.boxOf(this.selected) : null, valid: this.valid() });
   }
 
   /** box of the selection (the main shape's box comes last in the list) */
@@ -561,11 +583,13 @@ export class PartGizmo {
       this.guides.clear();
       this.drift = null;
       if (this.start) { this.start = null; store.cancelDrag(); this.refresh(true); }
+      this.syncModHandles();
       return;
     }
     if (phase === 'start') {
       this.endSettle(); // the previous drop was still waiting for its last frame: commit it before this drag opens its own session
       if (this.snapshot(d.mode)) store.setDragging(true);
+      this.syncModHandles();
       return;
     }
     const s = this.start;
@@ -796,7 +820,7 @@ export class PartGizmo {
     }
     if (!this.active || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return;
     const mode: ModalMode | null = e.key === 'g' || e.key === 'G' ? 'move' : e.key === 'r' || e.key === 'R' ? 'rotate' : e.key === 's' || e.key === 'S' ? 'scale' : null;
-    if (!mode || this.selected === -1 || this.start || this.gizmo.dragging) return;
+    if (!mode || this.selected === -1 || this.start || this.gizmo.dragging || this.modHandles.dragging) return;
     if (!this.view.canvas.offsetParent || isTypingTarget(e.target) || !this.overCanvas()) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -824,6 +848,7 @@ export class PartGizmo {
     this.setMode(mode);
     if (!this.snapshot(mode)) return;
     this.ctx.store.setDragging(true);
+    this.syncModHandles();
     this.modal = { st: modalStart(mode), origin: [this.pointer.x, this.pointer.y], screen: this.gizmo.screenAxes() ?? FALLBACK_AXES };
     this.updateModal();
   }
@@ -854,7 +879,7 @@ export class PartGizmo {
 
   /** Hotkeys (only when no text field or button has focus; with the pointer over the viewport G / R / S start a modal transform instead, see onModalKey): G R T mode, Del/X delete, Ctrl+D duplicate, Insert add, Esc deselect, [ ] or Tab cycle, arrows and PgUp/PgDn nudge, F frame. */
   private key(e: KeyboardEvent): void {
-    if (!this.active || e.altKey || !this.view.canvas.offsetParent) return;
+    if (!this.active || e.altKey || !this.view.canvas.offsetParent || this.modHandles.dragging) return;
     if (isTypingTarget(e.target)) return;
     // Tab keeps its normal job (moving focus) on buttons and rows; it cycles objects only with the viewport or nothing focused
     const t = e.target as HTMLElement | null;
@@ -868,6 +893,7 @@ export class PartGizmo {
       if (lower === 'd' && i !== -1 && !isGroupSel(i)) { done(); this.abortDrag(true); this.duplicate(i); }
       return;
     }
+    if (lower === 'm' && !e.shiftKey) { done(); this.modHandles.setEnabled(!this.modHandles.enabled); return; }
     if (k === 'Insert' || k === '+') { done(); this.abortDrag(true); this.actions?.add(); this.select(this.ctx.store.state.params.parts.length - 1); return; }
     if (lower === 'h') { done(); this.abortDrag(true); if (e.shiftKey) this.actions?.showAll(); else if (isGroupSel(i)) this.toggleGroupHidden(groupIndexOf(i)); else if (i !== -1) this.actions?.toggleHidden(i); return; }
     const mode = (m: GizmoMode): void => { done(); this.abortDrag(true); if (!this.blocked(m)) this.setMode(m); };

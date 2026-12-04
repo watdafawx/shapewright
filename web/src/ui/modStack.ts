@@ -8,6 +8,10 @@ import type { Ctx } from './ctx';
 import type { EditorHost } from './editor';
 import { h, icon, iconButton, popover } from './dom';
 import { modIconName } from './modIcons';
+import { activeMod, ownerOfMods, sameOwner, type ModOwner } from './modGizmoLogic';
+
+/** the modifier whose handles the viewport shows (the last card clicked or edited); shared state, see modGizmoLogic.ts */
+export { activeMod };
 
 const LABELS: Record<string, string> = { dx: 'Offset X', dy: 'Offset Y', dz: 'Offset Z', passes: 'Passes', percent: 'Amount %', degrees: 'Degrees', amount: 'Amount', count: 'Copies', radius: 'Radius', thickness: 'Thickness', axis: 'Axis', origin: 'Origin', mode: 'Mode', length: 'Wave length', seed: 'Seed', x: 'X', y: 'Y', z: 'Z', side: 'Side', depth: 'Profile depth', taper: 'Taper' };
 
@@ -17,7 +21,7 @@ const GROUPS: [string, ModKind[]][] = [
   ['Deform', ['taper', 'twist', 'bend', 'shear', 'wave']],
 ];
 
-interface Card { el: HTMLElement; sync(m: Modifier, size: number): void; skip(msg: string | null): void }
+interface Card { el: HTMLElement; sync(m: Modifier, size: number): void; skip(msg: string | null): void; active(on: boolean): void }
 
 const SKIP_DEBOUNCE_MS = 400;
 
@@ -40,11 +44,13 @@ export class ModStack {
   private skips = new Map<number, ModSkip>();
   private skipKey = '';
   private skipTimer = 0;
+  private unsubActive: () => void;
 
   constructor(private host: EditorHost, private ctx: Ctx, private skipSource?: SkipSource) {
     const addKind = (kind: ModKind): void => {
       this.edit((m) => { if (m.length < MAX_MODS) m.push(defaultMod(kind)); }, 'add');
       this.open[(this.host.get().mods?.length ?? 1) - 1] = true;
+      this.activate((this.host.get().mods?.length ?? 1) - 1); // the new modifier is the one the viewport shows handles for
     };
     this.add.addEventListener('click', () => {
       const list = h('div', { class: 'mod-picker-list', role: 'menu' });
@@ -61,6 +67,37 @@ export class ModStack {
     const body = h('div', { class: 'group-body' }, this.add, this.list,
       h('p', { class: 'muted small' }, 'Modifiers run top to bottom after the sliders above. Order matters. The game builds them too (Shapewright 5.14.0 or newer).'));
     this.el = h('details', { class: 'group mod-stack', open: true }, h('summary', null, icon('chevron', 12), 'Modifier stack', this.count), body);
+    this.unsubActive = activeMod.subscribe(() => this.paintActive());
+  }
+
+  /** Stops following the active-modifier selection (call when a stack is thrown away). */
+  dispose(): void { this.unsubActive(); }
+
+  /** which item this stack belongs to, found by the live modifier list it edits (null while it has no modifiers) */
+  private owner(): ModOwner | null {
+    try { return ownerOfMods(this.ctx.store.state.params, this.host.get().mods); } catch { return null; }
+  }
+
+  /** makes modifier `i` of this stack the one the viewport shows handles for */
+  private activate(i: number): void {
+    const m = this.host.get().mods?.[i];
+    const owner = this.owner();
+    if (m && owner) activeMod.set({ owner, index: i, kind: m.kind });
+  }
+
+  /** the subtle highlight on the active card */
+  private paintActive(): void {
+    const a = activeMod.get();
+    const owner = a ? this.owner() : null;
+    const mods = this.host.get().mods ?? [];
+    this.cards.forEach((c, i) => c.active(!!a && !!owner && sameOwner(a.owner, owner) && a.index === i && a.kind === mods[i]?.kind));
+  }
+
+  /** runs a list change `fn` and keeps the active selection on the same modifier across it */
+  private reindexThen(change: { removed?: number; inserted?: number; swapped?: [number, number] }, fn: () => void): void {
+    const owner = this.owner();
+    fn();
+    if (owner) activeMod.reindex(owner, change);
   }
 
   private edit(fn: (mods: Modifier[]) => void, key: string): void {
@@ -73,6 +110,7 @@ export class ModStack {
     const sig = mods.map((m) => m.kind).join(',');
     if (sig !== this.sig) this.rebuild(mods);
     mods.forEach((m, i) => this.cards[i]?.sync(m, s.size));
+    this.paintActive();
     this.scheduleSkipCheck(s);
   }
 
@@ -111,13 +149,13 @@ export class ModStack {
     const title = h('span', { class: 'part-title' }, def.label);
     const toggle = h('button', { class: 'part-toggle', type: 'button', 'aria-expanded': String(!body.hidden), title: def.hint }, icon('chevron', 12), icon(modIconName(kind), 16), title);
     toggle.classList.toggle('open', !body.hidden);
-    toggle.addEventListener('click', () => { body.hidden = !body.hidden; this.open[i] = !body.hidden; toggle.setAttribute('aria-expanded', String(!body.hidden)); toggle.classList.toggle('open', !body.hidden); });
+    toggle.addEventListener('click', () => { this.activate(i); body.hidden = !body.hidden; this.open[i] = !body.hidden; toggle.setAttribute('aria-expanded', String(!body.hidden)); toggle.classList.toggle('open', !body.hidden); });
     const eye = h('button', { class: 'btn icon-btn', type: 'button', 'aria-pressed': 'true', title: 'Enable or disable this modifier', onClick: () => this.edit((m) => { m[i].on = !m[i].on; }, `on${i}`) }, icon('eye', 14));
     const actions = h('div', { class: 'part-actions' }, eye,
       iconButton('up', 'Move up', () => { if (i > 0) this.swap(i, i - 1); }),
       iconButton('down', 'Move down', () => { if (i < n - 1) this.swap(i, i + 1); }),
-      iconButton('copy', 'Duplicate modifier', () => this.edit((m) => { if (m.length < MAX_MODS) m.splice(i + 1, 0, JSON.parse(JSON.stringify(m[i])) as Modifier); }, `dup${i}`)),
-      iconButton('trash', 'Remove modifier', () => this.edit((m) => { m.splice(i, 1); }, `del${i}`), 'danger'));
+      iconButton('copy', 'Duplicate modifier', () => this.reindexThen({ inserted: i + 1 }, () => this.edit((m) => { if (m.length < MAX_MODS) m.splice(i + 1, 0, JSON.parse(JSON.stringify(m[i])) as Modifier); }, `dup${i}`))),
+      iconButton('trash', 'Remove modifier', () => this.reindexThen({ removed: i }, () => this.edit((m) => { m.splice(i, 1); }, `del${i}`)), 'danger'));
     const ctls: { spec: ParamSpec; ctl: ParamCtl }[] = def.params.map((spec) => {
       const ctl = paramControl(spec, this.ctx, (v) => this.edit((m) => { m[i].v[spec.key] = v; }, `v${i}:${spec.key}`));
       const label = ctl.el.querySelector('.plabel');
@@ -127,6 +165,9 @@ export class ModStack {
     });
     const warn = h('div', { class: 'mod-skip', role: 'status' });
     const el = h('section', { class: 'part mod' }, h('div', { class: 'part-head' }, toggle, actions), warn, body);
+    // a click anywhere on the card (header, expand toggle, a control) or focus inside it makes it the active modifier
+    el.addEventListener('pointerdown', () => this.activate(i));
+    el.addEventListener('focusin', () => this.activate(i));
     return {
       el,
       sync: (m, size) => {
@@ -136,11 +177,12 @@ export class ModStack {
         void mod;
       },
       skip: (msg) => { warn.textContent = msg ?? ''; el.classList.toggle('skipped', !!msg); },
+      active: (on) => { el.classList.toggle('mod-active', on); },
     };
   }
 
   private swap(a: number, b: number): void {
-    this.edit((m) => { [m[a], m[b]] = [m[b], m[a]]; }, `swap${a}${b}`);
+    this.reindexThen({ swapped: [a, b] }, () => this.edit((m) => { [m[a], m[b]] = [m[b], m[a]]; }, `swap${a}${b}`));
     [this.open[a], this.open[b]] = [this.open[b], this.open[a]];
   }
 }

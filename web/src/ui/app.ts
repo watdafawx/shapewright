@@ -201,6 +201,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   const sculpt = new SculptEditor(viewport.view, ctx, partGizmo);
   viewport.extraBar.append(sculpt.bar);
   sculpt.statusBar = statusBar;
+  partGizmo.modHandles.statusBar = statusBar;
   const sculptCard = new SculptCard();
   $('stage').appendChild(sculptCard.el);
   sculpt.onEditingChange((on) => { sculptEditing = on; viewport.setSculpting(on); sculptCard.show(on); refreshHints(); });

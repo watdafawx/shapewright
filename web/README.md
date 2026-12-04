@@ -159,6 +159,18 @@ export class VoxelView {
 - In the view: select a sculpt object, press **Sculpt** in the toolbar. Click a face (Shift adds, Alt = connected flat region, A = all). **E** extrude (move the mouse or type a number, click / Enter applies, Esc cancels, negative carves), arrows / PgUp / PgDn / + - push or pull by the amount box, **I** inset (shrinks the selection, cuts the ring one block deep), **B** bevel (stepped chamfer of the selection's rim), **K** loop cut at the cursor across the chosen axis, **F** / **X** fill / erase brush. Esc: brush off, then clear faces, then leave. Every edit is one undo step.
 - Editing needs the main shape unturned with the default anchor and no Path sizing, and the edited part unturned (the clicks map straight onto the sculpt's own cells).
 
+## Modifier handles (drag modifiers in the view)
+
+With a modifier active in the stack, small coloured boxes appear on the object in the 3D view. Drag one to edit that modifier's values, Blender / 3ds Max style.
+
+- **Active modifier**: click (or focus) a card in the Modifier stack, or add one; the card gets an accent edge. Default is none, so no handles show. Works for the main shape, parts and groups (the owner must be the selected item). Selection is not saved.
+- **Toggle**: the **Handles** button in the gizmo bar, or **M**. On by default; the choice is kept in the browser (`shapewright.modHandles`).
+- **Handles per kind** (axis colours X red, Y green, Z blue, uniform grey): Stretch X / Y / Z + a corner handle for all three; Taper end width; Twist angle (slide around the axis at the far end); Bend angle (tip of the arc); Shear slide; Array copies (end copy) and offset X / Y / Z; Radial radius and copies; Mirror X / Y / Z planes (on / off toggles, pull a plane out to switch it on); Grow amount; Roughen amount; Wave height and length; Extrude length (end / start). Hollow, Smooth and Decimate have none.
+- **Dragging**: values follow the mouse live and the stack card updates with it. One undo step per drag, named like "Bend handle". **Shift** = fine steps, **Esc** / right-click cancels. Values clamp and snap to the same ranges and steps as the card sliders (`MOD_DEFS` in `src/gen/mods.ts`).
+- Handles hide while the move / rotate / scale gizmo is dragged, during G / R / S modal transforms and in sculpt edit. They follow the item's position and turn (group rx/ry/rz, part rotate_x/y/z).
+- Limits: a group's box excludes the group's own modifiers, so group handles sit approximately; they stay exact in what they edit because only the drag distance sets the value.
+- Code: pure maths + tests in `src/ui/modGizmoLogic.ts` / `tests/mod-gizmo-logic.test.ts`, view in `src/ui/modGizmo.ts`, hosted by `src/ui/partGizmo.ts`.
+
 ## Build and run
 
 `npm install`, `npm run dev`, `npm test`, `npm run build` (output `dist/`). Docker/nginx deployment lives in `docker/` and is deployed to rig under `G:\Storage\shapewright-web` (never anywhere else on rig).
