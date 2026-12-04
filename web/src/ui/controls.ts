@@ -4,9 +4,10 @@ import { specs } from '../gen';
 import type { ParamSpec, ShapeSpec } from '../gen/types';
 import { clamp, fmt, h, humanize, icon } from './dom';
 import type { Ctx } from './ctx';
+import { evalMath, scrubDelta } from './mathExpr';
 
 /** What a slider needs from the app: a drag flag (so previews can be cheap). The designers pass a no-op. */
-export type DragCtx = Pick<Ctx, 'store'> | { store: { setDragging(on: boolean): void } };
+export type DragCtx = Pick<Ctx, 'store'> | { store: { setDragging(on: boolean): void; cancelDrag?(): boolean } };
 
 let uid = 0;
 const nextId = (p: string): string => `${p}-${++uid}`;
@@ -58,8 +59,9 @@ export function sliderControl(o: SliderOpts): ParamCtl {
   const coarse = (): number => (spec.integer ? Math.max(1, Math.round(spec.step)) : spec.step);
   const fine = (): number => fineStep(spec);
   const range = h('input', { class: 'range', type: 'range', id, min: spec.min, max: spec.max, step: coarse(), 'aria-label': o.label });
-  const num = h('input', { class: 'input num', type: 'number', min: spec.min, max: spec.max, step: coarse(), 'aria-label': `${o.label} value`, inputmode: 'decimal' });
-  const label = h('label', { for: id, class: 'plabel', title: `Double-click to reset (default ${fmt(spec.default)}). Hold Shift for fine steps.` },
+  // a text box (not type=number) so it can take expressions like 10*2 or (3+4)/2
+  const num = h('input', { class: 'input num', type: 'text', 'aria-label': `${o.label} value`, inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false', title: 'Type a number or an expression (10*2, (3+4)/2). Enter applies, Esc reverts. Up/Down step.' }) as HTMLInputElement;
+  const label = h('label', { for: id, class: 'plabel scrub', title: `Double-click to reset (default ${fmt(spec.default)}). Drag sideways to scrub (Shift x10${spec.integer ? '' : ', Alt x0.1'}, Esc cancels).` },
     o.label, spec.scales ? h('span', { class: 'tag', title: 'This length grows with the shape size' }, '∝') : null);
   const el = h('div', { class: 'prm', dataset: { key: spec.key } }, label, num, range);
 
@@ -79,8 +81,76 @@ export function sliderControl(o: SliderOpts): ParamCtl {
   range.addEventListener('keydown', (e) => stepFor(e));
   range.addEventListener('keyup', (e) => stepFor(e));
   range.addEventListener('input', () => set(range.valueAsNumber, false));
-  num.addEventListener('input', () => { if (num.value !== '' && Number.isFinite(num.valueAsNumber)) set(num.valueAsNumber, false); });
-  num.addEventListener('change', () => { if (num.value === '' || !Number.isFinite(num.valueAsNumber)) return; set(num.valueAsNumber, true); });
+  let current = spec.default;
+  let focusV = spec.default;
+  num.addEventListener('focus', () => { focusV = current; });
+  let errTimer = 0;
+  const flagBad = (): void => {
+    num.classList.add('invalid'); num.setAttribute('aria-invalid', 'true');
+    window.clearTimeout(errTimer);
+    errTimer = window.setTimeout(() => { num.classList.remove('invalid'); num.setAttribute('aria-invalid', 'false'); }, 1200);
+  };
+  const clearBad = (): void => { window.clearTimeout(errTimer); num.classList.remove('invalid'); num.setAttribute('aria-invalid', 'false'); };
+  // live preview while typing a complete expression; Enter / blur commits; anything invalid reverts
+  num.addEventListener('input', () => {
+    const v = evalMath(num.value);
+    if (v === null) return;
+    clearBad(); set(v, false);
+  });
+  const commit = (): void => {
+    if (!num.dataset.dirty) return;
+    delete num.dataset.dirty;
+    const v = evalMath(num.value);
+    if (v === null) { flagBad(); num.value = fmt(current); return; }
+    clearBad(); set(v, true);
+  };
+  num.addEventListener('input', () => { num.dataset.dirty = '1'; });
+  num.addEventListener('change', commit);
+  num.addEventListener('blur', commit);
+  num.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); commit(); num.select(); }
+    else if (e.key === 'Escape') { delete num.dataset.dirty; num.value = fmt(focusV); if (focusV !== current) set(focusV, true); clearBad(); }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      const base = evalMath(num.value) ?? current;
+      const st = e.shiftKey ? fine() : coarse();
+      delete num.dataset.dirty;
+      set(base + (e.key === 'ArrowUp' ? st : -st), true);
+    }
+  });
+  // scrub: drag sideways on the label (1 step per 4 px, Shift x10, Alt x0.1 when decimals are allowed). One undo step; Esc cancels.
+  label.style.touchAction = 'none';
+  label.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.detail > 1) return;
+    const startX = e.clientX, startV = current;
+    let lastX = startX, acc = startV, active = false;
+    const store = o.ctx.store;
+    const st = (): number => (spec.integer ? Math.max(1, Math.round(spec.step)) : spec.step);
+    const move = (ev: PointerEvent): void => {
+      if (!active) {
+        if (Math.abs(ev.clientX - startX) < 4) return;
+        active = true; label.classList.add('scrubbing'); store.setDragging(true);
+        try { label.setPointerCapture(ev.pointerId); } catch { /* not capturable */ }
+      }
+      acc += scrubDelta(ev.clientX - lastX, st(), { shift: ev.shiftKey, alt: ev.altKey }, !!spec.integer);
+      lastX = ev.clientX;
+      acc = clamp(acc, spec.min, spec.max);
+      set(acc, false);
+    };
+    const end = (apply: boolean): void => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); window.removeEventListener('keydown', key, true);
+      label.classList.remove('scrubbing');
+      if (!active) return;
+      active = false;
+      if (apply) store.setDragging(false);
+      else if (store.cancelDrag) store.cancelDrag();
+      else { set(startV, false); store.setDragging(false); }
+    };
+    const up = (): void => end(true);
+    const cancel = (): void => end(false);
+    const key = (ev: KeyboardEvent): void => { if (ev.key === 'Escape' && active) { ev.preventDefault(); ev.stopPropagation(); end(false); } };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', cancel); window.addEventListener('keydown', key, true);
+  });
   const reset = (): void => set(spec.default, true);
   label.addEventListener('dblclick', reset);
   range.addEventListener('dblclick', reset);
@@ -91,7 +161,7 @@ export function sliderControl(o: SliderOpts): ParamCtl {
       const [lo, hi] = softRange(spec, size, value);
       if (range.min !== String(lo)) range.min = String(lo);
       if (range.max !== String(hi)) range.max = String(hi);
-      num.min = String(spec.min); num.max = String(spec.max);
+      current = value;
       if (range.step !== String(coarse()) && range.step !== String(fine())) range.step = String(coarse());
       if (document.activeElement !== num) num.value = fmt(value);
       if (range.valueAsNumber !== value) range.value = String(value);

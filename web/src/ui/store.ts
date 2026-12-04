@@ -11,6 +11,7 @@ import { strFromU8, strToU8, gzipSync } from 'fflate';
 import { defaultParams, normalize } from '../gen';
 import type { ShapeParams } from '../gen/types';
 import { paramsFromJson } from '../io';
+import { checkProjectVersion } from '../io/schema';
 import { GUNZIP_MAX_IN, encodeShape, gunzipCapped } from '../io/presets';
 import { isPalettePattern, presets, presetToPalette, type PalettePattern } from '../palette';
 import type { PaletteState } from '../worker/protocol';
@@ -70,6 +71,7 @@ const numberList = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x
 export function deserialize(text: string): Project {
   const o = JSON.parse(text) as { v?: number; name?: unknown; seed?: unknown; palette?: Partial<PaletteState>; shape?: unknown; path?: unknown; partPaths?: unknown };
   if (!o || typeof o !== 'object' || !o.shape) throw new Error('Not a Shapewright project');
+  checkProjectVersion(o.v);
   let params = paramsFromJson(JSON.stringify({ shape: o.shape }));
   const path = numberList(o.path);
   const partPaths = Array.isArray(o.partPaths) ? o.partPaths.map(numberList) : [];
@@ -113,7 +115,7 @@ export function parseAnyText(text: string, base: Project): Project {
   const hash = /[#&?]p=([A-Za-z0-9_.-]+)/.exec(t);
   if (hash) return decodeShare(hash[1]);
   if (t.startsWith('P1.')) return decodeShare(t);
-  if (t.startsWith('{') && /"v"\s*:\s*1/.test(t) && /"palette"/.test(t)) return deserialize(t);
+  if (t.startsWith('{') && /"v"\s*:\s*\d+/.test(t) && /"palette"/.test(t)) return deserialize(t);
   return { ...base, params: paramsFromJson(t), palette: { ...base.palette, entries: base.palette.entries.map((e) => ({ ...e })) } };
 }
 

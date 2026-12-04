@@ -1,6 +1,7 @@
 // Modifier stack panel (Blender style): add modifiers from a list, reorder, switch off, remove. They run top to bottom.
 
 import { MAX_MODS, MOD_DEFS, defaultMod } from '../gen/mods';
+import { skipMessage, skippedForShape, type ModSkip } from '../gen/modsSkipped';
 import type { ModKind, Modifier, ParamSpec, ShapeParams } from '../gen/types';
 import { paramControl, type ParamCtl } from './controls';
 import type { Ctx } from './ctx';
@@ -15,7 +16,9 @@ const GROUPS: [string, ModKind[]][] = [
   ['Deform', ['taper', 'twist', 'bend', 'shear', 'wave']],
 ];
 
-interface Card { el: HTMLElement; sync(m: Modifier, size: number): void }
+interface Card { el: HTMLElement; sync(m: Modifier, size: number): void; skip(msg: string | null): void }
+
+const SKIP_DEBOUNCE_MS = 400;
 
 export class ModStack {
   readonly el: HTMLElement;
@@ -25,6 +28,9 @@ export class ModStack {
   private cards: Card[] = [];
   private sig = '';
   private open: boolean[] = [];
+  private skips = new Map<number, ModSkip>();
+  private skipKey = '';
+  private skipTimer = 0;
 
   constructor(private host: EditorHost, private ctx: Ctx) {
     this.add.append(h('option', { value: '' }, 'Add modifier…'));
@@ -53,6 +59,27 @@ export class ModStack {
     const sig = mods.map((m) => m.kind).join(',');
     if (sig !== this.sig) this.rebuild(mods);
     mods.forEach((m, i) => this.cards[i]?.sync(m, s.size));
+    this.scheduleSkipCheck(s);
+  }
+
+  /** Debounced, main-thread: which enabled modifiers the generator would skip. Only runs when something relevant changed. */
+  private scheduleSkipCheck(s: ShapeParams): void {
+    const active = (s.mods ?? []).some((m) => m.on);
+    if (!active) { window.clearTimeout(this.skipTimer); this.skipKey = ''; if (this.skips.size) { this.skips.clear(); this.paintSkips(); } return; }
+    const key = JSON.stringify([s.type, s.size, s.values, s.orientation, s.hollow, s.schematic, s.sculpt ?? '', Array.from(s.path), s.mods]);
+    if (key === this.skipKey) return;
+    this.skipKey = key;
+    window.clearTimeout(this.skipTimer);
+    this.skipTimer = window.setTimeout(() => {
+      let list: ModSkip[] | null = null;
+      try { list = skippedForShape(this.host.get()); } catch { list = null; }
+      this.skips = new Map((list ?? []).map((x) => [x.index, x]));
+      this.paintSkips();
+    }, SKIP_DEBOUNCE_MS);
+  }
+
+  private paintSkips(): void {
+    this.cards.forEach((c, i) => { const k = this.skips.get(i); c.skip(k ? skipMessage(k) : null); });
   }
 
   private rebuild(mods: Modifier[]): void {
@@ -60,6 +87,7 @@ export class ModStack {
     this.list.textContent = '';
     this.cards = mods.map((m, i) => this.card(m.kind, i, mods.length));
     for (const c of this.cards) this.list.append(c.el);
+    this.skips.clear(); this.skipKey = '';
   }
 
   private card(kind: ModKind, i: number, n: number): Card {
@@ -83,7 +111,8 @@ export class ModStack {
       body.append(ctl.el);
       return { spec, ctl };
     });
-    const el = h('section', { class: 'part mod' }, h('div', { class: 'part-head' }, toggle, actions), body);
+    const warn = h('div', { class: 'mod-skip', role: 'status' });
+    const el = h('section', { class: 'part mod' }, h('div', { class: 'part-head' }, toggle, actions), warn, body);
     return {
       el,
       sync: (m, size) => {
@@ -92,6 +121,7 @@ export class ModStack {
         for (const { spec, ctl } of ctls) ctl.sync(m.v[spec.key] ?? spec.default, size);
         void mod;
       },
+      skip: (msg) => { warn.textContent = msg ?? ''; el.classList.toggle('skipped', !!msg); },
     };
   }
 

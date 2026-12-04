@@ -21,7 +21,7 @@ web/
   fixtures/golden.json       generated, gitignored (~30 MB): cells for ~700 cases
   src/gen/                   shape generators, modifiers, parts (boolean ops), Expr
   src/palette/               block palettes, patterns, suggestions, surface palettes
-  src/io/                    NBT, vanilla structure .nbt, .litematic, Shapewright JSON
+  src/io/                    NBT, structure .nbt, .litematic, Shapewright JSON, schema version, web-only features
   src/render/                three.js voxel viewer
   src/ui/                    app shell, panels
   src/worker/                generation worker
@@ -33,6 +33,54 @@ Regenerate fixtures (from the repo root, Git Bash or PowerShell):
 `WEB_FIXTURES_DIR=web/fixtures ./gradlew.bat :common:test --tests "*WebFixtures*"` (PowerShell: `$env:WEB_FIXTURES_DIR='web\fixtures'; .\gradlew.bat ...`).
 
 `golden.json` is an array of `{case, type, size, orientation, hollow, values, text, cells:[x,y,z,...], error?}`. `cells` is the exact output order of `ShapeGenerator.generate(p, 10000)`. Compare as sets first; then order if it matters for downstream code (it is sorted bottom layer first).
+
+## Features (current)
+
+- **Shapes**: every shape of the Java mod (`fixtures/specs.json`), searchable picker with generated icons, auto-built parameter controls. Number boxes take expressions (`10*2`, `(3+4)/2`, `-5`; Enter or blur applies, Esc reverts, Up/Down step). Drag sideways on a slider's label to scrub (1 step per 4 px, Shift x10, Alt x0.1 when decimals are allowed, Esc cancels, one undo step).
+- **Parts outliner**: a main shape plus up to 16 parts, each its own shape with an operation (unite, subtract, intersect, exclude), offset, repeat, block override, name, hide, mirror. Multi-select, drag reorder, rename, context menu.
+- **Groups**: up to 8 groups of parts (one level, no nesting). Members combine with each other first; the result then gets the group's modifiers, mirror, offset and repeat, and joins the build with the group's own operation.
+- **Modifier stack** (Blender style, up to 8 per shape or group): mirror, array, radial, extrude, hollow, smooth, stretch, taper, twist, bend, shear, wave, grow, noise, decimate. They run top to bottom and can be switched off, reordered and duplicated. A modifier whose output or work would be too big is skipped by the generator; its row then shows "Skipped: output too big (reason)".
+- **Sculpt**: free voxel editing (see below).
+- **Navigation presets**: Classic (left orbit, right pan, middle dolly) or Blender (middle orbit, Shift+middle pan, wheel zoom, left selects). Choose in the View menu; remembered per browser. On narrow screens the side panels are drawers; tap the dimmed view to close them.
+- **Palette, designers, rooms, tools, fit**: block palettes and patterns, tiling designers, room composer, schematic tools (boolean, array, voxelize...), fit-to-area.
+- **Import / export**: structure `.nbt`, `.litematic`, `.schem` in; `.nbt`, `.litematic` out; preset `.json`, EBS1 share code (shape only, for the game) and `P1.` / `#p=` project links (shape, palette, seed).
+- **Export warning**: the Export panel names the web-only features in the current shape ("The Shapewright mod ignores: modifiers, groups (web only).") because the game ignores them.
+
+## File format and generation order
+
+### Files and versions
+
+A project file is `{ "v": 1, "name", "seed", "palette", "shape" }` (`serialize()` in `src/ui/store.ts`); autosave and named presets also carry PATH control points (`path`, `partPaths`). A design file / EBS1 code holds only the shape object (`encodeShape()` in `src/io/presets.ts`): `type, size, orientation, hollow, sizing, schematic, values, center_block?, parts?, groups?, mods?, sculpt?, name?, hidden?, mirror?`. `SCHEMA_VERSION` (`src/io/schema.ts`) is 1. A missing `v` counts as 1. `checkProjectVersion()` rejects a larger number with "This file was made by a newer Shapewright (version N)", so an old build never half-reads a new file. Unknown modifier kinds and unknown fields are dropped on read, not preserved.
+
+### Generation order (`generate()` in `src/gen/index.ts`)
+
+For one shape (the main shape, or a part's shape), `single()`:
+
+1. Base voxels: the shape generator (`buildShape`), or the schematic's cells, or the decoded sculpt. Orientation is part of the generator.
+2. Built-in deform sliders (`applyModifiers`: twist, taper, shear, bend, wave, grow, noise, decimate).
+3. The modifier stack (`applyMods`), top to bottom. Disabled ones are skipped. A modifier over its size or work limit is skipped and listed (`applyModsChecked`).
+
+Then, in `layout()`:
+
+4. The main shape is mirrored across its `mirror` planes (unless hidden). Hidden shapes stay out of the build but keep their box.
+5. Each part: its own shape (steps 1-3), its own turn (`rotate_x/y/z`), its offset, its `mirror`, then `repeat` copies around the depth axis through the main shape's centre.
+6. Ungrouped parts become items in order. A group becomes one item at its first member: members combine (by their own operations) into one grid; then the group's modifiers, mirror, offset and repeat apply to that grid.
+7. The build starts from the box that holds the main shape and all UNITE / EXCLUDE items, the main shape is painted in, and the items are combined in order with their operation (UNITE, SUBTRACT, INTERSECT, EXCLUDE).
+8. The main shape's own turn and anchor (`anchor`, `anchor_x/y/z`) move the whole combination (`finish()`).
+9. `sizing: PATH` copies the result along the curve. Cells further than `maxAxis` from the anchor are dropped. Cells come out sorted bottom layer first.
+
+The palette and block overrides are applied after generation, never inside it.
+
+### Coordinates
+
+- Cells are integer block positions `x, y, z` (y up). The anchor settings decide which point of the main shape is the origin.
+- Part offsets (`x, y, z`) are relative to the main shape's origin, not to each other. A group's offset is added to its members' offsets. Offsets are whole blocks.
+- Mirror values are **twice the plane position**: a cell `c` is reflected to `value - 1 - c`. So `x: 0` mirrors across the plane between blocks -1 and 0, and `x: 1` across the middle of block 0. Omitted axes are not mirrored. The original stays and the reflection is added.
+- Groups: one level only, max 8, ids are 1-16 chars of `A-Za-z0-9_-`. A part names its group with `group`. A group's `hidden` hides all its members; `repeat` is 1-64.
+
+### Sculpt RLE (`src/gen/sculptCode.ts`)
+
+`"x0,y0,z0,sx,sy,sz;<runs>"`. The box is the tight bounds of the filled cells (origin within ±4096, each span 1-256; `0,0,0,0,0,0;` is the empty sculpt). `<runs>` is URL-safe Base64 (no padding) of LEB128 varints (at most 5 bytes each): the lengths of alternating empty / filled runs over the box, in grid order (x fastest, then z, then y), starting with an empty run (which may be 0). The runs must add up to exactly `sx*sy*sz`. Only filled / empty is stored; blocks come from the palette or the part's block override.
 
 ## Module APIs (code to these; they are being built in parallel)
 
