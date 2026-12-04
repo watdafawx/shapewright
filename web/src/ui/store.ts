@@ -1,10 +1,17 @@
 // Project state: the whole editable document (shape + parts, palette, seed, name), with undo/redo, autosave,
 // named presets and share links. No DOM except localStorage (every access is guarded).
+//
+// Two encodings of a project, on purpose:
+//  - serialize()/deserialize(): the Java-compatible interchange form (presets, `#p=` share links). PATH control points are
+//    not part of it.
+//  - snapshot(): the same JSON plus the PATH control points (`path`, `partPaths`). History, edit sessions, autosave and
+//    named presets use this one, so nothing the editor holds is lost by an undo or a cancelled drag. deserialize() reads both.
 
-import { gunzipSync, gzipSync, strFromU8, strToU8 } from 'fflate';
+import { strFromU8, strToU8, gzipSync } from 'fflate';
 import { defaultParams, normalize } from '../gen';
 import type { ShapeParams } from '../gen/types';
-import { paramsFromJson, paramsToJson } from '../io';
+import { paramsFromJson } from '../io';
+import { GUNZIP_MAX_IN, encodeShape, gunzipCapped } from '../io/presets';
 import { isPalettePattern, presets, presetToPalette, type PalettePattern } from '../palette';
 import type { PaletteState } from '../worker/protocol';
 
@@ -26,8 +33,9 @@ export function defaultPaletteState(): PaletteState {
   return { entries: p.entries.map((e) => (typeof e === 'string' ? { block: e, weight: 1 } : { block: e.block, weight: e.weight })), pattern: castle.pattern, band: p.band };
 }
 
+/** A fresh project: the Sphere at its spec default size, so no control shows a "modified" marker before the first edit. */
 export function defaultProject(): Project {
-  return { name: 'Untitled', params: normalize({ ...defaultParams('SPHERE'), size: 12 }), palette: defaultPaletteState(), seed: 0 };
+  return { name: 'Untitled', params: normalize(defaultParams('SPHERE')), palette: defaultPaletteState(), seed: 0 };
 }
 
 export function cleanPalette(p: Partial<PaletteState> | undefined): PaletteState {
@@ -42,15 +50,35 @@ export function cleanPalette(p: Partial<PaletteState> | undefined): PaletteState
 
 // ------------------------------------------------------------------------------------------------ serialization
 
+/** Java-compatible interchange text of a project (no PATH control points). Used for presets files and share links. */
 export function serialize(p: Project): string {
-  const shape = (JSON.parse(paramsToJson(p.params)) as { shape: unknown }).shape;
-  return JSON.stringify({ v: 1, name: p.name, seed: p.seed, palette: p.palette, shape });
+  return JSON.stringify({ v: 1, name: p.name, seed: p.seed, palette: p.palette, shape: encodeShape(p.params) });
 }
 
+/** Lossless internal text of a project: the interchange form plus the PATH control points of the main shape and of each part. */
+export function snapshot(p: Project): string {
+  const o: Record<string, unknown> = { v: 1, name: p.name, seed: p.seed, palette: p.palette, shape: encodeShape(p.params) };
+  if (p.params.path.length) o.path = Array.from(p.params.path);
+  const partPaths = p.params.parts.slice(0, 16).map((q) => Array.from(q.shape.path));
+  if (partPaths.some((a) => a.length)) o.partPaths = partPaths;
+  return JSON.stringify(o);
+}
+
+const numberList = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number' && Number.isFinite(x)) : []);
+
+/** Reads serialize() and snapshot() text alike. */
 export function deserialize(text: string): Project {
-  const o = JSON.parse(text) as { v?: number; name?: unknown; seed?: unknown; palette?: Partial<PaletteState>; shape?: unknown };
+  const o = JSON.parse(text) as { v?: number; name?: unknown; seed?: unknown; palette?: Partial<PaletteState>; shape?: unknown; path?: unknown; partPaths?: unknown };
   if (!o || typeof o !== 'object' || !o.shape) throw new Error('Not a Shapewright project');
-  const params = paramsFromJson(JSON.stringify({ shape: o.shape }));
+  let params = paramsFromJson(JSON.stringify({ shape: o.shape }));
+  const path = numberList(o.path);
+  const partPaths = Array.isArray(o.partPaths) ? o.partPaths.map(numberList) : [];
+  if (path.length || partPaths.some((a) => a.length)) {
+    params = normalize({
+      ...params, path,
+      parts: params.parts.map((q, i) => (partPaths[i]?.length ? { ...q, shape: { ...q.shape, path: partPaths[i] } } : q)),
+    });
+  }
   return {
     name: typeof o.name === 'string' && o.name ? o.name.slice(0, 80) : 'Untitled',
     params,
@@ -70,13 +98,13 @@ const unb64 = (s: string): Uint8Array => Uint8Array.from(atob(s.replace(/-/g, '+
 export function encodeShare(p: Project): string {
   return 'P1.' + b64(gzipSync(strToU8(serialize(p)), { level: 9 }));
 }
+/** Reads a share code. The compressed size is capped up front and the output while inflating, so a small code cannot expand into a huge one. */
 export function decodeShare(code: string): Project {
   const c = code.trim();
   if (!c.startsWith('P1.')) throw new Error('Not a project share code');
+  if (c.length - 3 > Math.ceil((GUNZIP_MAX_IN * 4) / 3) + 4) throw new Error('Share code too large');
   const bytes = unb64(c.slice(3));
-  const out = gunzipSync(bytes);
-  if (out.length > 1 << 20) throw new Error('Share code too large');
-  return deserialize(strFromU8(out));
+  return deserialize(strFromU8(gunzipCapped(bytes)));
 }
 
 /** Anything pasteable: project code, #p= link, EBS1 shape code, Shapewright/mod JSON. `base` keeps palette and seed for shape-only input. */
@@ -95,13 +123,13 @@ export type ChangeKind = 'edit' | 'load' | 'history' | 'settle';
 type Listener = (kind: ChangeKind) => void;
 
 export interface UpdateOptions {
-  /** consecutive updates with the same key within 700 ms share one undo step (slider drags) */
+  /** consecutive updates with the same key within 700 ms share one undo step (keyboard / number-box bursts). A gesture (setDragging) never merges with anything before or after it. */
   key?: string;
   /** human-readable name of this edit, shown as "Undo <label>" and in the history list (default "Edit") */
   label?: string;
 }
 
-/** One undo / redo step: the serialized project on the other side of the step, and what the step did. */
+/** One undo / redo step: the snapshot on the other side of the step, and what the step did. */
 export interface HistoryEntry { state: string; label: string }
 export const DEFAULT_LABEL = 'Edit';
 export const HISTORY_LIST_LIMIT = 20;
@@ -111,22 +139,43 @@ function storageSet(key: string, value: string): void { try { localStorage.setIt
 
 export interface SavedPreset { id: string; name: string; time: number; data: string }
 
+/**
+ * An edit session: every update between begin and end is ONE undo step (no 700 ms timer), or none when cancelled. It is the
+ * only gesture mechanism; setDragging/cancelDrag (`kind: 'drag'`, flat previews while it runs) and begin/commit/cancelTransaction
+ * (`kind: 'tx'`) are two doors into it. The undo stack is not touched until commit; the redo stack is emptied by the first real
+ * edit and handed back exactly by cancel (or by a commit that changed nothing).
+ */
+interface Session {
+  kind: 'drag' | 'tx';
+  /** the project as it was when the session began */
+  base: string;
+  redo: HistoryEntry[];
+  label: string | undefined;
+  /** a label given at begin wins over the labels of the updates inside */
+  fixed: boolean;
+}
+
 export class Store {
+  /**
+   * The live project. Change it through update()/load(): the store keeps the last text it wrote, so a direct write to
+   * `state` is not seen until the next update, and is not undoable.
+   */
   state: Project;
-  /** true while a slider is being dragged: the app renders cheap previews */
-  dragging = false;
   private undoStack: HistoryEntry[] = [];
   private redoStack: HistoryEntry[] = [];
-  /** open transaction: every update until commit / cancel folds into one undo step */
-  private tx: { base: string; label: string } | null = null;
+  private session: Session | null = null;
   private listeners = new Set<Listener>();
   private lastKey = '';
   private lastTime = 0;
-  /** state, undo and redo stacks as they were when the current drag began (cancelDrag restores them) */
-  private dragBase: { state: string; undo: HistoryEntry[]; redo: HistoryEntry[] } | null = null;
+  /** snapshot() of `state` as of the last change made here (null = not computed) */
+  private cache: string | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | 0 = 0;
 
   constructor(initial: Project) { this.state = initial; }
+
+  /** true while a drag session is open: the app renders cheap previews */
+  get dragging(): boolean { return this.session?.kind === 'drag'; }
+  get inTransaction(): boolean { return this.session?.kind === 'tx'; }
 
   subscribe(fn: Listener): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   private emit(kind: ChangeKind): void { for (const l of this.listeners) l(kind); this.scheduleSave(); }
@@ -141,7 +190,8 @@ export class Store {
   undoLabels(limit = HISTORY_LIST_LIMIT): string[] { return this.undoStack.slice(-limit).reverse().map((e) => e.label); }
   /** Next-first labels of the redo steps (index 0 = the next redo), at most `limit`. */
   redoLabels(limit = HISTORY_LIST_LIMIT): string[] { return this.redoStack.slice(-limit).reverse().map((e) => e.label); }
-  get inTransaction(): boolean { return this.tx !== null; }
+
+  private snap(): string { return this.cache ?? (this.cache = snapshot(this.state)); }
 
   private pushUndo(e: HistoryEntry): void {
     this.undoStack.push(e);
@@ -150,55 +200,68 @@ export class Store {
 
   /** Mutate the project. The shape is re-normalised (clamped) afterwards. */
   update(fn: (p: Project) => void, opt: UpdateOptions = {}): void {
-    const before = serialize(this.state);
+    const before = this.snap();
     const now = Date.now();
     fn(this.state);
     this.state.params = normalize(this.state.params);
     this.state.palette = cleanPalette(this.state.palette);
-    if (serialize(this.state) === before) return;
-    if (this.tx) {
-      // inside a transaction the undo entry is made at commit; redo is already invalid
-      this.redoStack.length = 0;
+    const after = snapshot(this.state);
+    this.cache = after;
+    if (after === before) return;
+    const s = this.session;
+    if (s) {
+      // the undo entry is made when the session commits; redo is invalid from the first real edit on
+      if (opt.label && !s.fixed) s.label = opt.label;
+      this.redoStack = [];
       this.emit('edit');
       return;
     }
-    const coalesce = opt.key !== undefined && opt.key === this.lastKey && (this.dragging || now - this.lastTime < COALESCE_MS) && this.undoStack.length > 0;
+    const coalesce = opt.key !== undefined && opt.key === this.lastKey && now - this.lastTime < COALESCE_MS && this.undoStack.length > 0;
     if (!coalesce) this.pushUndo({ state: before, label: opt.label ?? DEFAULT_LABEL });
     else if (opt.label) this.undoStack[this.undoStack.length - 1].label = opt.label;
-    this.redoStack.length = 0;
+    this.redoStack = [];
     this.lastKey = opt.key ?? '';
     this.lastTime = now;
     this.emit('edit');
   }
 
-  /** Replace the whole project (import, preset load). Undoable. */
+  /** Replace the whole project (import, preset load). Undoable. An open edit session is cancelled first. */
   load(next: Project, undoable = true, label = 'Load project'): void {
-    this.tx = null;
-    if (undoable) this.pushUndo({ state: serialize(this.state), label });
+    this.endSession(false);
+    if (undoable) this.pushUndo({ state: this.snap(), label });
     else this.undoStack = [];
-    this.redoStack.length = 0;
+    this.redoStack = [];
     this.state = { ...next, params: normalize(next.params), palette: cleanPalette(next.palette) };
+    this.cache = null;
     this.lastKey = '';
     this.emit('load');
   }
 
+  /**
+   * Undo one step. An open transaction is committed first (it becomes the step that is undone); an open drag is cancelled
+   * instead and nothing else happens (Esc-like), so a drag can never leave a half-applied edit behind.
+   */
   undo(): boolean {
-    this.commitTransaction();
+    if (this.dragging) { this.cancelDrag(); return false; }
+    this.endSession(true);
     const prev = this.undoStack.pop();
     if (prev === undefined) return false;
-    this.redoStack.push({ state: serialize(this.state), label: prev.label });
+    this.redoStack.push({ state: this.snap(), label: prev.label });
     this.state = deserialize(prev.state);
+    this.cache = null;
     this.lastKey = '';
     this.emit('history');
     return true;
   }
 
   redo(): boolean {
-    this.commitTransaction();
+    if (this.dragging) { this.cancelDrag(); return false; }
+    this.endSession(true);
     const next = this.redoStack.pop();
     if (next === undefined) return false;
-    this.undoStack.push({ state: serialize(this.state), label: next.label });
+    this.undoStack.push({ state: this.snap(), label: next.label });
     this.state = deserialize(next.state);
+    this.cache = null;
     this.lastKey = '';
     this.emit('history');
     return true;
@@ -216,63 +279,84 @@ export class Store {
     return n;
   }
 
-  // ---------------------------------------------------------------------------------------------- transactions
+  // ---------------------------------------------------------------------------------------------- edit sessions
+
+  private beginSession(kind: Session['kind'], label?: string): void {
+    this.endSession(true);
+    this.lastKey = ''; // a gesture never merges with the edit before it
+    this.session = { kind, base: this.snap(), redo: this.redoStack, label, fixed: label !== undefined };
+  }
 
   /**
-   * Group every update until commitTransaction into ONE undo step named `label` (no 700 ms timer involved), or throw
-   * the lot away with cancelTransaction. Additive: plain update() callers and setDragging are unaffected. Starting a
-   * second transaction while one is open commits the first.
+   * Close the open session. commit: make one undo entry if the project changed (the redo stack is cleared by that change; a
+   * session that ended where it began gets its redo stack back). Otherwise roll the project back and restore both stacks
+   * exactly. Emits nothing; callers do. Returns whether the session changed the project (commit) or was open (cancel).
    */
-  beginTransaction(label = DEFAULT_LABEL): void {
-    this.commitTransaction();
-    this.tx = { base: serialize(this.state), label };
+  private endSession(commit: boolean): boolean {
+    const s = this.session;
+    if (!s) return false;
+    this.session = null;
     this.lastKey = '';
-  }
-
-  /** Close the open transaction. Makes one undo entry if the project changed. Returns whether it did. */
-  commitTransaction(): boolean {
-    const tx = this.tx;
-    if (!tx) return false;
-    this.tx = null;
-    this.lastKey = '';
-    if (serialize(this.state) === tx.base) return false;
-    this.pushUndo({ state: tx.base, label: tx.label });
-    this.redoStack.length = 0;
+    if (commit) {
+      if (this.snap() === s.base) { this.redoStack = s.redo; return false; }
+      this.pushUndo({ state: s.base, label: s.label ?? DEFAULT_LABEL });
+      this.redoStack = [];
+      return true;
+    }
+    if (this.snap() !== s.base) { this.state = deserialize(s.base); this.cache = null; }
+    this.redoStack = s.redo;
     return true;
   }
 
-  /** Roll the project back to where beginTransaction found it. No undo entry is left behind. */
-  cancelTransaction(): boolean {
-    const tx = this.tx;
-    if (!tx) return false;
-    this.tx = null;
-    this.lastKey = '';
-    if (serialize(this.state) === tx.base) return true;
-    this.state = deserialize(tx.base);
-    this.emit('history');
-    return true;
-  }
-
-  /** Slider drag bookkeeping: dragging=true renders flat previews, release triggers a full build. */
+  /**
+   * Gesture bookkeeping: setDragging(true) opens a session (flat previews while it runs), setDragging(false) commits it as ONE
+   * undo step and emits 'settle' (full build). Two gestures are always two steps, however close in time or key.
+   */
   setDragging(on: boolean): void {
     if (this.dragging === on) return;
-    this.dragging = on;
-    if (on) this.dragBase = { state: serialize(this.state), undo: this.undoStack.slice(), redo: this.redoStack.slice() };
-    else this.dragBase = null;
-    if (!on) this.emit('settle');
+    if (on) {
+      const hadTx = this.inTransaction;
+      this.beginSession('drag');
+      if (hadTx) this.emit('settle');
+      return;
+    }
+    this.endSession(true);
+    this.emit('settle');
   }
 
   /** Abort a drag started with setDragging(true): the project, undo and redo go back to how they were, with no undo entry. */
   cancelDrag(): boolean {
-    const base = this.dragBase;
-    this.dragBase = null;
     if (!this.dragging) return false;
-    this.dragging = false;
-    if (!base) { this.emit('settle'); return false; }
-    this.state = deserialize(base.state);
-    this.undoStack = base.undo;
-    this.redoStack = base.redo;
-    this.lastKey = '';
+    this.endSession(false);
+    this.emit('history');
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------------------------- transactions
+
+  /**
+   * Group every update until commitTransaction into ONE undo step named `label` (no 700 ms timer involved), or throw
+   * the lot away with cancelTransaction. A thin door into the same session setDragging uses (without the flat previews).
+   * Starting a session while another is open commits the first.
+   */
+  beginTransaction(label = DEFAULT_LABEL): void {
+    const wasDrag = this.dragging;
+    this.beginSession('tx', label);
+    if (wasDrag) this.emit('settle');
+  }
+
+  /** Close the open transaction. Makes one undo entry if the project changed and tells subscribers ('settle'). Returns whether it did. */
+  commitTransaction(): boolean {
+    if (!this.inTransaction) return false;
+    const changed = this.endSession(true);
+    if (changed) this.emit('settle');
+    return changed;
+  }
+
+  /** Roll the project back to where beginTransaction found it. No undo entry is left behind and the redo stack is restored. */
+  cancelTransaction(): boolean {
+    if (!this.inTransaction) return false;
+    this.endSession(false);
     this.emit('history');
     return true;
   }
@@ -283,7 +367,7 @@ export class Store {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = globalThis.setTimeout(() => { this.saveTimer = 0; this.saveNow(); }, 400);
   }
-  saveNow(): void { try { storageSet(AUTOSAVE_KEY, serialize(this.state)); } catch { /* ignore */ } }
+  saveNow(): void { try { storageSet(AUTOSAVE_KEY, snapshot(this.state)); } catch { /* ignore */ } }
 
   static restore(): Project | null {
     const raw = storageGet(AUTOSAVE_KEY);
@@ -307,7 +391,7 @@ export class Store {
     const list = Store.listPresets();
     const nm = name.trim().slice(0, 60) || 'Preset';
     const existing = list.find((p) => p.name === nm);
-    const entry: SavedPreset = { id: existing?.id ?? Math.random().toString(36).slice(2, 10), name: nm, time: Date.now(), data: serialize(this.state) };
+    const entry: SavedPreset = { id: existing?.id ?? Math.random().toString(36).slice(2, 10), name: nm, time: Date.now(), data: snapshot(this.state) };
     Store.writePresets(existing ? list.map((p) => (p === existing ? entry : p)) : [...list, entry]);
     return entry;
   }

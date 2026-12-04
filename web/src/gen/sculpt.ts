@@ -7,7 +7,7 @@
 import { bakeShape } from './index';
 import { CELL_MAIN, Grid } from './grid';
 import { normalize, specOf } from './params';
-import { SCULPT, SCULPT_MAX, encodeSculpt } from './sculptCode';
+import { SCULPT, SCULPT_MAX, SCULPT_MAX_ORIGIN, encodeSculpt } from './sculptCode';
 import type { GenOptions, ShapeParams } from './types';
 
 export type Faces = Int32Array;
@@ -26,8 +26,9 @@ export function dirOf(nx: number, ny: number, nz: number): number {
   return -1;
 }
 
-const OFF = 2048, SPAN = 4096;
-/** one number per face (exact up to +-2047 on each axis) */
+// Coordinates stay inside +-(SCULPT_MAX_ORIGIN + SCULPT_MAX + a margin for edits), far inside +-8191: 16384^3 * 6 < 2^53.
+const OFF = 8192, SPAN = 16384;
+/** one number per face (exact for every coordinate in -8192..8191) */
 export function faceKey(x: number, y: number, z: number, d: number): number {
   return (((x + OFF) * SPAN + (y + OFF)) * SPAN + (z + OFF)) * 6 + d;
 }
@@ -47,6 +48,16 @@ function fromKeys(keys: Iterable<number>): Faces {
   const t = [0, 0, 0, 0];
   for (const k of keys) { unpack(k, t); list.push(t[0], t[1], t[2], t[3]); }
   return Int32Array.from(list);
+}
+
+/** one number per cell (exact for every coordinate in -8192..8191) */
+export function cellKey(x: number, y: number, z: number): number {
+  return ((x + OFF) * SPAN + (y + OFF)) * SPAN + (z + OFF);
+}
+function cellOfKey(k: number, out: number[]): void {
+  out[2] = (k % SPAN) - OFF; k = (k - out[2] - OFF) / SPAN;
+  out[1] = (k % SPAN) - OFF; k = (k - out[1] - OFF) / SPAN;
+  out[0] = k - OFF;
 }
 
 export function isExposed(g: Grid, x: number, y: number, z: number, d: number): boolean {
@@ -111,7 +122,7 @@ export function selectRegion(g: Grid, x: number, y: number, z: number, d: number
 
 /** the connected body (face-to-face) that contains a cell, as a set of packed cells */
 function bodyOf(g: Grid, x: number, y: number, z: number): { cells: number[]; has: Set<number> } {
-  const key = (px: number, py: number, pz: number): number => ((px + 2048) * 4096 + (py + 2048)) * 4096 + (pz + 2048);
+  const key = (px: number, py: number, pz: number): number => cellKey(px, py, pz);
   const has = new Set<number>([key(x, y, z)]);
   const cells = [x, y, z];
   for (let q = 0; q < cells.length; q += 3) {
@@ -219,7 +230,7 @@ export function knifeBand(g: Grid, x: number, y: number, z: number, slice: numbe
   const level = [x, y, z][slice];
   const [ua, va] = [(slice + 1) % 3, (slice + 2) % 3];
   const dirsIn = DIRS.map((_, i) => i).filter((i) => i >> 1 !== slice);
-  const key = (u: number, v: number): number => (u + 4096) * 8192 + (v + 4096);
+  const key = (u: number, v: number): number => (u + OFF) * SPAN + (v + OFF);
   const layer = new Map<number, number[]>();
   for (let i = 0; i < body.cells.length; i += 3) if (body.cells[i + slice] === level) layer.set(key(body.cells[i + ua], body.cells[i + va]), [body.cells[i], body.cells[i + 1], body.cells[i + 2]]);
   const edge = (c: number[]): number[] => dirsIn.filter((d) => g.get(c[0] + DIRS[d][0], c[1] + DIRS[d][1], c[2] + DIRS[d][2]) === 0);
@@ -255,17 +266,54 @@ export function knifeSliceCut(g: Grid, x: number, y: number, z: number, slice: n
   return out.isEmpty() ? null : out;
 }
 
-/** a copy of `g` grown by m cells on every side (values 0 / 1) */
-function grown(g: Grid, m: number): Grid {
-  const out = new Grid(g.x0 - m, g.y0 - m, g.z0 - m, g.sx + 2 * m, g.sy + 2 * m, g.sz + 2 * m);
+type Box = { lo: number[]; hi: number[] };
+
+/** a box that starts as nothing and grows to hold points */
+function emptyBox(): Box { return { lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] }; }
+function include(b: Box, x: number, y: number, z: number): void {
+  if (x < b.lo[0]) b.lo[0] = x; if (x > b.hi[0]) b.hi[0] = x;
+  if (y < b.lo[1]) b.lo[1] = y; if (y > b.hi[1]) b.hi[1] = y;
+  if (z < b.lo[2]) b.lo[2] = z; if (z > b.hi[2]) b.hi[2] = z;
+}
+/** the box of g's filled cells (empty box when there are none) */
+function boxOf(g: Grid): Box {
+  const t = g.tight();
+  return t ? { lo: [...t.lo], hi: [...t.hi] } : emptyBox();
+}
+/** true when the box is nonempty, spans at most SCULPT_MAX per axis and starts inside the origin limit */
+function boxFits(b: Box): boolean {
+  for (let a = 0; a < 3; a++) {
+    if (!(b.hi[a] >= b.lo[a]) || b.hi[a] - b.lo[a] + 1 > SCULPT_MAX) return false;
+    if (Math.abs(b.lo[a]) > SCULPT_MAX_ORIGIN) return false;
+  }
+  return true;
+}
+/** a fresh grid over lo..hi holding g's filled cells as CELL_MAIN (cells of g outside the box are dropped) */
+function workGrid(g: Grid, b: Box): Grid {
+  const out = Grid.box(b.lo, b.hi);
   const { d, sx, sy, sz } = g;
-  for (let j = 0; j < sy; j++)
+  for (let j = 0; j < sy; j++) {
+    const y = g.y0 + j - out.y0;
+    if (y < 0 || y >= out.sy) continue;
     for (let k = 0; k < sz; k++) {
-      const row = (j * sz + k) * sx;
-      for (let i = 0; i < sx; i++) if (d[row + i] !== 0) out.set(g.x0 + i, g.y0 + j, g.z0 + k, CELL_MAIN);
+      const z = g.z0 + k - out.z0;
+      if (z < 0 || z >= out.sz) continue;
+      const row = (j * sz + k) * sx, to = (y * out.sz + z) * out.sx - out.x0 + g.x0;
+      for (let i = 0; i < sx; i++) {
+        const x = g.x0 + i - out.x0;
+        if (d[row + i] !== 0 && x >= 0 && x < out.sx) out.d[to + i] = CELL_MAIN;
+      }
     }
+  }
   return out;
 }
+/** a copy of g over its own box */
+function copyOf(g: Grid): Grid {
+  return workGrid(g, { lo: [g.x0, g.y0, g.z0], hi: [g.x0 + g.sx - 1, g.y0 + g.sy - 1, g.z0 + g.sz - 1] });
+}
+
+/** most cells a mirrored edit may touch */
+const MIRROR_WORK = 1 << 24;
 
 /**
  * Mirrors an edit: every cell that `after` changed compared with `before` is changed the same way at its reflection across
@@ -273,45 +321,49 @@ function grown(g: Grid, m: number): Grid {
  */
 export function mirrorEdit(before: Grid, after: Grid, planes: readonly (number | null)[]): Grid | null {
   if (planes.every((p) => p === null)) return after;
-  const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
-  const cells = (g: Grid): Map<string, number[]> => {
-    const m = new Map<string, number[]>();
+  const cells = (g: Grid): Set<number> => {
+    const m = new Set<number>();
     const b = g.tight();
     if (!b) return m;
-    for (let y = b.lo[1]; y <= b.hi[1]; y++) for (let z = b.lo[2]; z <= b.hi[2]; z++) for (let x = b.lo[0]; x <= b.hi[0]; x++) if (g.get(x, y, z) !== 0) m.set(key(x, y, z), [x, y, z]);
+    for (let y = b.lo[1]; y <= b.hi[1]; y++) for (let z = b.lo[2]; z <= b.hi[2]; z++) for (let x = b.lo[0]; x <= b.hi[0]; x++) if (g.get(x, y, z) !== 0) m.add(cellKey(x, y, z));
     return m;
   };
   const was = cells(before), now = cells(after);
-  let diff: { c: number[]; on: boolean }[] = [];
-  for (const [k, c] of now) if (!was.has(k)) diff.push({ c, on: true });
-  for (const [k, c] of was) if (!now.has(k)) diff.push({ c, on: false });
+  let diff: number[] = []; // x, y, z, on
+  const c = [0, 0, 0];
+  for (const k of now) if (!was.has(k)) { cellOfKey(k, c); diff.push(c[0], c[1], c[2], 1); }
+  for (const k of was) if (!now.has(k)) { cellOfKey(k, c); diff.push(c[0], c[1], c[2], 0); }
   if (diff.length === 0) return after;
   for (let a = 0; a < 3; a++) {
     const plane = planes[a];
     if (plane === null || plane === undefined) continue;
-    const extra = diff.map(({ c, on }) => { const r = [...c]; r[a] = plane - c[a]; return { c: r, on }; });
-    diff = diff.concat(extra);
+    if (diff.length / 4 * 2 > MIRROR_WORK) return null;
+    const next = diff.slice();
+    for (let i = 0; i < diff.length; i += 4) {
+      const r = plane - diff[i + a];
+      if (r < -OFF || r >= OFF) return null; // outside the key range
+      const q = [diff[i], diff[i + 1], diff[i + 2]];
+      q[a] = r;
+      next.push(q[0], q[1], q[2], diff[i + 3]);
+    }
+    diff = next;
   }
-  for (const { c, on } of diff) { if (on) now.set(key(c[0], c[1], c[2]), c); else now.delete(key(c[0], c[1], c[2])); }
+  for (let i = 0; i < diff.length; i += 4) { const k = cellKey(diff[i], diff[i + 1], diff[i + 2]); if (diff[i + 3]) now.add(k); else now.delete(k); }
   if (now.size === 0) return Grid.empty();
-  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (const c of now.values()) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], c[a]); hi[a] = Math.max(hi[a], c[a]); }
-  for (let a = 0; a < 3; a++) if (hi[a] - lo[a] + 1 > SCULPT_MAX) return null;
-  const out = Grid.box(lo, hi);
-  for (const c of now.values()) out.set(c[0], c[1], c[2], CELL_MAIN);
+  const box = emptyBox();
+  for (const k of now) { cellOfKey(k, c); include(box, c[0], c[1], c[2]); }
+  if (!boxFits(box)) return null;
+  const out = Grid.box(box.lo, box.hi);
+  for (const k of now) { cellOfKey(k, c); out.set(c[0], c[1], c[2], CELL_MAIN); }
   return out;
 }
 
-/** the grid cropped to its cells, or null when it spans more than SCULPT_MAX on an axis */
+/** the grid cropped to its cells, or null when it spans more than SCULPT_MAX on an axis or starts beyond the origin limit */
 function capped(g: Grid): Grid | null {
   const b = g.tight();
   if (!b) return Grid.empty();
-  for (let a = 0; a < 3; a++) if (b.hi[a] - b.lo[a] + 1 > SCULPT_MAX) return null;
-  const out = Grid.box(b.lo, b.hi);
-  for (let y = b.lo[1]; y <= b.hi[1]; y++)
-    for (let z = b.lo[2]; z <= b.hi[2]; z++)
-      for (let x = b.lo[0]; x <= b.hi[0]; x++) if (g.get(x, y, z) !== 0) out.set(x, y, z, CELL_MAIN);
-  return out;
+  if (!boxFits(b)) return null;
+  return workGrid(g, b);
 }
 
 export interface EditResult {
@@ -322,12 +374,24 @@ export interface EditResult {
 
 /**
  * Extrude: `n` > 0 adds n layers of cells on each selected face (out along its normal); `n` < 0 carves |n| layers into
- * the shape behind each face. The selection moves with the faces. Null when the result would exceed SCULPT_MAX.
+ * the shape behind each face. The selection moves with the faces. Null when the result would exceed SCULPT_MAX (decided
+ * from the bounds before anything is allocated, and only the directions that need room grow).
  */
 export function extrude(g: Grid, faces: Faces, n: number): EditResult | null {
-  n = Math.trunc(n);
+  n = Number.isFinite(n) ? Math.trunc(n) : 0;
   if (n === 0 || faces.length === 0) return { grid: g, faces: exposedOnly(g, faces) };
-  const out = grown(g, Math.max(0, n));
+  if (n < -SCULPT_MAX) n = -SCULPT_MAX; // nothing is deeper than that
+  let out: Grid;
+  if (n > 0) {
+    const box = boxOf(g);
+    for (let i = 0; i < faces.length; i += 4) {
+      const v = DIRS[faces[i + 3]];
+      include(box, faces[i], faces[i + 1], faces[i + 2]);
+      include(box, faces[i] + v[0] * n, faces[i + 1] + v[1] * n, faces[i + 2] + v[2] * n);
+    }
+    if (!boxFits(box)) return null;
+    out = workGrid(g, box);
+  } else out = copyOf(g);
   for (let i = 0; i < faces.length; i += 4) {
     const x = faces[i], y = faces[i + 1], z = faces[i + 2], v = DIRS[faces[i + 3]];
     if (n > 0) for (let k = 1; k <= n; k++) out.set(x + v[0] * k, y + v[1] * k, z + v[2] * k, CELL_MAIN);
@@ -355,11 +419,48 @@ function squareInside(keys: Set<number>, x: number, y: number, z: number, d: num
   return true;
 }
 
-/** how many rings in from the selection's border a face sits (0 on the border), counted up to `max` */
-function depthIn(keys: Set<number>, x: number, y: number, z: number, d: number, max: number): number {
-  let t = 0;
-  while (t < max && squareInside(keys, x, y, z, d, t + 1)) t++;
-  return t;
+/** largest plane (cells, with a margin) bevel will measure */
+const BEVEL_PLANE_MAX = 1 << 22;
+
+/**
+ * For every face of a selection, how many rings in from the selection's border it sits (0 on the border), counted up to
+ * `max`: Chebyshev distance to the nearest unselected face in the same plane, minus one. One distance pass per face plane
+ * instead of growing squares per face. Null when a plane is too big to measure.
+ */
+function faceDepths(faces: Faces, max: number): Int32Array | null {
+  const depths = new Int32Array(faces.length / 4);
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < faces.length; i += 4) {
+    const d = faces[i + 3];
+    const gk = d * 65536 + (faces[i + (d >> 1)] + OFF);
+    const list = groups.get(gk);
+    if (list) list.push(i); else groups.set(gk, [i]);
+  }
+  for (const list of groups.values()) {
+    const d = faces[list[0] + 3], [ua, va] = planeAxes(d);
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const i of list) {
+      u0 = Math.min(u0, faces[i + ua]); u1 = Math.max(u1, faces[i + ua]);
+      v0 = Math.min(v0, faces[i + va]); v1 = Math.max(v1, faces[i + va]);
+    }
+    const w = u1 - u0 + 3, h = v1 - v0 + 3; // one empty ring all round
+    if (w * h > BEVEL_PLANE_MAX) return null;
+    const dist = new Int32Array(w * h).fill(0);
+    const INF = 1 << 20;
+    for (const i of list) dist[(faces[i + va] - v0 + 1) * w + (faces[i + ua] - u0 + 1)] = INF;
+    for (let v = 1; v < h; v++) for (let u = 1; u < w - 1; u++) {
+      const k = v * w + u;
+      if (dist[k] === 0) continue;
+      dist[k] = Math.min(dist[k], dist[k - 1] + 1, dist[k - w] + 1, dist[k - w - 1] + 1, dist[k - w + 1] + 1);
+    }
+    for (let v = h - 2; v >= 0; v--) for (let u = w - 2; u >= 1; u--) {
+      const k = v * w + u;
+      if (dist[k] === 0) continue;
+      dist[k] = Math.min(dist[k], dist[k + 1] + 1, dist[k + w] + 1, dist[k + w + 1] + 1, dist[k + w - 1] + 1);
+    }
+    for (const i of list) depths[i / 4] = Math.min(max, dist[(faces[i + va] - v0 + 1) * w + (faces[i + ua] - u0 + 1)] - 1);
+  }
+  return depths;
 }
 
 export interface InsetResult extends EditResult {
@@ -392,17 +493,19 @@ export function inset(g: Grid, faces: Faces, n: number, depth = 1): InsetResult 
 /**
  * Bevel: a stepped chamfer of `n` along the selection's rim. A face t rings in from the border loses n - t cells
  * behind it, so cells where (depth below the face) + (distance from the rim) < n are removed. With the rim on a real
- * edge of the shape this cuts the edge at 45 degrees.
+ * edge of the shape this cuts the edge at 45 degrees. Null when the selection plane is too big to measure.
  */
 export function bevel(g: Grid, faces: Faces, n: number): EditResult | null {
-  n = Math.max(0, Math.trunc(n));
+  n = Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0;
   if (n === 0 || faces.length === 0) return { grid: g, faces: exposedOnly(g, faces) };
-  const keys = faceKeys(faces);
-  const out = grown(g, 0);
+  n = Math.min(n, SCULPT_MAX);
+  const depths = faceDepths(faces, n);
+  if (!depths) return null;
+  const out = copyOf(g);
   const after: number[] = [];
   for (let i = 0; i < faces.length; i += 4) {
     const x = faces[i], y = faces[i + 1], z = faces[i + 2], d = faces[i + 3], v = DIRS[d];
-    const cut = n - depthIn(keys, x, y, z, d, n);
+    const cut = n - depths[i / 4];
     for (let k = 0; k < cut; k++) out.set(x - v[0] * k, y - v[1] * k, z - v[2] * k, 0);
     after.push(x - v[0] * cut, y - v[1] * cut, z - v[2] * cut, d);
   }
@@ -419,6 +522,7 @@ export function loopCut(g: Grid, axis: number, at: number): Grid | null {
   const b = g.tight();
   if (!b) return g;
   if (at < b.lo[axis] || at > b.hi[axis]) return g;
+  if (b.hi[axis] - b.lo[axis] + 2 > SCULPT_MAX) return null;
   const hi = [...b.hi];
   hi[axis] += 1;
   const out = Grid.box(b.lo, hi);
@@ -442,18 +546,23 @@ export function shiftFaces(faces: Faces, axis: number, at: number): Faces {
   return out;
 }
 
-/** Brush: `add` fills the cell in front of the face; otherwise the face's own cell is removed. */
+/** Brush: `add` fills the cell in front of the face; otherwise the face's own cell is removed. Null when the result would exceed SCULPT_MAX. */
 export function brush(g: Grid, x: number, y: number, z: number, d: number, add: boolean): Grid | null {
-  const out = grown(g, 1);
-  if (add) { const v = DIRS[d]; out.set(x + v[0], y + v[1], z + v[2], CELL_MAIN); }
-  else out.set(x, y, z, 0);
+  let out: Grid;
+  if (add) {
+    const v = DIRS[d], box = boxOf(g);
+    include(box, x + v[0], y + v[1], z + v[2]);
+    if (!boxFits(box)) return null;
+    out = workGrid(g, box);
+    out.set(x + v[0], y + v[1], z + v[2], CELL_MAIN);
+  } else { out = copyOf(g); out.set(x, y, z, 0); }
   return capped(out);
 }
 
 /**
  * Brush over many cells at once (one drag-paint step). Every listed cell (x,y,z triples) is the cell of a face with direction
  * `d`: `add` fills the cell in front of each exposed one; otherwise each filled cell is removed. Null when the result would
- * exceed SCULPT_MAX. Returns `g` itself when nothing changes.
+ * exceed SCULPT_MAX (decided before allocating). Returns `g` itself when nothing changes.
  */
 export function brushCells(g: Grid, cells: readonly number[], d: number, add: boolean): Grid | null {
   const v = DIRS[d];
@@ -463,10 +572,16 @@ export function brushCells(g: Grid, cells: readonly number[], d: number, add: bo
     if (add ? isExposed(g, x, y, z, d) : g.get(x, y, z) !== 0) todo.push(x, y, z);
   }
   if (todo.length === 0) return g;
-  const out = grown(g, add ? 1 : 0);
-  for (let i = 0; i < todo.length; i += 3) {
-    if (add) out.set(todo[i] + v[0], todo[i + 1] + v[1], todo[i + 2] + v[2], CELL_MAIN);
-    else out.set(todo[i], todo[i + 1], todo[i + 2], 0);
+  let out: Grid;
+  if (add) {
+    const box = boxOf(g);
+    for (let i = 0; i < todo.length; i += 3) include(box, todo[i] + v[0], todo[i + 1] + v[1], todo[i + 2] + v[2]);
+    if (!boxFits(box)) return null;
+    out = workGrid(g, box);
+    for (let i = 0; i < todo.length; i += 3) out.set(todo[i] + v[0], todo[i + 1] + v[1], todo[i + 2] + v[2], CELL_MAIN);
+  } else {
+    out = copyOf(g);
+    for (let i = 0; i < todo.length; i += 3) out.set(todo[i], todo[i + 1], todo[i + 2], 0);
   }
   return capped(out);
 }
@@ -512,5 +627,7 @@ export function toSculpt(p: ShapeParams, o?: GenOptions): ShapeParams {
   return normalize({
     type: SCULPT, size: src.size, values, orientation: src.orientation, hollow: false, sizing: src.sizing === 'CLICKS' ? 'SCREEN' : src.sizing,
     schematic: '', parts: src.parts, centerBlock: src.centerBlock, path: src.path, sculpt: encodeSculpt(g),
+    // what the object is, not what it is made of: its name, visibility and plane reflection stay as they were
+    ...(src.name ? { name: src.name } : {}), ...(src.hidden ? { hidden: true } : {}), ...(src.mirror ? { mirror: { ...src.mirror } } : {}),
   });
 }

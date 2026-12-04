@@ -190,7 +190,7 @@ describe('undo labels and history list', () => {
     edit(s, 5, undefined, 'size'); edit(s, 6, undefined, 'size'); edit(s, 7, undefined, 'size');
     expect(s.undoLabels()).toEqual(['Edit']);
     s.undo();
-    expect(s.state.params.size).toBe(12);
+    expect(s.state.params.size).toBe(defaultProject().params.size);
   });
 
   it('a coalesced step takes the newest label', () => {
@@ -233,16 +233,16 @@ describe('transactions', () => {
     expect(s.commitTransaction()).toBe(true);
     expect(s.undoLabels()).toEqual(['Move Part 1']);
     s.undo();
-    expect(s.state.params.size).toBe(12);
+    expect(s.state.params.size).toBe(defaultProject().params.size);
   });
 
   it('does not wall-clock split a long transaction', () => {
     const s = new Store(defaultProject());
     s.beginTransaction('Drag');
-    edit(s, 5);
+    edit(s, 15);
     const realNow = Date.now;
     Date.now = () => realNow() + 5000;
-    try { edit(s, 6); } finally { Date.now = realNow; }
+    try { edit(s, 16); } finally { Date.now = realNow; }
     s.commitTransaction();
     expect(s.undoLabels()).toEqual(['Drag']);
   });
@@ -252,7 +252,7 @@ describe('transactions', () => {
     s.beginTransaction('Extrude');
     edit(s, 5); edit(s, 9);
     expect(s.cancelTransaction()).toBe(true);
-    expect(s.state.params.size).toBe(12);
+    expect(s.state.params.size).toBe(defaultProject().params.size);
     expect(s.canUndo).toBe(false);
     expect(s.inTransaction).toBe(false);
   });
@@ -270,7 +270,7 @@ describe('transactions', () => {
     s.beginTransaction('Move');
     edit(s, 5);
     s.undo();
-    expect(s.state.params.size).toBe(12);
+    expect(s.state.params.size).toBe(defaultProject().params.size);
     expect(s.redoLabel).toBe('Move');
   });
 

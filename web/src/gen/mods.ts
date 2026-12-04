@@ -75,59 +75,106 @@ export function normalizeMods(list: readonly Modifier[] | undefined): Modifier[]
   return out;
 }
 
-// -- grid helpers --------------------------------------------------------------------------------------------------
+// -- work limits ---------------------------------------------------------------------------------------------------
+// Modifiers can multiply a shape (array x32, mirror on three axes, stretch x4). Every modifier checks its output span and
+// its work BEFORE it allocates or expands anything; one that is too big is skipped (the shape goes on unchanged) and
+// reported, never thrown out of the worker.
 
-function fromCells(cells: number[]): Grid {
-  if (cells.length === 0) return Grid.empty();
-  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < cells.length; i += 3) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], cells[i + a]); hi[a] = Math.max(hi[a], cells[i + a]); }
-  const g = Grid.box(lo, hi);
-  for (let i = 0; i < cells.length; i += 3) g.set(cells[i], cells[i + 1], cells[i + 2], 1);
-  return g;
+/** largest bounding volume (voxels) a modifier may produce */
+export const MOD_MAX_VOXELS = 1 << 26;
+/** most cell writes / scans one modifier may do */
+export const MOD_OP_BUDGET = 1 << 28;
+/** most cell writes / scans one modifier stack may do in total */
+export const MOD_STACK_BUDGET = 1 << 29;
+
+class ModLimit extends Error {}
+
+export interface ModSkip {
+  /** index in the shape's modifier list */
+  index: number;
+  kind: ModKind;
+  reason: string;
 }
 
-function cellsOf(g: Grid): number[] {
-  const out: number[] = [];
-  const { d, sx, sy, sz } = g;
+class Budget {
+  used = 0;
+  charge(work: number, what: string): void {
+    if (work > MOD_OP_BUDGET) throw new ModLimit(`${what}: too much work (${Math.round(work / 1e6)}M cells)`);
+    if (this.used + work > MOD_STACK_BUDGET) throw new ModLimit('the modifier stack as a whole is too heavy');
+    this.used += work;
+  }
+}
+function needVoxels(n: number, what: string): void {
+  if (!(n <= MOD_MAX_VOXELS)) throw new ModLimit(`${what}: the result would cover ${Math.round(n / 1e6)}M blocks (limit ${Math.round(MOD_MAX_VOXELS / 1e6)}M)`);
+}
+
+// -- grid helpers --------------------------------------------------------------------------------------------------
+
+/** value 1 in `src`'s cells moved by (dx,dy,dz), painted into `out` (no intermediate cell list) */
+function paintShifted(out: Grid, src: Grid, dx: number, dy: number, dz: number): void {
+  const { d, sx, sy, sz } = src;
+  const ox = src.x0 + dx - out.x0, oy = src.y0 + dy - out.y0, oz = src.z0 + dz - out.z0;
   for (let j = 0; j < sy; j++) for (let k = 0; k < sz; k++) {
-    const row = (j * sz + k) * sx;
-    for (let i = 0; i < sx; i++) if (d[row + i] !== 0) out.push(g.x0 + i, g.y0 + j, g.z0 + k);
+    const row = (j * sz + k) * sx, to = ((j + oy) * out.sz + (k + oz)) * out.sx + ox;
+    for (let i = 0; i < sx; i++) if (d[row + i] !== 0) out.d[to + i] = 1;
+  }
+}
+
+/** `g` plus its reflection across one axis, c -> f(c) = sum - c. Null when `g` is empty. */
+function reflectAxis(g: Grid, axis: number, sum: (lo: number, hi: number) => number, budget: Budget, what: string): Grid | null {
+  const b = g.tight();
+  if (!b) return null;
+  const s = sum(b.lo[axis], b.hi[axis]);
+  const lo = [...b.lo], hi = [...b.hi];
+  lo[axis] = Math.min(b.lo[axis], s - b.hi[axis]);
+  hi[axis] = Math.max(b.hi[axis], s - b.lo[axis]);
+  needVoxels((hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1), what);
+  budget.charge(g.d.length * 2, what);
+  const out = Grid.box(lo, hi);
+  paintShifted(out, g, 0, 0, 0);
+  const { d, sx, sy, sz } = g;
+  for (let j = 0; j < sy; j++) for (let k = 0; k < sz; k++) for (let i = 0; i < sx; i++) {
+    if (d[(j * sz + k) * sx + i] === 0) continue;
+    const c = [g.x0 + i, g.y0 + j, g.z0 + k];
+    c[axis] = s - c[axis];
+    out.set(c[0], c[1], c[2], 1);
   }
   return out;
 }
 
-function mirror(g: Grid, m: Modifier): Grid {
+function mirror(g: Grid, m: Modifier, budget: Budget): Grid {
   let cur = g;
   const symmetric = m.v.mode === 1;
   for (let axis = 0; axis < 3; axis++) {
     if (!m.v['xyz'[axis]]) continue;
-    const tb = cur.tight();
-    if (!tb) return cur;
-    const cells = cellsOf(cur);
-    const n = cells.length;
-    for (let i = 0; i < n; i += 3) {
-      const c = cells[i + axis];
-      const r = symmetric ? tb.lo[axis] + tb.hi[axis] - c : 2 * tb.lo[axis] - 1 - c;
-      cells.push(cells[i], cells[i + 1], cells[i + 2]);
-      cells[cells.length - 3 + axis] = r;
-    }
-    cur = fromCells(cells);
+    const next = reflectAxis(cur, axis, (lo, hi) => (symmetric ? lo + hi : 2 * lo - 1), budget, 'Mirror');
+    if (!next) return cur;
+    cur = next;
   }
   return cur;
 }
 
-function array(g: Grid, m: Modifier): Grid {
+function array(g: Grid, m: Modifier, budget: Budget): Grid {
   const count = m.v.count;
   if (count <= 1 || (!m.v.dx && !m.v.dy && !m.v.dz)) return g;
-  const cells = cellsOf(g);
-  const out: number[] = [];
-  for (let n = 0; n < count; n++) for (let i = 0; i < cells.length; i += 3) out.push(cells[i] + m.v.dx * n, cells[i + 1] + m.v.dy * n, cells[i + 2] + m.v.dz * n);
-  return fromCells(out);
+  const b = g.tight();
+  if (!b) return g;
+  const d = [m.v.dx, m.v.dy, m.v.dz], last = count - 1;
+  const lo = [0, 1, 2].map((a) => b.lo[a] + Math.min(0, d[a] * last));
+  const hi = [0, 1, 2].map((a) => b.hi[a] + Math.max(0, d[a] * last));
+  needVoxels((hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1), 'Array');
+  // every copy is painted into one typed grid; the cost is one pass over the source per copy
+  budget.charge(g.count() * count, 'Array');
+  const out = Grid.box(lo, hi);
+  for (let n = 0; n < count; n++) paintShifted(out, g, d[0] * n, d[1] * n, d[2] * n);
+  return out;
 }
 
-function radial(g: Grid, m: Modifier): Grid {
+function radial(g: Grid, m: Modifier, budget: Budget): Grid {
   const tb = g.tight();
   if (!tb) return g;
+  budget.charge(g.count() * m.v.count, 'Radial array');
+  needVoxels(g.d.length * Math.min(m.v.count, 8), 'Radial array');
   const axis = m.v.axis;
   const pivot = center(g);
   const a = (axis + 1) % 3;
@@ -139,19 +186,29 @@ function radial(g: Grid, m: Modifier): Grid {
 }
 
 /** Pulls the shape's end layer(s) out along an axis: the silhouette of the outer `depth` layers is repeated `length` times, shrinking by `taper` per layer. */
-function extrude(g: Grid, m: Modifier): Grid {
+function extrude(g: Grid, m: Modifier, budget: Budget): Grid {
   const tb = g.tight();
   if (!tb) return g;
   const a = m.v.axis, p = (a + 1) % 3, q = (a + 2) % 3;
-  const cells = cellsOf(g);
-  const out = cells.slice();
   const sides = m.v.side === 2 ? [1, -1] : [m.v.side === 1 ? -1 : 1];
+  const lo = [...tb.lo], hi = [...tb.hi];
+  if (sides.includes(1)) hi[a] += m.v.length;
+  if (sides.includes(-1)) lo[a] -= m.v.length;
+  needVoxels((hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1), 'Extrude');
+  budget.charge(g.d.length + (tb.hi[p] - tb.lo[p] + 1) * (tb.hi[q] - tb.lo[q] + 1) * m.v.length * sides.length, 'Extrude');
+  const out = Grid.box(lo, hi);
+  paintShifted(out, g, 0, 0, 0);
   for (const dir of sides) {
     const end = dir > 0 ? tb.hi[a] : tb.lo[a];
     // silhouette of the outer layers, as p,q pairs
     let prof = new Set<number>();
     const key = (u: number, v: number): number => (u + 4096) * 8192 + (v + 4096);
-    for (let i = 0; i < cells.length; i += 3) if (Math.abs(cells[i + a] - end) < m.v.depth) prof.add(key(cells[i + p], cells[i + q]));
+    for (let t = Math.max(tb.lo[a], end - (m.v.depth - 1)); t <= Math.min(tb.hi[a], end + (m.v.depth - 1)); t++) {
+      for (let v = tb.lo[q]; v <= tb.hi[q]; v++) for (let u = tb.lo[p]; u <= tb.hi[p]; u++) {
+        const c = [0, 0, 0]; c[a] = t; c[p] = u; c[q] = v;
+        if (g.get(c[0], c[1], c[2]) !== 0) prof.add(key(u, v));
+      }
+    }
     for (let t = 1; t <= m.v.length && prof.size > 0; t++) {
       if (Math.floor(t * m.v.taper) > Math.floor((t - 1) * m.v.taper) || (m.v.taper >= 1)) {
         const next = new Set<number>();
@@ -161,11 +218,11 @@ function extrude(g: Grid, m: Modifier): Grid {
       for (const k of prof) {
         const c = [0, 0, 0];
         c[a] = end + dir * t; c[p] = Math.floor(k / 8192) - 4096; c[q] = (k % 8192) - 4096;
-        out.push(c[0], c[1], c[2]);
+        out.set(c[0], c[1], c[2], 1);
       }
     }
   }
-  return fromCells(out);
+  return out;
 }
 
 const NEIGHBOURS6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -244,39 +301,77 @@ function deformKind(g: Grid, m: Modifier, p: ShapeParams): Grid {
   return applyModifiers(g, { ...p, values: v });
 }
 
-/** The grid plus its reflection across each given plane (value = twice the plane position: a cell c goes to value - 1 - c). */
+/**
+ * The grid plus its reflection across each given plane (value = twice the plane position: a cell c goes to value - 1 - c).
+ * A reflection that would cover more than MOD_MAX_VOXELS is skipped.
+ */
 export function reflectPlanes(g: Grid, m: { x?: number; y?: number; z?: number } | undefined): Grid {
   if (!m || !g.tight()) return g;
-  let cells = cellsOf(g);
-  for (let axis = 0; axis < 3; axis++) {
-    const t = m['xyz'[axis] as 'x' | 'y' | 'z'];
-    if (t === undefined) continue;
-    const n = cells.length;
-    const next = cells.slice();
-    for (let i = 0; i < n; i += 3) { const r = [cells[i], cells[i + 1], cells[i + 2]]; r[axis] = t - 1 - r[axis]; next.push(r[0], r[1], r[2]); }
-    cells = next;
-  }
-  return fromCells(cells);
-}
-
-/** Runs the enabled modifiers in order. */
-export function applyMods(g: Grid, p: ShapeParams): Grid {
-  const mods = p.mods;
-  if (!mods || mods.length === 0) return g;
   let cur = g;
-  for (const m of mods) {
-    if (!m.on) continue;
-    if (!cur.tight()) return cur;
-    switch (m.kind) {
-      case 'extrude': cur = extrude(cur, m); break;
-      case 'mirror': cur = mirror(cur, m); break;
-      case 'array': cur = array(cur, m); break;
-      case 'radial': cur = radial(cur, m); break;
-      case 'hollow': cur = hollow(cur, m); break;
-      case 'smooth': cur = smooth(cur, m); break;
-      case 'stretch': cur = stretch(cur, m); break;
-      default: cur = deformKind(cur, m, p);
+  const budget = new Budget();
+  try {
+    for (let axis = 0; axis < 3; axis++) {
+      const t = m['xyz'[axis] as 'x' | 'y' | 'z'];
+      if (t === undefined) continue;
+      cur = reflectAxis(cur, axis, () => t - 1, budget, 'Mirror') ?? cur;
     }
+  } catch (e) {
+    if (e instanceof ModLimit) return cur;
+    throw e;
   }
   return cur;
+}
+
+/**
+ * Runs the enabled modifiers in order. A modifier whose output or work would be too big is skipped (the shape goes on
+ * without it) and listed in `skipped`, so the UI can say why it did nothing.
+ */
+export function applyModsChecked(g: Grid, p: ShapeParams): { grid: Grid; skipped: ModSkip[] } {
+  const mods = p.mods;
+  const skipped: ModSkip[] = [];
+  if (!mods || mods.length === 0) return { grid: g, skipped };
+  let cur = g;
+  const budget = new Budget();
+  for (let index = 0; index < mods.length; index++) {
+    const m = mods[index];
+    if (!m.on) continue;
+    if (!cur.tight()) break;
+    try {
+      // the deform kinds and hollow / smooth / stretch scan or allocate the whole bounding box
+      switch (m.kind) {
+        case 'extrude': cur = extrude(cur, m, budget); break;
+        case 'mirror': cur = mirror(cur, m, budget); break;
+        case 'array': cur = array(cur, m, budget); break;
+        case 'radial': cur = radial(cur, m, budget); break;
+        case 'hollow': needVoxels(cur.d.length + 2 * (cur.sx + cur.sy + cur.sz) * 4, 'Hollow'); budget.charge(cur.d.length * (m.v.thickness + 2), 'Hollow'); cur = hollow(cur, m); break;
+        case 'smooth': {
+          needVoxels((cur.sx + 2 * m.v.passes) * (cur.sy + 2 * m.v.passes) * (cur.sz + 2 * m.v.passes), 'Smooth');
+          budget.charge(cur.d.length * m.v.passes * 8, 'Smooth');
+          cur = smooth(cur, m);
+          break;
+        }
+        case 'stretch': {
+          const tb = cur.tight()!;
+          const f = [m.v.x, m.v.y, m.v.z];
+          const vol = [0, 1, 2].reduce((n, a) => n * Math.max(1, Math.round((tb.hi[a] - tb.lo[a] + 1) * f[a])), 1);
+          needVoxels(vol, 'Stretch');
+          budget.charge(vol, 'Stretch');
+          cur = stretch(cur, m);
+          break;
+        }
+        default:
+          budget.charge(cur.d.length * 2, m.kind);
+          cur = deformKind(cur, m, p);
+      }
+    } catch (e) {
+      if (e instanceof ModLimit || e instanceof RangeError) { skipped.push({ index, kind: m.kind, reason: e.message }); continue; }
+      throw e;
+    }
+  }
+  return { grid: cur, skipped };
+}
+
+/** Runs the enabled modifiers in order (see applyModsChecked for the ones it had to skip). */
+export function applyMods(g: Grid, p: ShapeParams): Grid {
+  return applyModsChecked(g, p).grid;
 }
