@@ -627,3 +627,13 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 .drawer-backdrop[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .input.num.invalid { animation: none; } }
 /* <<< close-known-gaps-1 */
+/* outliner groups: tree rows, indented members, fold chevron, drop-into highlight */
+.out-row.indent { padding-left: 22px; }
+.out-row.group { font-weight: 600; }
+.out-row.group .out-meta { font-weight: 400; }
+.out-row .out-chev { width: 18px; height: 22px; padding: 0; margin-right: -4px; }
+.out-row .out-chev svg { transition: transform .12s ease; }
+.out-row .out-chev.closed svg { transform: rotate(-90deg); }
+.out-row .out-folder { display: inline-flex; align-items: center; flex: none; color: var(--muted, #8a8f98); }
+.out-row.drop-into { outline: 2px dashed var(--accent, #3e63dd); outline-offset: -2px; background: color-mix(in srgb, var(--accent, #3e63dd) 14%, transparent); }
+@media (prefers-reduced-motion: reduce) { .out-row .out-chev svg { transition: none; } }

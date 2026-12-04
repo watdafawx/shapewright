@@ -4,9 +4,11 @@
 // list: row 0 is the main shape, row k is part k-1.
 
 import { defaultParams, specs } from '../gen';
-import { MAX_NAME, MAX_PARTS, normalize, normalizeShapeName } from '../gen/params';
-import type { Operation, Part, ShapeParams } from '../gen/types';
+import { GROUP_ID, MAX_GROUPS, MAX_NAME, MAX_PARTS, normalize, normalizeShapeName } from '../gen/params';
+import type { Group, Operation, Part, ShapeParams } from '../gen/types';
 import { MAIN_SEL } from './gizmoLogic';
+import { groupIndexById, membersOf, moveToGroup, newGroupId, remapGroupIndices, removeFromGroup } from './groupOps';
+import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
 
 export { MAIN_SEL, MAX_NAME, MAX_PARTS, normalizeShapeName };
 
@@ -103,6 +105,7 @@ export function reshape(old: ShapeParams, type: string, isMain: boolean): ShapeP
   next.hollow = old.hollow && !!specs.find((s) => s.name === type)?.hollowable;
   next.parts = isMain ? old.parts : [];
   if (isMain) next.centerBlock = old.centerBlock;
+  if (isMain && old.groups) next.groups = old.groups;
   if (old.mods) next.mods = old.mods;
   if (old.mirror) next.mirror = old.mirror;
   if (old.hidden) next.hidden = true;
@@ -165,4 +168,175 @@ export function decodeClipboard(text: string | null | undefined): Part[] | null 
 /** Copies of `parts` shifted by `d` blocks on every axis. */
 export function offsetParts(parts: readonly Part[], d: number): Part[] {
   return parts.map((p) => ({ ...JSON.parse(JSON.stringify({ ...p, shape: { ...p.shape, path: Array.from(p.shape.path) } })) as Part, x: p.x + d, y: p.y + d, z: p.z + d }));
+}
+
+// ------------------------------------------------------------------------------------------------ groups (tree rows, selection, drops, clipboard)
+
+/** One line of the outliner tree. `id` is the selection id: MAIN_SEL, a part index, or groupSel(groupIndex). */
+export interface OutRow { kind: 'main' | 'group' | 'part'; id: number; part?: number; group?: number; indent: 0 | 1 }
+
+/**
+ * The visible outliner rows: main first; then parts in parts[] order. A group's row sits where its first member is, with all its
+ * members (in parts[] order) beneath it, indented, unless it is collapsed. Ungrouped parts stay where they are. Empty groups come last.
+ */
+export function buildRows(params: ShapeParams, collapsed: ReadonlySet<string> = new Set()): OutRow[] {
+  const rows: OutRow[] = [{ kind: 'main', id: MAIN_SEL, indent: 0 }];
+  const groups = params.groups ?? [];
+  const done = new Set<number>();
+  params.parts.forEach((part, i) => {
+    const gi = groupIndexById(params, part.group);
+    if (gi < 0) { rows.push({ kind: 'part', id: i, part: i, indent: 0 }); return; }
+    if (done.has(gi)) return;
+    done.add(gi);
+    rows.push({ kind: 'group', id: groupSel(gi), group: gi, indent: 0 });
+    if (collapsed.has(groups[gi].id)) return;
+    params.parts.forEach((q, j) => { if (q.group === groups[gi].id) rows.push({ kind: 'part', id: j, part: j, indent: 1 }); });
+  });
+  groups.forEach((_, gi) => { if (!done.has(gi)) rows.push({ kind: 'group', id: groupSel(gi), group: gi, indent: 0 }); });
+  return rows;
+}
+
+/** Row ids between two ids (inclusive, either order), in the visible row order. */
+export function rangeSelectRows(rows: readonly OutRow[], anchor: number, target: number): number[] {
+  const a = rows.findIndex((r) => r.id === anchor), b = rows.findIndex((r) => r.id === target);
+  if (b < 0) return [];
+  if (a < 0) return [target];
+  return rows.slice(Math.min(a, b), Math.max(a, b) + 1).map((r) => r.id);
+}
+
+/** Selection in visible row order. */
+export function inRowOrder(sel: readonly number[], rows: readonly OutRow[]): number[] {
+  const pos = new Map(rows.map((r, k) => [r.id, k]));
+  return [...sel].sort((a, b) => (pos.get(a) ?? 1e9) - (pos.get(b) ?? 1e9));
+}
+
+/** Selected group indices, ascending. */
+export const groupsOf = (sel: readonly number[]): number[] => sel.filter(isGroupSel).map(groupIndexOf).sort((a, b) => a - b);
+
+/** Drops ids that no longer exist (`partCount` parts, `groupCount` groups). */
+export function pruneSelectionG(sel: readonly number[], partCount: number, groupCount: number): number[] {
+  return sel.filter((x) => x === MAIN_SEL || (x >= 0 && x < partCount) || (isGroupSel(x) && groupIndexOf(x) < groupCount));
+}
+
+/** What identifies parts and groups across an undo: part type+name, group ids. */
+export interface StructKeys { parts: string[]; groups: string[] }
+export const structKeys = (p: ShapeParams): StructKeys => ({ parts: structureKeys(p.parts), groups: (p.groups ?? []).map((g) => g.id) });
+
+/** Like selectionAfterHistory, for selections that include groups (matched by group id at the same index). */
+export function selectionAfterHistoryG(sel: readonly number[], primary: number, before: StructKeys, after: StructKeys): { sel: number[]; primary: number } {
+  const same = before.parts.length === after.parts.length && before.parts.every((k, i) => k === after.parts[i])
+    && before.groups.length === after.groups.length && before.groups.every((k, i) => k === after.groups[i]);
+  if (same) return { sel: [...sel], primary };
+  const ok = (id: number): boolean => {
+    if (isGroupSel(id)) { const g = groupIndexOf(id); return g < after.groups.length && before.groups[g] === after.groups[g]; }
+    return id < 0 || (id < after.parts.length && before.parts[id] === after.parts[id]);
+  };
+  const kept = sel.filter(ok);
+  if (!kept.length) return { sel: [MAIN_SEL], primary: MAIN_SEL };
+  return { sel: kept, primary: ok(primary) ? primary : kept[kept.length - 1] };
+}
+
+/** Selection ids after the group list changed from `before` to `after`: group selections follow their group by id; vanished ones drop. */
+export function remapGroupSel(sel: readonly number[], before: readonly Group[] | undefined, after: readonly Group[] | undefined): number[] {
+  const out: number[] = [];
+  for (const v of sel) {
+    if (!isGroupSel(v)) { out.push(v); continue; }
+    const [j] = remapGroupIndices([groupIndexOf(v)], before, after);
+    if (j !== undefined) out.push(groupSel(j));
+  }
+  return out;
+}
+
+/**
+ * Moves parts `ids` to the gap `gap` of parts[] (0 = first, n = after the last) and makes them members of `groupId` (undefined =
+ * ungrouped), keeping their world position. Null when nothing would change. `created` = the moved parts' new indices, in order.
+ */
+export function dropParts(p: ShapeParams, ids: readonly number[], gap: number, groupId: string | undefined): { params: ShapeParams; created: number[] } | null {
+  const n = p.parts.length;
+  const moving = [...new Set(ids.filter((i) => i >= 0 && i < n))].sort((a, b) => a - b);
+  if (!moving.length) return null;
+  if (groupId !== undefined && groupIndexById(p, groupId) < 0) return null;
+  const order = reorderOrder(n, moving, gap);
+  const member = moving.every((i) => p.parts[i].group === groupId);
+  if (isIdentity(order) && member) return null;
+  const created = moving.map((i) => order.indexOf(i));
+  let out: ShapeParams = { ...p, parts: applyOrder(p.parts, order) };
+  if (!member) {
+    const newIdx = moving.filter((i) => p.parts[i].group !== groupId).map((i) => order.indexOf(i));
+    out = groupId === undefined ? removeFromGroup(out, newIdx) : moveToGroup(out, newIdx, groupId);
+  } else out = { ...out, parts: out.parts.map((q) => structuredClone(q)) };
+  return { params: out, created };
+}
+
+/** The parts (and groups) a copy of `sel` carries. A group travels when it is selected or every member is; other members leave it in place. */
+export function clipboardPayload(p: ShapeParams, sel: readonly number[]): { parts: Part[]; groups: Group[] } {
+  const take = new Set(partsOf(sel));
+  const gids = new Set<string>();
+  for (const gi of groupsOf(sel)) {
+    const g = p.groups?.[gi];
+    if (!g) continue;
+    gids.add(g.id);
+    membersOf(p, g.id).forEach((i) => take.add(i));
+  }
+  for (const g of p.groups ?? []) {
+    const m = membersOf(p, g.id);
+    if (m.length && m.every((i) => take.has(i))) gids.add(g.id);
+  }
+  const parts: Part[] = [];
+  for (const i of [...take].sort((a, b) => a - b)) {
+    const q = structuredClone(p.parts[i]);
+    const g = q.group === undefined ? undefined : p.groups?.find((x) => x.id === q.group);
+    if (g && !gids.has(g.id)) { q.x += g.x; q.y += g.y; q.z += g.z; delete q.group; }
+    parts.push(q);
+  }
+  return { parts, groups: (p.groups ?? []).filter((g) => gids.has(g.id)).map((g) => structuredClone(g)) };
+}
+
+/**
+ * What pasting adds: parts (up to the free room, shifted `d` blocks) and the groups they need, under fresh ids. Parts whose group
+ * does not fit (group cap) are pasted ungrouped at their world position. `created` = where the parts land.
+ */
+export function pastePlan(p: ShapeParams, incoming: readonly Part[], groups: readonly Group[], d: number): { parts: Part[]; groups: Group[]; created: number[]; fit: number } {
+  const fit = pasteCapacity(p.parts.length, incoming.length);
+  const used = [...(p.groups ?? [])];
+  const map = new Map<string, Group>();
+  const addGroups: Group[] = [];
+  const parts = offsetParts(incoming.slice(0, fit), d);
+  for (const q of parts) {
+    if (q.group === undefined) continue;
+    const src = groups.find((g) => g.id === q.group);
+    if (!src) { delete q.group; continue; }
+    let g = map.get(src.id);
+    if (!g && used.length < MAX_GROUPS) {
+      g = { ...structuredClone(src), id: newGroupId(used) };
+      map.set(src.id, g); used.push(g); addGroups.push(g);
+    }
+    if (g) q.group = g.id;
+    else { q.x += src.x; q.y += src.y; q.z += src.z; delete q.group; }
+  }
+  const first = p.parts.length;
+  return { parts, groups: addGroups, created: parts.map((_, k) => first + k), fit };
+}
+
+/** Clipboard text for parts and the groups they belong to. The old array form when no group travels, so older builds still paste it. */
+export function encodeClipboardG(parts: readonly Part[], groups: readonly Group[]): string {
+  if (!groups.length) return encodeClipboard(parts.map((q) => { const c = { ...q }; delete c.group; return c; }));
+  return CLIP_PREFIX + JSON.stringify({ parts, groups }, (_k, v) => (ArrayBuffer.isView(v) ? Array.from(v as unknown as ArrayLike<number>) : v));
+}
+
+/** Parts and groups from clipboard text (old array form: no groups), or null. */
+export function decodeClipboardG(text: string | null | undefined): { parts: Part[]; groups: Group[] } | null {
+  if (typeof text !== 'string' || !text.startsWith(CLIP_PREFIX)) return null;
+  try {
+    const raw: unknown = JSON.parse(text.slice(CLIP_PREFIX.length));
+    if (Array.isArray(raw)) { const parts = decodeClipboard(text); return parts ? { parts, groups: [] } : null; }
+    const o = raw as { parts?: unknown; groups?: unknown } | null;
+    if (!o || !Array.isArray(o.parts) || !o.parts.length) return null;
+    const parts = decodeClipboard(CLIP_PREFIX + JSON.stringify(o.parts));
+    if (!parts) return null;
+    // decodeClipboard drops Part.group: put it back
+    parts.forEach((q, i) => { const g = (o.parts as { group?: unknown }[])[i]?.group; if (typeof g === 'string' && GROUP_ID.test(g)) q.group = g; });
+    const gs = normalize({ ...defaultParams('BOX'), parts: [{ ...parts[0] }], groups: Array.isArray(o.groups) ? (o.groups as Group[]) : [] }).groups ?? [];
+    return { parts: parts.map((q) => { if (q.group !== undefined && !gs.some((g) => g.id === q.group)) { const c = { ...q }; delete c.group; return c; } return q; }), groups: gs };
+  } catch { return null; }
 }
