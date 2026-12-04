@@ -42,3 +42,8 @@ export function installBlurOnRelease(root: Document | HTMLElement = document): (
   root.addEventListener('pointerup', onUp);
   return () => root.removeEventListener('pointerup', onUp);
 }
+
+/** Shift, Ctrl, Alt, Meta and the lock keys on their own: pressing them never means a command (modal transforms let them through). */
+export function isModifierKey(key: string): boolean {
+  return key === 'Shift' || key === 'Control' || key === 'Alt' || key === 'Meta' || key === 'AltGraph' || key === 'CapsLock';
+}

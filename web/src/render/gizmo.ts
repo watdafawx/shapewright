@@ -13,6 +13,9 @@ export interface GizmoDrag {
   axis: 0 | 1 | 2;
   /** move: blocks along the axis; rotate: degrees (-180..180, right-handed about the axis); scale: uniform factor (1 = unchanged), axis is 0 */
   value: number;
+  /** planar move (a small square at the origin): `axis` is the axis the plane leaves out, `delta` the blocks moved on every axis (0 on the left-out one) */
+  plane?: boolean;
+  delta?: [number, number, number];
 }
 
 const COLORS = [0xe5484d, 0x30a46c, 0x3e63dd];
@@ -40,7 +43,7 @@ export class Gizmo {
   private handles: THREE.Mesh[] = [];
   private raycaster = new THREE.Raycaster();
   private center = new THREE.Vector3();
-  private active: { axis: 0 | 1 | 2; mode: GizmoMode; start: number; pointerId: number } | null = null;
+  private active: { axis: 0 | 1 | 2; mode: GizmoMode; start: number; pointerId: number; plane?: boolean; startPt?: [number, number] } | null = null;
   /** the handles are shown dimmed and cannot be grabbed */
   private locked = false;
   /** swallow the context menu that follows a right-click cancel */
@@ -100,7 +103,7 @@ export class Gizmo {
     this.locked = on;
     for (const h of this.handles) {
       const mm = h.material as THREE.MeshBasicMaterial;
-      if (mm.visible) mm.opacity = on ? 0.22 : 0.95;
+      if (mm.visible) mm.opacity = on ? 0.22 : (h.userData.baseOpacity as number | undefined) ?? 0.95;
     }
     if (on) this.setHover(null);
     this.view.invalidate();
@@ -111,7 +114,7 @@ export class Gizmo {
     const act = this.active;
     if (!act) return false;
     this.finishDrag(act);
-    this.onDrag?.({ mode: act.mode, axis: act.axis, value: act.mode === 'scale' ? 1 : 0 }, 'cancel');
+    this.onDrag?.(this.report(act, null), 'cancel');
     return true;
   }
 
@@ -135,6 +138,18 @@ export class Gizmo {
     const grab = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.2, 6), new THREE.MeshBasicMaterial({ visible: false }));
     grab.position.copy(dir).multiplyScalar(0.65); grab.quaternion.copy(quat);
     for (const m of [shaft, cone, grab]) { tag(m, 'move'); this.groups.move.add(m); }
+    // planar move: a small square in the plane that leaves axis `a` out (XY = z, XZ = y, YZ = x), tucked in the corner between the other two arrows
+    const u = DIRS[(a + 1) % 3], v = DIRS[(a + 2) % 3];
+    const pq = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+    const planeMat = new THREE.MeshBasicMaterial({ color: COLORS[a], depthTest: false, depthWrite: false, transparent: true, opacity: 0.5, side: THREE.DoubleSide });
+    const square = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.24), planeMat);
+    const squareGrab = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.34), new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }));
+    for (const m of [square, squareGrab]) {
+      m.position.copy(u).add(v).multiplyScalar(0.3); m.quaternion.copy(pq);
+      tag(m, 'move'); m.userData.plane = true;
+      this.groups.move.add(m);
+    }
+    square.userData.baseOpacity = 0.5;
     // rotate: a ring in the plane perpendicular to the axis
     const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.025, 8, 64), mat(a));
     ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
@@ -199,6 +214,37 @@ export class Gizmo {
     return Math.atan2(p.dot(V), p.dot(U));
   }
 
+  /** where the mouse ray meets the plane that leaves axis `a` out, as offsets along the next two axes (a+1, a+2) from the centre */
+  private onPlane(ray: THREE.Ray, a: number): [number, number] | null {
+    const n = DIRS[a];
+    const den = ray.direction.dot(n);
+    if (Math.abs(den) < 1e-4) return null;
+    const t = this.center.clone().sub(ray.origin).dot(n) / den;
+    const p = ray.origin.clone().addScaledVector(ray.direction, t).sub(this.center);
+    return [p.dot(DIRS[(a + 1) % 3]), p.dot(DIRS[(a + 2) % 3])];
+  }
+
+  /** Pixels one block along x, y and z covers at the gizmo centre (client pixels, y down); null while the gizmo is hidden. For modal keyboard transforms. */
+  screenAxes(): [[number, number], [number, number], [number, number]] | null {
+    if (!this.group.visible) return null;
+    const r = this.view.canvas.getBoundingClientRect();
+    const at = (p: THREE.Vector3): [number, number] => { const q = p.clone().project(this.view.camera); return [((q.x + 1) / 2) * r.width, ((1 - q.y) / 2) * r.height]; };
+    const o = at(this.center);
+    return DIRS.map((d) => { const q = at(this.center.clone().add(d)); return [q[0] - o[0], q[1] - o[1]] as [number, number]; }) as [[number, number], [number, number], [number, number]];
+  }
+
+  /** the drag event for `act` at the pointer `e` (null: the start / cancel values) */
+  private report(act: NonNullable<Gizmo['active']>, e: PointerEvent | null): GizmoDrag {
+    if (act.plane) {
+      const delta: [number, number, number] = [0, 0, 0];
+      const pt = e ? this.onPlane(this.ray(e), act.axis) : null;
+      if (pt && act.startPt) { delta[(act.axis + 1) % 3] = pt[0] - act.startPt[0]; delta[(act.axis + 2) % 3] = pt[1] - act.startPt[1]; }
+      return { mode: 'move', axis: act.axis, value: 0, plane: true, delta };
+    }
+    const v = e ? this.measure(e) : null;
+    return { mode: act.mode, axis: act.mode === 'scale' ? 0 : act.axis, value: v ?? (act.mode === 'scale' ? 1 : 0) };
+  }
+
   /** pixel distance from the pointer to the gizmo centre */
   private screenDist(e: PointerEvent): number {
     const r = this.view.canvas.getBoundingClientRect();
@@ -237,24 +283,27 @@ export class Gizmo {
     const mode = this.mode;
     const ray = this.ray(e);
     const uniform = !!m.userData.uniform;
-    const start = uniform ? this.screenDist(e) : mode === 'rotate' ? this.angle(ray, axis) : this.along(ray, axis);
+    const planar = !!m.userData.plane;
+    const startPt = planar ? this.onPlane(ray, axis) : null;
+    const start = planar ? (startPt ? 0 : null) : uniform ? this.screenDist(e) : mode === 'rotate' ? this.angle(ray, axis) : this.along(ray, axis);
     if (start === null) return;
     e.stopImmediatePropagation();
     e.preventDefault();
-    this.active = { axis, mode, start, pointerId: e.pointerId };
-    if (mode === 'move') {
+    this.active = { axis, mode, start, pointerId: e.pointerId, plane: planar || undefined, startPt: startPt ?? undefined };
+    if (mode === 'move' && !planar) {
       this.guide.position.copy(this.center);
       this.guide.quaternion.setFromUnitVectors(DIRS[0], DIRS[axis]);
       this.guide.visible = true;
     }
     this.view.controls.enabled = false;
     try { this.view.canvas.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
-    this.onDrag?.({ mode, axis: uniform ? 0 : axis, value: mode === 'scale' ? 1 : 0 }, 'start');
+    this.onDrag?.(planar ? { mode, axis, value: 0, plane: true, delta: [0, 0, 0] } : { mode, axis: uniform ? 0 : axis, value: mode === 'scale' ? 1 : 0 }, 'start');
   };
 
   private onMove = (e: PointerEvent): void => {
     if (this.disposed) return;
     if (this.active) {
+      if (this.active.plane) { this.onDrag?.(this.report(this.active, e), 'move'); return; }
       const v = this.measure(e);
       if (v !== null) this.onDrag?.({ mode: this.active.mode, axis: this.active.mode === 'scale' ? 0 : this.active.axis, value: v }, 'move');
       return;
@@ -267,9 +316,9 @@ export class Gizmo {
     const act = this.active;
     if (!act) return;
     if (e.button === 2) return; // a right-click during the drag cancels it (onDown); its release is not the end
-    const v = this.measure(e);
+    const d = this.report(act, e);
     this.finishDrag(act);
-    this.onDrag?.({ mode: act.mode, axis: act.mode === 'scale' ? 0 : act.axis, value: v ?? (act.mode === 'scale' ? 1 : 0) }, 'end');
+    this.onDrag?.(d, 'end');
   };
 
   private onKey = (e: KeyboardEvent): void => {
@@ -287,6 +336,7 @@ export class Gizmo {
 
   private setHover(m: THREE.Mesh | null): void {
     const axis = m ? (m.userData.axis as number) : -1;
+    const planar = !!m?.userData.plane;
     if (m === this.hover) return;
     this.hover = m;
     for (const h of this.handles) {
@@ -294,7 +344,7 @@ export class Gizmo {
       if (!mm.visible) continue;
       const a = h.userData.axis as number;
       if (h.userData.uniform) mm.color.setHex(m && h.userData.uniform ? UNIFORM_HOVER : UNIFORM);
-      else mm.color.setHex(a === axis ? HOVER[a] : COLORS[a]);
+      else mm.color.setHex(a === axis && !!h.userData.plane === planar ? HOVER[a] : COLORS[a]);
     }
     this.view.canvas.style.cursor = m ? 'grab' : '';
     this.view.invalidate();

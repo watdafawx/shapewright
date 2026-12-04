@@ -7,8 +7,14 @@ import type { Ctx } from './ctx';
 import type { ShapeParams } from '../gen/types';
 import { clamp, h } from './dom';
 import type { GenFrame } from './client';
-import { LatestWins, MAIN_SEL, boxesUsable, dragReadout, dragTargetKey, geometrySignature, groupHoverName, groupLabel, groupModeBlockReason, inBox, isTypingTarget, modeBlockReason, overlayItems, resolveGroupPick, type Box } from './gizmoLogic';
+import { LatestWins, MAIN_SEL, boxesUsable, dragReadout, dragTargetKey, geometrySignature, groupHoverName, groupLabel, groupModeBlockReason, groupOfPart, inBox, isTypingTarget, mainTurn, modeBlockReason, moveLabel, movableIds, moveReadout, multiModeBlockReason, overlayItemsMulti, resolveGroupPick, toggleInSet, unionBox, validMulti, worldToStoredDelta, type Box } from './gizmoLogic';
 import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
+import { isModifierKey } from './keys';
+import { modalHud, modalKey, modalMoveDelta, modalRotate, modalScale, modalStart, typedValue, type ModalMode, type ModalState, type ScreenAxes } from './modalTransform';
+
+/** what a running drag (mouse or modal) edits and how it began; `ids` is every object it moves (several only for a multi move) */
+interface DragStart { pos: number[]; size: number; rot: number[]; all: number[][]; grp: number[][]; turn: [number, number, number]; sel: number; ids: number[]; key: string; count: number }
+const FALLBACK_AXES: ScreenAxes = [[20, 0], [0, -20], [-14, 14]];
 
 export { MAIN_SEL };
 
@@ -50,7 +56,14 @@ export class PartGizmo {
   private readout = h('div', { class: 'gizmo-readout', hidden: true, 'aria-hidden': 'true' });
   private pointer = { x: 0, y: 0 };
   /** the running gizmo drag: where it began, and which object it edits (sel + key) so it can never hit another one */
-  private start: { pos: number[]; size: number; rot: number[]; all: number[][]; sel: number; key: string; count: number } | null = null;
+  private start: DragStart | null = null;
+  /** the 3D multi-selection (Shift / Ctrl-click, or the outliner's set): every selected id, primary last; [] when at most one object is selected */
+  private multi: number[] = [];
+  private multiCb: ((ids: number[]) => void) | null = null;
+  /** running Blender-style keyboard transform (G / R / S) */
+  private modal: { st: ModalState; origin: [number, number]; screen: ScreenAxes } | null = null;
+  private flashTimer = 0;
+  private swallowMenu = false;
   private disposed = false;
   private unsubStore: () => void;
   private unsubFrames: () => void;
@@ -64,7 +77,7 @@ export class PartGizmo {
     this.overlay = new SelectionOverlay(view);
     document.body.append(this.readout);
     this.gizmo.onDrag = (d, phase) => this.drag(d, phase);
-    const modes: [GizmoMode, string, string][] = [['move', 'Move', 'Drag the arrows to move the selected part'], ['rotate', 'Rotate', 'Drag a ring to turn the selected part (15° steps, Shift = 5°)'], ['scale', 'Scale', 'Drag the cube to resize the selected shape (uniform: one size for all axes)']];
+    const modes: [GizmoMode, string, string][] = [['move', 'Move', 'Drag the arrows (or a corner square for two axes) to move the selection. G with the pointer over the view: type or drag a move, X / Y / Z to constrain'], ['rotate', 'Rotate', 'Drag a ring to turn the selected part (15° steps, Shift = 5°). R with the pointer over the view: turn by keyboard'], ['scale', 'Scale', 'Drag the cube to resize the selected shape (uniform: one size for all axes). S with the pointer over the view: scale by keyboard (T just switches to this mode)']];
     for (const [m, label, title] of modes) {
       const b = h('button', { class: 'btn tb toggle', type: 'button', title, 'aria-pressed': String(m === 'move'), onClick: () => { if (!this.blocked(m)) this.setMode(m); } }, label);
       this.modeButtons.set(m, b);
@@ -76,13 +89,17 @@ export class PartGizmo {
     window.addEventListener('keyup', this.onTrack);
     window.addEventListener('pointermove', this.onPointer);
     window.addEventListener('keydown', this.onKeyDown);
+    // capture phase: a modal transform takes G R S, X Y Z, digits, Enter and Esc before the fly keys (S), the delete key (X), the view presets (1-7) and this class's own hotkeys see them
+    window.addEventListener('keydown', this.onModalKey, true);
+    window.addEventListener('pointerdown', this.onModalDown, true);
+    window.addEventListener('contextmenu', this.onModalMenu, true);
     view.onPick = this.onPick;
     this.unsubStore = ctx.store.subscribe((kind) => this.onStore(kind));
     this.unsubFrames = ctx.client.addFrameListener(this.onFrame);
   }
 
   private onTrack = (e: KeyboardEvent | PointerEvent): void => { this.shift = e.shiftKey; };
-  private onPointer = (e: PointerEvent): void => { this.onTrack(e); this.pointer.x = e.clientX; this.pointer.y = e.clientY; this.moveReadout(); };
+  private onPointer = (e: PointerEvent): void => { this.onTrack(e); this.pointer.x = e.clientX; this.pointer.y = e.clientY; this.moveReadout(); if (this.modal) this.updateModal(); };
   private onKeyDown = (e: KeyboardEvent): void => this.key(e);
   private onPick = (p: PickInfo | null, ev: PointerEvent): void => this.pick(p, ev);
 
@@ -95,6 +112,10 @@ export class PartGizmo {
     window.removeEventListener('keyup', this.onTrack);
     window.removeEventListener('pointermove', this.onPointer);
     window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keydown', this.onModalKey, true);
+    window.removeEventListener('pointerdown', this.onModalDown, true);
+    window.removeEventListener('contextmenu', this.onModalMenu, true);
+    if (this.flashTimer) clearTimeout(this.flashTimer);
     if (this.view.onPick === this.onPick) this.view.onPick = null;
     this.unsubStore();
     this.unsubFrames();
@@ -110,7 +131,7 @@ export class PartGizmo {
   private onStore(kind: string): void {
     this.liveSig = geometrySignature(this.ctx.store.state.params);
     const s = this.start;
-    if (s && (kind === 'load' || kind === 'history' || dragTargetKey(this.ctx.store.state.params, s.sel) !== s.key)) this.abortDrag(false);
+    if (s && (kind === 'load' || kind === 'history' || this.keyFor(s.ids) !== s.key)) this.abortDrag(false);
     this.refresh();
   }
 
@@ -152,6 +173,7 @@ export class PartGizmo {
   private abortDrag(restore: boolean): void {
     const had = this.start !== null;
     this.start = null; // a later move or end finds nothing to apply to
+    this.modal = null;
     if (this.gizmo.dragging) this.gizmo.cancel();
     this.hideReadout();
     if (!had) return;
@@ -177,6 +199,7 @@ export class PartGizmo {
   /** why `m` cannot be used on the current selection (null: it can) */
   private blocked(m: GizmoMode): string | null {
     const { params } = this.ctx.store.state;
+    if (this.multi.length > 1) return multiModeBlockReason(m);
     if (isGroupSel(this.selected)) return groupModeBlockReason(m);
     const main = this.selected === MAIN_SEL;
     const shape = main ? params : params.parts[this.selected]?.shape ?? null;
@@ -206,6 +229,7 @@ export class PartGizmo {
     const next = i === MAIN_SEL || (i >= 0 && i < n) || (isGroupSel(i) && groupIndexOf(i) < (params.groups?.length ?? 0)) ? i : -1;
     const prevSel = this.selected;
     if (next !== this.selected) this.abortDrag(true); // a drag belongs to the object it started on
+    if (!this.multi.includes(next)) this.multi = []; // picking something outside the set ends the multi-selection
     this.selected = next;
     this.selGroupId = isGroupSel(next) ? params.groups![groupIndexOf(next)].id : '';
     if (next !== prevSel || !isGroupSel(next)) this.groupCell = null;
@@ -223,6 +247,7 @@ export class PartGizmo {
   refresh(force = false): void {
     if (!this.active || this.disposed) return;
     const params = this.ctx.store.state.params;
+    if (this.multi.length) { const v = validMulti(params, this.multi); if (v.length !== this.multi.length) this.multi = v.length > 1 ? v : []; }
     if (this.selected >= params.parts.length) this.select(-1);
     else if (isGroupSel(this.selected)) {
       // follow the group by id: removing or moving another group shifts the index, removing this one deselects
@@ -262,7 +287,7 @@ export class PartGizmo {
 
   /** selection outline and cutter ghosts follow the boxes */
   private syncOverlay(): void {
-    const items = this.active && this.drawable() ? overlayItems(this.ctx.store.state.params, this.boxes, this.selected, this.groupBoxes) : [];
+    const items = this.active && this.drawable() ? overlayItemsMulti(this.ctx.store.state.params, this.boxes, this.multi.length > 1 ? this.multi : [this.selected], this.groupBoxes) : [];
     const key = JSON.stringify(items);
     if (key === this.overlayKey) return;
     this.overlayKey = key;
@@ -272,8 +297,14 @@ export class PartGizmo {
   /** box of the selection (the main shape's box comes last in the list) */
   private box(): Box {
     if (!this.drawable()) return null;
-    if (isGroupSel(this.selected)) return this.groupBoxes[groupIndexOf(this.selected)] ?? null;
-    return this.boxes[this.selected === MAIN_SEL ? this.boxes.length - 1 : this.selected] ?? null;
+    // several objects: the gizmo sits in the middle of their joint box (the main shape does not move with them)
+    if (this.multi.length > 1) return unionBox(movableIds(this.ctx.store.state.params, this.multi).map((id) => this.boxOf(id)));
+    return this.boxOf(this.selected);
+  }
+
+  private boxOf(id: number): Box {
+    if (isGroupSel(id)) return this.groupBoxes[groupIndexOf(id)] ?? null;
+    return this.boxes[id === MAIN_SEL ? this.boxes.length - 1 : id] ?? null;
   }
 
   private place(): void {
@@ -287,16 +318,18 @@ export class PartGizmo {
     const live = this.valid();
     // a cutter ghost wins when nothing else is under the cursor, or when it is in front of a surface that lies inside it (the cut face)
     const ghost = live ? this.overlay.pickGhost(ev.clientX, ev.clientY) : null;
+    // Shift / Ctrl / Cmd-click adds or removes the object under the cursor from the multi-selection
+    const add = ev.shiftKey || ev.ctrlKey || ev.metaKey;
     if (ghost) {
       const gb = this.boxes[ghost.index];
-      if (!p || (gb && ghost.distance < p.distance && inBox(gb, p.x, p.y, p.z))) { this.pickPart(ghost.index, `ghost${ghost.index}`); return; }
+      if (!p || (gb && ghost.distance < p.distance && inBox(gb, p.x, p.y, p.z))) { this.pickPart(ghost.index, `ghost${ghost.index}`, add); return; }
     }
-    if (!p) { this.select(-1); return; }
+    if (!p) { if (!add) this.pickPart(-1, '', false); return; }
     const cell = `${p.x},${p.y},${p.z}`;
     // boxes and mesh labels describe the document they were made for: while that is not the current one, picking is off
-    if (p.label !== null) { if (this.meshSig === this.liveSig) this.pickPart(p.label >= 0 ? p.label : MAIN_SEL, cell); return; }
+    if (p.label !== null) { if (this.meshSig === this.liveSig) this.pickPart(p.label >= 0 ? p.label : MAIN_SEL, cell, add); return; }
     if (!live) return;
-    this.pickPart(this.partAt(p), cell);
+    this.pickPart(this.partAt(p), cell, add);
   }
 
   /** the part (or MAIN_SEL, or -1 for nothing) whose box is the smallest one around the picked cell; needs valid boxes */
@@ -316,11 +349,51 @@ export class PartGizmo {
    * A click in the view landed on part `part` (or MAIN_SEL / -1). A part inside a group selects the whole group first;
    * a second click on the same cell while the group is selected selects the member part.
    */
-  private pickPart(part: number, cell: string): void {
-    if (part < 0) { this.select(part); return; }
-    const r = resolveGroupPick(this.ctx.store.state.params, part, this.selected, cell, this.groupCell);
-    this.select(r.sel);
-    if (isGroupSel(r.sel)) this.groupCell = r.groupCell; // select() clears it; remember the cell that picked the group
+  private pickPart(part: number, cell: string, add = false): void {
+    if (add) { this.toggleMulti(part); return; }
+    const had = this.multi.length > 1;
+    if (part < 0) this.select(part);
+    else {
+      const r = resolveGroupPick(this.ctx.store.state.params, part, this.selected, cell, this.groupCell);
+      this.select(r.sel);
+      if (isGroupSel(r.sel)) this.groupCell = r.groupCell; // select() clears it; remember the cell that picked the group
+    }
+    if (had) this.emitMulti(); // the set collapsed to one object (or none): the outliner follows
+  }
+
+  // ------------------------------------------------------------------------------------------------ 3D multi-selection
+
+  /** every selected object id, the primary last ([] when nothing is selected) */
+  get selection(): number[] {
+    if (this.multi.length > 1) return [...this.multi];
+    return this.selected === -1 ? [] : [this.selected];
+  }
+
+  /**
+   * Makes `ids` the selection (the outliner's set; the last id becomes the primary). Does not call onSelect or onMultiChange,
+   * so wiring it both ways never echoes. Ids that point at nothing are dropped; fewer than two ids is a plain selection.
+   */
+  setMulti(ids: number[]): void {
+    const v = validMulti(this.ctx.store.state.params, ids);
+    this.multi = v.length > 1 ? v : [];
+    this.select(v.length ? v[v.length - 1] : -1, false);
+  }
+
+  /** Called when a Shift / Ctrl-click in the viewport changes the set, with the whole set (primary last; [id] or [] once it collapses to one or none). onSelect fires first (for the primary), then this. */
+  onMultiChange(cb: ((ids: number[]) => void) | null): void { this.multiCb = cb; }
+
+  private emitMulti(): void { this.multiCb?.(this.selection); }
+
+  private toggleMulti(part: number): void {
+    const params = this.ctx.store.state.params;
+    if (part < 0) return; // main shape (MAIN_SEL) and empty space never join a set
+    const gi = groupOfPart(params, part);
+    const id = gi >= 0 ? groupSel(gi) : part;
+    const base = this.multi.length > 1 ? this.multi : this.selected >= 0 || isGroupSel(this.selected) ? [this.selected] : [];
+    const next = toggleInSet(base, id);
+    this.multi = next.length > 1 ? next : [];
+    this.select(next.length ? next[next.length - 1] : -1);
+    this.emitMulti();
   }
 
   /** HUD text for a hovered cell inside a grouped part ('Wing > Part 2'); null when the cell is not in a group */
@@ -353,70 +426,198 @@ export class PartGizmo {
       return;
     }
     if (phase === 'start') {
-      const i = this.selected;
-      const main = i === MAIN_SEL;
-      const grp = isGroupSel(i) ? store.state.params.groups?.[groupIndexOf(i)] : undefined;
-      const shape = main ? store.state.params : grp ? store.state.params : store.state.params.parts[i]?.shape;
-      const part = main || grp ? null : store.state.params.parts[i];
-      const key = dragTargetKey(store.state.params, i);
-      if (!shape || key === null || (isGroupSel(i) && !grp)) return;
-      if (this.blocked(d.mode)) return; // cannot take this transform: change nothing, record nothing
-      this.start = {
-        pos: grp ? [grp.x, grp.y, grp.z] : part ? [part.x, part.y, part.z] : [0, 0, 0], size: shape.size, rot: ROT_KEYS.map((k) => shape.values[k] ?? 0),
-        all: store.state.params.parts.map((q) => [q.x, q.y, q.z]),
-        sel: i, key, count: store.state.params.parts.length,
-      };
-      store.setDragging(true);
+      if (this.snapshot(d.mode)) store.setDragging(true);
       return;
     }
     const s = this.start;
     if (!s) return;
-    // the drag edits the object it started on: if that is not what sits at its index any more, it ends without touching anything
-    if (dragTargetKey(store.state.params, s.sel) !== s.key) { this.abortDrag(false); return; }
-    const i = s.sel;
-    const main = i === MAIN_SEL;
-    // the main shape is the origin: moving it shifts every part the other way
-    const target = (p: typeof store.state): ShapeParams | undefined => (main ? p.params : p.params.parts[i]?.shape);
-    const gi = isGroupSel(i) ? groupIndexOf(i) : -1;
-    const key = `${main ? 'main' : gi >= 0 ? `group${gi}` : `part${i}`}:gizmo:${d.mode}${d.axis}`;
-    if (gi >= 0) {
-      // groups move only: the offset of the group shifts every member (and the group's mods, mirror and repeat follow it)
-      if (d.mode !== 'move') return;
-      const v = Math.round(d.value);
-      this.showReadout(dragReadout('move', d.axis, v));
-      const name = groupLabel(store.state.params.groups?.[gi] ?? {}, gi).replace(/^Group (\d+)$/, '$1');
-      store.update((p) => { const q = p.params.groups?.[gi]; if (q) q[POS_KEYS[d.axis]] = clamp(s.pos[d.axis] + v, -512, 512); }, { key, label: `Move group ${name} ${'XYZ'[d.axis]}` });
-    } else if (d.mode === 'move') {
-      const v = Math.round(d.value);
-      this.showReadout(dragReadout('move', d.axis, v));
-      store.update((p) => {
-        if (main) p.params.parts.forEach((q, k) => { q[POS_KEYS[d.axis]] = clamp(s.all[k][d.axis] - v, -512, 512); });
-        else { const q = p.params.parts[i]; if (q) q[POS_KEYS[d.axis]] = clamp(s.pos[d.axis] + v, -512, 512); }
-      }, { key });
+    // the drag edits the objects it started on: if that is not what sits at their indices any more, it ends without touching anything
+    if (this.keyFor(s.ids) !== s.key) { this.abortDrag(false); return; }
+    if (d.mode === 'move') {
+      const world = [0, 0, 0];
+      if (d.plane && d.delta) for (let a = 0; a < 3; a++) world[a] = a === d.axis ? 0 : Math.round(d.delta[a]);
+      else world[d.axis] = Math.round(d.value);
+      this.applyMove(s, world, d.plane ? [0, 1, 2].filter((a) => a !== d.axis) : [d.axis]);
     } else if (d.mode === 'rotate') {
       const step = this.shift ? 5 : 15;
-      const snapped = Math.round((d.value * ROT_SIGN[d.axis]) / step) * step;
-      const k = ROT_KEYS[d.axis];
-      let v = s.rot[d.axis] + snapped;
-      v = ((((v + 180) % 360) + 360) % 360) - 180;
-      this.showReadout(dragReadout('rotate', d.axis, snapped, { total: v }));
-      store.update((p) => { const q = target(p); if (q) q.values[k] = v; }, { key });
+      this.applyRotate(s, d.axis, Math.round((d.value * ROT_SIGN[d.axis]) / step) * step);
     } else {
-      const size = clamp(Math.round(s.size * d.value), 1, 256);
-      this.showReadout(dragReadout('scale', d.axis, size));
-      store.update((p) => { const q = target(p); if (q) q.size = size; }, { key });
+      this.applyScale(s, clamp(Math.round(s.size * d.value), 1, 256));
     }
-    if (phase === 'end') {
-      this.hideReadout();
-      this.start = null;
-      store.setDragging(false);
-      this.refresh();
+    if (phase === 'end') this.finishGesture();
+  }
+
+  /** the drag key of every object in `ids` (null when one of them is gone): it changes when a delete, reorder or undo puts something else at an index */
+  private keyFor(ids: readonly number[]): string | null {
+    const { params } = this.ctx.store.state;
+    const keys = ids.map((id) => dragTargetKey(params, id));
+    return keys.some((k) => k === null) ? null : keys.join('|');
+  }
+
+  /** Records how the selection looks before a drag begins (null / false: nothing can be dragged, nothing is recorded). Several selected objects only move. */
+  private snapshot(mode: GizmoMode): boolean {
+    const { params } = this.ctx.store.state;
+    const i = this.selected;
+    const multi = this.multi.length > 1;
+    const ids = multi ? movableIds(params, this.multi) : [i];
+    if (!ids.length) return false;
+    const grp = !multi && isGroupSel(i) ? params.groups?.[groupIndexOf(i)] : undefined;
+    const part = !multi && i >= 0 ? params.parts[i] : undefined;
+    const shape = multi || i === MAIN_SEL || grp ? params : part?.shape;
+    const key = this.keyFor(ids);
+    if (!shape || key === null || (!multi && isGroupSel(i) && !grp)) return false;
+    if (this.blocked(mode)) return false; // cannot take this transform: change nothing, record nothing
+    this.start = {
+      pos: grp ? [grp.x, grp.y, grp.z] : part ? [part.x, part.y, part.z] : [0, 0, 0], size: shape.size, rot: ROT_KEYS.map((k) => shape.values[k] ?? 0),
+      all: params.parts.map((q) => [q.x, q.y, q.z]), grp: (params.groups ?? []).map((g) => [g.x, g.y, g.z]), turn: mainTurn(params),
+      sel: i, ids, key, count: params.parts.length,
+    };
+    return true;
+  }
+
+  private finishGesture(): void {
+    this.hideReadout();
+    this.start = null;
+    this.modal = null;
+    this.ctx.store.setDragging(false);
+    this.refresh();
+  }
+
+  /**
+   * Moves the dragged objects by `world` blocks (the gizmo's world axes, `axes` = the ones the user moves on, for the readout and
+   * label). The change is converted into the stored offsets through the main shape's turn, so a part follows the cursor even when
+   * the main shape is rotated. The main shape is the origin: moving it shifts every part the other way. Groups shift their members.
+   */
+  private applyMove(s: DragStart, world: number[], axes: number[], hud = ''): void {
+    const { store } = this.ctx;
+    const stored = worldToStoredDelta(world, s.turn);
+    const text = moveReadout(world, axes, s.ids.length);
+    this.showReadout(hud ? `${hud} · ${text}` : text);
+    const multi = s.ids.length > 1;
+    const id0 = s.ids[0];
+    const planar = axes.length > 1;
+    const base = multi ? 'multi' : id0 === MAIN_SEL ? 'main' : isGroupSel(id0) ? `group${groupIndexOf(id0)}` : `part${id0}`;
+    const key = `${base}:gizmo:move${planar ? axes.map((a) => 'XYZ'[a]).join('') : axes[0]}`;
+    let label: string | undefined;
+    if (!multi && isGroupSel(id0) && !planar) label = `Move group ${groupLabel(store.state.params.groups?.[groupIndexOf(id0)] ?? {}, groupIndexOf(id0)).replace(/^Group (\d+)$/, '$1')} ${'XYZ'[axes[0]]}`;
+    else if (multi || planar) label = moveLabel(store.state.params, s.ids, axes);
+    store.update((p) => {
+      for (const id of s.ids) {
+        if (id === MAIN_SEL) p.params.parts.forEach((q, k) => { for (let a = 0; a < 3; a++) q[POS_KEYS[a]] = clamp((s.all[k]?.[a] ?? q[POS_KEYS[a]]) - stored[a], -512, 512); });
+        else if (isGroupSel(id)) { const gi = groupIndexOf(id); const q = p.params.groups?.[gi]; if (q) for (let a = 0; a < 3; a++) q[POS_KEYS[a]] = clamp((s.grp[gi]?.[a] ?? q[POS_KEYS[a]]) + stored[a], -512, 512); }
+        else { const q = p.params.parts[id]; if (q) for (let a = 0; a < 3; a++) q[POS_KEYS[a]] = clamp((s.all[id]?.[a] ?? q[POS_KEYS[a]]) + stored[a], -512, 512); }
+      }
+    }, label ? { key, label } : { key });
+  }
+
+  private applyRotate(s: DragStart, axis: 0 | 1 | 2, degrees: number, hud = ''): void {
+    const { store } = this.ctx;
+    const main = s.sel === MAIN_SEL;
+    const k = ROT_KEYS[axis];
+    let v = s.rot[axis] + degrees;
+    v = ((((v + 180) % 360) + 360) % 360) - 180;
+    const text = dragReadout('rotate', axis, degrees, { total: v });
+    this.showReadout(hud ? `${hud} · ${text}` : text);
+    store.update((p) => { const q = main ? p.params : p.params.parts[s.sel]?.shape; if (q) q.values[k] = v; }, { key: `${main ? 'main' : `part${s.sel}`}:gizmo:rotate${axis}` });
+  }
+
+  private applyScale(s: DragStart, size: number, hud = ''): void {
+    const { store } = this.ctx;
+    const main = s.sel === MAIN_SEL;
+    const text = dragReadout('scale', 0, size);
+    this.showReadout(hud ? `${hud} · ${text}` : text);
+    store.update((p) => { const q = main ? p.params : p.params.parts[s.sel]?.shape; if (q) q.size = size; }, { key: `${main ? 'main' : `part${s.sel}`}:gizmo:scale0` });
+  }
+
+  // ------------------------------------------------------------------------------------------------ modal keyboard transforms
+
+  /** the pointer is over the 3D view (G / R / S only start a modal transform there; elsewhere G / R keep switching the gizmo mode) */
+  private overCanvas(): boolean {
+    const r = this.view.canvas.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && this.pointer.x >= r.left && this.pointer.x <= r.right && this.pointer.y >= r.top && this.pointer.y <= r.bottom;
+  }
+
+  /** a short message at the cursor (why a key did nothing) */
+  private flash(text: string): void {
+    this.showReadout(text);
+    if (this.flashTimer) clearTimeout(this.flashTimer);
+    this.flashTimer = window.setTimeout(() => { this.flashTimer = 0; if (!this.start) this.hideReadout(); }, 1600);
+  }
+
+  /**
+   * Capture-phase keys of the modal transform. Not running: plain G / R / S with the pointer over the viewport and something selected
+   * start it (G and R also switch the gizmo mode, like before). Running: every key is taken (so S does not fly, X does not delete, digits
+   * do not change the view) except bare modifier keys.
+   */
+  private onModalKey = (e: KeyboardEvent): void => {
+    if (this.disposed) return;
+    const m = this.modal;
+    if (m) {
+      if (isModifierKey(e.key)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const r = modalKey(m.st, e.key, e.shiftKey);
+      if (!r) return;
+      if (r.kind === 'commit') this.finishGesture();
+      else if (r.kind === 'cancel') this.abortDrag(true);
+      else { m.st = r.state; this.updateModal(); }
+      return;
+    }
+    if (!this.active || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return;
+    const mode: ModalMode | null = e.key === 'g' || e.key === 'G' ? 'move' : e.key === 'r' || e.key === 'R' ? 'rotate' : e.key === 's' || e.key === 'S' ? 'scale' : null;
+    if (!mode || this.selected === -1 || this.start || this.gizmo.dragging) return;
+    if (!this.view.canvas.offsetParent || isTypingTarget(e.target) || !this.overCanvas()) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    this.beginModal(mode);
+  };
+
+  /** left click commits, right click cancels (Blender); the click is not passed on, so it neither picks nor opens a menu */
+  private onModalDown = (e: PointerEvent): void => {
+    if (!this.modal || (e.button !== 0 && e.button !== 2)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.button === 0) this.finishGesture(); else { this.swallowMenu = true; this.abortDrag(true); }
+  };
+
+  private onModalMenu = (e: Event): void => {
+    if (!this.modal && !this.swallowMenu) return;
+    this.swallowMenu = false;
+    e.preventDefault();
+  };
+
+  private beginModal(mode: ModalMode): void {
+    const why = this.blocked(mode);
+    if (why) { this.flash(why); return; }
+    this.abortDrag(true);
+    this.setMode(mode);
+    if (!this.snapshot(mode)) return;
+    this.ctx.store.setDragging(true);
+    this.modal = { st: modalStart(mode), origin: [this.pointer.x, this.pointer.y], screen: this.gizmo.screenAxes() ?? FALLBACK_AXES };
+    this.updateModal();
+  }
+
+  /** applies the modal transform for the current pointer and typed value, and writes the HUD line */
+  private updateModal(): void {
+    const m = this.modal, s = this.start;
+    if (!m || !s) return;
+    if (this.keyFor(s.ids) !== s.key) { this.abortDrag(false); return; }
+    const mouse: [number, number] = [this.pointer.x - m.origin[0], this.pointer.y - m.origin[1]];
+    const typed = typedValue(m.st.text);
+    if (m.st.mode === 'move') {
+      const r = modalMoveDelta(m.st, mouse, m.screen, typed);
+      this.applyMove(s, r.delta, r.axes, modalHud(m.st, r.axes));
+    } else if (m.st.mode === 'rotate') {
+      const r = modalRotate(m.st, mouse[0], typed, this.shift);
+      this.applyRotate(s, r.axis, r.degrees, modalHud(m.st, [r.axis]));
+    } else {
+      this.applyScale(s, clamp(Math.round(s.size * modalScale(mouse[0], typed, this.view.canvas.clientHeight)), 1, 256), modalHud(m.st));
     }
   }
 
   private shift = false;
 
-  /** Hotkeys (only when no text field or button has focus): G R T mode, Del/X delete, Ctrl+D duplicate, Insert add, Esc deselect, [ ] or Tab cycle, arrows and PgUp/PgDn nudge, F frame. */
+  /** Hotkeys (only when no text field or button has focus; with the pointer over the viewport G / R / S start a modal transform instead, see onModalKey): G R T mode, Del/X delete, Ctrl+D duplicate, Insert add, Esc deselect, [ ] or Tab cycle, arrows and PgUp/PgDn nudge, F frame. */
   private key(e: KeyboardEvent): void {
     if (!this.active || e.altKey || !this.view.canvas.offsetParent) return;
     if (isTypingTarget(e.target)) return;
@@ -459,11 +660,16 @@ export class PartGizmo {
     const nudge = (axis: 0 | 1 | 2, d: number): void => {
       done();
       this.abortDrag(true);
+      const set = this.multi.length > 1 ? movableIds(this.ctx.store.state.params, this.multi) : null;
       this.ctx.store.update((p) => {
-        if (isGroupSel(i)) { const q = p.params.groups?.[groupIndexOf(i)]; if (q) q[POS_KEYS[axis]] = clamp(q[POS_KEYS[axis]] + d * step, -512, 512); }
-        else if (i === MAIN_SEL) for (const q of p.params.parts) q[POS_KEYS[axis]] = clamp(q[POS_KEYS[axis]] - d * step, -512, 512);
-        else { const q = p.params.parts[i]; if (q) q[POS_KEYS[axis]] = clamp(q[POS_KEYS[axis]] + d * step, -512, 512); }
-      }, isGroupSel(i) ? { key: `group${groupIndexOf(i)}:nudge${axis}`, label: `Nudge group ${groupLabel(this.ctx.store.state.params.groups?.[groupIndexOf(i)] ?? {}, groupIndexOf(i))}` } : { key: `${i === MAIN_SEL ? 'main' : `part${i}`}:nudge${axis}` });
+        // the nudge is in the gizmo's world axes, like a drag: through the main shape's turn into the stored offsets
+        const st = worldToStoredDelta([axis === 0 ? d * step : 0, axis === 1 ? d * step : 0, axis === 2 ? d * step : 0], mainTurn(p.params));
+        if (set) {
+          for (const id of set) { const q = isGroupSel(id) ? p.params.groups?.[groupIndexOf(id)] : p.params.parts[id]; if (q) for (let a = 0; a < 3; a++) q[POS_KEYS[a]] = clamp(q[POS_KEYS[a]] + st[a], -512, 512); }
+        } else if (isGroupSel(i)) { const q = p.params.groups?.[groupIndexOf(i)]; if (q) for (let a = 0; a < 3; a++) q[POS_KEYS[a]] = clamp(q[POS_KEYS[a]] + st[a], -512, 512); }
+        else if (i === MAIN_SEL) for (const q of p.params.parts) for (let a = 0; a < 3; a++) q[POS_KEYS[a]] = clamp(q[POS_KEYS[a]] - st[a], -512, 512);
+        else { const q = p.params.parts[i]; if (q) for (let a = 0; a < 3; a++) q[POS_KEYS[a]] = clamp(q[POS_KEYS[a]] + st[a], -512, 512); }
+      }, set ? { key: `multi:nudge${axis}`, label: moveLabel(this.ctx.store.state.params, set, [axis]) } : isGroupSel(i) ? { key: `group${groupIndexOf(i)}:nudge${axis}`, label: `Nudge group ${groupLabel(this.ctx.store.state.params.groups?.[groupIndexOf(i)] ?? {}, groupIndexOf(i))}` } : { key: `${i === MAIN_SEL ? 'main' : `part${i}`}:nudge${axis}` });
     };
     if (k === 'ArrowLeft') nudge(0, -1);
     else if (k === 'ArrowRight') nudge(0, 1);
