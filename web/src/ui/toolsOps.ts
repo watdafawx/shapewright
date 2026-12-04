@@ -46,6 +46,11 @@ export class ToolsOps {
     return b;
   }
 
+  /** A collapsible group inside a panel (summary line + body). */
+  private group(title: string, ic: string, open: boolean, ...children: (HTMLElement | null)[]): HTMLDetailsElement {
+    return h('details', { class: 'sub-acc', open }, h('summary', null, icon('chevron', 12), icon(ic, 14), title), h('div', { class: 'stack sub-acc-body' }, children));
+  }
+
   // ---------------------------------------------------------------------------------------------- smooth
 
   private smooth(): HTMLElement {
@@ -151,39 +156,55 @@ export class ToolsOps {
     const lightFaces = selectField('Faces', [{ value: 'side', label: 'Walls' }, { value: 'all', label: 'Everywhere' }, { value: 'down', label: 'Undersides' }], 'side');
     const fromOpt = (): string | undefined => from.get() || undefined;
 
-    return h('div', { class: 'stack' },
-      from.el, usedSel.el, match.el,
-      h('h4', { class: 'sub2' }, 'Replace'), to.el, keep.el,
+    const gReplace = this.group('Replace and remove', 'shuffle', true,
+      to.el, keep.el,
       this.go('Replace', 'shuffle', () => { const f = needFrom(); if (!f) return null; const t = to.get(); if (!t) { toast('Choose the new block first', 'info'); return null; } return { k: 'replace', from: f, to: t, matchProperties: match.get(), keepProperties: keep.get() || undefined }; }, true),
-      h('h4', { class: 'sub2' }, 'Replace with palette'), pal, seed.el,
+      h('h4', { class: 'sub2' }, 'Or repaint with the Shapes palette'), pal, seed.el,
       this.go('Replace with palette', 'wand', () => { const f = needFrom(); if (!f) return null; return { k: 'replacePalette', from: f, palette: api.shapePalette(), seed: seed.get(), matchProperties: match.get() }; }, false, 'Repaint the chosen block with the palette from Shapes mode'),
-      h('h4', { class: 'sub2' }, 'Remove'),
+      h('h4', { class: 'sub2' }, 'Or remove it'),
       this.go('Remove block', 'trash', () => { const f = needFrom(); return f ? { k: 'remove', block: f, matchProperties: match.get() } : null; }),
-      h('h4', { class: 'sub2' }, 'Hollow out'), fieldRow(thick, conn), ext.el,
-      this.go('Hollow out', 'cube', () => ({ k: 'hollow', thickness: thick.get(), connectivity: conn.get() === '26' ? 26 : 6, exteriorOnly: ext.get() }), false, 'Remove the inside of solid volumes and keep a shell'),
-      h('h4', { class: 'sub2' }, 'Weathering and variation'), varA.el, varB.el, fieldRow(chance, dseed),
+    );
+    const gWeather = this.group('Weathering and variation', 'shuffle', false,
+      helpLine('Swaps a share of the block above for other blocks, outside only: cracked and mossy bricks, speckled stone.'),
+      varA.el, varB.el, fieldRow(chance, dseed),
       this.go('Scatter variants', 'shuffle', () => {
         const f = needFrom(); if (!f) return null;
         const to = [varA.get(), varB.get()].filter((s) => s.length > 0);
         if (to.length === 0) { toast('Choose a variant block first', 'info'); return null; }
         return { k: 'scatter', from: f, to, chance: chance.get() / 100, seed: dseed.get(), matchProperties: match.get() };
-      }, false, 'Swap a random share of the chosen block, on the outside only (cracked and mossy bricks, speckled stone)'),
-      h('h4', { class: 'sub2' }, 'Trim edges'), trimB.el, trimMode.el,
+      }, true, 'Swap a random share of the chosen block, on the outside only'),
+    );
+    const gTrim = this.group('Trim and lights', 'wand', false,
+      h('h4', { class: 'sub2 first' }, 'Trim edges'),
+      helpLine('Outlines the sharp edges of the outside. The block above limits what gets trimmed (empty: everything).'),
+      trimB.el, trimMode.el,
       this.go('Trim edges', 'cube', () => {
         const t = trimB.get(); if (!t) { toast('Choose the trim block first', 'info'); return null; }
         return { k: 'trimEdges', from: fromOpt(), trim: t, mode: trimMode.get() === 'corners' ? 'corners' : 'edges', matchProperties: match.get() };
-      }, false, 'Outline the sharp edges of the outside with a trim block. The Block above limits which blocks are trimmed (empty: all)'),
+      }, true, 'Outline the sharp edges of the outside with a trim block'),
       h('h4', { class: 'sub2' }, 'Lights'), lightB.el, fieldRow(lightGap, lightFaces),
       this.go('Place lights', 'wand', () => {
         const b = lightB.get(); if (!b) { toast('Choose the light block first', 'info'); return null; }
         const f = lightFaces.get();
         return { k: 'lights', block: b, spacing: lightGap.get(), faces: f === 'all' ? 'all' : f === 'down' ? 'down' : 'side', from: fromOpt(), matchProperties: match.get() };
       }, false, 'Set light blocks on a regular grid over the outside surface'),
+    );
+    const gShell = this.group('Hollow, fill and tidy', 'cube', false,
+      h('h4', { class: 'sub2 first' }, 'Hollow out'), fieldRow(thick, conn), ext.el,
+      this.go('Hollow out', 'cube', () => ({ k: 'hollow', thickness: thick.get(), connectivity: conn.get() === '26' ? 26 : 6, exteriorOnly: ext.get() }), false, 'Remove the inside of solid volumes and keep a shell'),
       h('h4', { class: 'sub2' }, 'Fill hollow'), fillB.el,
       this.go('Fill hollow', 'bucket', () => { const b = fillB.get(); return b ? { k: 'fillHollow', block: b } : null; }, false, 'Fill enclosed cavities (air that cannot reach the outside)'),
       h('h4', { class: 'sub2' }, 'Tidy'),
       this.go('Compact palette', 'check', () => ({ k: 'compact' }), false, 'Drop unused and duplicate palette entries'),
-      helpLine('Pick a block, then replace it, repaint it with your Shapes palette, remove it, or hollow the whole model. Match properties limits the change to one exact state.'),
+    );
+    // one group open at a time keeps the panel short
+    const groups = [gReplace, gWeather, gTrim, gShell];
+    for (const g of groups) g.addEventListener('toggle', () => { if (g.open) for (const o of groups) if (o !== g) o.open = false; });
+
+    return h('div', { class: 'stack' },
+      from.el, usedSel.el, match.el,
+      gReplace, gWeather, gTrim, gShell,
+      helpLine('Pick the block to change above, then open a group. Match properties limits the change to one exact state.'),
     );
   }
 
