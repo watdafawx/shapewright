@@ -362,7 +362,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
         store.update((p) => {
           p.params = { ...defaultParams('SCHEMATIC'), schematic: info.name, parts: p.params.parts, centerBlock: p.params.centerBlock };
           if (p.name === 'Untitled') p.name = info.name;
-        });
+        }, { label: 'Import schematic' });
         toast(`Imported ${info.name}: ${info.size.join(' × ')}, ${info.blocks.toLocaleString()} blocks`, 'ok');
       } catch (e) { toast(`Could not import ${f.name}: ${(e as Error).message}`, 'error', 6000); }
     }

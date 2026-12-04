@@ -187,7 +187,7 @@ describe('undo labels and history list', () => {
 
   it('defaults the label to Edit and keeps coalescing', () => {
     const s = new Store(defaultProject());
-    edit(s, 5, undefined, 'size'); edit(s, 6, undefined, 'size'); edit(s, 7, undefined, 'size');
+    edit(s, 5, undefined, 'zzz'); edit(s, 6, undefined, 'zzz'); edit(s, 7, undefined, 'zzz');
     expect(s.undoLabels()).toEqual(['Edit']);
     s.undo();
     expect(s.state.params.size).toBe(defaultProject().params.size);
@@ -281,5 +281,20 @@ describe('transactions', () => {
     s.setDragging(true); edit(s, 5); s.setDragging(false);
     expect(kinds).toEqual(['edit', 'settle']);
     expect(s.undoLabels()).toEqual(['Edit']);
+  });
+});
+
+import { keyLabel } from '../src/ui/store';
+describe('keyLabel', () => {
+  it('turns update keys into readable undo labels', () => {
+    expect(keyLabel('part1:gizmo:moveX')).toBe('Move part 2 X');
+    expect(keyLabel('main:gizmo:rotateY')).toBe('Rotate main Y');
+    expect(keyLabel('size')).toBe('Change size');
+    expect(keyLabel('v:radius')).toBe('Change radius');
+    expect(keyLabel('sculpt-2:extrude3')).toBe('Sculpt extrude');
+    expect(keyLabel('part0:shape:v:height')).toBe('Change height of part 1');
+    expect(keyLabel('name')).toBe('Rename project');
+    expect(keyLabel(undefined)).toBeUndefined();
+    expect(keyLabel('zzz')).toBeUndefined();
   });
 });

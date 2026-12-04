@@ -44,7 +44,7 @@ export class PalettePanel {
         store.update((s) => {
           if (mode === 'replace') s.palette = { entries: ids.map((block) => ({ block, weight: 1 })), pattern, band: s.palette.band };
           else for (const id of ids) if (!s.palette.entries.some((e) => e.block === id)) s.palette.entries.push({ block: id, weight: 1 });
-        });
+        }, { label: mode === 'replace' ? `Palette: ${name}` : `Add palette: ${name}` });
         toast(`${mode === 'replace' ? 'Palette' : 'Added'}: ${name} (${ids.length} blocks)`, 'info');
       },
     });
@@ -53,17 +53,17 @@ export class PalettePanel {
       this.presetSel.value = '';
       if (!p) return;
       const pal = presetToPalette(p, store.state.palette.band);
-      store.update((s) => { s.palette = { entries: pal.entries.map((e) => (typeof e === 'string' ? { block: e, weight: 1 } : { block: e.block, weight: e.weight })), pattern: p.pattern, band: pal.band }; });
+      store.update((s) => { s.palette = { entries: pal.entries.map((e) => (typeof e === 'string' ? { block: e, weight: 1 } : { block: e.block, weight: e.weight })), pattern: p.pattern, band: pal.band }; }, { label: 'Apply palette preset' });
     });
     this.addBtn.addEventListener('click', () => openBlockPicker(this.addBtn, null, (id) => store.update((s) => {
       const e = s.palette.entries.find((x) => x.block === id);
       if (e) e.weight = Math.min(99, e.weight + 1); else s.palette.entries.push({ block: id, weight: 1 });
-    })));
-    this.pattern.addEventListener('change', () => store.update((s) => { s.palette.pattern = this.pattern.value as PalettePattern; }));
+    }, { label: 'Add block to palette' })));
+    this.pattern.addEventListener('change', () => store.update((s) => { s.palette.pattern = this.pattern.value as PalettePattern; }, { label: 'Change pattern' }));
     this.band.addEventListener('input', () => { if (Number.isFinite(this.band.valueAsNumber)) store.update((s) => { s.palette.band = clamp(Math.round(this.band.valueAsNumber), 1, 64); }, { key: 'band' }); });
     this.seed.addEventListener('input', () => { if (Number.isFinite(this.seed.valueAsNumber)) store.update((s) => { s.seed = clamp(Math.round(this.seed.valueAsNumber), 0, 99999); }, { key: 'pseed' }); });
-    const reroll = iconButton('shuffle', 'Random seed', () => store.update((s) => { s.seed = Math.floor(Math.random() * 100000); }));
-    const clearBtn = h('button', { class: 'btn', type: 'button', onClick: () => store.update((s) => { s.palette.entries = []; }) }, icon('trash', 14), 'Clear');
+    const reroll = iconButton('shuffle', 'Random seed', () => store.update((s) => { s.seed = Math.floor(Math.random() * 100000); }, { label: 'Random seed' }));
+    const clearBtn = h('button', { class: 'btn', type: 'button', onClick: () => store.update((s) => { s.palette.entries = []; }, { label: 'Clear palette' }) }, icon('trash', 14), 'Clear');
     const suggest = h('button', { class: 'btn', type: 'button', onClick: () => { this.sugSeed = 0; this.suggest(); } }, icon('wand', 14), 'Suggest');
     const again = h('button', { class: 'btn', type: 'button', title: 'Another variation', onClick: () => { this.sugSeed = (this.sugSeed + 1) * 7919 + Date.now() % 1000; this.suggest(); } }, icon('shuffle', 14), 'Reroll');
 
@@ -98,11 +98,11 @@ export class PalettePanel {
     if (picks.length === 0) { this.sugOut.append(h('p', { class: 'muted' }, 'No suggestions for that block.')); return; }
     const chips = picks.map((p) => h('span', { class: 'chip', title: blockTitle(p.id) }, blockThumb(p.id, 24)));
     const apply = h('button', { class: 'btn primary', type: 'button', onClick: () => {
-      store.update((s) => { s.palette.entries = picks.map((p) => ({ block: p.id, weight: 1 })); });
+      store.update((s) => { s.palette.entries = picks.map((p) => ({ block: p.id, weight: 1 })); }, { label: 'Set palette' });
       this.sugOut.textContent = '';
     } }, icon('check', 14), 'Use these');
     const add = h('button', { class: 'btn', type: 'button', onClick: () => {
-      store.update((s) => { for (const p of picks) if (!s.palette.entries.some((e) => e.block === p.id)) s.palette.entries.push({ block: p.id, weight: 1 }); });
+      store.update((s) => { for (const p of picks) if (!s.palette.entries.some((e) => e.block === p.id)) s.palette.entries.push({ block: p.id, weight: 1 }); }, { label: 'Add to palette' });
       this.sugOut.textContent = '';
     } }, 'Add to palette');
     this.sugOut.append(h('div', { class: 'chips' }, chips), h('div', { class: 'row gap' }, apply, add));
@@ -141,11 +141,11 @@ export class PalettePanel {
     pal.entries.forEach((e, i) => {
       const w = h('input', { class: 'input num', type: 'number', min: 1, max: 99, step: 1, 'aria-label': `Weight of ${blockTitle(e.block)}` });
       w.addEventListener('input', () => { if (Number.isFinite(w.valueAsNumber)) store.update((s) => { if (s.palette.entries[i]) s.palette.entries[i].weight = clamp(Math.round(w.valueAsNumber), 1, 99); }, { key: `w${i}` }); });
-      const name = h('button', { class: 'bname', type: 'button', title: `${e.block} (click to replace)`, onClick: () => openBlockPicker(name, e.block, (id) => store.update((s) => { if (s.palette.entries[i]) s.palette.entries[i].block = id; })) },
+      const name = h('button', { class: 'bname', type: 'button', title: `${e.block} (click to replace)`, onClick: () => openBlockPicker(name, e.block, (id) => store.update((s) => { if (s.palette.entries[i]) s.palette.entries[i].block = id; }, { label: 'Replace palette block' })) },
         blockThumb(e.block, 28), h('span', { class: 'btext' }, h('span', { class: 'n' }, blockTitle(e.block)), h('span', { class: 'bar' }, h('i'))));
       if (!getBlock(e.block.split('[')[0])) name.title += ' (not in the catalog; shown with a flat colour)';
       const row = h('div', { class: 'brow' }, name, h('span', { class: 'share muted' }), w,
-        iconButton('trash', `Remove ${blockTitle(e.block)}`, () => store.update((s) => { s.palette.entries.splice(i, 1); }), 'danger'));
+        iconButton('trash', `Remove ${blockTitle(e.block)}`, () => store.update((s) => { s.palette.entries.splice(i, 1); }, { label: 'Remove palette block' }), 'danger'));
       bindBlockHover(row, () => store.state.palette.entries[i]?.block);
       this.list.appendChild(row);
     });

@@ -132,6 +132,32 @@ export interface UpdateOptions {
 /** One undo / redo step: the snapshot on the other side of the step, and what the step did. */
 export interface HistoryEntry { state: string; label: string }
 export const DEFAULT_LABEL = 'Edit';
+
+const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
+const words = (t: string): string => t.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase();
+
+/** A readable undo label from an update key such as `part2:gizmo:moveX`, `sculpt-2:extrude3`, `v:radius` or `size`; undefined when it has no meaning. */
+export function keyLabel(key: string | undefined): string | undefined {
+  if (!key) return undefined;
+  const sc = /^sculpt(?:-?\d+):([a-zA-Z]+)\d*/.exec(key);
+  if (sc) return `Sculpt ${words(sc[1])}`;
+  let obj = '';
+  let rest = key;
+  const m = /^(main|part(\d+)):(.*)$/.exec(key);
+  if (m) { obj = m[1] === 'main' ? 'main' : `part ${Number(m[2]) + 1}`; rest = m[3]; }
+  const on = obj ? ` ${obj}` : '';
+  const g = /^gizmo:(move|rotate|scale)(.*)$/.exec(rest);
+  if (g) return `${cap(g[1])}${on}${g[2] ? ` ${String(g[2]).toUpperCase()}` : ''}`;
+  if (rest.startsWith('nudge')) return `Nudge${on}`;
+  if (rest.startsWith('shape:')) return keyLabel(`${m ? m[1] : ''}${m ? ':' : ''}${rest.slice(6)}`) ?? `Edit${on}`;
+  if (rest.startsWith('mods:')) return `Edit modifiers${on ? ` of${on}` : ''}`;
+  if (rest.startsWith('v:')) return `Change ${words(rest.slice(2))}${on ? ` of${on}` : ''}`;
+  if (rest.startsWith('mirror')) return `Change mirror${on ? ` of${on}` : ''}`;
+  const simple: Record<string, string> = { size: 'Change size', orientation: 'Change orientation', hollow: 'Toggle hollow', name: 'Rename project', band: 'Change band size', pseed: 'Change seed', op: 'Change operation', block: 'Change block', center: 'Center part', Repeat: 'Change repeat', X: 'Change X', Y: 'Change Y', Z: 'Change Z' };
+  if (simple[rest]) return `${simple[rest]}${on && !/^(Rename|Change band|Change seed)/.test(simple[rest]) ? ` of${on}` : ''}`;
+  if (/^w\d+$/.test(rest)) return 'Change block weight';
+  return undefined;
+}
 export const HISTORY_LIST_LIMIT = 20;
 
 function storageGet(key: string): string | null { try { return localStorage.getItem(key); } catch { return null; } }
@@ -211,14 +237,16 @@ export class Store {
     const s = this.session;
     if (s) {
       // the undo entry is made when the session commits; redo is invalid from the first real edit on
-      if (opt.label && !s.fixed) s.label = opt.label;
+      const lab = opt.label ?? keyLabel(opt.key);
+      if (lab && !s.fixed) s.label = lab;
       this.redoStack = [];
       this.emit('edit');
       return;
     }
     const coalesce = opt.key !== undefined && opt.key === this.lastKey && now - this.lastTime < COALESCE_MS && this.undoStack.length > 0;
-    if (!coalesce) this.pushUndo({ state: before, label: opt.label ?? DEFAULT_LABEL });
-    else if (opt.label) this.undoStack[this.undoStack.length - 1].label = opt.label;
+    const label = opt.label ?? keyLabel(opt.key);
+    if (!coalesce) this.pushUndo({ state: before, label: label ?? DEFAULT_LABEL });
+    else if (label) this.undoStack[this.undoStack.length - 1].label = label;
     this.redoStack = [];
     this.lastKey = opt.key ?? '';
     this.lastTime = now;
