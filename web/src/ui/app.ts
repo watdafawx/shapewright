@@ -99,7 +99,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   });
   if (lsGet('shapewright.picker') === '0') { pickerBody.hidden = true; pickerToggle.setAttribute('aria-expanded', 'false'); } else pickerToggle.classList.add('open');
   const left = $('left');
-  left.append(h('section', { class: 'section' }, pickerToggle, pickerBody), h('section', { class: 'section' }, h('h2', { class: 'section-title' }, 'Parameters'), editor.el));
+  left.append(h('section', { class: 'section' }, pickerToggle, pickerBody), h('p', { class: 'muted hint' }, 'Main shape parameters: Parts tab, first row.'));
 
   function pickShape(type: string): void {
     store.update((p) => {
@@ -116,11 +116,12 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
 
   // ---------------------------------------------------------------------------------------------- right panel
   const parts = new PartsPanel(ctx);
+  parts.mountMain(editor.el);
   const partGizmo = new PartGizmo(viewport.view, ctx);
   viewport.extraBar.append(partGizmo.bar);
   partGizmo.onSelect = (i) => parts.setSelected(i);
   parts.onSelect = (i) => partGizmo.select(i, false);
-  partGizmo.actions = { add: () => parts.add(), duplicate: (i) => parts.duplicate(i), remove: (i) => parts.remove(i) };
+  partGizmo.actions = { add: () => parts.add(), duplicate: (i) => parts.duplicate(i), remove: (i) => parts.remove(i), duplicateMain: () => parts.duplicateMain() };
   const palette = new PalettePanel(ctx);
   const materials = new MaterialsPanel(ctx);
   const exportPanel = new ExportPanel(ctx, () => viewport.screenshot(`${store.state.name || 'shapewright'}`.replace(/[^\w.-]+/g, '_')));

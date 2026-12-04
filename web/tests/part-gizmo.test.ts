@@ -14,7 +14,7 @@ describe('partBoxes', () => {
     p.size = 4;
     p.parts = [part('BOX', 2, 30, 0, 0)];
     const boxes = partBoxes(p);
-    expect(boxes).toHaveLength(1);
+    expect(boxes).toHaveLength(2); // the part, then the main shape
     const res = generate(p);
     let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
     for (let i = 0; i < res.labels.length; i++) {
@@ -73,5 +73,16 @@ describe('rotate sign, other axes', () => {
     const y: number[] = [];
     for (let t = -6; t <= 6; t++) for (let x = -6; x <= 6; x++) if (r.get(x, t, 0) !== 0) { y.push(t); break; }
     expect(y[y.length - 1] - y[y.length - 2]).toBe(1);
+  });
+});
+
+describe('partBoxes main entry', () => {
+  it('puts the main shape box last', () => {
+    const p = defaultParams('SPHERE');
+    p.size = 6;
+    const boxes = partBoxes(p);
+    expect(boxes).toHaveLength(1);
+    const b = boxes[0]!;
+    expect(b.hi[0] - b.lo[0] + 1).toBe(6);
   });
 });

@@ -8,6 +8,7 @@ import { bindBlockHover } from './highlight';
 import { segmentedControl, shapeLabel, shapePicker } from './controls';
 import type { Ctx } from './ctx';
 import { ShapeEditor } from './editor';
+import { MAIN_SEL } from './partGizmo';
 import { clamp, h, icon, iconButton, popover, toast } from './dom';
 
 const MAX_PARTS = 16;
@@ -33,7 +34,7 @@ export class PartsPanel {
   private sig = '';
   private expanded: boolean[] = [];
   private counts: number[] = [];
-  private empty = h('div', { class: 'empty' }, h('p', null, 'No parts yet.'),
+  private empty = h('div', { class: 'empty' }, h('p', null, 'No extra parts yet.'),
     h('p', { class: 'muted' }, 'Parts are extra shapes combined with the main one: unite a roof onto a tower, subtract a doorway, intersect two shapes.'));
   private info = h('span', { class: 'muted' });
   /** card the gizmo has selected (-1 none) */
@@ -41,18 +42,55 @@ export class PartsPanel {
   /** called when a card header is clicked */
   onSelect: ((index: number) => void) | null = null;
 
+  private mainTitle = h('span', { class: 'part-title' });
+  private mainBody = h('div', { class: 'part-body', id: 'part-body-main', hidden: false });
+  private mainToggle = h('button', { class: 'part-toggle open', type: 'button', 'aria-expanded': 'true', 'aria-controls': 'part-body-main' },
+    icon('chevron', 12), h('span', { class: 'dot', title: 'Preview colour of the main shape', style: { background: hex(defaultLabelColor(-1)) } }), this.mainTitle, h('span', { class: 'muted part-meta' }, 'Unite'));
+  private mainCard = h('section', { class: 'part main', 'aria-label': 'Main shape' },
+    h('div', { class: 'part-head' }, this.mainToggle,
+      h('div', { class: 'part-actions' }, iconButton('copy', 'Copy the main shape into a new part', () => this.duplicateMain()))),
+    this.mainBody);
+
   constructor(private ctx: Ctx) {
-    this.el.append(h('div', { class: 'panel-head' }, this.info, this.addBtn), this.empty, this.list);
+    this.mainToggle.addEventListener('click', () => {
+      this.mark(MAIN_SEL); this.onSelect?.(MAIN_SEL);
+      this.setMainOpen(this.mainBody.hidden);
+    });
+    this.el.append(h('div', { class: 'panel-head' }, this.info, this.addBtn), this.mainCard, this.empty, this.list);
+  }
+
+  private setMainOpen(on: boolean): void {
+    this.mainBody.hidden = !on;
+    this.mainToggle.setAttribute('aria-expanded', String(on));
+    this.mainToggle.classList.toggle('open', on);
+  }
+
+  /** the main shape's parameter editor lives in the main card */
+  mountMain(el: HTMLElement): void { this.mainBody.append(el); }
+
+  /** copies the main shape (without its parts) into a new Unite part at the origin */
+  duplicateMain(): void {
+    const { store } = this.ctx;
+    if (store.state.params.parts.length >= MAX_PARTS) return;
+    store.update((p) => {
+      const copy = JSON.parse(JSON.stringify(p.params)) as ShapeParams;
+      copy.parts = [];
+      p.params.parts.push({ shape: copy, operation: 'UNITE', x: 0, y: 0, z: 0, block: '', repeat: 1, camo: '' });
+    });
+    this.expanded[store.state.params.parts.length - 1] = true;
+    this.rebuild();
   }
 
   private mark(i: number): void {
     this.selected = i;
+    this.mainCard.classList.toggle('selected', i === MAIN_SEL);
     this.cards.forEach((c, k) => c.el.classList.toggle('selected', k === i));
   }
 
   /** highlight a card and open it (the 3D gizmo selected that part) */
   setSelected(i: number): void {
     this.mark(i);
+    if (i === MAIN_SEL) { this.setMainOpen(true); this.mainCard.scrollIntoView({ block: 'nearest' }); return; }
     const card = this.cards[i];
     if (card) {
       const t = card.el.querySelector<HTMLButtonElement>('.part-toggle');
@@ -74,7 +112,8 @@ export class PartsPanel {
     const parts = this.ctx.store.state.params.parts;
     const sig = this.signature();
     if (sig !== this.sig || parts.length !== this.cards.length) this.rebuild();
-    this.info.textContent = `${parts.length} / ${MAX_PARTS}`;
+    this.info.textContent = `Objects · ${parts.length} / ${MAX_PARTS} parts`;
+    this.mainTitle.textContent = `Main: ${shapeLabel(this.ctx.store.state.params.type)}`;
     this.addBtn.disabled = parts.length >= MAX_PARTS;
     this.empty.hidden = parts.length > 0;
     this.syncCounts();

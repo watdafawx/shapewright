@@ -4,6 +4,7 @@
 import { Gizmo, type GizmoDrag, type GizmoMode, type GizmoPhase } from '../render/gizmo';
 import type { PickInfo, VoxelView } from '../render/index';
 import type { Ctx } from './ctx';
+import type { ShapeParams } from '../gen/types';
 import { clamp, h } from './dom';
 
 type Box = { lo: number[]; hi: number[] } | null;
@@ -12,6 +13,8 @@ type Box = { lo: number[]; hi: number[] } | null;
 const ROT_SIGN = [1, 1, 1] as const;
 const ROT_KEYS = ['rotate_x', 'rotate_y', 'rotate_z'] as const;
 const POS_KEYS = ['x', 'y', 'z'] as const;
+/** selection value for the main shape (-1 is nothing) */
+export const MAIN_SEL = -2;
 
 export class PartGizmo {
   readonly bar = h('div', { class: 'tb-group', role: 'group', 'aria-label': 'Part gizmo', hidden: true });
@@ -21,9 +24,9 @@ export class PartGizmo {
   private seq = 0;
   private active = false;
   private modeButtons = new Map<GizmoMode, HTMLButtonElement>();
-  private start: { pos: number[]; size: number; rot: number[] } | null = null;
+  private start: { pos: number[]; size: number; rot: number[]; all: number[][] } | null = null;
   /** list operations, set by the app (the Parts panel owns them) */
-  actions: { add(): void; duplicate(i: number): void; remove(i: number): void } | null = null;
+  actions: { add(): void; duplicate(i: number): void; remove(i: number): void; duplicateMain(): void } | null = null;
   /** called when selection changes (card highlight) */
   onSelect: ((index: number) => void) | null = null;
 
@@ -61,9 +64,9 @@ export class PartGizmo {
 
   select(i: number, notify = true): void {
     const n = this.ctx.store.state.params.parts.length;
-    this.selected = i >= 0 && i < n ? i : -1;
+    this.selected = i === MAIN_SEL || (i >= 0 && i < n) ? i : -1;
     if (notify) this.onSelect?.(this.selected);
-    if (this.boxes.length !== n) this.refresh();
+    if (this.boxes.length !== n + 1) this.refresh();
     this.place();
   }
 
@@ -72,7 +75,6 @@ export class PartGizmo {
     if (!this.active) return;
     const params = this.ctx.store.state.params;
     if (this.selected >= params.parts.length) this.select(-1);
-    if (params.parts.length === 0) { this.boxes = []; this.gizmo.setCenter(null); return; }
     const id = ++this.seq;
     void this.ctx.client.partBoxes(params).then((b) => {
       if (id !== this.seq) return;
@@ -81,8 +83,13 @@ export class PartGizmo {
     }, () => { /* generator busy or failed: keep the last boxes */ });
   }
 
+  /** box of the selection (the main shape's box comes last in the list) */
+  private box(): Box {
+    return this.boxes[this.selected === MAIN_SEL ? this.boxes.length - 1 : this.selected] ?? null;
+  }
+
   private place(): void {
-    const b = this.boxes[this.selected];
+    const b = this.box();
     if (!this.active || !b) { this.gizmo.setCenter(null); return; }
     this.gizmo.setCenter([(b.lo[0] + b.hi[0] + 1) / 2, (b.lo[1] + b.hi[1] + 1) / 2, (b.lo[2] + b.hi[2] + 1) / 2]);
   }
@@ -90,10 +97,11 @@ export class PartGizmo {
   private pick(p: PickInfo | null, _ev: PointerEvent): void {
     if (!this.active) return;
     if (!p) { this.select(-1); return; }
-    if (p.label !== null && p.label >= 0) { this.select(p.label); return; }
+    if (p.label !== null) { this.select(p.label >= 0 ? p.label : MAIN_SEL); return; }
     let best = -1, bestVol = Infinity;
-    this.boxes.forEach((b, i) => {
+    this.boxes.forEach((b, k) => {
       if (!b) return;
+      const i = k === this.boxes.length - 1 ? MAIN_SEL : k;
       if (p.x < b.lo[0] || p.x > b.hi[0] || p.y < b.lo[1] || p.y > b.hi[1] || p.z < b.lo[2] || p.z > b.hi[2]) return;
       const vol = (b.hi[0] - b.lo[0] + 1) * (b.hi[1] - b.lo[1] + 1) * (b.hi[2] - b.lo[2] + 1);
       if (vol < bestVol) { best = i; bestVol = vol; }
@@ -104,29 +112,39 @@ export class PartGizmo {
   private drag(d: GizmoDrag, phase: GizmoPhase): void {
     const { store } = this.ctx;
     const i = this.selected;
-    const part = store.state.params.parts[i];
-    if (!part) return;
+    const main = i === MAIN_SEL;
+    // the main shape is the origin: moving it shifts every part the other way
+    const target = (p: typeof store.state): ShapeParams | undefined => (main ? p.params : p.params.parts[i]?.shape);
+    const shape = target(store.state);
+    const part = main ? null : store.state.params.parts[i];
+    if (!shape) return;
     if (phase === 'start') {
-      this.start = { pos: [part.x, part.y, part.z], size: part.shape.size, rot: ROT_KEYS.map((k) => part.shape.values[k] ?? 0) };
+      this.start = {
+        pos: part ? [part.x, part.y, part.z] : [0, 0, 0], size: shape.size, rot: ROT_KEYS.map((k) => shape.values[k] ?? 0),
+        all: store.state.params.parts.map((q) => [q.x, q.y, q.z]),
+      };
       store.setDragging(true);
       return;
     }
     const s = this.start;
     if (!s) return;
-    const key = `part${i}:gizmo:${d.mode}${d.axis}`;
+    const key = `${main ? 'main' : `part${i}`}:gizmo:${d.mode}${d.axis}`;
     if (d.mode === 'move') {
       const v = Math.round(d.value);
-      store.update((p) => { const q = p.params.parts[i]; if (q) q[POS_KEYS[d.axis]] = clamp(s.pos[d.axis] + v, -512, 512); }, { key });
+      store.update((p) => {
+        if (main) p.params.parts.forEach((q, k) => { q[POS_KEYS[d.axis]] = clamp(s.all[k][d.axis] - v, -512, 512); });
+        else { const q = p.params.parts[i]; if (q) q[POS_KEYS[d.axis]] = clamp(s.pos[d.axis] + v, -512, 512); }
+      }, { key });
     } else if (d.mode === 'rotate') {
       const step = this.shift ? 5 : 15;
       const snapped = Math.round((d.value * ROT_SIGN[d.axis]) / step) * step;
       const k = ROT_KEYS[d.axis];
       let v = s.rot[d.axis] + snapped;
       v = ((((v + 180) % 360) + 360) % 360) - 180;
-      store.update((p) => { const q = p.params.parts[i]; if (q) q.shape.values[k] = v; }, { key });
+      store.update((p) => { const q = target(p); if (q) q.values[k] = v; }, { key });
     } else {
       const size = clamp(Math.round(s.size * d.value), 1, 256);
-      store.update((p) => { const q = p.params.parts[i]; if (q) q.shape.size = size; }, { key });
+      store.update((p) => { const q = target(p); if (q) q.size = size; }, { key });
     }
     if (phase === 'end') {
       this.start = null;
@@ -148,27 +166,32 @@ export class PartGizmo {
     const lower = k.toLowerCase();
     const done = (): void => { e.preventDefault(); };
     if (e.ctrlKey || e.metaKey) {
-      if (lower === 'd' && i >= 0) { done(); this.duplicate(i); }
+      if (lower === 'd' && i !== -1) { done(); this.duplicate(i); }
       return;
     }
     if (k === 'Insert' || k === '+') { done(); this.actions?.add(); this.select(this.ctx.store.state.params.parts.length - 1); return; }
     if (lower === 'g' && !e.shiftKey) { done(); this.setMode('move'); return; }
     if (lower === 'r' && !e.shiftKey) { done(); this.setMode('rotate'); return; }
     if (lower === 't' && !e.shiftKey) { done(); this.setMode('scale'); return; }
-    if (k === 'Escape') { if (i >= 0) { done(); this.select(-1); } return; }
+    if (k === 'Escape') { if (i !== -1) { done(); this.select(-1); } return; }
     if (k === '[' || k === ']' || k === 'Tab') {
-      if (n === 0) return;
       done();
+      // order: main, part 1 .. n
       const dir = k === '[' || (k === 'Tab' && e.shiftKey) ? -1 : 1;
-      this.select(i < 0 ? (dir > 0 ? 0 : n - 1) : (i + dir + n) % n);
+      const at = i === MAIN_SEL ? 0 : i + 1;
+      const next = i === -1 ? (dir > 0 ? 0 : n) : (at + dir + n + 1) % (n + 1);
+      this.select(next === 0 ? MAIN_SEL : next - 1);
       return;
     }
-    if (i < 0) return;
-    if (k === 'Delete' || k === 'Backspace' || lower === 'x') { done(); this.actions?.remove(i); this.select(Math.min(i, n - 2)); return; }
+    if (i === -1) return;
+    if (i !== MAIN_SEL && (k === 'Delete' || k === 'Backspace' || lower === 'x')) { done(); this.actions?.remove(i); this.select(Math.min(i, n - 2)); return; }
     const step = e.shiftKey ? 5 : 1;
     const nudge = (axis: 0 | 1 | 2, d: number): void => {
       done();
-      this.ctx.store.update((p) => { const q = p.params.parts[i]; if (q) q[POS_KEYS[axis]] = clamp(q[POS_KEYS[axis]] + d * step, -512, 512); }, { key: `part${i}:nudge${axis}` });
+      this.ctx.store.update((p) => {
+        if (i === MAIN_SEL) for (const q of p.params.parts) q[POS_KEYS[axis]] = clamp(q[POS_KEYS[axis]] - d * step, -512, 512);
+        else { const q = p.params.parts[i]; if (q) q[POS_KEYS[axis]] = clamp(q[POS_KEYS[axis]] + d * step, -512, 512); }
+      }, { key: `${i === MAIN_SEL ? 'main' : `part${i}`}:nudge${axis}` });
     };
     if (k === 'ArrowLeft') nudge(0, -1);
     else if (k === 'ArrowRight') nudge(0, 1);
@@ -179,6 +202,7 @@ export class PartGizmo {
   }
 
   private duplicate(i: number): void {
+    if (i === MAIN_SEL) { this.actions?.duplicateMain(); this.select(this.ctx.store.state.params.parts.length - 1); this.setMode('move'); return; }
     this.actions?.duplicate(i);
     this.select(i + 1);
     this.setMode('move');
@@ -186,7 +210,7 @@ export class PartGizmo {
 
   /** True when a part is selected, so F can frame it instead of fitting everything. */
   frame(): boolean {
-    const b = this.boxes[this.selected];
+    const b = this.box();
     if (!b) return false;
     const c: [number, number, number] = [(b.lo[0] + b.hi[0] + 1) / 2, (b.lo[1] + b.hi[1] + 1) / 2, (b.lo[2] + b.hi[2] + 1) / 2];
     const r = Math.max(b.hi[0] - b.lo[0] + 1, b.hi[1] - b.lo[1] + 1, b.hi[2] - b.lo[2] + 1, 4) * 0.9;
