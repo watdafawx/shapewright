@@ -1,4 +1,5 @@
 // Parts panel: up to 16 extra shapes combined with the main shape by UNITE / SUBTRACT / INTERSECT / EXCLUDE.
+// The outliner supports names (double-click / F2), multi-select (Ctrl/Shift+click), drag-to-reorder, copy/paste and a context menu.
 
 import { defaultParams } from '../gen';
 import { promoteBlocker, promotePart } from '../gen/promote';
@@ -10,10 +11,14 @@ import { bindBlockHover } from './highlight';
 import { segmentedControl, shapeLabel, shapePicker } from './controls';
 import type { Ctx } from './ctx';
 import { ShapeEditor } from './editor';
+import { isTypingTarget } from './gizmoLogic';
 import { MAIN_SEL } from './partGizmo';
 import { clamp, h, icon, iconButton, popover, toast } from './dom';
+import {
+  MAX_NAME, MAX_PARTS, afterDelete, applyOrder, countLabel, decodeClipboard, displayName, duplicatePlan, encodeClipboard, idOf, inListOrder,
+  isIdentity, normalizeShapeName, offsetParts, partsOf, pasteCapacity, pruneSelection, rangeSelect, remapAfterOrder, reorderOrder, rowOf, toggleSelection,
+} from './outlinerLogic';
 
-const MAX_PARTS = 16;
 const OPS: { v: Operation; label: string; hint: string }[] = [
   { v: 'UNITE', label: 'Unite', hint: 'Add this shape' },
   { v: 'SUBTRACT', label: 'Subtract', hint: 'Cut this shape out' },
@@ -45,20 +50,37 @@ function mirrorRow(get: () => ShapeParams, edit: (fn: (s: ShapeParams) => void, 
   } };
 }
 
+interface Row { el: HTMLElement; name: HTMLElement; meta: HTMLElement; eye: HTMLButtonElement }
+interface MenuItem { label: string; run: () => void; disabled?: boolean; danger?: boolean }
+
 export class PartsPanel {
   readonly el = h('div', { class: 'parts' });
-  private outliner = h('div', { class: 'outliner', role: 'listbox', 'aria-label': 'Objects' });
+  private outliner = h('div', { class: 'outliner', role: 'listbox', 'aria-label': 'Objects', 'aria-multiselectable': 'true' });
   private addBtn = h('button', { class: 'btn primary', type: 'button', onClick: () => this.add() }, icon('plus', 14), 'Add part');
   private info = h('span', { class: 'muted' });
-  private rows: { el: HTMLElement; name: HTMLElement; meta: HTMLElement; eye: HTMLButtonElement }[] = [];
+  private rows: Row[] = [];
   private sig = '';
   private counts: number[] = [];
-  /** the object the gizmo or the list has selected (-1 none, MAIN_SEL main) */
+  /** every selected object (MAIN_SEL = main), in the order they were picked */
+  private sel: number[] = [MAIN_SEL];
+  /** the primary object: the gizmo target and what the properties show (-1 none) */
   private selected = MAIN_SEL;
   /** the object the properties show: the last real selection */
   private shown = MAIN_SEL;
-  /** called when an object is picked in the list */
+  /** where Shift+click and Shift+arrows start their range */
+  private anchor = MAIN_SEL;
+  /** called when the primary object changes in the list */
   onSelect: ((index: number) => void) | null = null;
+
+  // rename, drag, menu, clipboard
+  private cancelRename: (() => void) | null = null;
+  private dragIds: number[] | null = null;
+  private dropGap = -1;
+  private menuEl: HTMLElement | null = null;
+  private closeMenuFn: (() => void) | null = null;
+  private memClip: string | null = null;
+  private pasteRound = 0;
+  private lastPasted = '';
 
   // properties
   private propsTitle = h('span', { class: 'props-title' });
@@ -82,24 +104,52 @@ export class PartsPanel {
       h('div', { class: 'panel-head' }, this.info, this.addBtn),
       this.outliner,
       h('section', { class: 'props', 'aria-label': 'Properties' }, propsHead, this.mainProps, this.partProps));
+    this.outliner.addEventListener('dragover', (e) => {
+      if (!this.dragIds || e.target !== this.outliner) return; // empty space below the rows: drop after the last part
+      e.preventDefault();
+      this.showDrop(this.rows.length - 1, 'after', this.rows.length - 1);
+    });
+    this.outliner.addEventListener('drop', (e) => { if (this.dragIds && e.target === this.outliner) { e.preventDefault(); this.finishDrop(); } });
+    window.addEventListener('keydown', (e) => this.clipKey(e));
+    window.addEventListener('paste', (e) => this.onPaste(e));
   }
 
   /** the main shape's parameter editor lives in the properties when the main shape is shown */
   mountMain(el: HTMLElement): void { this.mainProps.append(this.mainMirror.el, el); }
 
+  // ------------------------------------------------------------------------------------------------ helpers
+
+  private get parts(): Part[] { return this.ctx.store.state.params.parts; }
+
+  /** the shape of object `id` in the current project */
+  private shapeOf(id: number): ShapeParams | undefined { return id === MAIN_SEL ? this.ctx.store.state.params : this.parts[id]?.shape; }
+
+  /** objects an action started on `i` applies to: the whole selection when `i` is in a multi-selection, else just `i` */
+  private targets(i: number): number[] { return this.sel.length > 1 && this.sel.includes(i) ? inListOrder(this.sel) : [i]; }
+
+  /** selected parts an edit started on part `i` applies to */
+  private partTargets(i: number): number[] { return this.sel.length > 1 && this.sel.includes(i) ? partsOf(this.sel) : [i]; }
+
   // ------------------------------------------------------------------------------------------------ list actions
 
-  /** show or hide an object (MAIN_SEL = the main shape); used by the eye buttons and the H hotkey */
+  /** show or hide an object (MAIN_SEL = the main shape); used by the eye buttons and the H hotkey. Acts on the whole selection when `i` is part of a multi-selection. */
   toggleHidden(i: number): void {
+    const shape = this.shapeOf(i);
+    if (!shape) return;
+    const ids = this.targets(i);
+    const hide = !shape.hidden;
+    const label = ids.length > 1 ? countLabel(hide ? 'Hide' : 'Show', ids.length, 'object') : `${hide ? 'Hide' : 'Show'} ${i === MAIN_SEL ? 'main shape' : 'part'}`;
     this.ctx.store.update((p) => {
-      const s = i === MAIN_SEL ? p.params : p.params.parts[i]?.shape;
-      if (!s) return;
-      if (s.hidden) delete s.hidden; else s.hidden = true;
-    });
+      for (const id of ids) {
+        const s = id === MAIN_SEL ? p.params : p.params.parts[id]?.shape;
+        if (!s) continue;
+        if (hide) s.hidden = true; else delete s.hidden;
+      }
+    }, { label });
   }
 
   showAll(): void {
-    this.ctx.store.update((p) => { delete p.params.hidden; for (const q of p.params.parts) delete q.shape.hidden; });
+    this.ctx.store.update((p) => { delete p.params.hidden; for (const q of p.params.parts) delete q.shape.hidden; }, { label: 'Show all' });
   }
 
   /** selects an object from code (list click, new part): marks it and tells the gizmo */
@@ -113,7 +163,7 @@ export class PartsPanel {
       const copy = JSON.parse(JSON.stringify(p.params)) as ShapeParams;
       copy.parts = [];
       p.params.parts.push({ shape: copy, operation: 'UNITE', x: 0, y: 0, z: 0, block: '', repeat: 1, camo: '' });
-    });
+    }, { label: 'Duplicate main shape' });
     this.rebuild();
     this.pick(store.state.params.parts.length - 1);
   }
@@ -128,7 +178,7 @@ export class PartsPanel {
     if (!store.state.params.parts[k]) return false;
     const why = promoteBlocker(store.state.params, k);
     if (why) { toast(`${why} Set it to Unite, repeat 1, turn 0 first.`, 'error'); return false; }
-    store.update((p) => { p.params = promotePart(p.params, k, keepOld); });
+    store.update((p) => { p.params = promotePart(p.params, k, keepOld); }, { label: keepOld ? `Swap main with part ${k + 1}` : 'Remove main shape' });
     this.rebuild();
     this.pick(MAIN_SEL);
     return true;
@@ -143,21 +193,28 @@ export class PartsPanel {
     this.promote(0, false);
   }
 
-  /** bakes the main shape (MAIN_SEL) or part `i` into a SCULPT in the same place; its turn stays a setting */
+  /** bakes the main shape (MAIN_SEL) or part `i` into a SCULPT in the same place; its turn stays a setting. On a multi-selection it converts every selected object. */
   convert(i: number): void {
     const { store } = this.ctx;
-    const shape = i === MAIN_SEL ? store.state.params : store.state.params.parts[i]?.shape;
-    if (!shape) return;
-    if (shape.type === 'SCULPT') { toast('Already a sculpt: select it and press the Sculpt button.', 'info'); return; }
-    if (shape.type === 'SCHEMATIC') { toast('Schematics cannot be converted to a sculpt yet.', 'info'); return; }
-    let next: ShapeParams;
-    try { next = toSculpt(shape); } catch (e) { toast((e as Error).message, 'error'); return; }
+    const ids = this.targets(i);
+    const done: { id: number; next: ShapeParams }[] = [];
+    let why = '';
+    for (const id of ids) {
+      const shape = this.shapeOf(id);
+      if (!shape) continue;
+      if (shape.type === 'SCULPT') { why ||= 'Already a sculpt: select it and press the Sculpt button.'; continue; }
+      if (shape.type === 'SCHEMATIC') { why ||= 'Schematics cannot be converted to a sculpt yet.'; continue; }
+      try { done.push({ id, next: { ...toSculpt(shape), ...(shape.name ? { name: shape.name } : {}) } }); } catch (e) { why ||= (e as Error).message; }
+    }
+    if (!done.length) { if (why) toast(why, why.startsWith('Already') || why.startsWith('Schematics') ? 'info' : 'error'); return; }
     store.update((p) => {
-      if (i === MAIN_SEL) p.params = { ...next, parts: p.params.parts };
-      else { const part = p.params.parts[i]; if (part) part.shape = { ...next, parts: [] }; }
-    });
-    this.pick(i);
-    toast('Converted to a sculpt. Press Sculpt in the view toolbar to edit faces.', 'ok');
+      for (const { id, next } of done) {
+        if (id === MAIN_SEL) p.params = { ...next, parts: p.params.parts };
+        else { const part = p.params.parts[id]; if (part) part.shape = { ...next, parts: [] }; }
+      }
+    }, { label: done.length === 1 ? 'Convert to sculpt' : `Convert ${done.length} objects to sculpt` });
+    this.onSelect?.(this.selected);
+    toast(done.length === 1 ? 'Converted to a sculpt. Press Sculpt in the view toolbar to edit faces.' : `Converted ${done.length} objects to sculpts.${why ? ` Skipped the rest: ${why}` : ''}`, 'ok');
   }
 
   add(): void {
@@ -166,7 +223,7 @@ export class PartsPanel {
     const base = defaultParams('SPHERE');
     store.update((p) => {
       p.params.parts.push({ shape: { ...base, size: Math.max(2, Math.round(p.params.size / 2)) }, operation: 'UNITE', x: 0, y: 0, z: 0, block: '', repeat: 1, camo: '' });
-    });
+    }, { label: 'Add part' });
     this.rebuild();
     this.pick(store.state.params.parts.length - 1);
   }
@@ -175,40 +232,75 @@ export class PartsPanel {
     const j = i + d;
     const { store } = this.ctx;
     if (i < 0 || j < 0 || j >= store.state.params.parts.length) return;
-    store.update((p) => { const a = p.params.parts; [a[i], a[j]] = [a[j], a[i]]; });
+    store.update((p) => { const a = p.params.parts; [a[i], a[j]] = [a[j], a[i]]; }, { label: 'Reorder parts' });
     this.rebuild();
     this.pick(j);
   }
 
+  /** removes part `i`, or every selected part when `i` is in a multi-selection */
   remove(i: number): void {
-    this.ctx.store.update((p) => { p.params.parts.splice(i, 1); });
+    const del = this.sel.length > 1 && this.sel.includes(i) ? partsOf(this.sel) : [i];
+    if (!del.length) return;
+    this.ctx.store.update((p) => { for (const k of [...del].sort((a, b) => b - a)) p.params.parts.splice(k, 1); }, { label: countLabel('Delete', del.length) });
     this.rebuild();
-    this.pick(this.ctx.store.state.params.parts.length ? Math.min(i, this.ctx.store.state.params.parts.length - 1) : MAIN_SEL);
+    this.pick(afterDelete(del, this.parts.length));
   }
 
+  /** duplicates part `i` (copy lands right after it), or every selected part when `i` is in a multi-selection */
   duplicate(i: number): void {
     const { store } = this.ctx;
-    if (store.state.params.parts.length >= MAX_PARTS) return;
-    store.update((p) => { const src = p.params.parts[i]; p.params.parts.splice(i + 1, 0, JSON.parse(JSON.stringify(src)) as Part); });
+    const room = MAX_PARTS - store.state.params.parts.length;
+    if (room <= 0) return;
+    const sources = this.sel.length > 1 && this.sel.includes(i) ? partsOf(this.sel) : [i];
+    const plan = duplicatePlan(sources, room);
+    if (!plan.sources.length) return;
+    store.update((p) => {
+      for (const k of [...plan.sources].sort((a, b) => b - a)) p.params.parts.splice(k + 1, 0, JSON.parse(JSON.stringify({ ...p.params.parts[k], shape: { ...p.params.parts[k].shape, path: Array.from(p.params.parts[k].shape.path) } })) as Part);
+    }, { label: countLabel('Duplicate', plan.sources.length) });
     this.rebuild();
-    this.pick(i + 1);
+    if (plan.created.length < sources.length) toast(`Part limit reached: duplicated ${plan.created.length} of ${sources.length}.`, 'info');
+    this.setSelection(plan.created, plan.created[plan.created.length - 1], true);
   }
 
   // ------------------------------------------------------------------------------------------------ selection
 
-  /** marks an object in the list and shows its properties (-1 clears the highlight but keeps the properties) */
+  /** marks one object in the list and shows its properties (-1 clears the highlight but keeps the properties) */
   private mark(i: number): void {
+    this.sel = i === -1 ? [] : [i];
+    if (i !== -1) this.anchor = i;
     this.selected = i;
     if (i !== -1) this.shown = i;
-    this.rows.forEach((r, k) => r.el.classList.toggle('selected', (k === 0 ? MAIN_SEL : k - 1) === i));
-    this.showProps();
+    this.paint();
+  }
+
+  /** selects several objects at once; `primary` is the one the properties and the gizmo follow */
+  private setSelection(ids: number[], primary: number, notify: boolean): void {
+    this.sel = ids;
+    this.selected = primary;
+    if (primary !== -1) this.shown = primary;
+    this.paint();
+    if (notify) this.onSelect?.(primary);
   }
 
   /** the 3D gizmo selected an object */
   setSelected(i: number): void {
     this.mark(i);
-    this.rows[i === MAIN_SEL ? 0 : i + 1]?.el.scrollIntoView({ block: 'nearest' });
+    this.rows[rowOf(i)]?.el.scrollIntoView({ block: 'nearest' });
   }
+
+  /** list click: plain selects one, Ctrl/Cmd toggles, Shift selects the range from the anchor */
+  private rowClick(idx: number, e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): void {
+    if (e.ctrlKey || e.metaKey) {
+      const next = toggleSelection(this.sel, idx);
+      this.anchor = idx;
+      this.setSelection(next, next.includes(idx) ? idx : (next[next.length - 1] ?? -1), true);
+    } else if (e.shiftKey) {
+      const from = this.anchor === -1 || !this.sel.length ? idx : this.anchor;
+      this.setSelection(rangeSelect(from, idx, this.parts.length), idx, true);
+    } else { this.anchor = idx; this.pick(idx); }
+  }
+
+  private focusRow(row: number): void { this.rows[row]?.el.focus(); this.rows[row]?.el.scrollIntoView({ block: 'nearest' }); }
 
   setCounts(labelCounts: number[]): void { this.counts = labelCounts; this.syncRows(); }
 
@@ -218,16 +310,19 @@ export class PartsPanel {
     const parts = this.ctx.store.state.params.parts;
     if (this.shown >= parts.length) this.shown = MAIN_SEL;
     if (this.selected >= parts.length) this.selected = -1;
+    this.sel = pruneSelection(this.sel, parts.length);
+    if (this.anchor >= parts.length) this.anchor = MAIN_SEL;
     if (this.signature() !== this.sig || parts.length + 1 !== this.rows.length) this.rebuild();
-    this.info.textContent = `Objects · ${parts.length} / ${MAX_PARTS} parts`;
     this.addBtn.disabled = parts.length >= MAX_PARTS;
     this.syncRows();
-    this.showProps();
+    this.paint();
   }
 
   // ------------------------------------------------------------------------------------------------ outliner
 
   private rebuild(): void {
+    this.cancelRename?.();
+    this.closeMenuFn?.();
     this.sig = this.signature();
     this.outliner.textContent = '';
     const n = this.ctx.store.state.params.parts.length;
@@ -235,15 +330,25 @@ export class PartsPanel {
     for (let i = -1; i < n; i++) {
       const idx = i === -1 ? MAIN_SEL : i;
       const eye = iconButton('eye', 'Show or hide (H)', () => this.toggleHidden(idx));
-      const name = h('span', { class: 'out-name' });
+      const name = h('span', { class: 'out-name', title: 'Double-click to rename (F2)' });
       const meta = h('span', { class: 'muted out-meta' });
-      const el = h('div', { class: 'out-row', role: 'option', tabindex: 0 }, eye, h('span', { class: 'dot', style: { background: hex(defaultLabelColor(i)) } }), name, meta);
-      el.addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('button')) this.pick(idx); });
-      el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.pick(idx); } });
+      const el = h('div', { class: 'out-row', role: 'option', tabindex: -1, 'aria-selected': 'false', draggable: idx >= 0 ? 'true' : undefined }, eye, h('span', { class: 'dot', style: { background: hex(defaultLabelColor(i)) } }), name, meta);
+      el.addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('button, input')) this.rowClick(idx, e); });
+      el.addEventListener('dblclick', (e) => { if ((e.target as HTMLElement).closest('.out-name')) this.startRename(idx); });
+      el.addEventListener('keydown', (e) => this.rowKey(idx, e));
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (!this.sel.includes(idx)) { this.anchor = idx; this.pick(idx); }
+        this.openMenu(idx, e.clientX, e.clientY);
+      });
+      el.addEventListener('dragstart', (e) => this.dragStart(idx, e));
+      el.addEventListener('dragover', (e) => this.dragOver(idx, e));
+      el.addEventListener('drop', (e) => { if (this.dragIds) { e.preventDefault(); this.finishDrop(); } });
+      el.addEventListener('dragend', () => this.endDrag());
       this.rows.push({ el, name, meta, eye });
       this.outliner.append(el);
     }
-    this.rows.forEach((r, k) => r.el.classList.toggle('selected', (k === 0 ? MAIN_SEL : k - 1) === this.selected));
+    this.paint();
   }
 
   private syncRows(): void {
@@ -252,12 +357,276 @@ export class PartsPanel {
     this.rows.forEach((r, k) => {
       const s = k === 0 ? params : params.parts[k - 1].shape;
       const part = k === 0 ? null : params.parts[k - 1];
-      r.name.textContent = k === 0 ? `Main: ${shapeLabel(params.type)}` : `${k}. ${shapeLabel(s.type)}`;
+      const label = shapeLabel(s.type);
+      r.name.textContent = displayName(s.name, k, label);
+      r.name.title = s.name ? `${displayName(undefined, k, label)} (double-click to rename)` : 'Double-click to rename (F2)';
       const count = this.counts[k];
       r.meta.textContent = `${part ? `${OPS.find((o) => o.v === part.operation)?.label ?? ''}${part.repeat > 1 ? ` ×${part.repeat}` : ''}` : ''}${count !== undefined ? ` ${count.toLocaleString()}` : ''}`;
       r.el.classList.toggle('is-hidden', !!s.hidden);
       r.eye.classList.toggle('off', !!s.hidden);
     });
+  }
+
+  /** selection highlight, aria and the roving tab stop; then the properties and the header count */
+  private paint(): void {
+    const stop = this.rows[rowOf(this.shown)] ? rowOf(this.shown) : 0;
+    this.rows.forEach((r, k) => {
+      const id = idOf(k), on = this.sel.includes(id);
+      r.el.classList.toggle('selected', on);
+      r.el.classList.toggle('primary', on && id === this.selected);
+      r.el.setAttribute('aria-selected', String(on));
+      r.el.tabIndex = k === stop ? 0 : -1;
+    });
+    const n = this.parts.length;
+    this.info.textContent = `Objects · ${n} / ${MAX_PARTS} parts${this.sel.length > 1 ? ` · ${this.sel.length} selected` : ''}`;
+    this.showProps();
+  }
+
+  /** keys on a focused row: arrows move (Shift extends), Home/End jump, F2 renames, Ctrl+A selects all, the menu key opens the context menu */
+  private rowKey(idx: number, e: KeyboardEvent): void {
+    if (e.target !== e.currentTarget) return; // typing in the rename box, or a button inside the row
+    const n = this.parts.length;
+    const row = rowOf(idx);
+    const go = (to: number): void => {
+      e.preventDefault(); e.stopPropagation(); // keep the gizmo from nudging the part
+      const r = Math.max(0, Math.min(n, to)), id = idOf(r);
+      if (e.shiftKey) this.setSelection(rangeSelect(this.anchor === -1 || !this.sel.length ? idx : this.anchor, id, n), id, true);
+      else { this.anchor = id; this.pick(id); }
+      this.focusRow(r);
+    };
+    if (e.key === 'ArrowDown') go(row + 1);
+    else if (e.key === 'ArrowUp') go(row - 1);
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(n);
+    else if (e.key === 'F2') { e.preventDefault(); this.startRename(idx); }
+    else if ((e.key === 'a' || e.key === 'A') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.setSelection(rangeSelect(MAIN_SEL, n - 1, n), idx, true); }
+    else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+      e.preventDefault();
+      const r = this.rows[row].el.getBoundingClientRect();
+      if (!this.sel.includes(idx)) { this.anchor = idx; this.pick(idx); }
+      this.openMenu(idx, r.left + 24, r.bottom - 4);
+    } else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.rowClick(idx, e); }
+  }
+
+  // ------------------------------------------------------------------------------------------------ rename
+
+  /** replaces the row's name with a text box. Enter commits, Esc cancels, leaving the box commits. */
+  startRename(id: number): void {
+    const row = this.rows[rowOf(id)];
+    const shape = this.shapeOf(id);
+    if (!row || !shape) return;
+    this.cancelRename?.();
+    this.closeMenuFn?.();
+    const initial = shape.name ?? '';
+    const placeholder = displayName(undefined, rowOf(id), shapeLabel(shape.type));
+    const input = h('input', { class: 'input out-rename', type: 'text', maxlength: MAX_NAME, 'aria-label': 'Object name', placeholder, value: initial });
+    const wasDraggable = row.el.getAttribute('draggable');
+    row.el.removeAttribute('draggable');
+    row.name.hidden = true;
+    row.name.after(input);
+    let finished = false;
+    const finish = (commit: boolean, refocus: boolean): void => {
+      if (finished) return;
+      finished = true;
+      this.cancelRename = null;
+      const value = input.value;
+      input.remove();
+      row.name.hidden = false;
+      if (wasDraggable) row.el.setAttribute('draggable', wasDraggable);
+      if (commit) {
+        const next = normalizeShapeName(value);
+        if (next !== normalizeShapeName(initial)) {
+          this.ctx.store.update((p) => {
+            const s = id === MAIN_SEL ? p.params : p.params.parts[id]?.shape;
+            if (!s) return;
+            if (next) s.name = next; else delete s.name;
+          }, { label: id === MAIN_SEL ? 'Rename main shape' : 'Rename part' });
+        }
+      }
+      this.syncRows();
+      this.showProps();
+      if (refocus) row.el.focus();
+    };
+    this.cancelRename = () => finish(false, false);
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); finish(true, true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false, true); }
+    });
+    input.addEventListener('blur', () => finish(true, false));
+    input.addEventListener('click', (e) => e.stopPropagation());
+    input.addEventListener('dblclick', (e) => e.stopPropagation());
+    input.focus();
+    input.select();
+  }
+
+  // ------------------------------------------------------------------------------------------------ drag to reorder
+
+  private dragStart(idx: number, e: DragEvent): void {
+    if (idx < 0 || (e.target as HTMLElement).closest('input')) { e.preventDefault(); return; }
+    if (!this.sel.includes(idx)) { this.anchor = idx; this.pick(idx); }
+    this.dragIds = this.sel.length > 1 ? partsOf(this.sel) : [idx];
+    e.dataTransfer?.setData('text/plain', 'shapewright-reorder');
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    for (const k of this.dragIds) this.rows[rowOf(k)]?.el.classList.add('dragging');
+  }
+
+  private dragOver(idx: number, e: DragEvent): void {
+    if (!this.dragIds) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    const row = rowOf(idx);
+    const r = this.rows[row].el.getBoundingClientRect();
+    const before = row > 0 && e.clientY < r.top + r.height / 2;
+    // the gap is a part index: 0 sits right under the main row
+    this.showDrop(row, before ? 'before' : 'after', before ? row - 1 : row);
+  }
+
+  private showDrop(row: number, side: 'before' | 'after', gap: number): void {
+    this.clearDrop();
+    this.dropGap = gap;
+    this.rows[row]?.el.classList.add(side === 'before' ? 'drop-before' : 'drop-after');
+  }
+
+  private clearDrop(): void {
+    for (const r of this.rows) r.el.classList.remove('drop-before', 'drop-after');
+    this.dropGap = -1;
+  }
+
+  private endDrag(): void {
+    this.clearDrop();
+    for (const r of this.rows) r.el.classList.remove('dragging');
+    this.dragIds = null;
+  }
+
+  private finishDrop(): void {
+    const ids = this.dragIds, gap = this.dropGap;
+    this.endDrag();
+    if (ids && gap >= 0) this.reorder(ids, gap);
+  }
+
+  /** moves parts `ids` to the gap `gap` (0 = first) as one undo step */
+  reorder(ids: number[], gap: number): void {
+    const n = this.parts.length;
+    const order = reorderOrder(n, ids, gap);
+    if (isIdentity(order)) return;
+    const keep = remapAfterOrder(this.sel, order);
+    const primary = remapAfterOrder([this.selected], order)[0];
+    this.ctx.store.update((p) => { p.params.parts = applyOrder(p.params.parts, order); }, { label: 'Reorder parts' });
+    this.rebuild();
+    this.setSelection(keep, primary, true);
+  }
+
+  // ------------------------------------------------------------------------------------------------ context menu
+
+  private openMenu(idx: number, x: number, y: number): void {
+    this.closeMenuFn?.();
+    const shape = this.shapeOf(idx);
+    if (!shape) return;
+    const ids = this.targets(idx);
+    const multi = ids.length > 1;
+    const nParts = ids.filter((k) => k >= 0).length;
+    const full = this.parts.length >= MAX_PARTS;
+    const items: MenuItem[] = [
+      { label: 'Rename', run: () => this.startRename(idx), disabled: multi },
+      { label: multi ? `Duplicate ${nParts} parts` : 'Duplicate', run: () => (idx === MAIN_SEL ? this.duplicateMain() : this.duplicate(idx)), disabled: full || (multi && !nParts) },
+      { label: shape.hidden ? (multi ? 'Show selected' : 'Show') : (multi ? 'Hide selected' : 'Hide'), run: () => this.toggleHidden(idx) },
+      { label: multi ? `Convert ${ids.length} to sculpt` : 'Convert to sculpt', run: () => this.convert(idx) },
+    ];
+    if (idx === 0 && !multi) items.push({ label: 'Swap with main', run: () => this.swapMain() });
+    items.push({ label: multi ? `Delete ${nParts} parts` : 'Delete', run: () => (idx === MAIN_SEL ? this.removeMain() : this.remove(idx)), danger: true, disabled: multi && !nParts });
+
+    const menu = h('div', { class: 'ctx-menu', role: 'menu', 'aria-label': 'Object actions' });
+    const buttons: HTMLButtonElement[] = [];
+    for (const it of items) {
+      const b = h('button', { class: `ctx-item${it.danger ? ' danger' : ''}`, role: 'menuitem', type: 'button', tabindex: -1, disabled: it.disabled }, it.label);
+      b.addEventListener('click', () => { close(false); it.run(); });
+      buttons.push(b);
+      menu.append(b);
+    }
+    document.body.append(menu);
+    const w = menu.offsetWidth, hgt = menu.offsetHeight;
+    menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - w - 4))}px`;
+    menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - hgt - 4))}px`;
+    const enabled = buttons.filter((b) => !b.disabled);
+    enabled[0]?.focus();
+    menu.addEventListener('keydown', (e) => {
+      const at = enabled.indexOf(document.activeElement as HTMLButtonElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); enabled[(at + 1) % enabled.length]?.focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); enabled[(at - 1 + enabled.length) % enabled.length]?.focus(); }
+      else if (e.key === 'Home') { e.preventDefault(); enabled[0]?.focus(); }
+      else if (e.key === 'End') { e.preventDefault(); enabled[enabled.length - 1]?.focus(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
+      else if (e.key === 'Tab') { e.preventDefault(); close(true); }
+    });
+    const outside = (e: Event): void => { if (!menu.contains(e.target as Node)) close(false); };
+    const away = (): void => close(false);
+    document.addEventListener('pointerdown', outside, true);
+    window.addEventListener('blur', away);
+    window.addEventListener('resize', away);
+    window.addEventListener('scroll', away, true);
+    const close = (refocus: boolean): void => {
+      if (this.menuEl !== menu) return;
+      this.menuEl = null; this.closeMenuFn = null;
+      document.removeEventListener('pointerdown', outside, true);
+      window.removeEventListener('blur', away);
+      window.removeEventListener('resize', away);
+      window.removeEventListener('scroll', away, true);
+      menu.remove();
+      if (refocus) this.rows[rowOf(idx)]?.el.focus();
+    };
+    this.menuEl = menu;
+    this.closeMenuFn = () => close(false);
+  }
+
+  // ------------------------------------------------------------------------------------------------ copy and paste
+
+  /** Ctrl+C with the list or the viewport focused: the selected parts go to the clipboard (and to a fallback kept in memory) */
+  private clipKey(e: KeyboardEvent): void {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.defaultPrevented || e.key.toLowerCase() !== 'c') return;
+    if (!this.clipScope(e.target) || window.getSelection()?.toString()) return;
+    const ids = partsOf(this.sel);
+    if (!ids.length) { toast('Select one or more parts to copy (the main shape stays put).', 'info'); return; }
+    e.preventDefault();
+    const text = encodeClipboard(ids.map((k) => this.parts[k]));
+    this.memClip = text;
+    this.pasteRound = 0;
+    this.lastPasted = '';
+    try { void navigator.clipboard.writeText(text).catch(() => { /* the in-memory copy stays */ }); } catch { /* no clipboard API */ }
+    toast(`Copied ${ids.length} ${ids.length === 1 ? 'part' : 'parts'}. Ctrl+V pastes.`, 'ok', 1800);
+  }
+
+  /** Ctrl+V: our own text (or an empty / unreadable clipboard with something copied here) pastes parts; anything else is left to the app */
+  private onPaste(e: ClipboardEvent): void {
+    if (!this.clipScope(e.target)) return;
+    const text = e.clipboardData?.getData('text/plain') ?? '';
+    const parts = decodeClipboard(text) ?? (text.trim() ? null : decodeClipboard(this.memClip));
+    if (!parts) return;
+    e.preventDefault();
+    this.pasteParts(parts, text.startsWith('shapewright-parts:') ? text : (this.memClip ?? ''));
+  }
+
+  /** the list or the viewport has focus, no text is selected and the panel is on screen */
+  private clipScope(target: EventTarget | null): boolean {
+    if (!this.el.offsetParent || isTypingTarget(target)) return false;
+    const t = target as HTMLElement | null;
+    return !t || t === document.body || t.tagName === 'CANVAS' || this.outliner.contains(t);
+  }
+
+  /** appends the parts one block off the originals (more each time the same copy is pasted), up to the 16-part limit */
+  pasteParts(incoming: Part[], source = ''): void {
+    const { store } = this.ctx;
+    const fit = pasteCapacity(store.state.params.parts.length, incoming.length);
+    if (!fit) { toast(`Part limit reached (${MAX_PARTS}).`, 'info'); return; }
+    this.pasteRound = source && source === this.lastPasted ? this.pasteRound + 1 : 0;
+    this.lastPasted = source;
+    const add = offsetParts(incoming.slice(0, fit), this.pasteRound + 1);
+    const first = store.state.params.parts.length;
+    store.update((p) => { p.params.parts.push(...add); }, { label: countLabel('Paste', add.length) });
+    this.rebuild();
+    const created = add.map((_, k) => first + k);
+    this.setSelection(created, created[created.length - 1], true);
+    toast(fit < incoming.length ? `Pasted ${fit} of ${incoming.length} parts (limit ${MAX_PARTS}).` : `Pasted ${fit} ${fit === 1 ? 'part' : 'parts'}.`, fit < incoming.length ? 'info' : 'ok', 1800);
   }
 
   // ------------------------------------------------------------------------------------------------ properties
@@ -268,13 +637,19 @@ export class PartsPanel {
     this.mainProps.hidden = !main;
     this.partProps.hidden = main;
     const n = params.parts.length;
-    this.propsTitle.textContent = main ? `Main: ${shapeLabel(params.type)}` : `${this.shown + 1}. ${shapeLabel(params.parts[this.shown]?.shape.type ?? '')}`;
+    const shape = main ? params : params.parts[this.shown]?.shape;
+    this.propsTitle.textContent = displayName(shape?.name, rowOf(this.shown), shapeLabel(shape?.type ?? ''));
+    const multi = this.sel.length > 1 && this.sel.includes(this.shown);
+    const nSel = multi ? this.sel.length : 1;
+    const nPartSel = multi ? partsOf(this.sel).length : 1;
     this.tools.up.hidden = this.tools.down.hidden = main;
     this.tools.up.disabled = this.shown <= 0;
     this.tools.down.disabled = this.shown >= n - 1;
     this.tools.swap.hidden = !main;
     this.tools.swap.disabled = n === 0;
-    this.tools.trash.title = main ? 'Remove the main shape (the first part takes over)' : 'Remove part';
+    this.tools.copy.title = multi && !main ? `Duplicate ${nPartSel} selected parts` : 'Duplicate';
+    this.tools.convert.title = multi ? `Convert ${nSel} selected objects to sculpts` : 'Convert to sculpt: bake the shape and its modifiers into blocks you can edit face by face';
+    this.tools.trash.title = main ? 'Remove the main shape (the first part takes over)' : multi ? `Remove ${nPartSel} selected parts` : 'Remove part';
     if (main) this.mainMirror.sync(); else this.partSync();
   }
 
@@ -290,7 +665,11 @@ export class PartsPanel {
     const ed = (fn: (p: Part) => void, key: string): void => this.edit(this.shown, fn, key);
     const mirror = mirrorRow(() => part().shape, (fn, key) => ed((p) => fn(p.shape), `shape:${key}`));
 
-    const op = segmentedControl({ label: 'Operation', options: OPS.map((o) => o.label), small: true, onPick: (k) => ed((p) => { p.operation = OPS[k].v; }, 'op') });
+    const op = segmentedControl({ label: 'Operation', options: OPS.map((o) => o.label), small: true, onPick: (k) => {
+      const i = this.shown, ids = this.partTargets(i);
+      store.update((p) => { for (const id of ids) { const q = p.params.parts[id]; if (q) q.operation = OPS[k].v; } },
+        { key: `part${i}:op`, label: ids.length > 1 ? `Set operation on ${ids.length} parts` : 'Set operation' });
+    } });
     op.el.querySelectorAll('.seg-btn').forEach((b, k) => { (b as HTMLElement).title = OPS[k].hint; });
 
     const typeBtn = h('button', { class: 'btn wide', type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
@@ -300,7 +679,7 @@ export class PartsPanel {
         pop.close();
         store.update((p) => {
           const old = p.params.parts[i].shape;
-          p.params.parts[i].shape = { ...defaultParams(type), size: type === 'SCHEMATIC' || type === 'TEXT' ? 1 : old.size };
+          p.params.parts[i].shape = { ...defaultParams(type), size: type === 'SCHEMATIC' || type === 'TEXT' ? 1 : old.size, ...(old.name ? { name: old.name } : {}) };
         });
       }, { compact: true });
       const pop = popover(typeBtn, sp.el, { width: 300, className: 'shape-pop' });
@@ -308,15 +687,27 @@ export class PartsPanel {
       sp.focusSearch();
     });
 
-    const mkNum = (label: string, get: () => number, set: (p: Part, v: number) => void, min: number, max: number): { el: HTMLElement; sync(): void } => {
+    /** a number box for the shown part. Offsets (X/Y/Z) nudge every other selected part by the same change. */
+    const mkNum = (label: string, field: 'x' | 'y' | 'z' | 'repeat', min: number, max: number, nudge: boolean): { el: HTMLElement; sync(): void } => {
       const input = h('input', { class: 'input num', type: 'number', min, max, step: 1, 'aria-label': label });
-      input.addEventListener('input', () => { if (Number.isFinite(input.valueAsNumber)) ed((p) => set(p, clamp(Math.round(input.valueAsNumber), min, max)), label); });
-      return { el: h('label', { class: 'field' }, h('span', { class: 'plabel' }, label), input), sync: () => { if (document.activeElement !== input) input.value = String(get()); } };
+      input.addEventListener('input', () => {
+        if (!Number.isFinite(input.valueAsNumber)) return;
+        const i = this.shown, v = clamp(Math.round(input.valueAsNumber), min, max);
+        const others = nudge ? this.partTargets(i).filter((k) => k !== i) : [];
+        const d = v - (store.state.params.parts[i]?.[field] ?? v);
+        store.update((p) => {
+          const q = p.params.parts[i];
+          if (!q) return;
+          q[field] = v;
+          for (const k of others) { const o = p.params.parts[k]; if (o) o[field] = clamp(o[field] + d, min, max); }
+        }, { key: `part${i}:${label}`, label: others.length ? `Move ${others.length + 1} parts` : undefined });
+      });
+      return { el: h('label', { class: 'field' }, h('span', { class: 'plabel' }, label), input), sync: () => { if (document.activeElement !== input) input.value = String(part()[field]); } };
     };
-    const nx = mkNum('X', () => part().x, (p, v) => { p.x = v; }, -512, 512);
-    const ny = mkNum('Y', () => part().y, (p, v) => { p.y = v; }, -512, 512);
-    const nz = mkNum('Z', () => part().z, (p, v) => { p.z = v; }, -512, 512);
-    const nr = mkNum('Repeat', () => part().repeat, (p, v) => { p.repeat = v; }, 1, 64);
+    const nx = mkNum('X', 'x', -512, 512, true);
+    const ny = mkNum('Y', 'y', -512, 512, true);
+    const nz = mkNum('Z', 'z', -512, 512, true);
+    const nr = mkNum('Repeat', 'repeat', 1, 64, false);
     nr.el.title = 'Copies placed around the main shape\'s vertical axis';
     const center = h('button', { class: 'btn', type: 'button', title: 'Offset so this part sits in the middle of the main shape', onClick: async () => {
       const i = this.shown;

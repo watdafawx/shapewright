@@ -56,6 +56,8 @@ export interface ShapeParams {
   schematic: string;      // schematic name, or the text for TEXT / the formula for EQUATION
   parts: Part[];          // max 16
   centerBlock: string;
+  /** editor only: custom outliner name (max 40 chars, trimmed); omitted when unset. Old code ignores it. */
+  name?: string;
   /** editor only: leave this shape out of the build (parts and the main shape) */
   hidden?: boolean;
   /** reflect this shape across planes in the build's coordinates; each value is twice the plane position (a cell c goes to value-1-c). Omitted when none. */
