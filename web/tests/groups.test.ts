@@ -57,6 +57,13 @@ describe('groups', () => {
     expect(p.parts[0].group).toBeUndefined();
     expect(p.groups?.length).toBe(1);
   });
+  it('drops a group whose id is not a string instead of throwing', () => {
+    const o = JSON.parse(JSON.stringify(encodeShape(normalize({ ...cube(3), parts: [part(5, 'UNITE', 'g1')], groups: [grp(), grp({ id: 'g2' })] }))));
+    o.groups[0].id = 7;
+    o.groups[1].id = null;
+    const back = decodeShape(o);
+    expect(back.groups ?? []).toEqual([]);
+  });
   it('round-trips through encodeShape', () => {
     const p = normalize({ ...cube(3), parts: [part(5, 'UNITE', 'g1')], groups: [grp({ name: 'Wing', x: 2, hidden: true })] });
     const back = decodeShape(JSON.parse(JSON.stringify(encodeShape(p))));

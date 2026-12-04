@@ -60,7 +60,7 @@ export function decodeShape(value: unknown, part = false): ShapeParams {
   if (!part && Array.isArray(o.groups)) {
     for (const value of o.groups.slice(0, 8)) {
       const g = object(value);
-      groups.push({ id: text(g.id), ...(typeof g.name === 'string' ? { name: g.name } : {}),
+      groups.push({ id: typeof g.id === 'string' ? g.id : '', ...(typeof g.name === 'string' ? { name: g.name } : {}),
         operation: choice(g.operation, ['UNITE', 'SUBTRACT', 'INTERSECT', 'EXCLUDE'] as const, 'UNITE'),
         x: Math.trunc(numeric(g.x, 0)), y: Math.trunc(numeric(g.y, 0)), z: Math.trunc(numeric(g.z, 0)),
         repeat: Math.trunc(numeric(g.repeat, 1)), ...(g.hidden === true ? { hidden: true } : {}),

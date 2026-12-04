@@ -82,15 +82,12 @@ class WebParityTest {
                     + (missing.isEmpty() && extra.isEmpty() ? " (same set, other order)" : ""));
         }
 
-        // Labels (which part a cell came from). Groups keep member labels in the mod where the web editor loses them
-        // after a group's modifiers, mirror or repeat, so only plain groups are compared.
-        if (p.groups().stream().allMatch(g -> g.mods().isEmpty() && g.mirror().isEmpty() && g.repeat() == 1)) {
-            JsonArray labels = fixture.getAsJsonArray("labels");
-            int n = 0;
-            for (Map.Entry<Cell, Integer> e : got.entrySet()) {
-                assertEquals(labels.get(n).getAsInt(), e.getValue().intValue(), id + ": label of " + e.getKey());
-                n++;
-            }
+        // Labels (which part a cell came from), for every shape, groups with modifiers, mirror and repeat included
+        JsonArray labels = fixture.getAsJsonArray("labels");
+        int n = 0;
+        for (Map.Entry<Cell, Integer> e : got.entrySet()) {
+            assertEquals(labels.get(n).getAsInt(), e.getValue().intValue(), id + ": label of " + e.getKey());
+            n++;
         }
 
         // Skipped modifiers of the main shape

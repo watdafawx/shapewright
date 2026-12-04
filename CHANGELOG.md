@@ -4,7 +4,7 @@ New:
 - **Web editor designs build in game exactly as the web editor shows them.** The Shape Generator now reads and builds everything the web editor saves in a design file or share code:
   - **Modifier stacks** (up to 8 per shape): Mirror, Array, Radial array, Extrude, Hollow, Smooth, Stretch, Taper, Twist, Bend, Shear, Wave, Grow / shrink, Roughen and Decimate, run in order after the shape's own sliders. A step that would get too big is skipped, as in the web editor, and the steps after it still run.
   - **Sculpt** shapes: hand-made block shapes from the web editor's sculpt tools (up to 256 blocks per side).
-  - **Groups** of parts (up to 8): the members combine first, then the group gets its own modifiers, mirror, offset and repeat, and joins the build with its own operation.
+  - **Groups** of parts (up to 8): the members combine first, then the group gets its own modifiers, mirror, offset and repeat, and joins the build with its own operation. Parts keep their own blocks through the group's modifiers, mirror and repeat, as in the web editor.
   - **Mirror planes** on the main shape, on parts and on groups, including planes through the middle of a block.
   - **Hidden** shapes and groups (left out of the build) and custom **names**.
 - The part list shows a part's custom name and its group.
