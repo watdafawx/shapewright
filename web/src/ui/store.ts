@@ -122,6 +122,8 @@ export class Store {
   private listeners = new Set<Listener>();
   private lastKey = '';
   private lastTime = 0;
+  /** state, undo and redo stacks as they were when the current drag began (cancelDrag restores them) */
+  private dragBase: { state: string; undo: HistoryEntry[]; redo: HistoryEntry[] } | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | 0 = 0;
 
   constructor(initial: Project) { this.state = initial; }
@@ -160,7 +162,7 @@ export class Store {
       this.emit('edit');
       return;
     }
-    const coalesce = opt.key !== undefined && opt.key === this.lastKey && now - this.lastTime < COALESCE_MS && this.undoStack.length > 0;
+    const coalesce = opt.key !== undefined && opt.key === this.lastKey && (this.dragging || now - this.lastTime < COALESCE_MS) && this.undoStack.length > 0;
     if (!coalesce) this.pushUndo({ state: before, label: opt.label ?? DEFAULT_LABEL });
     else if (opt.label) this.undoStack[this.undoStack.length - 1].label = opt.label;
     this.redoStack.length = 0;
@@ -255,7 +257,24 @@ export class Store {
   setDragging(on: boolean): void {
     if (this.dragging === on) return;
     this.dragging = on;
+    if (on) this.dragBase = { state: serialize(this.state), undo: this.undoStack.slice(), redo: this.redoStack.slice() };
+    else this.dragBase = null;
     if (!on) this.emit('settle');
+  }
+
+  /** Abort a drag started with setDragging(true): the project, undo and redo go back to how they were, with no undo entry. */
+  cancelDrag(): boolean {
+    const base = this.dragBase;
+    this.dragBase = null;
+    if (!this.dragging) return false;
+    this.dragging = false;
+    if (!base) { this.emit('settle'); return false; }
+    this.state = deserialize(base.state);
+    this.undoStack = base.undo;
+    this.redoStack = base.redo;
+    this.lastKey = '';
+    this.emit('history');
+    return true;
   }
 
   // ---------------------------------------------------------------------------------------------- persistence

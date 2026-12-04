@@ -19,7 +19,7 @@ import { ExportPanel, MaterialsPanel } from './outputs';
 import { PalettePanel } from './palette';
 import { FitSetting } from './fitPanel';
 import { PartsPanel } from './parts';
-import { PartGizmo } from './partGizmo';
+import { MAIN_SEL, PartGizmo } from './partGizmo';
 import { SculptEditor } from './sculptEdit';
 import { SchematicRegistry } from './schematics';
 import { Store, decodeShare, defaultProject, parseAnyText, type ChangeKind, type Project } from './store';
@@ -116,6 +116,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   left.append(h('section', { class: 'section' }, pickerToggle, pickerBody), h('p', { class: 'muted hint' }, 'Main shape parameters: Parts tab, first row.'));
 
   function pickShape(type: string): void {
+    if (store.state.params.type === 'SCULPT' && type !== 'SCULPT' && !window.confirm('Replace the sculpt with a new shape? The edited blocks are lost (Undo brings them back).')) return;
     store.update((p) => {
       const old = p.params;
       const next = defaultParams(type);
@@ -124,6 +125,9 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
       next.hollow = old.hollow && !!specs.find((s) => s.name === type)?.hollowable;
       next.parts = old.parts;
       next.centerBlock = old.centerBlock;
+      if (old.mods) next.mods = old.mods;
+      if (old.mirror) next.mirror = old.mirror;
+      if (old.hidden) next.hidden = true;
       p.params = next;
     });
   }
@@ -145,6 +149,8 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   }).observe(sculpt.bar, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
   partGizmo.onSelect = (i) => { parts.setSelected(i); sculpt.select(i); };
   parts.onSelect = (i) => { partGizmo.select(i, false); sculpt.select(i); };
+  // start with the main shape selected everywhere so the Sculpt button and highlights match on first load
+  partGizmo.select(MAIN_SEL, false); sculpt.select(MAIN_SEL);
   partGizmo.actions = { add: () => parts.add(), duplicate: (i) => parts.duplicate(i), remove: (i) => parts.remove(i), duplicateMain: () => parts.duplicateMain(), removeMain: () => parts.removeMain(), toggleHidden: (i) => parts.toggleHidden(i), showAll: () => parts.showAll() };
   const palette = new PalettePanel(ctx);
   const materials = new MaterialsPanel(ctx);
@@ -155,8 +161,8 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     { id: 'materials', label: 'Materials', icon: 'list', panel: { el: h('div', null, fit.el, materials.el) } },
     { id: 'export', label: 'Export', icon: 'download', panel: exportPanel },
   ];
-  let activeTab = lsGet('shapewright.tab') ?? 'palette';
-  if (!tabs.some((t) => t.id === activeTab)) activeTab = 'palette';
+  let activeTab = lsGet('shapewright.tab') ?? 'parts';
+  if (!tabs.some((t) => t.id === activeTab)) activeTab = 'parts';
   const tabList = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Project panels' });
   const tabButtons = new Map<string, HTMLButtonElement>();
   const panes = new Map<string, HTMLElement>();
