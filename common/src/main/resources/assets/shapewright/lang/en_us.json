@@ -145,6 +145,7 @@
   "shapewright.config.web_bridge_copied": "Copied!",
   "shapewright.config.web_bridge_status_on": "Web bridge listening on 127.0.0.1:%s",
   "shapewright.config.web_bridge_status_off": "Web bridge is off",
+  "shapewright.config.web_bridge_origins": "Allowed web pages (\"lan\" = your network)",
   "shapewright.button.save": "Save",
   "key.shapewright.open_shape_generator": "Open Shape Generator",
   "key.shapewright.anchor_preview": "Anchor Preview",

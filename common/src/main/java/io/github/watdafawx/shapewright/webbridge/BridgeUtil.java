@@ -66,9 +66,55 @@ public final class BridgeUtil {
         String o = normalizeOrigin(origin);
         if (isLocalOrigin(o)) return true;
         if (configured != null) {
-            for (String c : configured) if (c != null && !c.isBlank() && normalizeOrigin(c).equals(o)) return true;
+            for (String c : configured) {
+                if (c == null || c.isBlank()) continue;
+                String n = normalizeOrigin(c);
+                if (n.equals(o)) return true;
+                if (n.equals(LAN_KEYWORD) && isLanOrigin(o)) return true;
+            }
         }
         return false;
+    }
+
+    /** Config entry that allows every page served from the local network. On by default. */
+    public static final String LAN_KEYWORD = "lan";
+
+    /**
+     * A page served from the local network: a private IPv4 address (10/8, 172.16/12, 192.168/16,
+     * 169.254/16), a {@code .local} / {@code .lan} / {@code .home.arpa} name, or a single-label
+     * hostname such as {@code http://rig:8480}. Uploads still need the token.
+     */
+    static boolean isLanOrigin(String o) {
+        String rest;
+        if (o.startsWith("http://")) rest = o.substring(7);
+        else if (o.startsWith("https://")) rest = o.substring(8);
+        else return false;
+        if (rest.startsWith("[") || rest.contains("/") || rest.contains("@")) return false;
+        String host = rest;
+        int colon = rest.indexOf(':');
+        if (colon >= 0) {
+            if (!validPortSuffix(rest.substring(colon))) return false;
+            host = rest.substring(0, colon);
+        }
+        if (host.isEmpty()) return false;
+        String[] parts = host.split("\\.", -1);
+        boolean numeric = parts.length == 4;
+        int[] oct = new int[4];
+        if (numeric) {
+            for (int i = 0; i < 4; i++) {
+                String p = parts[i];
+                if (p.isEmpty() || p.length() > 3 || !p.chars().allMatch(Character::isDigit)) { numeric = false; break; }
+                oct[i] = Integer.parseInt(p);
+                if (oct[i] > 255) return false;
+            }
+        }
+        if (numeric) {
+            return oct[0] == 10 || (oct[0] == 172 && oct[1] >= 16 && oct[1] <= 31)
+                    || (oct[0] == 192 && oct[1] == 168) || (oct[0] == 169 && oct[1] == 254);
+        }
+        if (host.chars().anyMatch(c -> !(Character.isLetterOrDigit(c) || c == '-' || c == '.'))) return false;
+        if (!host.contains(".")) return true;
+        return host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home.arpa");
     }
 
     private static boolean isLocalOrigin(String o) {

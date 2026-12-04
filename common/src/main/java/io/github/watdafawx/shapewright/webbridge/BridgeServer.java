@@ -165,7 +165,7 @@ public final class BridgeServer {
 
     private void postSchematic(HttpExchange ex, String origin, Map<String, String> query) throws IOException, BridgeException {
         if (!BridgeUtil.originAllowedForPost(origin, backend.extraOrigins()))
-            throw new BridgeException(403, "origin not allowed; add it to webBridgeOrigins in the client config");
+            throw new BridgeException(403, "origin not allowed; add it to webBridgeOrigins in the client config, or keep \"lan\" in that list for local-network pages");
         if (!BridgeUtil.tokenMatches(backend.token(), ex.getRequestHeaders().getFirst("X-Shapewright-Token")))
             throw new BridgeException(401, "missing or wrong X-Shapewright-Token");
         String name = BridgeUtil.sanitizeName(query.get("name"));

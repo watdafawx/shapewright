@@ -49,7 +49,8 @@ public class ClientConfig {
     private boolean webBridgeEnabled = DEFAULT_WEB_BRIDGE_ENABLED;
     private int webBridgePort = DEFAULT_WEB_BRIDGE_PORT;
     private String webBridgeToken = "";
-    private List<String> webBridgeOrigins = new ArrayList<>();
+    /** Websites allowed to upload (with the token). "lan" = any page served from the local network. */
+    private List<String> webBridgeOrigins = new ArrayList<>(List.of("lan"));
 
     // --- Web bridge ---
 

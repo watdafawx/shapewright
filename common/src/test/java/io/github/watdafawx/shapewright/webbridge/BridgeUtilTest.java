@@ -84,6 +84,30 @@ class BridgeUtilTest {
     }
 
     @Test
+    void lanKeywordAllowsLocalNetworkPages() {
+        List<String> lan = List.of("lan");
+        assertTrue(BridgeUtil.originAllowedForPost("http://192.168.50.3:8480", lan));
+        assertTrue(BridgeUtil.originAllowedForPost("http://10.0.0.7", lan));
+        assertTrue(BridgeUtil.originAllowedForPost("http://172.16.4.1:80", lan));
+        assertTrue(BridgeUtil.originAllowedForPost("http://172.31.255.255", lan));
+        assertTrue(BridgeUtil.originAllowedForPost("http://169.254.1.1", lan));
+        assertTrue(BridgeUtil.originAllowedForPost("http://rig:8480", lan));
+        assertTrue(BridgeUtil.originAllowedForPost("http://rig.local:8480", lan));
+        assertTrue(BridgeUtil.originAllowedForPost("https://nas.home.arpa", lan));
+        assertFalse(BridgeUtil.originAllowedForPost("http://172.32.0.1", lan));
+        assertFalse(BridgeUtil.originAllowedForPost("http://172.15.0.1", lan));
+        assertFalse(BridgeUtil.originAllowedForPost("http://8.8.8.8", lan));
+        assertFalse(BridgeUtil.originAllowedForPost("http://192.169.1.1", lan));
+        assertFalse(BridgeUtil.originAllowedForPost("http://192.168.1.1.evil.example", lan));
+        assertFalse(BridgeUtil.originAllowedForPost("https://evil.example", lan));
+        assertFalse(BridgeUtil.originAllowedForPost("http://999.168.1.1", lan));
+        assertFalse(BridgeUtil.originAllowedForPost("http://192.168.1.1@evil.example", lan));
+        // without the keyword, LAN pages are not allowed
+        assertFalse(BridgeUtil.originAllowedForPost("http://192.168.50.3:8480", List.of()));
+        assertTrue(BridgeUtil.originAllowedForPost("http://192.168.50.3:8480", List.of("LAN ")));
+    }
+
+    @Test
     void postOriginRules() {
         List<String> configured = List.of("https://web.example.com/", "HTTP://Other.Example:8080");
         assertTrue(BridgeUtil.originAllowedForPost(null, configured));
