@@ -2,7 +2,7 @@
 // it with the shape generators, palette and detail passes. The spec stays editable as JSON; changes rebuild.
 
 import { callClaude, DEFAULT_MODEL, MODELS, type ChatMessage, type ImageMediaType } from '../concept/claude';
-import { generateConcept, reviseConcept, type GenerateResult, type ImageInput } from '../concept/generate';
+import { generateConcept, refineConcept, reviseConcept, type GenerateResult, type ImageInput } from '../concept/generate';
 import { systemPrompt } from '../concept/prompt';
 import { issueText, parseConcept, type ConceptSpec } from '../concept/spec';
 import type { BlockGrid } from '../gen/types';
@@ -23,6 +23,7 @@ export interface ConceptDeps {
 
 const KEY_KEY = 'shapewright.concept.key';
 const MODEL_KEY = 'shapewright.concept.model';
+const ROUNDS_KEY = 'shapewright.concept.rounds';
 const PROMPT_KEY = 'shapewright.concept.prompt';
 const MAX_IMAGE_SIDE = 1280;
 
@@ -52,6 +53,7 @@ export class ConceptMode {
   private keyInput = h('input', { class: 'input', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-ant-…', 'aria-label': 'Anthropic API key' });
   private modelSel = h('select', { class: 'input', 'aria-label': 'Model' }, MODELS.map((m) => h('option', { value: m.id, title: m.hint }, m.label)));
   private promptBox = h('textarea', { class: 'input', rows: 5, placeholder: 'A Deep Space Nine style space station: a docking ring around a central tower…', 'aria-label': 'What to build' });
+  private roundsSel = h('select', { class: 'input', 'aria-label': 'Look-and-fix rounds' }, [0, 1, 2, 3].map((n) => h('option', { value: String(n), title: 'Rounds where the model looks at its own build next to the reference and fixes it' }, n === 0 ? 'Off' : `${n} round${n === 1 ? '' : 's'}`)));
   private imageInput = h('input', { type: 'file', accept: 'image/*', hidden: true });
   private imageInfo = h('div', { class: 'concept-image', hidden: true });
   private reviseBox = h('input', { class: 'input', type: 'text', placeholder: 'Change it: make the tower taller, use more blue…', 'aria-label': 'Change request' });
@@ -79,6 +81,8 @@ export class ConceptMode {
     const savedModel = lsGet(MODEL_KEY);
     this.modelSel.value = MODELS.some((m) => m.id === savedModel) ? savedModel! : DEFAULT_MODEL;
     this.promptBox.value = lsGet(PROMPT_KEY) ?? '';
+    this.roundsSel.value = lsGet(ROUNDS_KEY) ?? '2';
+    this.roundsSel.addEventListener('change', () => lsSet(ROUNDS_KEY, this.roundsSel.value));
     this.keyInput.addEventListener('change', () => lsSet(KEY_KEY, this.keyInput.value.trim()));
     this.modelSel.addEventListener('change', () => lsSet(MODEL_KEY, this.modelSel.value));
     this.promptBox.addEventListener('input', () => lsSet(PROMPT_KEY, this.promptBox.value));
@@ -97,6 +101,7 @@ export class ConceptMode {
         helpLine('The key stays in this browser and is sent only to api.anthropic.com. Each build costs a few cents.'),
         h('label', { class: 'prm' }, h('span', { class: 'plabel' }, 'Model'), this.modelSel),
         h('label', { class: 'prm' }, h('span', { class: 'plabel' }, 'What to build'), this.promptBox),
+        h('label', { class: 'prm' }, h('span', { class: 'plabel' }, 'Look and fix'), this.roundsSel),
         h('div', { class: 'btn-row' }, pick), this.imageInfo, this.imageInput,
         h('div', { class: 'btn-row' }, this.genBtn),
         this.status,
@@ -204,6 +209,7 @@ export class ConceptMode {
       this.status.textContent = `Done in ${r.rounds} model call${r.rounds === 1 ? '' : 's'}.`;
       if (r.spec.name) this.nameInput.value = safeFileName(r.spec.name);
       await this.build(true);
+      await this.refine(r);
     } catch (e) {
       const err = e as Error;
       if (err.name !== 'AbortError') { this.status.textContent = ''; this.showProblems('Could not ask the model:', [err.message]); }
@@ -211,6 +217,28 @@ export class ConceptMode {
       this.abort = null;
       this.setBusy(false);
     }
+  }
+
+  /** Look-and-fix: only with a reference image (that is what the build is compared against). */
+  private async refine(r: GenerateResult): Promise<void> {
+    const rounds = Number(this.roundsSel.value) || 0;
+    if (!rounds || !this.image || !r.spec) return;
+    const render = async (spec: ConceptSpec): Promise<ImageInput> => {
+      const res = await this.deps.docs.run({ k: 'concept', spec, view: true }, 'concept-render');
+      if (!res?.view) throw new Error('Could not render the build');
+      this.deps.viewport.show(frameOf(res.view));
+      return this.deps.viewport.captureSheet(['iso', 'front', 'right', 'top']);
+    };
+    const out = await refineConcept({
+      request: this.promptBox.value.trim(), reference: this.image, start: r.spec, rounds, render, ask: this.ask, parse: { isBlock },
+      onStatus: (m) => { this.status.textContent = m; },
+      onBest: (spec) => { this.spec = spec; this.specBox.value = JSON.stringify(spec, null, 2); },
+    });
+    this.spec = out.spec;
+    this.specBox.value = JSON.stringify(out.spec, null, 2);
+    this.last = { ...r, spec: out.spec, messages: [r.messages[0], { role: 'assistant', content: JSON.stringify(out.spec) }] };
+    await this.build(true);
+    this.status.textContent = `Done. ${out.improved} of ${rounds} fix round${rounds === 1 ? '' : 's'} improved the build (${out.log.join('; ')}).`;
   }
 
   // ---------------------------------------------------------------------------------------------- build + edit

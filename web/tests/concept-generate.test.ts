@@ -100,3 +100,51 @@ describe('callClaude', () => {
     await expect(callClaude({ apiKey: 'k', model: 'm', system: '', messages: [], fetchImpl: down })).rejects.toThrow(/Could not reach/);
   });
 });
+
+import { measureSpec, measureText } from '../src/concept/measure';
+import { refineConcept } from '../src/concept/generate';
+
+describe('measure', () => {
+  it('reports real extents and flags a floating part', () => {
+    const spec = parseConcept({
+      ...GOOD,
+      shape: { type: 'CYLINDER', size: 4, parts: [
+        { shape: { type: 'CONE', size: 4 }, operation: 'UNITE', x: 0, y: 10, z: 0 },
+        { shape: { type: 'CONE', size: 2 }, operation: 'UNITE', x: 0, y: 40, z: 0 },
+      ] },
+    }).spec!;
+    const m = measureSpec(spec);
+    expect(m[0].box.max[1]).toBe(9);
+    expect(m[1].box.min[1]).toBe(10);
+    expect(m[1].gap).toBeNull();
+    expect(m[2].gap).toBeGreaterThan(0);
+    expect(measureText(spec)).toMatch(/FLOATING/);
+  });
+});
+
+describe('refineConcept', () => {
+  const ref = { mediaType: 'image/jpeg' as const, base64: 'AA' };
+  const taller = JSON.stringify({ ...GOOD, name: 'Taller' });
+  const run = async (verdicts: string[]) => {
+    let i = 0;
+    return refineConcept({
+      request: 'tower', reference: ref, start: parseConcept(GOOD).spec!, rounds: 2,
+      render: async () => ref,
+      ask: async (m) => {
+        const first = m[0].content;
+        const isCompare = Array.isArray(first) && first.some((b) => b.type === 'text' && /Which build is closer/.test(b.text));
+        return isCompare ? verdicts[i++] : taller;
+      },
+    });
+  };
+  it('keeps a candidate the judge prefers (round 1 candidate is B, round 2 is A)', async () => {
+    const r = await run(['B', 'B']);
+    expect(r.improved).toBe(1);
+    expect(r.spec.name).toBe('Taller');
+  });
+  it('discards a candidate the judge rejects', async () => {
+    const r = await run(['A', 'B']);
+    expect(r.spec.name).toBe('Tower');
+    expect(r.log[0]).toMatch(/discarded/);
+  });
+});

@@ -231,6 +231,37 @@ export class Viewport {
     return new Promise((resolve) => this.canvas.toBlob((b) => resolve(b), 'image/png'));
   }
 
+  /**
+   * A contact sheet of the current model from several angles (2 columns), as base64 JPEG. Used to show a model what
+   * it built. Leaves the camera on the isometric view.
+   */
+  async captureSheet(presets: readonly ViewPreset[], cell = 640): Promise<{ mediaType: 'image/jpeg'; base64: string }> {
+    const cols = Math.min(2, presets.length), rows = Math.ceil(presets.length / cols);
+    const sheet = document.createElement('canvas');
+    sheet.width = cols * cell; sheet.height = rows * cell;
+    const ctx = sheet.getContext('2d');
+    if (!ctx) throw new Error('No canvas support');
+    ctx.fillStyle = '#14171c'; ctx.fillRect(0, 0, sheet.width, sheet.height);
+    ctx.font = '600 22px sans-serif';
+    for (let i = 0; i < presets.length; i++) {
+      this.view.setViewPreset(presets[i]);
+      this.view.render();
+      // toBlob must run in the same task as the draw: the buffer is cleared after compositing
+      const blob = await new Promise<Blob | null>((res) => this.canvas.toBlob((b) => res(b), 'image/png'));
+      if (!blob) continue;
+      const bmp = await createImageBitmap(blob);
+      const k = Math.min(cell / bmp.width, cell / bmp.height);
+      const w = bmp.width * k, hh = bmp.height * k;
+      const x = (i % cols) * cell + (cell - w) / 2, y = Math.floor(i / cols) * cell + (cell - hh) / 2;
+      ctx.drawImage(bmp, x, y, w, hh);
+      bmp.close();
+      ctx.fillStyle = '#e6c15a'; ctx.fillText(presets[i].toUpperCase(), (i % cols) * cell + 12, Math.floor(i / cols) * cell + 30);
+    }
+    this.view.setViewPreset('iso');
+    const url = sheet.toDataURL('image/jpeg', 0.85);
+    return { mediaType: 'image/jpeg', base64: url.slice(url.indexOf(',') + 1) };
+  }
+
   screenshot(name = 'shapewright'): void {
     this.view.render();
     // toBlob must run in the same task as the draw: the buffer is cleared after compositing

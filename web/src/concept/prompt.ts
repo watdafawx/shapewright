@@ -47,6 +47,10 @@ shape.parts is a list of up to ${MAX_PARTS} parts. Each part is { "shape": { "ty
 - "repeat" N (1 to ${MAX_REPEAT}) copies the part N times, evenly spaced around the vertical axis through the main shape's base centre. A part at x=12, repeat 3 gives three pylons 120 degrees apart. Use repeat for any radial symmetry; do not place copies by hand.
 - Parts cannot have parts. Parts are built in order, so SUBTRACT parts only cut what comes before them.
 - Cheap structure first: one dominant mass, two to four secondary masses, then small features. Most good builds use 4 to ${MAX_PARTS} parts.
+- One material per part. The palette scatters its blocks randomly over every block that has no "block" of its own, so a wall, a window and a roof that share one palette turn into noise. Give each distinct material (walls, glass, roof, trim, base) its own part with its own "block", and keep the palette for the surface that really is a mix (stone with variants).
+- Parts must touch. A shape built from y=0 has a height set by its parameters (a CYLINDER of size 4 is 10 tall, a CONE of size 4 is 12 tall), so a part stacked on top must start at y equal to that height, or it floats. Later you are shown measured extents, and any part that floats is flagged.
+- Windows and glass: a wall with glass is a wall part in a solid block, then a slightly smaller or taller UNITE part in glass (or a SUBTRACT part to open holes, then glass behind). Do not leave out a feature that defines the reference (glowing windows, a door, a handle ring).
+- Overhangs: roofs and eaves that stick out past the wall are a wider, short part (a flat CYLINDER or BOX) under each roof tier, in a trim block.
 
 PALETTE
 "palette": { "entries": [{ "block", "weight" }, ...], "pattern", "band" }. Two to six blocks. Weights are relative. Use one dominant block (weight 4 to 6), one or two supporting blocks, and one contrasting accent. All blocks must be real full-block Minecraft ids with the minecraft: prefix. "pattern" is one of ${PALETTE_PATTERNS.join(', ')}. RANDOM is a good default; LAYERS makes horizontal bands "band" blocks tall; NOISE gives patchy variation.
@@ -55,7 +59,7 @@ DETAIL PASSES
 "post" is a list of up to ${MAX_POST} passes, run in order after painting. A flat surface in a single block looks fake, so almost every spec should have two or three:
 - { "op": "scatter", "from": block, "to": [blocks], "chance": 0..1, "seed": n } replaces some "from" blocks with variants (cracked, mossy, weathered, damaged). Chance 0.05 to 0.3.
 - { "op": "trimEdges", "from": block (optional), "trim": block, "mode": "edges" | "corners" } lines edges or corners with a trim block (logs, polished stone, copper).
-- { "op": "lights", "block": lightBlock, "spacing": 2..32, "faces": "side" | "all" | "down", "from": block (optional) } places light blocks in a grid on exposed faces (lanterns, sea lanterns, glowstone, shroomlights). Spacing 4 to 6 reads as windows or lamps.
+- { "op": "lights", "block": lightBlock, "spacing": 2..32, "faces": "side" | "all" | "down", "from": block (optional) } places light blocks in a grid on exposed faces. Only full blocks work: minecraft:sea_lantern, minecraft:glowstone, minecraft:shroomlight, minecraft:ochre_froglight. Lanterns, torches and chains are NOT full blocks and are rejected. Spacing 4 to 6 reads as windows or lamps.
 
 SHAPES
 ${catalogText()}
@@ -76,6 +80,24 @@ ${JSON.stringify(EXAMPLE)}`;
 /** The message that asks a model to fix its previous answer. `problems` comes from issueText(). */
 export function repairMessage(problems: string): string {
   return `The spec could not be used as written. Fix every problem below and send the complete corrected JSON object again (JSON only):\n${problems}`;
+}
+
+/** The text of a critique round: the model sees the reference, the current render and measured extents. */
+export function critiqueText(spec: string, measured: string, request: string): string {
+  return `You are improving a Minecraft build so it matches the reference image.${request ? ` Original request: ${request}` : ''}
+Above: image 1 is the REFERENCE, image 2 is the CURRENT BUILD seen from several angles (top row iso and front, bottom row side and top).
+Measured extents of the current spec (blocks; y is up):
+${measured}
+Current spec:
+${spec}
+
+1. In "plan", list the 3 to 5 biggest differences from the reference (silhouette, proportions, missing features, materials, floating parts) and how you will fix each.
+2. Send the complete corrected JSON spec (JSON only, same format). Keep what already matches; change what does not. Use the measured extents to place parts exactly (stacked parts must touch).`;
+}
+
+/** Ask which of two builds is closer to the reference. */
+export function compareText(request: string): string {
+  return `Image 1 is the REFERENCE.${request ? ` Request: ${request}.` : ''} Image 2 is build A and image 3 is build B, each shown from several angles. Which build is closer to the reference in silhouette, proportions, materials and features? Answer with exactly one letter: A or B.`;
 }
 
 /** The user message for a new request. */
