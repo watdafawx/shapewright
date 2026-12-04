@@ -51,16 +51,21 @@ public final class ShapeGenerator {
     public static LinkedHashMap<Cell, Integer> generateLabeled(ShapeParams p, int maxAxis, Function<String, List<Cell>> schematics) {
         Collection<Cell> main = single(p, schematics);
         Map<Cell, Integer> result = new HashMap<>();
-        for (Cell c : main) result.put(c, MAIN);
+        // A hidden shape adds no blocks; a mirrored one is joined by its reflections
+        if (!p.hidden()) for (Cell c : reflect(main, p.mirror())) result.put(c, MAIN);
         int axis = depthAxis(p.orientation());
+        // The repeat pivot comes from the main shape's own cells, hidden or mirrored or not
         double[] pivot = center(main);
         for (int i = 0; i < p.parts().size(); i++) {
             ShapeParams.Part part = p.parts().get(i);
+            if (part.shape().hidden()) continue;
             Set<Cell> placed = new HashSet<>();
             // Each part turns on its own before it is placed at its offset
             for (Cell c : rotate(single(part.shape(), schematics), part.shape())) {
                 placed.add(new Cell(c.x() + part.x(), c.y() + part.y(), c.z() + part.z()));
             }
+            // Mirroring comes after the turn and offset, before the repeat
+            placed = reflect(placed, part.shape().mirror());
             Set<Cell> other = repeatAround(placed, part.repeat(), axis, pivot);
             switch (part.operation()) {
                 case UNITE -> { for (Cell c : other) result.put(c, i); }
@@ -75,6 +80,28 @@ public final class ShapeGenerator {
         }
         // The main shape's rotation turns the whole combination
         return clip(moveAnchor(rotateLabeled(result, p.get(ShapeType.ROTATE_X), p.get(ShapeType.ROTATE_Y), p.get(ShapeType.ROTATE_Z)), p), maxAxis);
+    }
+
+    /**
+     * The cells plus their reflection across each plane of the mirror in turn (x, then y, then z, so later
+     * axes also reflect earlier reflections). A plane value is twice the plane position: c goes to value - 1 - c.
+     */
+    static Set<Cell> reflect(Collection<Cell> cells, ShapeParams.Mirror mirror) {
+        Set<Cell> out = new HashSet<>(cells);
+        if (mirror == null || mirror.isEmpty()) return out;
+        for (int axis = 0; axis < 3; axis++) {
+            Integer t = mirror.get(axis);
+            if (t == null) continue;
+            List<Cell> now = new ArrayList<>(out);
+            for (Cell c : now) {
+                out.add(switch (axis) {
+                    case 0 -> new Cell(t - 1 - c.x(), c.y(), c.z());
+                    case 1 -> new Cell(c.x(), t - 1 - c.y(), c.z());
+                    default -> new Cell(c.x(), c.y(), t - 1 - c.z());
+                });
+            }
+        }
+        return out;
     }
 
     /** The axis a shape's face looks along: up for flat shapes, through the face for upright ones (0 x, 1 y, 2 z). */
@@ -315,7 +342,7 @@ public final class ShapeGenerator {
      * by more than the anchor, and without modifiers there is no origin to show.
      */
     public static double[] modifierOrigin(ShapeParams p, Function<String, List<Cell>> schematics) {
-        if (!p.parts().isEmpty() || !ShapeModifiers.active(p) || p.type() == ShapeType.SCHEMATIC
+        if (!p.parts().isEmpty() || p.hidden() || !p.mirror().isEmpty() || !ShapeModifiers.active(p) || p.type() == ShapeType.SCHEMATIC
                 || p.get(ShapeType.ROTATE_X) % 360 != 0 || p.get(ShapeType.ROTATE_Y) % 360 != 0 || p.get(ShapeType.ROTATE_Z) % 360 != 0) return null;
         Collection<Cell> base = oriented(p, schematics);
         if (base.isEmpty()) return null;
@@ -343,7 +370,7 @@ public final class ShapeGenerator {
      * Pieces are anchored like {@link #generate}; the cells come out bottom layer first.
      */
     public static LinkedHashMap<Cell, ShapeFit.Piece> generateFitted(ShapeParams p, int maxAxis, boolean stairs) {
-        if (!p.parts().isEmpty() || p.type() == ShapeType.SCHEMATIC || ShapeModifiers.active(p)
+        if (!p.parts().isEmpty() || p.hidden() || !p.mirror().isEmpty() || p.type() == ShapeType.SCHEMATIC || ShapeModifiers.active(p)
                 || p.get(ShapeType.ROTATE_X) % 360 != 0 || p.get(ShapeType.ROTATE_Y) % 360 != 0 || p.get(ShapeType.ROTATE_Z) % 360 != 0
                 || p.getInt(ShapeType.ANCHOR) != 0 || p.getInt(ShapeType.ANCHOR_X) != 0
                 || p.getInt(ShapeType.ANCHOR_Y) != 0 || p.getInt(ShapeType.ANCHOR_Z) != 0) return null;

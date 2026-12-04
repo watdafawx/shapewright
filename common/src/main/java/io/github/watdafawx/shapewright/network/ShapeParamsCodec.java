@@ -78,6 +78,13 @@ public final class ShapeParamsCodec {
         buf.writeBoolean(p.hollow());
         buf.writeVarInt(p.sizing().ordinal());
         buf.writeUtf(p.schematic(), MAX_STRING);
+        buf.writeBoolean(p.hidden());
+        // Mirror: a bit per axis that has a plane, then those plane values
+        ShapeParams.Mirror m = p.mirror();
+        int mask = 0;
+        for (int a = 0; a < 3; a++) if (m.get(a) != null) mask |= 1 << a;
+        buf.writeByte(mask);
+        for (int a = 0; a < 3; a++) if (m.get(a) != null) buf.writeVarInt(m.get(a));
     }
 
     private static ShapeParams readShape(FriendlyByteBuf buf) {
@@ -95,7 +102,12 @@ public final class ShapeParamsCodec {
         boolean hollow = buf.readBoolean();
         ShapeParams.Sizing sizing = byOrdinal(ShapeParams.Sizing.values(), buf.readVarInt());
         String schematic = buf.readUtf(MAX_STRING);
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic);
+        boolean hidden = buf.readBoolean();
+        int mask = buf.readByte();
+        Integer[] planes = new Integer[3];
+        for (int a = 0; a < 3; a++) if ((mask & (1 << a)) != 0) planes[a] = buf.readVarInt();
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic)
+                .withHidden(hidden).withMirror(new ShapeParams.Mirror(planes[0], planes[1], planes[2]));
     }
 
     private static <T> T byOrdinal(T[] values, int ordinal) {

@@ -74,6 +74,14 @@ public final class ShapeTemplateStorage {
         o.addProperty("sizing", p.sizing().name());
         o.addProperty("schematic", p.schematic());
         if (!p.centerBlock().isEmpty()) o.addProperty("center_block", p.centerBlock());
+        if (p.hidden()) o.addProperty("hidden", true);
+        if (!p.mirror().isEmpty()) {
+            JsonObject m = new JsonObject();
+            if (p.mirror().x() != null) m.addProperty("x", p.mirror().x());
+            if (p.mirror().y() != null) m.addProperty("y", p.mirror().y());
+            if (p.mirror().z() != null) m.addProperty("z", p.mirror().z());
+            o.add("mirror", m);
+        }
         JsonObject values = new JsonObject();
         p.values().forEach(values::addProperty);
         o.add("values", values);
@@ -116,6 +124,11 @@ public final class ShapeTemplateStorage {
                             po.has("camo") ? po.get("camo").getAsString() : ""));
                 }
             }
+            ShapeParams.Mirror mirror = ShapeParams.Mirror.NONE;
+            if (o.has("mirror") && o.get("mirror").isJsonObject()) {
+                JsonObject m = o.getAsJsonObject("mirror");
+                mirror = new ShapeParams.Mirror(plane(m, "x"), plane(m, "y"), plane(m, "z"));
+            }
             return new ShapeParams(
                     ShapeType.valueOf(o.get("type").getAsString()),
                     o.get("size").getAsInt(),
@@ -125,9 +138,17 @@ public final class ShapeTemplateStorage {
                     ShapeParams.Sizing.valueOf(o.get("sizing").getAsString()),
                     o.has("schematic") ? o.get("schematic").getAsString() : "",
                     parts,
-                    o.has("center_block") ? o.get("center_block").getAsString() : "");
+                    o.has("center_block") ? o.get("center_block").getAsString() : "")
+                    .withHidden(o.has("hidden") && o.get("hidden").isJsonPrimitive() && o.get("hidden").getAsBoolean())
+                    .withMirror(mirror);
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    private static Integer plane(JsonObject m, String axis) {
+        if (!m.has(axis) || !m.get(axis).isJsonPrimitive()) return null;
+        double v = m.get(axis).getAsDouble();
+        return Double.isFinite(v) ? (int) Math.round(v) : null;
     }
 }

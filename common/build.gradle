@@ -37,6 +37,8 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     // Gson is bundled with Minecraft at runtime; tests need it directly
     testImplementation 'com.google.code.gson:gson:2.10.1'
+    // The network codec test needs FriendlyByteBuf (and netty, brigadier, ...) from Minecraft itself
+    testImplementation files({ sourceSets.main.compileClasspath })
 }
 
 test {

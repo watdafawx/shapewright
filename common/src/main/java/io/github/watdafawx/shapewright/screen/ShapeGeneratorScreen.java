@@ -879,11 +879,23 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             row.child(fittedLabel(name, selected ? 0xFFFFFF : TEXT, room));
             row.child(Ui.hspace());
             row.child(Ui.label(Component.literal(opText), operationColor(op)).margins(Insets.right(4)));
+            row.child(eyeLink(index, shape.hidden()));
             row.child(iconLink("×", 0xC86464, "shapewright.screen.remove_part", () -> removePart(index)));
         } else {
             row.child(fittedLabel(name, selected ? 0xFFFFFF : TEXT, room));
+            row.child(Ui.hspace());
+            row.child(eyeLink(index, shape.hidden()));
         }
         return row;
+    }
+
+    /** The hide/show toggle on a shape's row (index -1 is the main shape): dim when the shape is hidden. */
+    private LabelComponent eyeLink(int index, boolean hidden) {
+        return iconLink(hidden ? "○" : "●", 0xE0E0E0, hidden ? "shapewright.screen.show_shape" : "shapewright.screen.hide_shape", () -> {
+            if (index < 0) params = params.withHidden(!params.hidden());
+            else params = params.withPart(index, params.parts().get(index).withShape(params.parts().get(index).shape().withHidden(!hidden)));
+            refresh();
+        });
     }
 
     private static int operationColor(ShapeParams.Operation op) {
@@ -969,6 +981,22 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             }
             list.add(new Row(Section.PART, I18n.get("shapewright.screen.part_repeat"), "shapewright.screen.part_repeat.description",
                     currentPart().repeat() > 1, () -> number(currentPart().repeat(), 1, true, v -> setCurrentPart(currentPart().withRepeat((int) v)))));
+        }
+
+        // Mirror: a toggle per axis, and while it is on, where the plane is (twice its position: 0 is the anchor)
+        String[] mirrorAxes = {"x", "y", "z"};
+        for (int a = 0; a < 3; a++) {
+            int axis = a;
+            Integer plane = current().mirror().get(axis);
+            list.add(new Row(Section.DESIGN, I18n.get("shapewright.screen.mirror_" + mirrorAxes[a]), "shapewright.screen.mirror.description",
+                    plane != null, () -> toggle(current().mirror().get(axis) != null,
+                            I18n.get(current().mirror().get(axis) != null ? "options.on" : "options.off"),
+                            () -> setCurrent(current().withMirror(current().mirror().with(axis, current().mirror().get(axis) == null ? 0 : null))))));
+            if (plane != null) {
+                list.add(new Row(Section.DESIGN, I18n.get("shapewright.screen.mirror_plane_" + mirrorAxes[a]), "shapewright.screen.mirror_plane.description",
+                        () -> number(current().mirror().get(axis) == null ? 0 : current().mirror().get(axis), 1, true,
+                                v -> setCurrent(current().withMirror(current().mirror().with(axis, (int) v))))));
+            }
         }
 
         ShapeType type = current().type();

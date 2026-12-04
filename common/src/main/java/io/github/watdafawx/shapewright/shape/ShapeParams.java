@@ -18,10 +18,48 @@ import java.util.TreeMap;
  *                  even width), empty for none
  * @param path      path sizing: the points clicked between the start and the end, relative to the start
  *                  (set while placing, not part of a saved design)
+ * @param hidden    a hidden shape adds no blocks (its parts still keep their places)
+ * @param mirror    planes this shape is mirrored across: its blocks are joined by their reflections
  */
 public record ShapeParams(ShapeType type, int size, Map<String, Double> values, Orientation orientation,
                           boolean hollow, Sizing sizing, String schematic, List<Part> parts, String centerBlock,
-                          List<ShapeGenerator.Cell> path) {
+                          List<ShapeGenerator.Cell> path, boolean hidden, Mirror mirror) {
+
+    /** Largest plane value (twice the plane position) a mirror can have. */
+    public static final int MAX_MIRROR = 2048;
+
+    /**
+     * Mirror planes per axis, null for none. Each value is twice the plane position: a cell coordinate
+     * c on that axis reflects to {@code value - 1 - c}.
+     */
+    public record Mirror(Integer x, Integer y, Integer z) {
+        public static final Mirror NONE = new Mirror(null, null, null);
+
+        public Mirror {
+            x = clamp(x);
+            y = clamp(y);
+            z = clamp(z);
+        }
+
+        private static Integer clamp(Integer v) {
+            return v == null ? null : Math.max(-MAX_MIRROR, Math.min(MAX_MIRROR, v));
+        }
+
+        public boolean isEmpty() { return x == null && y == null && z == null; }
+
+        /** The plane value of an axis (0 x, 1 y, 2 z), null when that axis has no plane. */
+        public Integer get(int axis) { return axis == 0 ? x : axis == 1 ? y : z; }
+
+        public Mirror with(int axis, Integer value) {
+            return new Mirror(axis == 0 ? value : x, axis == 1 ? value : y, axis == 2 ? value : z);
+        }
+
+        /** The planes moved with a design that scales: a plane position scales like an offset. */
+        public Mirror scaled(double factor) {
+            return new Mirror(x == null ? null : (int) Math.round(x * factor),
+                    y == null ? null : (int) Math.round(y * factor), z == null ? null : (int) Math.round(z * factor));
+        }
+    }
 
     /** Most points a path can have between its start and end. */
     public static final int MAX_PATH_POINTS = 64;
@@ -127,6 +165,22 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
         centerBlock = centerBlock == null ? "" : centerBlock;
         parts = parts == null ? List.of() : List.copyOf(parts.subList(0, Math.min(parts.size(), MAX_PARTS)));
         path = path == null ? List.of() : List.copyOf(path.subList(0, Math.min(path.size(), MAX_PATH_POINTS)));
+        mirror = mirror == null ? Mirror.NONE : mirror;
+    }
+
+    /** A shape that is shown and not mirrored. */
+    public ShapeParams(ShapeType type, int size, Map<String, Double> values, Orientation orientation,
+                       boolean hollow, Sizing sizing, String schematic, List<Part> parts, String centerBlock,
+                       List<ShapeGenerator.Cell> path) {
+        this(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, false, Mirror.NONE);
+    }
+
+    public ShapeParams withHidden(boolean hidden) {
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
+    }
+
+    public ShapeParams withMirror(Mirror mirror) {
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
     }
 
     /** A shape with parts and a center block, no path. */
@@ -141,7 +195,7 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
     }
 
     public ShapeParams withPath(List<ShapeGenerator.Cell> path) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
     }
 
     /** A single shape without parts. */
@@ -157,7 +211,7 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
     }
 
     public ShapeParams withCenterBlock(String blockId) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, blockId, path);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, blockId, path, hidden, mirror);
     }
 
     public static ShapeParams defaults(ShapeType type) {
@@ -177,37 +231,37 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
     public ShapeParams with(String key, double value) {
         TreeMap<String, Double> copy = new TreeMap<>(values);
         copy.put(key, value);
-        return new ShapeParams(type, size, copy, orientation, hollow, sizing, schematic, parts, centerBlock, path);
+        return new ShapeParams(type, size, copy, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
     }
 
     public ShapeParams withSize(int size) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
     }
 
     public ShapeParams withOrientation(Orientation orientation) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
     }
 
     public ShapeParams withHollow(boolean hollow) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
     }
 
     public ShapeParams withSizing(Sizing sizing) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
     }
 
     public ShapeParams withSchematic(String schematic) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
     }
 
     public ShapeParams withParts(List<Part> parts) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
     }
 
     /** The same shape as a different type: keeps placement settings and parts, resets the type's parameters. */
     public ShapeParams withType(ShapeType type) {
         ShapeParams d = defaults(type);
-        return new ShapeParams(type, d.size(), Map.of(), d.orientation(), hollow, sizing, schematic, parts, centerBlock, path);
+        return new ShapeParams(type, d.size(), Map.of(), d.orientation(), hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
     }
 
     public ShapeParams withPart(int index, Part part) {
@@ -227,11 +281,11 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
         List<Part> scaledParts = new ArrayList<>(parts.size());
         for (Part part : parts) {
             ShapeParams s = part.shape();
-            scaledParts.add(new Part(s.scaleBy(factor), part.operation(),
+            scaledParts.add(new Part(s.scaleBy(factor).withMirror(s.mirror().scaled(factor)), part.operation(),
                     (int) Math.round(part.x() * factor), (int) Math.round(part.y() * factor),
                     (int) Math.round(part.z() * factor), part.block(), part.repeat(), part.camo()));
         }
-        return scaleBy(factor).withSize(newSize).withParts(scaledParts);
+        return scaleBy(factor).withSize(newSize).withParts(scaledParts).withMirror(mirror.scaled(factor));
     }
 
     private ShapeParams scaleBy(double factor) {
@@ -241,6 +295,6 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
             if (spec.scales()) scaled.put(spec.key(), spec.clamp(get(spec.key()) * factor));
         }
         int newSize = (int) Math.max(1, Math.round(size * factor));
-        return new ShapeParams(type, newSize, scaled, orientation, hollow, sizing, schematic, parts, centerBlock, path);
+        return new ShapeParams(type, newSize, scaled, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
     }
 }
