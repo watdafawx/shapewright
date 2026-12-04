@@ -109,6 +109,76 @@ export function selectRegion(g: Grid, x: number, y: number, z: number, d: number
   return Int32Array.from(out);
 }
 
+/**
+ * The knife line: the contour that runs around the whole flat region under a face, at the same distance from the region's
+ * edge. On a ring's top face it is a closed loop around the ring; on a plate it is a rectangle round the middle. `width`
+ * takes that many neighbouring contours. Empty when the face is not exposed.
+ */
+export function knifeLoop(g: Grid, x: number, y: number, z: number, d: number, width = 1): Faces {
+  const region = selectRegion(g, x, y, z, d);
+  if (region.length === 0) return region;
+  const [ua, va] = planeAxes(d);
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  for (let i = 0; i < region.length; i += 4) {
+    u0 = Math.min(u0, region[i + ua]); u1 = Math.max(u1, region[i + ua]);
+    v0 = Math.min(v0, region[i + va]); v1 = Math.max(v1, region[i + va]);
+  }
+  // cells of the region on a (u, v) raster with a one-cell margin
+  const w = u1 - u0 + 3, hgt = v1 - v0 + 3;
+  const inside = new Uint8Array(w * hgt);
+  const at = (u: number, v: number): number => (v - v0 + 1) * w + (u - u0 + 1);
+  for (let i = 0; i < region.length; i += 4) inside[at(region[i + ua], region[i + va])] = 1;
+  // chamfer distance (3 for a step, 4 for a diagonal) from the outside, then back
+  const INF = 1e9;
+  const dist = new Float64Array(w * hgt);
+  for (let i = 0; i < dist.length; i++) dist[i] = inside[i] ? INF : 0;
+  for (let v = 1; v < hgt; v++) for (let u = 1; u < w - 1; u++) {
+    const i = v * w + u;
+    if (!inside[i]) continue;
+    dist[i] = Math.min(dist[i], dist[i - 1] + 3, dist[i - w] + 3, dist[i - w - 1] + 4, dist[i - w + 1] + 4);
+  }
+  for (let v = hgt - 2; v >= 0; v--) for (let u = w - 2; u >= 1; u--) {
+    const i = v * w + u;
+    if (!inside[i]) continue;
+    dist[i] = Math.min(dist[i], dist[i + 1] + 3, dist[i + w] + 3, dist[i + w + 1] + 4, dist[i + w - 1] + 4);
+  }
+  const level = (i: number): number => Math.round(dist[i] / 3);
+  const start = level(at([x, y, z][ua], [x, y, z][va]));
+  const keep = (i: number): boolean => inside[i] === 1 && level(i) >= start && level(i) < start + Math.max(1, width);
+  // the contour connected to the clicked cell (8 neighbours)
+  const first = at([x, y, z][ua], [x, y, z][va]);
+  const seen = new Set<number>([first]);
+  const queue = [first];
+  const c = [x, y, z];
+  const out: number[] = [];
+  for (let q = 0; q < queue.length; q++) {
+    const i = queue[q];
+    const u = (i % w) + u0 - 1, v = Math.floor(i / w) + v0 - 1;
+    c[ua] = u; c[va] = v; // the face lives at the layer of the clicked cell
+    out.push(c[0], c[1], c[2], d);
+    for (let dv = -1; dv <= 1; dv++) for (let du = -1; du <= 1; du++) {
+      if (!du && !dv) continue;
+      const j = i + dv * w + du;
+      if (seen.has(j) || !keep(j)) continue;
+      seen.add(j);
+      queue.push(j);
+    }
+  }
+  return Int32Array.from(out);
+}
+
+/** Cuts the knife line through the part: each cell of the line is removed along the face's axis, inward until the part ends. Null when nothing is left. */
+export function knifeCut(g: Grid, line: Faces): Grid | null {
+  if (line.length === 0) return g;
+  const out = new Grid(g.x0, g.y0, g.z0, g.sx, g.sy, g.sz, g.d.slice());
+  for (let i = 0; i < line.length; i += 4) {
+    const [dx, dy, dz] = DIRS[line[i + 3]];
+    let x = line[i], y = line[i + 1], z = line[i + 2];
+    while (out.get(x, y, z) !== 0) { out.set(x, y, z, 0); x -= dx; y -= dy; z -= dz; }
+  }
+  return out.isEmpty() ? null : out;
+}
+
 /** a copy of `g` grown by m cells on every side (values 0 / 1) */
 function grown(g: Grid, m: number): Grid {
   const out = new Grid(g.x0 - m, g.y0 - m, g.z0 - m, g.sx + 2 * m, g.sy + 2 * m, g.sz + 2 * m);

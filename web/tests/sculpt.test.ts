@@ -198,3 +198,20 @@ describe('mirrorEdit', () => {
     expect(c.get(4, 0, 0)).not.toBe(0);
   });
 });
+
+describe('knife', () => {
+  it('runs a closed loop round a ring and cuts it in two', async () => {
+    const { knifeLoop, knifeCut } = await import('../src/gen/sculpt');
+    // flat ring, outer radius 12, inner 5, one layer thick
+    const g = Grid.box([-12, 0, -12], [12, 0, 12]);
+    for (let x = -12; x <= 12; x++) for (let z = -12; z <= 12; z++) { const r = Math.hypot(x, z); if (r <= 12 && r >= 5) g.set(x, 0, z, 1); }
+    const f = knifeLoop(g, 8, 0, 0, 2); // top face, middle of the band
+    expect(f.length / 4).toBeGreaterThan(30);
+    // every loop cell sits at about the same radius
+    for (let i = 0; i < f.length; i += 4) expect(Math.abs(Math.hypot(f[i], f[i + 2]) - 8.5)).toBeLessThan(2.5);
+    const cut = knifeCut(g, f)!;
+    expect(cut.get(8, 0, 0)).toBe(0);
+    expect(cut.get(11, 0, 0)).not.toBe(0);
+    expect(cut.get(6, 0, 0)).not.toBe(0);
+  });
+});

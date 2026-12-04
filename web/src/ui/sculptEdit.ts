@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import type { Grid } from '../gen/grid';
-import { allFaces, bevel, brush, dirOf, DIRS, exposedOnly, extrude, faceKey, faceKeys, inset, isExposed, loopCut, mirrorEdit, selectRegion, shiftFaces, type Faces } from '../gen/sculpt';
+import { allFaces, bevel, brush, dirOf, DIRS, exposedOnly, extrude, faceKey, faceKeys, inset, isExposed, knifeCut, knifeLoop, loopCut, mirrorEdit, selectRegion, shiftFaces, type Faces } from '../gen/sculpt';
 import { SCULPT, SCULPT_MAX, decodeSculpt, encodeSculpt } from '../gen/sculptCode';
 import type { ShapeParams } from '../gen/types';
 import type { PickInfo, VoxelView } from '../render/index';
@@ -13,7 +13,7 @@ import type { Ctx } from './ctx';
 import { clamp, h, toast } from './dom';
 import { MAIN_SEL, type PartGizmo } from './partGizmo';
 
-type Tool = 'select' | 'fill' | 'erase';
+type Tool = 'select' | 'fill' | 'erase' | 'knife';
 const NONE: Faces = new Int32Array(0);
 const AXES = ['X', 'Y', 'Z'] as const;
 
@@ -42,7 +42,7 @@ export class SculptEditor {
   constructor(private view: VoxelView, private ctx: Ctx, private gizmo: PartGizmo) {
     this.editBtn.addEventListener('click', () => this.setEditing(!this.editing));
     const tb = (label: string, title: string, fn: () => void): HTMLButtonElement => h('button', { class: 'btn tb', type: 'button', title, onClick: fn }, label);
-    for (const [t, label, title] of [['select', 'Faces', 'Select faces: click, or drag a box (Shift adds), Alt-click picks the flat region, A all. Right mouse orbits, middle pans'], ['fill', 'Fill', 'Fill brush: click a face to add a block (F)'], ['erase', 'Erase', 'Erase brush: click to remove a block (X)']] as [Tool, string, string][]) {
+    for (const [t, label, title] of [['select', 'Faces', 'Select faces: click, or drag a box (Shift adds), Alt-click picks the flat region, Ctrl-click the loop around the whole part at that distance from the edge (click an edge block for the rim), A all. Right mouse orbits, middle pans'], ['fill', 'Fill', 'Fill brush: click a face to add a block (F)'], ['erase', 'Erase', 'Erase brush: click to remove a block (X)'], ['knife', 'Knife', 'Knife (N): the line shows the contour around the whole connected part at the same distance from its edge; click to cut it through. The amount box sets the cut width']] as [Tool, string, string][]) {
       const b = h('button', { class: 'btn tb toggle', type: 'button', title, 'aria-pressed': String(t === 'select'), onClick: () => this.setTool(t) }, label);
       this.toolBtns.set(t, b);
       this.tools.append(b);
@@ -246,6 +246,14 @@ export class SculptEditor {
     const f = this.local(p);
     const g = this.grid();
     if (!g) return;
+    if (this.tool === 'knife') {
+      if (!f) return;
+      const line = knifeLoop(g, f[0], f[1], f[2], f[3], this.amountValue());
+      const out = knifeCut(g, line);
+      if (!out) { toast('That would remove the whole sculpt.', 'info'); return; }
+      this.commit(out, exposedOnly(out, this.faces), `knife${++this.seq}`);
+      return;
+    }
     if (this.tool !== 'select') {
       if (!f) return;
       const out = brush(g, f[0], f[1], f[2], f[3], this.tool === 'fill');
@@ -258,12 +266,12 @@ export class SculptEditor {
       if (!ev.shiftKey) { this.faces = NONE; this.draw(); this.sync(); }
       return;
     }
-    const picked = ev.altKey ? selectRegion(g, f[0], f[1], f[2], f[3]) : Int32Array.of(f[0], f[1], f[2], f[3]);
+    const picked = ev.altKey ? selectRegion(g, f[0], f[1], f[2], f[3]) : ev.ctrlKey || ev.metaKey ? knifeLoop(g, f[0], f[1], f[2], f[3], 1) : Int32Array.of(f[0], f[1], f[2], f[3]);
     if (!ev.shiftKey) this.faces = picked;
     else {
       const keys = faceKeys(this.faces);
       const k = faceKey(f[0], f[1], f[2], f[3]);
-      if (!ev.altKey && keys.has(k)) {
+      if (!ev.altKey && !ev.ctrlKey && !ev.metaKey && keys.has(k)) {
         // Shift-click on a selected face drops it
         const out: number[] = [];
         for (let i = 0; i < this.faces.length; i += 4) if (faceKey(this.faces[i], this.faces[i + 1], this.faces[i + 2], this.faces[i + 3]) !== k) out.push(this.faces[i], this.faces[i + 1], this.faces[i + 2], this.faces[i + 3]);
@@ -351,7 +359,9 @@ export class SculptEditor {
     const f = this.editing ? this.local(p) : null;
     const off = this.offset();
     if (!f || typeof off === 'string') { if (this.hoverQuad.visible) { this.hoverQuad.visible = false; this.view.invalidate(); } return; }
-    this.fill(this.hoverQuad, Int32Array.of(f[0], f[1], f[2], f[3]), off);
+    const g = this.grid();
+    const shown = this.tool === 'knife' && g ? knifeLoop(g, f[0], f[1], f[2], f[3], this.amountValue()) : Int32Array.of(f[0], f[1], f[2], f[3]);
+    this.fill(this.hoverQuad, shown, off);
     this.view.invalidate();
   }
 
@@ -539,6 +549,7 @@ export class SculptEditor {
       case 'b': take(); this.bevel(); return;
       case 'k': take(); this.loopCut(); return;
       case 'f': take(); this.setTool(this.tool === 'fill' ? 'select' : 'fill'); return;
+      case 'n': take(); this.setTool(this.tool === 'knife' ? 'select' : 'knife'); return;
       case 'x': take(); this.setTool(this.tool === 'erase' ? 'select' : 'erase'); return;
       default: break;
     }
