@@ -3,6 +3,7 @@
 import { getBlock } from '../palette';
 import { blockThumb, blockTitle, openBlockPicker, paintThumb } from './blocks';
 import { clamp, h, icon } from './dom';
+import { bindBlockHover } from './highlight';
 
 let uid = 0;
 const nextId = (p: string): string => `${p}-${++uid}`;
@@ -57,6 +58,7 @@ export function blockField(label: string, initial: string, o: { onChange?: (id: 
   button.addEventListener('click', () => openBlockPicker(button, value || null, (id) => { set(id); o.onChange?.(id); }));
   paint();
   const el = h('div', { class: 'field' }, h('span', { class: 'plabel' }, label), button);
+  bindBlockHover(el, () => value);
   return { el, input: button, button, get: () => value, set };
 }
 

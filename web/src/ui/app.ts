@@ -22,6 +22,7 @@ import { SchematicRegistry } from './schematics';
 import { Store, decodeShare, defaultProject, parseAnyText, type ChangeKind, type Project } from './store';
 import { Thumbs } from './thumbs';
 import { Viewport } from './viewport';
+import { setHighlightTarget } from './highlight';
 
 type Mode = 'shapes' | 'designers' | 'rooms' | 'tools';
 const MODES: { id: Mode; label: string; icon: string; hint: string }[] = [
@@ -71,6 +72,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   const savedTheme = lsGet('shapewright.theme');
   const viewport = new Viewport();
   $('stage').appendChild(viewport.el);
+  setHighlightTarget((spec) => viewport.highlightBlocks(spec));
   const themeBtn = iconButton('sun', 'Toggle light / dark theme', () => {
     const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
     lsSet('shapewright.theme', next); applyTheme(next); themeBtn.replaceChildren(icon(next === 'light' ? 'moon' : 'sun'));

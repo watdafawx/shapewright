@@ -59,3 +59,6 @@
   .theme-pop .tp-item { height: 34px; }
   .lib-chip { height: 26px; line-height: 24px; }
 }
+
+/* The colour-palette tab is the secondary one: give its long label room so '(advanced)' is not cut. */
+.lib-kinds .seg-btn:nth-child(2) { flex: 3.2 1 0; }

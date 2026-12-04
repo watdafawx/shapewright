@@ -18,9 +18,9 @@ type Kind = 'blocks' | 'colors' | 'import';
 const KEY = 'shapewright.library.v1';
 const PAGE = 48;
 
-const BLOCK_TAGS = ['biome', 'architecture', 'monochrome', 'pastel', 'neon', 'wood', 'gradient', 'rainbow', 'stone', 'nether', 'ocean', 'warm', 'cool', 'dark', 'light'];
-const COLOR_TAGS = ['scheme', 'lospec', 'coolors', 'curated', 'pastel', 'neon', 'monochrome', 'dark', 'light', 'warm', 'cool', 'earth', 'retro', 'biome'];
-const TAG_LABEL: Record<string, string> = { lospec: 'Lospec', coolors: 'Coolors', scheme: 'Scheme' };
+const BLOCK_TAGS = ['popular', 'community', 'medieval', 'modern', 'fantasy', 'cozy', 'industrial', 'gothic', 'asian', 'nether', 'end', 'roof', 'floor', 'biome-colour', 'gradient', 'biome', 'architecture', 'monochrome', 'pastel', 'neon', 'wood', 'rainbow', 'stone', 'ocean', 'warm', 'cool', 'dark', 'light'];
+const COLOR_TAGS = ['scheme', 'lospec', 'curated', 'pastel', 'neon', 'monochrome', 'dark', 'light', 'warm', 'cool', 'earth', 'retro', 'biome'];
+const TAG_LABEL: Record<string, string> = { lospec: 'Lospec', scheme: 'Scheme', 'biome-colour': 'Biome colour' };
 const tagLabel = (t: string): string => TAG_LABEL[t] ?? humanize(t);
 
 interface Saved { count: number; avoid: string; order: 'given' | 'light-dark' | 'dark-light'; kind: Kind }
@@ -35,7 +35,7 @@ function loadSaved(): Saved {
       count: typeof o.count === 'number' ? clamp(Math.round(o.count), 3, 12) : d.count,
       avoid: typeof o.avoid === 'string' ? o.avoid.slice(0, 200) : d.avoid,
       order: o.order === 'light-dark' || o.order === 'dark-light' ? o.order : 'given',
-      kind: o.kind === 'colors' || o.kind === 'import' ? o.kind : 'blocks',
+      kind: 'blocks', // always open on the Minecraft block palettes; colour palettes are the advanced tab
     };
   } catch { return d; }
 }
@@ -62,7 +62,7 @@ export class PaletteLibrary {
   private search = h('input', { class: 'input', type: 'search', placeholder: 'Search palettes', 'aria-label': 'Search palettes', spellcheck: 'false', autocomplete: 'off' });
   private kinds = segField<Kind>('Library', [
     { value: 'blocks', label: 'Blocks', title: 'Block palettes' },
-    { value: 'colors', label: 'Colours', title: 'Colour palettes mapped to blocks' },
+    { value: 'colors', label: 'Colour palettes (advanced)', title: 'Ordinary colour palettes (Lospec, editor schemes, dyes) mapped to the nearest blocks. The Blocks tab has the Minecraft palettes.' },
     { value: 'import', label: 'Import', title: 'Paste colours or a link' }], this.kind);
   private tagBox = h('div', { class: 'lib-tags', role: 'group', 'aria-label': 'Filter by tag' });
   private grid = h('div', { class: 'lib-grid', role: 'list' });
@@ -104,6 +104,7 @@ export class PaletteLibrary {
       this.result);
 
     this.browse.append(this.search, this.tagBox, this.preview, this.grid, this.foot);
+    this.kinds.input.classList.add('lib-kinds');
     this.el.append(this.kinds.input, this.browse, this.importBox);
     this.syncOpts();
     this.syncKind();

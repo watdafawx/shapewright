@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { communityPresets } from '../src/palette/presets3.js';
 import {
   basePresets, blocksFromColors, colorPalettes, hexToRgb, matchColors, paletteFromColorPalette, patternFor, presetTags, presets,
   rgbToHex, themeFromColors, thinColors, isPalettePattern, type BlockInfo,
@@ -14,15 +15,16 @@ const rgbOfBlock = (id: string): number => { const c = byId.get(id)!.color; retu
 describe('colour palette data', () => {
   it('has unique ids, valid hex colours, <= 64 colours and known tags', () => {
     expect(colorPalettes.length).toBeGreaterThanOrEqual(60);
+    expect(colorPalettes.some((p) => (p.source as string) === 'coolors' || p.id.startsWith('coolors-'))).toBe(false);
     expect(new Set(colorPalettes.map((p) => p.id)).size).toBe(colorPalettes.length);
     for (const p of colorPalettes) {
-      expect(['lospec', 'coolors', 'scheme', 'curated']).toContain(p.source);
+      expect(['lospec', 'scheme', 'curated']).toContain(p.source);
       expect(p.colors.length).toBeGreaterThanOrEqual(2);
       expect(p.colors.length).toBeLessThanOrEqual(64);
       for (const c of p.colors) expect(c).toMatch(/^#[0-9a-f]{6}$/);
       expect(p.tags).toContain(p.source);
       for (const t of p.tags) expect(t).toMatch(/^[a-z][a-z0-9-]*$/);
-      if (p.url) expect(p.url).toMatch(/^https:\/\/(lospec\.com|coolors\.co)\//);
+      if (p.url) expect(p.url).toMatch(/^https:\/\/lospec\.com\//);
     }
   });
   it('contains the well-known sets', () => {
@@ -147,5 +149,41 @@ describe('block palette presets', () => {
       expect(tags.length).toBeGreaterThan(0);
       for (const t of tags) expect(t).toMatch(/^[a-z][a-z0-9-]*$/);
     }
+  });
+});
+
+describe('community block palettes (presets3)', () => {
+  it('adds 80+ palettes after the earlier presets, in order', () => {
+    expect(communityPresets.length).toBeGreaterThanOrEqual(80);
+    expect(presets.slice(presets.length - communityPresets.length)).toEqual([...communityPresets]);
+  });
+  it('has unique names (also against every other preset), valid patterns and 2+ distinct full-cube blocks', () => {
+    const others = new Set(presets.filter((p) => !communityPresets.includes(p)).map((p) => p.name));
+    const own = new Set<string>();
+    for (const p of communityPresets) {
+      expect(others.has(p.name)).toBe(false);
+      expect(own.has(p.name)).toBe(false);
+      own.add(p.name);
+      expect(isPalettePattern(p.pattern)).toBe(true);
+      expect(p.blocks.length).toBeGreaterThanOrEqual(2);
+      expect(new Set(p.blocks).size).toBe(p.blocks.length);
+      for (const b of p.blocks) {
+        const info = byId.get(b);
+        if (!info) throw new Error(`${p.name}: ${b} not in catalog`);
+        expect(info.shape).toBe('cube');
+      }
+    }
+  });
+  it('has valid tags, with Popular and Community filters and the requested style tags', () => {
+    const seen = new Set<string>();
+    for (const p of communityPresets) {
+      const tags = presetTags(p);
+      expect(tags.length).toBeGreaterThan(0);
+      for (const t of tags) { expect(t).toMatch(/^[a-z][a-z0-9-]*$/); seen.add(t); }
+    }
+    for (const t of ['popular', 'community', 'medieval', 'modern', 'fantasy', 'nether', 'end', 'cozy', 'industrial', 'gothic', 'asian', 'biome-colour', 'roof', 'floor', 'gradient'])
+      expect(seen.has(t), t).toBe(true);
+    expect(communityPresets.filter((p) => presetTags(p).includes('popular')).length).toBeGreaterThanOrEqual(5);
+    expect(communityPresets.filter((p) => presetTags(p).includes('community')).length).toBeGreaterThanOrEqual(20);
   });
 });

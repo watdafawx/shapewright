@@ -5,6 +5,7 @@ import {
 } from '../palette';
 import { blockThumb, blockTitle, openBlockPicker } from './blocks';
 import { PaletteLibrary } from './library';
+import { bindBlockHover } from './highlight';
 import type { Ctx } from './ctx';
 import { clamp, h, humanize, icon, iconButton, toast } from './dom';
 import type { PaletteState } from '../worker/protocol';
@@ -145,6 +146,7 @@ export class PalettePanel {
       if (!getBlock(e.block.split('[')[0])) name.title += ' (not in the catalog; shown with a flat colour)';
       const row = h('div', { class: 'brow' }, name, h('span', { class: 'share muted' }), w,
         iconButton('trash', `Remove ${blockTitle(e.block)}`, () => store.update((s) => { s.palette.entries.splice(i, 1); }), 'danger'));
+      bindBlockHover(row, () => store.state.palette.entries[i]?.block);
       this.list.appendChild(row);
     });
   }

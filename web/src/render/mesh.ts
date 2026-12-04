@@ -25,6 +25,8 @@ export interface MeshData {
   positions: Int16Array | Float32Array;
   /** RGBA, 4 per vertex, normalized bytes (alpha is always 255). Shading is already baked in. */
   colors: Uint8Array;
+  /** block id per vertex (the quad's voxel id: label + 2 for cells, palette index for grids), for the viewer's highlight */
+  vertexIds: Uint16Array;
   /** 2 per vertex (atlas UVs, u = -1 where a face has no tile), only when a tile table was given. */
   uvs: Float32Array | null;
   /** 6 per quad (2 triangles); vertices of quad q are 4q..4q+3. */
@@ -116,6 +118,7 @@ export function meshTransferables(m: MeshData): ArrayBuffer[] {
   const out: ArrayBuffer[] = [m.positions.buffer as ArrayBuffer, m.colors.buffer as ArrayBuffer,
     m.indices.buffer as ArrayBuffer, m.ids.buffer as ArrayBuffer];
   if (m.uvs) out.push(m.uvs.buffer as ArrayBuffer);
+  if (m.vertexIds) out.push(m.vertexIds.buffer as ArrayBuffer);
   return out;
 }
 
@@ -216,7 +219,7 @@ function now(): number {
 
 function emptyMesh(t0: number, kind: 'label' | 'palette'): MeshData {
   return {
-    positions: new Int16Array(0), colors: new Uint8Array(0), uvs: null, indices: new Uint32Array(0),
+    positions: new Int16Array(0), colors: new Uint8Array(0), vertexIds: new Uint16Array(0), uvs: null, indices: new Uint32Array(0),
     origin: [0, 0, 0], bounds: { min: [0, 0, 0], max: [0, 0, 0] }, dims: [0, 0, 0], ids: new Uint16Array(0),
     idKind: kind, cellCount: 0, quadCount: 0, vertexCount: 0, buildMs: now() - t0,
   };
@@ -263,6 +266,7 @@ export function meshFromIds(
   let capQ = 0;
   let P: Int16Array | Float32Array = bigPos ? new Float32Array(0) : new Int16Array(0);
   let C = new Uint8Array(0);
+  let V = new Uint16Array(0);
   let U: Float32Array | null = withUV ? new Float32Array(0) : null;
   let I = new Uint32Array(0);
   let vc = 0, ic = 0;
@@ -273,6 +277,7 @@ export function meshFromIds(
     const P2 = bigPos ? new Float32Array(nv * 3) : new Int16Array(nv * 3);
     P2.set(P.subarray(0, vc * 3)); P = P2;
     const C2 = new Uint8Array(nv * 4); C2.set(C.subarray(0, vc * 4)); C = C2;
+    const V2 = new Uint16Array(nv); V2.set(V.subarray(0, vc)); V = V2;
     if (withUV) { const U2 = new Float32Array(nv * 2); U2.set(U!.subarray(0, vc * 2)); U = U2; }
     const I2 = new Uint32Array(quads * 6); I2.set(I.subarray(0, ic)); I = I2;
   }
@@ -299,6 +304,7 @@ export function meshFromIds(
       co[u] = u0 + FACE_CORNERS[o + u] * w;
       co[v] = v0 + FACE_CORNERS[o + v] * h;
       const vi = vc + c;
+      V[vi] = id;
       P[vi * 3] = co[0]; P[vi * 3 + 1] = co[1]; P[vi * 3 + 2] = co[2];
       const k = useAO ? AO_BRIGHTNESS[(pack >> (c << 1)) & 3] : 1;
       C[vi * 4] = (r0 * k + 0.5) | 0; C[vi * 4 + 1] = (g0 * k + 0.5) | 0; C[vi * 4 + 2] = (b0 * k + 0.5) | 0; C[vi * 4 + 3] = 255;
@@ -419,11 +425,12 @@ export function meshFromIds(
   if (capQ !== quads) {
     P = P.slice(0, vc * 3);
     C = C.slice(0, vc * 4);
+    V = V.slice(0, vc);
     if (U) U = U.slice(0, vc * 2);
     I = I.slice(0, ic);
   }
   return {
-    positions: P, colors: C, uvs: U, indices: I,
+    positions: P, colors: C, vertexIds: V, uvs: U, indices: I,
     origin, bounds, dims: [W, H, D], ids, idKind, cellCount,
     quadCount: quads, vertexCount: vc, buildMs: now() - t0,
   };

@@ -14,6 +14,7 @@ import { sizeSection } from './designTiling';
 import { clear, download, h, humanize, icon, lsGet, lsSet, safeFileName, toast } from './dom';
 import { accordion, blockField, helpLine, selectField, type Field } from './form';
 import { themeField } from './themePicker';
+import { bindBlockHover } from './highlight';
 import { decodeImage } from './imageIO';
 import { frameOf } from './frames';
 import type { Viewport } from './viewport';
@@ -100,6 +101,7 @@ export class DesignersMode {
       const lock = h('button', { class: 'btn icon lock-btn', type: 'button', 'aria-pressed': 'false', title: `Lock ${name}: Suggest blocks keeps it`, 'aria-label': `Lock ${name}`, onClick: () => m.toggleLock(i) }, icon('unlock', 14));
       this.lockBtns.push(lock);
       const row = h('div', { class: 'slot-row', dataset: { slot: String(i) } }, f.el, lock);
+      bindBlockHover(row, () => m.slotBlocks[i]);
       row.addEventListener('pointerenter', () => this.editor.setHighlight(i));
       row.addEventListener('pointerleave', () => this.editor.setHighlight(null));
       row.addEventListener('focusin', () => this.editor.setHighlight(i));

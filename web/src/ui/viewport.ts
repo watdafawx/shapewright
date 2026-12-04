@@ -1,7 +1,7 @@
 // Centre 3D view: VoxelView + toolbar (view presets, display toggles, slice, fit, fullscreen, screenshot) + HUD.
 
 import * as THREE from 'three';
-import { VoxelView, type PickInfo, type ViewPreset } from '../render';
+import { VoxelView, type HighlightSpec, type PickInfo, type ViewPreset } from '../render';
 import type { GenStats } from '../worker/protocol';
 import { ATLAS, atlasUrl, blockTitle } from './blocks';
 import type { Frame } from './client';
@@ -91,6 +91,9 @@ export class Viewport {
     this.hudStats.title = `generate ${Math.round(t.gen)} ms · palette ${Math.round(t.palette)} ms · mesh ${Math.round(t.mesh)} ms · round trip ${Math.round(f.roundTrip)} ms · ${s.quads.toLocaleString()} quads`;
     this.pulse();
   }
+
+  /** Show where some blocks are used (see VoxelView.highlightBlocks); null clears. */
+  highlightBlocks(spec: HighlightSpec): void { this.view.highlightBlocks(spec); }
 
   setLabelNamer(fn: (label: number) => string): void { this.labelOf = fn; }
 

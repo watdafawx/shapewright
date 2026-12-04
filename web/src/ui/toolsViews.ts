@@ -2,6 +2,7 @@
 // when it is visible and the document changed, never while hidden.
 
 import { blockTitle, paintThumb } from './blocks';
+import { bindBlockHover } from './highlight';
 import { download, h, icon, safeFileName, toast } from './dom';
 import { checkField, fieldRow, helpLine, numField, segField, selectField } from './form';
 import type { ToolsApi } from './toolsApi';
@@ -82,11 +83,13 @@ export class MaterialsView extends Panel {
       const th = h('span', { class: 'bthumb', 'aria-hidden': 'true' });
       paintThumb(th, e.id, 22);
       const st = e.block.includes('[') ? e.block.slice(e.block.indexOf('[')) : '';
-      frag.append(h('div', { class: 'mat-row', title: e.block },
+      const mrow = h('div', { class: 'mat-row', title: e.block, tabindex: 0 },
         th,
         h('span', { class: 'n' }, blockTitle(e.id), st ? h('span', { class: 'muted small' }, ` ${st}`) : null),
         h('span', { class: 'cnt' }, e.count.toLocaleString('en-US')),
-        h('span', { class: 'stk muted small' }, stackLabel(e.items, e.stackSize))));
+        h('span', { class: 'stk muted small' }, stackLabel(e.items, e.stackSize)));
+      bindBlockHover(mrow, () => e.block);
+      frag.append(mrow);
     }
     if (rows.length > 600) frag.append(note(`${rows.length - 600} more rows: filter to find them, or copy the full list.`));
     this.list.append(frag);

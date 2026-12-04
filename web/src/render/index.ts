@@ -17,6 +17,7 @@ import {
 } from './mesh';
 import { raycastVoxels, type VoxelRange } from './pick';
 import { makePaletteTable, type BlockStyle } from './style';
+import { flagsFor, type HighlightSpec } from './highlight';
 
 export type { MeshData, MeshOptions, Vec3 } from './mesh';
 export { buildMesh, buildGridMesh, buildEdgeIndices, meshTransferables, defaultLabelColor, DEFAULT_LABEL_COLORS } from './mesh';
@@ -25,6 +26,8 @@ export type { VoxelHit, VoxelRange } from './pick';
 export { defaultBlockStyle, defaultBlockColor, makePaletteTable, blockName } from './style';
 export type { BlockStyle, BlockStyleInfo } from './style';
 export { MeshBuilder } from './async';
+export { matchPalette, flagsFor, parseState, familyPaths } from './highlight';
+export type { HighlightSpec } from './highlight';
 
 /** A texture atlas of square tiles laid out in a cols x rows grid (tile 0 = top-left, row-major). */
 export interface AtlasInfo {
@@ -115,6 +118,11 @@ export class VoxelView {
   private label: THREE.Sprite | null = null;
   private labelAspect = 1;
   private highlight: THREE.LineSegments;
+  /** shared by both voxel materials: per-id flag texture (255 = keep bright, 0 = dim) and on/off */
+  private hlUniforms = { uHl: { value: null as THREE.DataTexture | null }, uHlOn: { value: 0 } };
+  private hlTex: THREE.DataTexture | null = null;
+  private hlSpec: HighlightSpec = null;
+  private hlActive = false;
 
   private showEdges = false;
   private showBounds = true;
@@ -152,7 +160,9 @@ export class VoxelView {
       vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
     });
     // faces without a tile carry u = -1 and keep their flat vertex colour
+    this.flatMaterial.onBeforeCompile = (shader) => this.injectHighlight(shader);
     this.texMaterial.onBeforeCompile = (shader) => {
+      this.injectHighlight(shader);
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <map_fragment>',
         `#ifdef USE_MAP
@@ -264,6 +274,75 @@ export class VoxelView {
     return this.data;
   }
 
+  /**
+   * Show where some blocks are used: voxels of the given blocks stay bright, everything else is dimmed and desaturated.
+   * `spec` = palette indices (Set<number>) or block ids / states to match against the grid palette (string[]; a plain id
+   * also matches its stairs/slabs/walls..., an id with [properties] only matches those states). null clears.
+   * Costs one tiny texture upload and one redraw; the mesh is not rebuilt. Only block-grid meshes react (cell meshes
+   * carry labels, not blocks). The spec is kept across mesh changes.
+   */
+  highlightBlocks(spec: HighlightSpec): void {
+    this.hlSpec = spec;
+    this.applyHighlight();
+  }
+
+  /** The palette the mesh was built from (block grids), or null. */
+  get gridPalette(): readonly string[] | null { return this.data?.idKind === 'palette' ? this.palette : null; }
+
+  private applyHighlight(): void {
+    const d = this.data;
+    const pal = d && d.idKind === 'palette' && d.quadCount > 0 ? this.palette : null;
+    const flags = pal ? flagsFor(pal, this.hlSpec) : null;
+    const was = this.hlActive;
+    if (!pal || !flags) {
+      this.hlActive = false;
+      this.hlUniforms.uHlOn.value = 0;
+      if (was) this.invalidate();
+      return;
+    }
+    const w = 256, rows = Math.max(1, Math.ceil(flags.length / w));
+    if (!this.hlTex || this.hlTex.image.height < rows) {
+      this.hlTex?.dispose();
+      const t = new THREE.DataTexture(new Uint8Array(w * rows), w, rows, THREE.RedFormat, THREE.UnsignedByteType);
+      t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
+      t.colorSpace = THREE.NoColorSpace;
+      this.hlTex = t;
+      this.hlUniforms.uHl.value = t;
+    }
+    const buf = this.hlTex.image.data as Uint8Array;
+    buf.fill(0);
+    for (let i = 0; i < flags.length; i++) buf[i] = flags[i] ? 255 : 0;
+    this.hlTex.needsUpdate = true;
+    this.hlActive = true;
+    this.hlUniforms.uHlOn.value = 1;
+    this.invalidate();
+  }
+
+  private injectHighlight(shader: { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }): void {
+    shader.uniforms.uHl = this.hlUniforms.uHl;
+    shader.uniforms.uHlOn = this.hlUniforms.uHlOn;
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', `attribute float bid;
+uniform sampler2D uHl;
+uniform float uHlOn;
+varying float vHl;
+void main() {`)
+      .replace('#include <color_vertex>', `#include <color_vertex>
+  vHl = 1.0;
+  if (uHlOn > 0.5) {
+    int bi = int(bid + 0.5);
+    vHl = texelFetch(uHl, ivec2(bi & 255, bi >> 8), 0).r;
+  }`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `varying float vHl;
+void main() {`)
+      .replace('#include <opaque_fragment>', `if (vHl < 0.5) {
+    float l = dot(outgoingLight, vec3(0.299, 0.587, 0.114));
+    outgoingLight = mix(vec3(l), outgoingLight, 0.15) * 0.3 + vec3(0.03);
+  }
+  #include <opaque_fragment>`);
+  }
+
   private prepareAtlas(t: THREE.Texture): void {
     t.colorSpace = THREE.NoColorSpace;
     t.magFilter = THREE.NearestFilter;
@@ -312,6 +391,7 @@ export class VoxelView {
       g.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
       g.setAttribute('color', new THREE.BufferAttribute(data.colors, 4, true));
       if (data.uvs) g.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
+      g.setAttribute('bid', new THREE.BufferAttribute(data.vertexIds ?? new Uint16Array(data.vertexCount), 1));
       g.setIndex(new THREE.BufferAttribute(data.indices, 1));
       const bb = new THREE.Box3(
         new THREE.Vector3(data.bounds.min[0] - data.origin[0], data.bounds.min[1] - data.origin[1], data.bounds.min[2] - data.origin[2]),
@@ -339,6 +419,7 @@ export class VoxelView {
       cells: data.cellCount, quads: data.quadCount, vertices: data.vertexCount, triangles: data.quadCount * 2,
       buildMs: buildMs || data.buildMs, uploadMs: performance.now() - t0,
     };
+    this.applyHighlight();
     if (data.quadCount > 0 && (this.autoFit === 'always' || (this.autoFit === 'first' && !hadContent))) this.fitToContent();
     this.invalidate();
   }
@@ -695,6 +776,7 @@ export class VoxelView {
     this.controls.dispose();
     this.disposeMesh();
     for (const o of [this.bboxHelper, this.gridHelper, this.axesHelper, this.label, this.highlight]) if (o) disposeObject(o);
+    this.hlTex?.dispose();
     this.flatMaterial.dispose();
     this.texMaterial.dispose();
     this.edgeMaterial.dispose();

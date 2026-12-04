@@ -5,6 +5,7 @@ import type { GenStats } from '../worker/protocol';
 import { baseId, blockThumb, blockTitle } from './blocks';
 import type { Ctx } from './ctx';
 import { copyText, download, h, icon, safeFileName, toast } from './dom';
+import { bindBlockHover } from './highlight';
 import { encodeShare } from './store';
 
 const STACK = 64;
@@ -68,8 +69,10 @@ export class MaterialsPanel {
     if (!this.rows.length) { this.body.append(h('div', { class: 'empty' }, h('p', { class: 'muted' }, 'The material list appears once a shape is built.'))); return; }
     const frag = document.createDocumentFragment();
     for (const [id, n] of this.rows) {
-      frag.appendChild(h('div', { class: 'mrow' }, blockThumb(id, 24), h('span', { class: 'mname', title: id }, blockTitle(id)),
-        h('span', { class: 'mcount' }, n.toLocaleString()), h('span', { class: 'mstack muted' }, stacks(n))));
+      const mrow = h('div', { class: 'mrow', tabindex: 0 }, blockThumb(id, 24), h('span', { class: 'mname', title: id }, blockTitle(id)),
+        h('span', { class: 'mcount' }, n.toLocaleString()), h('span', { class: 'mstack muted' }, stacks(n)));
+      bindBlockHover(mrow, () => id);
+      frag.appendChild(mrow);
     }
     this.body.appendChild(frag);
   }

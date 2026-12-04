@@ -4,6 +4,7 @@ import { defaultParams } from '../gen';
 import type { Operation, Part, ShapeParams } from '../gen/types';
 import { defaultLabelColor } from '../render/mesh';
 import { blockThumb, blockTitle, openBlockPicker } from './blocks';
+import { bindBlockHover } from './highlight';
 import { segmentedControl, shapeLabel, shapePicker } from './controls';
 import type { Ctx } from './ctx';
 import { ShapeEditor } from './editor';
@@ -163,6 +164,7 @@ export class PartsPanel {
     // block override
     const blockBtn = h('button', { class: 'btn wide', type: 'button', 'aria-haspopup': 'dialog' });
     const blockClear = iconButton('x', 'Use the main palette', () => this.edit(i, (p) => { p.block = ''; }, 'block'));
+    bindBlockHover(blockBtn, () => part().block);
     blockBtn.addEventListener('click', () => openBlockPicker(blockBtn, part().block || null, (id) => this.edit(i, (p) => { p.block = id; }, 'block')));
 
     const editor = new ShapeEditor({

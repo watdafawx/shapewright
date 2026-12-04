@@ -7,6 +7,7 @@
 import { clampBand, isPalettePattern, type BlockPalette } from './palette.js';
 import type { PalettePattern } from './pattern.js';
 import { ORIGINAL_PRESET_TAGS, extraPresets } from './presets2.js';
+import { communityPresets } from './presets3.js';
 
 export interface PalettePreset {
   name: string;
@@ -266,7 +267,7 @@ export const basePresets: readonly PalettePreset[] = [
 ];
 
 /** All presets: the originals first, curated additions appended. */
-export const presets: readonly PalettePreset[] = [...basePresets, ...extraPresets];
+export const presets: readonly PalettePreset[] = [...basePresets, ...extraPresets, ...communityPresets];
 
 /** Tags of a preset (own tags, else the original-preset tag map). */
 export function presetTags(p: PalettePreset): readonly string[] {
