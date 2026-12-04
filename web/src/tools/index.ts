@@ -95,6 +95,16 @@ export {
 } from './edit.js';
 
 export {
+  placeLights,
+  rollAt,
+  scatterBlocks,
+  trimEdges,
+  type LightOptions,
+  type ScatterOptions,
+  type TrimOptions,
+} from './detail.js';
+
+export {
   arrayRepeat,
   merge,
   radialArray,

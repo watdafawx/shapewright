@@ -136,6 +136,18 @@ export function runOp(op: DocOp, grid: BlockGrid | null): OpResult {
       const r = tools.hollowOut(grid, { thickness: op.thickness, connectivity: op.connectivity, exteriorOnly: op.exteriorOnly });
       return done(r.grid, r.count, `${plural(r.count, 'block')} removed from the inside`);
     }
+    case 'scatter': {
+      const r = tools.scatterBlocks(grid, { from: op.from, to: op.to, chance: op.chance, seed: op.seed, matchProperties: op.matchProperties });
+      return done(r.grid, r.count, `${plural(r.count, 'block')} varied`);
+    }
+    case 'trimEdges': {
+      const r = tools.trimEdges(grid, { from: op.from, trim: op.trim, mode: op.mode, matchProperties: op.matchProperties });
+      return done(r.grid, r.count, `${plural(r.count, 'edge block')} trimmed`);
+    }
+    case 'lights': {
+      const r = tools.placeLights(grid, { block: op.block, spacing: op.spacing, faces: op.faces, from: op.from, matchProperties: op.matchProperties });
+      return done(r.grid, r.count, `${plural(r.count, 'light')} placed`);
+    }
     case 'fillHollow': {
       const r = tools.fillHollow(grid, op.block);
       return done(r.grid, r.count, `${plural(r.count, 'enclosed cavity block')} filled`);

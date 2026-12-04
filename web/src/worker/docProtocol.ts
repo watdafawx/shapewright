@@ -38,6 +38,9 @@ export type DocOp =
   | { k: 'remove'; block: string; matchProperties: boolean }
   | { k: 'hollow'; thickness: number; connectivity: 6 | 26; exteriorOnly: boolean }
   | { k: 'fillHollow'; block: string }
+  | { k: 'scatter'; from: string; to: string[]; chance: number; seed: number; matchProperties: boolean }
+  | { k: 'trimEdges'; from?: string; trim: string; mode: 'edges' | 'corners'; matchProperties: boolean }
+  | { k: 'lights'; block: string; spacing: number; faces: 'side' | 'all' | 'down'; from?: string; matchProperties: boolean }
   | { k: 'merge'; other: BlockGrid; mode: MergeMode; offset: V3; keep: 'a' | 'b' }
   | { k: 'array'; nx: number; ny: number; nz: number; gapX: number; gapY: number; gapZ: number }
   | { k: 'radial'; count: number; axis: Axis; startAngle: number; rotateStates: boolean }

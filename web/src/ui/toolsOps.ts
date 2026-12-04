@@ -139,6 +139,18 @@ export class ToolsOps {
     const ext = checkField('Keep inner rooms thick', false, 'Only air connected to the outside counts, so rooms and cavities inside keep their walls');
     const fillB = blockField('Fill with', 'minecraft:stone');
 
+    // detail passes: weathering, edge trim, lights (they use the Block chosen above, when one is chosen)
+    const varA = blockField('Variant', '', { empty: 'First replacement block' });
+    const varB = blockField('Variant 2 (optional)', '', { empty: 'Second replacement block' });
+    const chance = numField('Share %', { value: 20, min: 1, max: 100 });
+    const dseed = numField('Seed', { value: 1, min: 0, max: 99999 });
+    const trimB = blockField('Trim block', '', { empty: 'Choose the trim block' });
+    const trimMode = selectField('Where', [{ value: 'edges', label: 'All sharp edges' }, { value: 'corners', label: 'Corners only' }], 'edges');
+    const lightB = blockField('Light block', 'minecraft:sea_lantern');
+    const lightGap = numField('Spacing', { value: 4, min: 2, max: 32 });
+    const lightFaces = selectField('Faces', [{ value: 'side', label: 'Walls' }, { value: 'all', label: 'Everywhere' }, { value: 'down', label: 'Undersides' }], 'side');
+    const fromOpt = (): string | undefined => from.get() || undefined;
+
     return h('div', { class: 'stack' },
       from.el, usedSel.el, match.el,
       h('h4', { class: 'sub2' }, 'Replace'), to.el, keep.el,
@@ -149,6 +161,24 @@ export class ToolsOps {
       this.go('Remove block', 'trash', () => { const f = needFrom(); return f ? { k: 'remove', block: f, matchProperties: match.get() } : null; }),
       h('h4', { class: 'sub2' }, 'Hollow out'), fieldRow(thick, conn), ext.el,
       this.go('Hollow out', 'cube', () => ({ k: 'hollow', thickness: thick.get(), connectivity: conn.get() === '26' ? 26 : 6, exteriorOnly: ext.get() }), false, 'Remove the inside of solid volumes and keep a shell'),
+      h('h4', { class: 'sub2' }, 'Weathering and variation'), varA.el, varB.el, fieldRow(chance, dseed),
+      this.go('Scatter variants', 'shuffle', () => {
+        const f = needFrom(); if (!f) return null;
+        const to = [varA.get(), varB.get()].filter((s) => s.length > 0);
+        if (to.length === 0) { toast('Choose a variant block first', 'info'); return null; }
+        return { k: 'scatter', from: f, to, chance: chance.get() / 100, seed: dseed.get(), matchProperties: match.get() };
+      }, false, 'Swap a random share of the chosen block, on the outside only (cracked and mossy bricks, speckled stone)'),
+      h('h4', { class: 'sub2' }, 'Trim edges'), trimB.el, trimMode.el,
+      this.go('Trim edges', 'cube', () => {
+        const t = trimB.get(); if (!t) { toast('Choose the trim block first', 'info'); return null; }
+        return { k: 'trimEdges', from: fromOpt(), trim: t, mode: trimMode.get() === 'corners' ? 'corners' : 'edges', matchProperties: match.get() };
+      }, false, 'Outline the sharp edges of the outside with a trim block. The Block above limits which blocks are trimmed (empty: all)'),
+      h('h4', { class: 'sub2' }, 'Lights'), lightB.el, fieldRow(lightGap, lightFaces),
+      this.go('Place lights', 'wand', () => {
+        const b = lightB.get(); if (!b) { toast('Choose the light block first', 'info'); return null; }
+        const f = lightFaces.get();
+        return { k: 'lights', block: b, spacing: lightGap.get(), faces: f === 'all' ? 'all' : f === 'down' ? 'down' : 'side', from: fromOpt(), matchProperties: match.get() };
+      }, false, 'Set light blocks on a regular grid over the outside surface'),
       h('h4', { class: 'sub2' }, 'Fill hollow'), fillB.el,
       this.go('Fill hollow', 'bucket', () => { const b = fillB.get(); return b ? { k: 'fillHollow', block: b } : null; }, false, 'Fill enclosed cavities (air that cannot reach the outside)'),
       h('h4', { class: 'sub2' }, 'Tidy'),
