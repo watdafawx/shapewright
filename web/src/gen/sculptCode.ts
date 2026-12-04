@@ -9,6 +9,7 @@ export const SCULPT = 'SCULPT';
 /** largest span of a sculpt along any axis, in blocks */
 export const SCULPT_MAX = 256;
 /** origin coordinates are kept inside +-this */
+export const SCULPT_MAX_ORIGIN = 4096;
 const MAX_ORIGIN = 4096;
 
 const HEADER = /^(-?\d{1,5}),(-?\d{1,5}),(-?\d{1,5}),(\d{1,3}),(\d{1,3}),(\d{1,3});([A-Za-z0-9_-]*)$/;
@@ -27,11 +28,13 @@ function unb64url(s: string): Uint8Array {
   return out;
 }
 
-/** The filled cells of `g` (any non-zero value) as a sculpt code. */
+/** The filled cells of `g` (any non-zero value) as a sculpt code. Throws RangeError when they span more than SCULPT_MAX or start beyond +-4096. */
 export function encodeSculpt(g: Grid): string {
   const b = g.tight();
   if (!b) return EMPTY_SCULPT;
   const sx = b.hi[0] - b.lo[0] + 1, sy = b.hi[1] - b.lo[1] + 1, sz = b.hi[2] - b.lo[2] + 1;
+  if (sx > SCULPT_MAX || sy > SCULPT_MAX || sz > SCULPT_MAX) throw new RangeError(`Too large to sculpt: at most ${SCULPT_MAX} blocks per axis.`);
+  if (b.lo.some((v) => Math.abs(v) > MAX_ORIGIN)) throw new RangeError(`Too far from the origin to sculpt: keep within ${MAX_ORIGIN} blocks.`);
   const bytes: number[] = [];
   const put = (n: number): void => {
     while (n >= 0x80) { bytes.push((n & 0x7f) | 0x80); n = Math.floor(n / 128); }
@@ -49,36 +52,74 @@ export function encodeSculpt(g: Grid): string {
   return `${b.lo[0]},${b.lo[1]},${b.lo[2]},${sx},${sy},${sz};${b64url(Uint8Array.from(bytes))}`;
 }
 
-/** Cells of a sculpt code (value CELL_MAIN). Bad or oversized codes give an empty grid. */
-export function decodeSculpt(code: string | undefined): Grid {
-  const m = HEADER.exec(code ?? '');
-  if (!m) return Grid.empty();
-  const x0 = Number(m[1]), y0 = Number(m[2]), z0 = Number(m[3]), sx = Number(m[4]), sy = Number(m[5]), sz = Number(m[6]);
-  if (sx === 0 || sy === 0 || sz === 0 || sx > SCULPT_MAX || sy > SCULPT_MAX || sz > SCULPT_MAX) return Grid.empty();
+export interface SculptCode {
+  x0: number; y0: number; z0: number;
+  sx: number; sy: number; sz: number;
+  /** alternating empty / filled run lengths, starting with an empty one (which may be 0) */
+  runs: number[];
+}
+
+/** longest code string accepted (about 3 MB of runs) */
+export const SCULPT_CODE_MAX = 1 << 22;
+
+/**
+ * Strict parse of a sculpt code. Null unless: the header is well formed with an origin inside +-4096 and every span in
+ * 1..SCULPT_MAX (or all three 0 for the empty sculpt), the Base64 is valid, every varint is complete and at most 5
+ * bytes, and the run lengths add up to exactly sx * sy * sz.
+ */
+export function parseSculpt(code: string | undefined): SculptCode | null {
+  if (typeof code !== 'string' || code.length > SCULPT_CODE_MAX) return null;
+  const m = HEADER.exec(code);
+  if (!m) return null;
+  const [x0, y0, z0, sx, sy, sz] = [1, 2, 3, 4, 5, 6].map((i) => Number(m[i]));
+  if (Math.abs(x0) > MAX_ORIGIN || Math.abs(y0) > MAX_ORIGIN || Math.abs(z0) > MAX_ORIGIN) return null;
+  const empty = sx === 0 && sy === 0 && sz === 0;
+  if (!empty && (sx < 1 || sy < 1 || sz < 1 || sx > SCULPT_MAX || sy > SCULPT_MAX || sz > SCULPT_MAX)) return null;
+  if (m[7].length % 4 === 1) return null; // not a whole number of Base64 groups
   let bytes: Uint8Array;
-  try { bytes = unb64url(m[7]); } catch { return Grid.empty(); }
-  const g = new Grid(x0, y0, z0, sx, sy, sz);
-  const d = g.d, total = d.length;
-  let at = 0, filled = false, i = 0;
-  while (i < bytes.length && at < total) {
-    let n = 0, mul = 1, b: number;
-    do { b = bytes[i++]; n += (b & 0x7f) * mul; mul *= 128; } while (b & 0x80 && i < bytes.length);
-    const end = Math.min(total, at + n);
-    if (filled) d.fill(CELL_MAIN, at, end);
-    at = end;
+  try { bytes = unb64url(m[7]); } catch { return null; }
+  const total = sx * sy * sz;
+  const runs: number[] = [];
+  let sum = 0, i = 0;
+  while (i < bytes.length) {
+    let n = 0, mul = 1, len = 0, b: number;
+    do {
+      if (i >= bytes.length || ++len > 5) return null; // truncated or over-long varint
+      b = bytes[i++];
+      n += (b & 0x7f) * mul; mul *= 128;
+    } while (b & 0x80);
+    sum += n;
+    if (sum > total) return null;
+    runs.push(n);
+  }
+  if (sum !== total) return null;
+  return { x0, y0, z0, sx, sy, sz, runs };
+}
+
+/** Cells of a sculpt code (value CELL_MAIN). Bad, truncated or oversized codes give an empty grid. */
+export function decodeSculpt(code: string | undefined): Grid {
+  const c = parseSculpt(code);
+  if (!c || c.sx === 0) return Grid.empty();
+  const g = new Grid(c.x0, c.y0, c.z0, c.sx, c.sy, c.sz);
+  let at = 0, filled = false;
+  for (const n of c.runs) {
+    if (filled) g.d.fill(CELL_MAIN, at, at + n);
+    at += n;
     filled = !filled;
   }
   return g;
 }
 
-/** Cheap check of a sculpt code's header (the clamping step of normalize). */
+const validCache = new Map<string, boolean>();
+/** Strict check of a sculpt code (header and runs); the last few answers are remembered, normalize asks on every edit. */
 export function validSculpt(code: unknown): code is string {
   if (typeof code !== 'string') return false;
-  const m = HEADER.exec(code);
-  if (!m) return false;
-  for (let a = 1; a <= 3; a++) if (Math.abs(Number(m[a])) > MAX_ORIGIN) return false;
-  for (let a = 4; a <= 6; a++) if (Number(m[a]) > SCULPT_MAX) return false;
-  return true;
+  const known = validCache.get(code);
+  if (known !== undefined) return known;
+  const ok = parseSculpt(code) !== null;
+  if (validCache.size >= 8) validCache.delete(validCache.keys().next().value as string);
+  validCache.set(code, ok);
+  return ok;
 }
 
 /** A filled n x n x n cube standing on y = 0, centred on x and z: the starting sculpt. */

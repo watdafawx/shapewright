@@ -1,4 +1,4 @@
-import { gunzipSync, gzipSync, strFromU8, strToU8 } from 'fflate';
+import { Gunzip, gzipSync, strFromU8, strToU8 } from 'fflate';
 import { SCULPT_SPEC, normalize, specs } from '../gen/params';
 import { MOD_KINDS, normalizeMods } from '../gen/mods';
 import type { ModKind, Modifier, Orientation, Part, ShapeParams, Sizing } from '../gen/types';
@@ -64,7 +64,8 @@ function decodeShape(value: unknown, part = false): ShapeParams {
     ...(o.hidden === true ? { hidden: true } : {}),
     ...(o.mirror && typeof o.mirror === 'object' ? { mirror: o.mirror as ShapeParams['mirror'] } : {}) });
 }
-function encodeShape(p: ShapeParams, part = false): Json {
+/** The Java-compatible shape object (what presets, EBS1 codes and project files carry). PATH control points are not part of it. */
+export function encodeShape(p: ShapeParams, part = false): Json {
   const shape: Json = { type: p.type, size: p.size, orientation: p.orientation, hollow: p.hollow, sizing: p.sizing, schematic: p.schematic, values: p.values };
   if (p.centerBlock) shape.center_block = p.centerBlock;
   if (p.mods && p.mods.length) shape.mods = p.mods;
@@ -92,6 +93,34 @@ export function paramsToShareCode(p: ShapeParams): string {
   let binary = ''; for (const b of bytes) binary += String.fromCharCode(b);
   return 'EBS1:' + btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
+/** Most compressed bytes a share code may carry. */
+export const GUNZIP_MAX_IN = 1 << 20;
+/** Largest text a share code may expand to. */
+export const GUNZIP_MAX_OUT = 1 << 20;
+
+/**
+ * gunzip with a hard cap on the output, enforced while inflating: the input is fed in small pieces (a piece cannot
+ * expand past about 1 MB), and the first chunk that takes the total over maxOut aborts. Throws on corrupt input.
+ */
+export function gunzipCapped(bytes: Uint8Array, maxOut = GUNZIP_MAX_OUT, maxIn = GUNZIP_MAX_IN): Uint8Array {
+  if (bytes.length === 0) throw new Error('Empty share code');
+  if (bytes.length > maxIn) throw new Error('Share code too large');
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  const gz = new Gunzip((chunk) => {
+    total += chunk.length;
+    if (total > maxOut) throw new Error('Share code exceeds 1 MiB limit');
+    parts.push(chunk);
+  });
+  const STEP = 256;
+  for (let i = 0; i < bytes.length; i += STEP) gz.push(bytes.subarray(i, Math.min(bytes.length, i + STEP)), i + STEP >= bytes.length);
+  if (parts.length === 1) return parts[0];
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of parts) { out.set(c, at); at += c.length; }
+  return out;
+}
+
 export function paramsFromJson(json: string): ShapeParams {
   let input = json.trim();
   if (input.startsWith('EBS1:')) {
@@ -100,9 +129,7 @@ export function paramsFromJson(json: string): ShapeParams {
     const raw = atob(encoded.replace(/-/g, '+').replace(/_/g, '/'));
     const bytes = Uint8Array.from(raw, c => c.charCodeAt(0));
     if (bytes.length < 18 || new DataView(bytes.buffer).getUint32(bytes.length - 4, true) > 1 << 20) throw new Error('Shape share code exceeds 1 MiB limit');
-    const expanded = gunzipSync(bytes);
-    if (expanded.length > 1 << 20) throw new Error('Shape share code exceeds 1 MiB limit');
-    input = strFromU8(expanded);
+    input = strFromU8(gunzipCapped(bytes));
   }
   let value: unknown = JSON.parse(input);
   if (Array.isArray(value)) { if (!value.length) throw new Error('Empty preset collection'); value = value[0]; }

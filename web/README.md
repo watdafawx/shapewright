@@ -66,7 +66,7 @@ export class VoxelView {
 
 ## Sculpt (free voxel editing)
 
-`SCULPT` is a web-only shape type: a block set edited face by face, Blender style. It is not in the shape picker; any object becomes one with the hammer button on its card in the Objects list ("Convert to sculpt"). That bakes the shape with its deforms and modifier stack into blocks in the same place; its turn, anchor and parts stay settings. Max 128 blocks per axis. Schematics cannot be converted yet.
+`SCULPT` is a web-only shape type: a block set edited face by face, Blender style. It is not in the shape picker; any object becomes one with the hammer button on its card in the Objects list ("Convert to sculpt"). That bakes the shape with its deforms and modifier stack into blocks in the same place; its turn, anchor and parts stay settings. Max 256 blocks per axis (origin within ±4096). Schematics cannot be converted yet.
 
 - Cells live in `ShapeParams.sculpt` as `"x0,y0,z0,sx,sy,sz;<base64url varint runs>"` (`src/gen/sculptCode.ts`), so presets, project files, `#p=` links and EBS1 codes carry them. Only filled / empty is stored; blocks come from the part's block override or the palette.
 - Edit ops are pure functions in `src/gen/sculpt.ts` (extrude / carve, inset, bevel, loop cut, brush, region select), tested in `tests/sculpt.test.ts`. The UI is `src/ui/sculptEdit.ts`.
