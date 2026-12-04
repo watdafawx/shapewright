@@ -3,27 +3,28 @@
 
 import * as THREE from 'three';
 import type { VoxelView } from '../render';
-import { cubeDirection, cubeKeyId, cubeKind, cubeName, faceCellKey, type CubeFace, type CubeKey } from '../render/viewCubeLogic';
+import { cubeDirection, cubeKeyId, cubeName, type CubeKey } from '../render/viewCubeLogic';
 import { h } from './dom';
-
-const FACES: { face: CubeFace; label: string }[] = [
-  { face: 'front', label: 'Front' }, { face: 'back', label: 'Back' }, { face: 'right', label: 'Right' },
-  { face: 'left', label: 'Left' }, { face: 'top', label: 'Top' }, { face: 'bottom', label: 'Bottom' },
-];
 
 const AXIS_COLORS = { x: '#e5484d', y: '#46a758', z: '#3e63dd' } as const;
 const AXES_SIZE = 56;
+const CUBE_PX = 84;
 /** pointer travel (px) before a press on the cube turns from a click into an orbit drag */
 const DRAG_THRESHOLD = 4;
+/** a face is split in thirds: the outer thirds are edges / corners, the middle is the face itself */
+const THIRD = 1 / 6;
+/** BoxGeometry material order: +x, -x, +y, -y, +z, -z */
+const FACE_LABELS = ['Right', 'Left', 'Top', 'Bottom', 'Front', 'Back'];
 
-/**
- * The CSS matrix that shows world-space cube points as the camera sees them. World is Y-up, CSS is Y-down, so the camera's
- * inverse rotation is conjugated with a Y flip.
- */
-export function cubeMatrixCss(q: THREE.Quaternion): string {
-  const e = new THREE.Matrix4().makeRotationFromQuaternion(q.clone().invert()).elements.slice();
-  for (let col = 0; col < 3; col++) for (let row = 0; row < 3; row++) if ((row === 1) !== (col === 1)) e[col * 4 + row] = -e[col * 4 + row];
-  return `matrix3d(${e.map((n) => (Math.abs(n) < 1e-9 ? 0 : +n.toFixed(6))).join(',')})`;
+/** the region of the cube under a point on its surface (cube centred on the origin, side 1) */
+export function keyAtPoint(p: { x: number; y: number; z: number }): CubeKey {
+  const f = (v: number): number => (v > THIRD ? 1 : v < -THIRD ? -1 : 0);
+  return [f(p.x), f(p.y), f(p.z)];
+}
+
+function cssColor(name: string, fallback: string): THREE.Color {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  try { const c = new THREE.Color(); c.setStyle(v || fallback); return c; } catch { return new THREE.Color(fallback); }
 }
 
 export class ViewCube {
@@ -31,30 +32,35 @@ export class ViewCube {
   readonly el: HTMLElement;
   /** axis indicator canvas (bottom-left of the viewport) */
   readonly axes: HTMLCanvasElement;
-  private cube: HTMLElement;
-  private cells = new Map<string, HTMLElement[]>();
+  private canvas: HTMLCanvasElement;
+  private renderer: THREE.WebGLRenderer | null = null;
+  private scene = new THREE.Scene();
+  private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  private box: THREE.Mesh;
+  private edges: THREE.LineSegments;
+  private hotMesh: THREE.Mesh;
   private hot: string | null = null;
   private lastQ = new THREE.Quaternion(NaN, 0, 0, 1);
   private drag: { id: number; x: number; y: number; lx: number; ly: number; key: CubeKey | null; moved: boolean } | null = null;
   private tmp = new THREE.Vector3();
+  private ray = new THREE.Raycaster();
 
   constructor(private readonly view: VoxelView) {
-    this.cube = h('div', { class: 'vc-cube' });
-    for (const { face, label } of FACES) {
-      const f = h('div', { class: `vc-face vc-${face}` });
-      for (let r = -1; r <= 1; r++) for (let c = -1; c <= 1; c++) {
-        const key = faceCellKey(face, c, r);
-        const id = cubeKeyId(key);
-        const cell = h('div', { class: `vc-cell vc-${cubeKind(key)}`, title: `${cubeName(key)} view` });
-        cell.dataset.key = id;
-        f.append(cell);
-        const list = this.cells.get(id);
-        if (list) list.push(cell); else this.cells.set(id, [cell]);
-      }
-      f.append(h('span', { class: 'vc-label', 'aria-hidden': 'true' }, label));
-      this.cube.append(f);
-    }
-    const scene = h('div', { class: 'vc-scene' }, this.cube);
+    this.canvas = h('canvas', { class: 'vc-canvas', width: CUBE_PX, height: CUBE_PX });
+    try {
+      this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: true });
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer.setSize(CUBE_PX, CUBE_PX, false);
+    } catch { this.renderer = null; }
+
+    this.box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), FACE_LABELS.map(() => new THREE.MeshBasicMaterial()));
+    this.edges = new THREE.LineSegments(new THREE.EdgesGeometry(this.box.geometry), new THREE.LineBasicMaterial());
+    this.hotMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    this.hotMesh.visible = false;
+    this.scene.add(this.box, this.edges, this.hotMesh);
+    this.restyle();
+
+    const scene = h('div', { class: 'vc-scene' }, this.canvas);
     const turnL = h('button', { class: 'vc-turn', type: 'button', title: 'Turn the view 90° left', 'aria-label': 'Turn view 90 degrees left' }, '‹');
     const turnR = h('button', { class: 'vc-turn', type: 'button', title: 'Turn the view 90° right', 'aria-label': 'Turn view 90 degrees right' }, '›');
     turnL.addEventListener('click', () => this.view.quickTurn(-1));
@@ -76,14 +82,42 @@ export class ViewCube {
     this.sync(true);
   }
 
+  /** (re)build the face labels and colours from the current theme tokens */
+  private restyle(): void {
+    const face = cssColor('--surface-2', '#2a2d33'), line = cssColor('--line-strong', '#555a63'), fg = cssColor('--fg', '#e6e8ec'), accent = cssColor('--accent', '#3e63dd');
+    const mats = this.box.material as THREE.MeshBasicMaterial[];
+    FACE_LABELS.forEach((label, i) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const g = c.getContext('2d');
+      if (g) {
+        g.fillStyle = `#${face.getHexString()}`; g.fillRect(0, 0, 128, 128);
+        g.fillStyle = `#${fg.getHexString()}`; g.font = '600 26px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(label.toUpperCase(), 64, 66);
+      }
+      mats[i].map?.dispose();
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      mats[i].map = tex;
+      mats[i].needsUpdate = true;
+    });
+    (this.edges.material as THREE.LineBasicMaterial).color.copy(line);
+    (this.hotMesh.material as THREE.MeshBasicMaterial).color.copy(accent);
+  }
+
   /** Redraw the cube and axes when the camera orientation changed (or `force`, e.g. after a theme switch). */
   sync(force = false): void {
     const q = this.view.camera.quaternion;
     if (!force && q.equals(this.lastQ)) return;
+    if (force) this.restyle();
     this.lastQ.copy(q);
-    this.cube.style.transform = cubeMatrixCss(q);
+    this.cam.quaternion.copy(q);
+    this.cam.position.set(0, 0, 4).applyQuaternion(q);
+    this.renderer?.render(this.scene, this.cam);
     this.drawAxes(q);
   }
+
+  private redraw(): void { this.renderer?.render(this.scene, this.cam); }
 
   private drawAxes(q: THREE.Quaternion): void {
     const ctx = this.axes.getContext('2d');
@@ -118,32 +152,42 @@ export class ViewCube {
 
   // ---------------------------------------------------------------------------------------------- pointer
 
-  private keyOf(t: EventTarget | null): CubeKey | null {
-    const id = (t as HTMLElement | null)?.dataset?.key;
-    if (!id) return null;
-    return id.split(',').map(Number) as unknown as CubeKey;
+  /** the cube region under a pointer event, or null when the pointer is off the cube */
+  private keyAt(e: PointerEvent): CubeKey | null {
+    const r = this.canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    this.ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.cam);
+    const hit = this.ray.intersectObject(this.box, false)[0];
+    return hit ? keyAtPoint(this.box.worldToLocal(hit.point.clone())) : null;
   }
 
-  private setHot(id: string | null): void {
+  private setHot(key: CubeKey | null): void {
+    const id = key ? cubeKeyId(key) : null;
     if (id === this.hot) return;
-    if (this.hot) for (const c of this.cells.get(this.hot) ?? []) c.classList.remove('hot');
     this.hot = id;
-    if (id) for (const c of this.cells.get(id) ?? []) c.classList.add('hot');
+    this.canvas.title = key ? `${cubeName(key)} view` : '';
+    if (!key) this.hotMesh.visible = false;
+    else {
+      // a slab covering just the hovered third(s): full thickness on the axes that are set, the middle third on the others
+      const size = key.map((k) => (k === 0 ? 2 * THIRD : 0.5 - THIRD)) as [number, number, number];
+      const pos = key.map((k) => (k === 0 ? 0 : k * (THIRD + (0.5 - THIRD) / 2))) as [number, number, number];
+      this.hotMesh.scale.set(size[0] + 0.01, size[1] + 0.01, size[2] + 0.01);
+      this.hotMesh.position.set(pos[0], pos[1], pos[2]);
+      this.hotMesh.visible = true;
+    }
+    this.redraw();
   }
 
   private onDown(e: PointerEvent): void {
     if (e.button !== 0) return;
-    this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, key: this.keyOf(e.target), moved: false };
+    this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, key: this.keyAt(e), moved: false };
     try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ }
     e.preventDefault();
   }
 
   private onMove(e: PointerEvent): void {
     const d = this.drag;
-    if (!d || d.id !== e.pointerId) {
-      this.setHot(this.keyOf(e.target) ? (e.target as HTMLElement).dataset.key ?? null : null);
-      return;
-    }
+    if (!d || d.id !== e.pointerId) { this.setHot(this.keyAt(e)); return; }
     if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_THRESHOLD) return;
     d.moved = true;
     this.setHot(null);
@@ -157,9 +201,6 @@ export class ViewCube {
     this.drag = null;
     try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch { /* already released */ }
     if (!d.moved && d.key) this.view.animateToDir(cubeDirection(d.key));
-    // the pointer may have left the cube while captured
-    const under = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
-    this.setHot(under?.dataset?.key ?? null);
+    this.setHot(this.keyAt(e));
   }
-
 }

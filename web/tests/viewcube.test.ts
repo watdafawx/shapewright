@@ -4,7 +4,7 @@ import {
   allCubeKeys, angleDelta, cubeDirection, cubeKeyId, cubeKind, cubeName, dragPose, easeOutCubic, faceCellKey, lerpPose, offsetFromPose,
   poseFromOffset, quickTurn, type CubeFace, type CubeKey,
 } from '../src/render/viewCubeLogic';
-import { cubeMatrixCss } from '../src/ui/viewCube';
+import { keyAtPoint } from '../src/ui/viewCube';
 
 describe('cube directions', () => {
   it('faces match the View menu presets', () => {
@@ -102,28 +102,11 @@ describe('orbit maths', () => {
   });
 });
 
-describe('cube CSS matrix', () => {
-  const parse = (css: string): THREE.Matrix4 => new THREE.Matrix4().fromArray(css.slice(9, -1).split(',').map(Number));
-  it('identity camera -> identity matrix', () => {
-    expect(parse(cubeMatrixCss(new THREE.Quaternion()))).toEqual(new THREE.Matrix4());
-  });
-  it('the face the camera looks at points to the viewer (+Z in CSS)', () => {
-    const cam = new THREE.PerspectiveCamera();
-    const cssNormal: Record<string, THREE.Vector3> = { // CSS (Y down) normals of the face elements
-      right: new THREE.Vector3(1, 0, 0), left: new THREE.Vector3(-1, 0, 0), top: new THREE.Vector3(0, -1, 0), front: new THREE.Vector3(0, 0, 1), back: new THREE.Vector3(0, 0, -1),
-    };
-    const views: [string, [number, number, number]][] = [['right', [9, 0, 0]], ['left', [-9, 0, 0]], ['top', [0, 9, 0.001]], ['front', [0, 0, 9]], ['back', [0, 0, -9]]];
-    for (const [face, pos] of views) {
-      cam.position.set(...pos); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
-      const m = parse(cubeMatrixCss(cam.quaternion));
-      const n = cssNormal[face].clone().applyMatrix4(m);
-      expect(n.z, face).toBeGreaterThan(0.99);
-    }
-  });
-  it('world up stays up on screen (CSS -Y) for a tilted camera', () => {
-    const cam = new THREE.PerspectiveCamera();
-    cam.position.set(5, 4, 6); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
-    const up = new THREE.Vector3(0, -1, 0).applyMatrix4(parse(cubeMatrixCss(cam.quaternion)));
-    expect(up.y).toBeLessThan(0);
+describe('cube hover regions', () => {
+  it('maps a point on the surface to face / edge / corner', () => {
+    expect(keyAtPoint({ x: 0, y: 0, z: 0.5 })).toEqual([0, 0, 1]);
+    expect(keyAtPoint({ x: 0.4, y: 0, z: 0.5 })).toEqual([1, 0, 1]);
+    expect(keyAtPoint({ x: -0.4, y: 0.45, z: 0.5 })).toEqual([-1, 1, 1]);
+    expect(keyAtPoint({ x: 0.1, y: -0.5, z: -0.1 })).toEqual([0, -1, 0]);
   });
 });
