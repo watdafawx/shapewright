@@ -202,10 +202,11 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   sculpt.statusBar = statusBar;
   sculpt.onEditingChange((on) => { sculptEditing = on; viewport.setSculpting(on); refreshHints(); });
   // a group id (groupSel) drives the gizmo only; the sculpt editor knows parts and the main shape
-  partGizmo.onSelect = (i) => { parts.setSelected(i); sculpt.select(isGroupSel(i) ? -1 : i); };
+  viewport.setSelectionCenter(() => partGizmo.selectionCenter());
+  partGizmo.onSelect = (i) => { parts.setSelected(i); sculpt.select(isGroupSel(i) ? -1 : i); if (viewport.orbitsSelection) viewport.refocus(); };
   partGizmo.onMultiChange((ids) => parts.setMulti(ids));
   parts.onMulti = (ids) => partGizmo.setMulti(ids);
-  parts.onSelect = (i) => { partGizmo.select(i, false); sculpt.select(isGroupSel(i) ? -1 : i); };
+  parts.onSelect = (i) => { partGizmo.select(i, false); sculpt.select(isGroupSel(i) ? -1 : i); if (viewport.orbitsSelection) viewport.refocus(); };
   viewport.hoverInfo = (p) => partGizmo.hoverName(p);
   // start with the main shape selected everywhere so the Sculpt button and highlights match on first load
   partGizmo.select(MAIN_SEL, false); sculpt.select(MAIN_SEL);

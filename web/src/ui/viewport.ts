@@ -20,7 +20,8 @@ const VIEWS: { v: ViewPreset; label: string; key: string }[] = [
 ];
 
 export type Navigation = 'classic' | 'blender';
-export const NAV_KEY = 'shapewright.nav';
+export const PIVOT_KEY = 'shapewright.pivot';
+const NAV_KEY = 'shapewright.nav';
 export const NAV_LABELS: Record<Navigation, string> = {
   classic: 'Classic (left orbit, right pan)',
   blender: 'Blender (MMB orbit, Shift+MMB pan, wheel zoom)',
@@ -90,7 +91,11 @@ export class Viewport {
     this.viewBtn.addEventListener('click', () => this.openViewMenu());
     this.orthoBtn = h('button', { class: 'btn tb toggle', type: 'button', 'aria-pressed': 'false', title: 'Perspective / orthographic (Numpad 5)' }, 'Ortho');
     this.orthoBtn.addEventListener('click', () => this.setOrthographic(!this.view.orthographic));
-    const views = h('div', { class: 'tb-group', role: 'group', 'aria-label': 'Camera' }, this.viewBtn, this.orthoBtn);
+    this.pivotBtn = h('button', { class: 'btn tb toggle', type: 'button', 'aria-pressed': 'false' });
+    try { this.pivotSelected = lsGet(PIVOT_KEY) === 'selection'; } catch { /* storage blocked */ }
+    this.pivotBtn.addEventListener('click', () => this.setPivotSelected(!this.pivotSelected));
+    this.syncPivot();
+    const views = h('div', { class: 'tb-group', role: 'group', 'aria-label': 'Camera' }, this.viewBtn, this.orthoBtn, this.pivotBtn);
     const toggle = (label: string, title: string, on: boolean, fn: (b: boolean) => void): HTMLButtonElement => {
       const b = h('button', { class: 'btn tb toggle', type: 'button', 'aria-pressed': String(on), title }, label);
       b.addEventListener('click', () => { const v = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(v)); fn(v); });
@@ -120,6 +125,38 @@ export class Viewport {
     this.trackToolbar(toolbar);
     this.cube = new ViewCube(this.view);
     this.el.append(h('div', { class: 'hud' }, this.cube.axes, h('div', { class: 'hud-row' }, this.busyDot, this.hudStats), this.hudNote), this.hudHover, this.cube.el);
+  }
+
+  // ---------------------------------------------------------------------------------------------- orbit pivot
+
+  private pivotBtn!: HTMLButtonElement;
+  private pivotSelected = false;
+  /** where the selection is, set by the app (null = nothing to orbit: the whole build) */
+  private selectionCenter: (() => [number, number, number] | null) | null = null;
+
+  /** True when orbiting circles the selected object instead of the whole build. */
+  get orbitsSelection(): boolean { return this.pivotSelected; }
+
+  /** The app tells the viewport how to find the selection's centre. */
+  setSelectionCenter(fn: () => [number, number, number] | null): void { this.selectionCenter = fn; }
+
+  private syncPivot(): void {
+    this.pivotBtn.textContent = this.pivotSelected ? 'Orbit: Selection' : 'Orbit: All';
+    this.pivotBtn.setAttribute('aria-pressed', String(this.pivotSelected));
+    this.pivotBtn.title = this.pivotSelected ? 'Orbit around the selected object (click for the whole build)' : 'Orbit around the whole build (click for the selected object)';
+  }
+
+  setPivotSelected(on: boolean): void {
+    this.pivotSelected = on;
+    try { lsSet(PIVOT_KEY, on ? 'selection' : 'all'); } catch { /* storage blocked */ }
+    this.syncPivot();
+    this.refocus();
+  }
+
+  /** Re-aims the orbit pivot: the selection's centre in Selection mode, the middle of the build otherwise. Call when the selection changes. */
+  refocus(): void {
+    if (!this.pivotSelected) { this.view.aimAt(this.view.contentCenter()); return; }
+    this.view.aimAt(this.selectionCenter?.() ?? this.view.contentCenter());
   }
 
   // ---------------------------------------------------------------------------------------------- display

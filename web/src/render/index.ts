@@ -661,7 +661,7 @@ void main() {`)
   /** Frame the content (or the default area when empty), keeping the current view direction unless `dir` is given. */
   fitToContent(dir?: Vec3): void {
     const f = this.computeFit(dir);
-    this.viewAnim = null;
+    this.viewAnim = null; this.aim = null;
     this.controls.target.copy(f.target);
     this.camera.position.copy(f.target).addScaledVector(f.dir, f.dist);
     this.camera.near = f.near;
@@ -714,6 +714,30 @@ void main() {`)
     this.camera.position.set(this.controls.target.x + o[0], this.controls.target.y + o[1], this.controls.target.z + o[2]);
     this.controls.update();
     this.invalidate();
+  }
+
+  private aim: { t0: number; dur: number; from: THREE.Vector3; to: THREE.Vector3 } | null = null;
+
+  /** Where Fit would aim: the middle of the content (what "orbit around everything" pivots on). */
+  contentCenter(): Vec3 {
+    const t = this.computeFit().target;
+    return [t.x, t.y, t.z];
+  }
+
+  /** Turns the orbit pivot to `to` (eased); the camera stays where it is and re-aims, so orbiting now circles that point. */
+  aimAt(to: Vec3, ms = 240): void {
+    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.aim = { t0: performance.now(), dur: reduce ? 0 : ms, from: this.controls.target.clone(), to: new THREE.Vector3(to[0], to[1], to[2]) };
+    this.invalidate();
+  }
+
+  private stepAim(): boolean {
+    const a = this.aim;
+    if (!a) return false;
+    const t = a.dur <= 0 ? 1 : Math.min(1, (performance.now() - a.t0) / a.dur);
+    this.controls.target.copy(a.from).lerp(a.to, easeOutCubic(t));
+    if (t >= 1) this.aim = null;
+    return true;
   }
 
   private stepViewAnim(): boolean {
@@ -900,7 +924,7 @@ void main() {`)
     this.raf = 0;
     if (this.disposed) return;
     const flying = this.flyStep();
-    const animating = this.stepViewAnim();
+    const animating = this.stepViewAnim() || this.stepAim();
     const moving = this.controls.update();
     this.render();
     if (moving || flying || animating) this.invalidate();

@@ -767,6 +767,13 @@ export class PartGizmo {
     this.setMode('move');
   }
 
+  /** Centre of the selection's box in view coordinates (null when nothing with a box is selected; the main shape counts). */
+  selectionCenter(): [number, number, number] | null {
+    const b = this.box();
+    if (!b) return null;
+    return [(b.lo[0] + b.hi[0] + 1) / 2, (b.lo[1] + b.hi[1] + 1) / 2, (b.lo[2] + b.hi[2] + 1) / 2];
+  }
+
   /** True when a part is selected, so F can frame it instead of fitting everything. */
   frame(): boolean {
     const b = this.box();
