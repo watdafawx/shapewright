@@ -59,13 +59,17 @@ function decodeShape(value: unknown, part = false): ShapeParams {
     orientation: choice<Orientation>(o.orientation, ['FLAT', 'UPRIGHT_NS', 'UPRIGHT_EW'], spec.orientation as Orientation),
     hollow: Boolean(o.hollow), sizing,
     schematic: text(o.schematic), centerBlock: text(o.center_block ?? o.centerBlock), parts, path: new Int32Array(), mods: decodeMods(o.mods),
-    ...(typeof o.sculpt === 'string' ? { sculpt: o.sculpt } : {}) });
+    ...(typeof o.sculpt === 'string' ? { sculpt: o.sculpt } : {}),
+    ...(o.hidden === true ? { hidden: true } : {}),
+    ...(o.mirror && typeof o.mirror === 'object' ? { mirror: o.mirror as ShapeParams['mirror'] } : {}) });
 }
 function encodeShape(p: ShapeParams, part = false): Json {
   const shape: Json = { type: p.type, size: p.size, orientation: p.orientation, hollow: p.hollow, sizing: p.sizing, schematic: p.schematic, values: p.values };
   if (p.centerBlock) shape.center_block = p.centerBlock;
   if (p.mods && p.mods.length) shape.mods = p.mods;
   if (p.sculpt !== undefined) shape.sculpt = p.sculpt;
+  if (p.hidden) shape.hidden = true;
+  if (p.mirror && Object.keys(p.mirror).length) shape.mirror = p.mirror as Json;
   if (!part && p.parts.length) shape.parts = p.parts.slice(0, 16).map(p => {
     const out: Json = { shape: encodeShape(p.shape, true), operation: p.operation, x: p.x, y: p.y, z: p.z };
     if (p.block) out.block = p.block;

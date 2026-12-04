@@ -5,7 +5,7 @@ import { applyModifiers, modifiersActive } from './modifiers';
 import { defaultParams, normalize, specs } from './params';
 import { pathStops } from './pathCurve';
 import { buildShape } from './shapes';
-import { applyMods } from './mods';
+import { applyMods, reflectPlanes } from './mods';
 import { center, depthAxis, moveAnchor, repeatAround, rotateGrid } from './transform';
 import { toDeg } from './mathx';
 import { MAIN } from './types';
@@ -79,8 +79,10 @@ function extract(g: Grid, maxAxis: number | null): GenResult {
 /** The finished grid of one placement: parts combined, turned, anchored (not yet clipped). */
 function combined(p: ShapeParams, o: GenOptions | undefined): Grid {
   const main = single(p, o);
+  // hidden shapes stay out of the build; mirrored ones are joined by their reflection
+  const shown = p.hidden ? Grid.empty() : reflectPlanes(main, p.mirror);
   if (p.parts.length === 0) {
-    return moveAnchor(turned(main, p), int(p, 'anchor'), int(p, 'anchor_x'), int(p, 'anchor_y'), int(p, 'anchor_z'));
+    return moveAnchor(turned(shown, p), int(p, 'anchor'), int(p, 'anchor_x'), int(p, 'anchor_y'), int(p, 'anchor_z'));
   }
   const axis = depthAxis(p.orientation);
   const pivot = center(main);
@@ -93,9 +95,10 @@ function combined(p: ShapeParams, o: GenOptions | undefined): Grid {
     if (!lo || !hi) { lo = [...b.lo]; hi = [...b.hi]; return; }
     for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], b.lo[a]); hi[a] = Math.max(hi[a], b.hi[a]); }
   };
-  grow(main);
+  grow(shown);
   for (const part of p.parts) {
-    const placed = turned(single(part.shape, o), part.shape).translate(part.x, part.y, part.z);
+    if (part.shape.hidden) { others.push(Grid.empty()); continue; }
+    const placed = reflectPlanes(turned(single(part.shape, o), part.shape).translate(part.x, part.y, part.z), part.shape.mirror);
     const other = repeatAround(placed, part.repeat, axis, pivot);
     others.push(other);
     if (part.operation === 'UNITE' || part.operation === 'EXCLUDE') grow(other);
@@ -105,11 +108,12 @@ function combined(p: ShapeParams, o: GenOptions | undefined): Grid {
     res = Grid.empty();
   } else {
     res = Grid.box(lo, hi);
-    paint(res, main, CELL_MAIN);
+    paint(res, shown, CELL_MAIN);
   }
   for (let i = 0; i < p.parts.length; i++) {
     const other = others[i]!;
     if (res.d.length === 0) break;
+    if (p.parts[i].shape.hidden) continue;
     switch (p.parts[i].operation) {
       case 'UNITE': paint(res, other, cellOfPart(i)); break;
       case 'SUBTRACT': paint(res, other, 0); break;

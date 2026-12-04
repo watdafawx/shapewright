@@ -244,6 +244,21 @@ function deformKind(g: Grid, m: Modifier, p: ShapeParams): Grid {
   return applyModifiers(g, { ...p, values: v });
 }
 
+/** The grid plus its reflection across each given plane (value = twice the plane position: a cell c goes to value - 1 - c). */
+export function reflectPlanes(g: Grid, m: { x?: number; y?: number; z?: number } | undefined): Grid {
+  if (!m || !g.tight()) return g;
+  let cells = cellsOf(g);
+  for (let axis = 0; axis < 3; axis++) {
+    const t = m['xyz'[axis] as 'x' | 'y' | 'z'];
+    if (t === undefined) continue;
+    const n = cells.length;
+    const next = cells.slice();
+    for (let i = 0; i < n; i += 3) { const r = [cells[i], cells[i + 1], cells[i + 2]]; r[axis] = t - 1 - r[axis]; next.push(r[0], r[1], r[2]); }
+    cells = next;
+  }
+  return fromCells(cells);
+}
+
 /** Runs the enabled modifiers in order. */
 export function applyMods(g: Grid, p: ShapeParams): Grid {
   const mods = p.mods;

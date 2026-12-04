@@ -87,6 +87,8 @@ export function normalize(p: ShapeParams): ShapeParams {
   const mods = normalizeMods(p.mods);
   return {
     ...(mods.length ? { mods } : {}),
+    ...(p.hidden ? { hidden: true } : {}),
+    ...(normalizeMirror(p.mirror) ? { mirror: normalizeMirror(p.mirror) } : {}),
     ...(p.type === SCULPT ? { sculpt: normalizeSculpt(p.sculpt) } : {}),
     type: p.type,
     size: clampInt(p.size, 1, MAX_SIZE),
@@ -99,6 +101,13 @@ export function normalize(p: ShapeParams): ShapeParams {
     centerBlock: p.centerBlock ?? '',
     path,
   };
+}
+
+function normalizeMirror(m: ShapeParams['mirror']): ShapeParams['mirror'] {
+  if (!m) return undefined;
+  const out: { x?: number; y?: number; z?: number } = {};
+  for (const k of ['x', 'y', 'z'] as const) { const v = m[k]; if (typeof v === 'number' && Number.isFinite(v)) out[k] = clampInt(v, -2048, 2048); }
+  return Object.keys(out).length ? out : undefined;
 }
 
 function normalizePart(part: Part): Part {

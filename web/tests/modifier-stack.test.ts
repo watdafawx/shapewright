@@ -133,3 +133,43 @@ describe('extrude modifier', () => {
     expect(run({ length: 8, taper: 1 }).cells.length).toBeLessThan(run({ length: 8, taper: 0 }).cells.length);
   });
 });
+
+describe('hidden and mirrored shapes', () => {
+  const base = () => {
+    const p = defaultParams('SPHERE');
+    p.size = 3;
+    p.parts = [{ shape: { ...defaultParams('SPHERE'), size: 2 }, operation: 'UNITE', x: 10, y: 0, z: 0, block: '', repeat: 1, camo: '' }];
+    return normalize(p);
+  };
+  it('a hidden part leaves the build', () => {
+    const p = base();
+    const full = generate(p).cells.length;
+    p.parts[0].shape.hidden = true;
+    expect(generate(normalize(p)).cells.length).toBeLessThan(full);
+  });
+  it('a hidden main shape leaves only the parts', () => {
+    const p = base();
+    p.hidden = true;
+    const n = generate(normalize(p)).cells.length;
+    p.parts[0].shape.hidden = true;
+    expect(generate(normalize(p)).cells.length).toBe(0);
+    expect(n).toBeGreaterThan(0);
+  });
+  it('a mirrored part is joined by its reflection', () => {
+    const p = base();
+    const one = generate(p).cells.length;
+    p.parts[0].shape.mirror = { x: 0 };
+    const two = generate(normalize(p)).cells.length;
+    expect(two).toBeGreaterThan(one);
+  });
+  it('survives the preset JSON', () => {
+    const p = base();
+    p.hidden = true;
+    p.parts[0].shape.mirror = { x: 3 };
+    p.parts[0].shape.hidden = true;
+    const q = paramsFromJson(paramsToJson(normalize(p)));
+    expect(q.hidden).toBe(true);
+    expect(q.parts[0].shape.mirror).toEqual({ x: 3 });
+    expect(q.parts[0].shape.hidden).toBe(true);
+  });
+});

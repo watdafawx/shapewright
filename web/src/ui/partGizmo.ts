@@ -26,7 +26,7 @@ export class PartGizmo {
   private modeButtons = new Map<GizmoMode, HTMLButtonElement>();
   private start: { pos: number[]; size: number; rot: number[]; all: number[][] } | null = null;
   /** list operations, set by the app (the Parts panel owns them) */
-  actions: { add(): void; duplicate(i: number): void; remove(i: number): void; duplicateMain(): void; removeMain(): void } | null = null;
+  actions: { add(): void; duplicate(i: number): void; remove(i: number): void; duplicateMain(): void; removeMain(): void; toggleHidden(i: number): void; showAll(): void } | null = null;
   /** called when selection changes (card highlight) */
   onSelect: ((index: number) => void) | null = null;
 
@@ -170,6 +170,7 @@ export class PartGizmo {
       return;
     }
     if (k === 'Insert' || k === '+') { done(); this.actions?.add(); this.select(this.ctx.store.state.params.parts.length - 1); return; }
+    if (lower === 'h') { done(); if (e.shiftKey) this.actions?.showAll(); else if (i !== -1) this.actions?.toggleHidden(i); return; }
     if (lower === 'g' && !e.shiftKey) { done(); this.setMode('move'); return; }
     if (lower === 'r' && !e.shiftKey) { done(); this.setMode('rotate'); return; }
     if (lower === 't' && !e.shiftKey) { done(); this.setMode('scale'); return; }

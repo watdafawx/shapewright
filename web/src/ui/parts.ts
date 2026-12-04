@@ -28,6 +28,28 @@ interface Card {
 
 const hex = (c: number): string => `#${c.toString(16).padStart(6, '0')}`;
 
+/** Mirror controls for one shape: X / Y / Z toggles, each with the plane position (in blocks from the main shape's origin, half blocks allowed). */
+function mirrorRow(get: () => ShapeParams, edit: (fn: (s: ShapeParams) => void, key: string) => void): { el: HTMLElement; sync(): void } {
+  const row = h('div', { class: 'mirror-row' }, h('span', { class: 'plabel' }, 'Mirror'));
+  const parts = (['x', 'y', 'z'] as const).map((a) => {
+    const btn = h('button', { class: 'btn tb toggle', type: 'button', 'aria-pressed': 'false', title: `Reflect across a plane on the ${a.toUpperCase()} axis` }, a.toUpperCase());
+    const num = h('input', { class: 'input num', type: 'number', step: 0.5, 'aria-label': `Mirror ${a.toUpperCase()} plane position`, title: 'Plane position in blocks from the main shape origin' });
+    btn.addEventListener('click', () => edit((s) => { const m = { ...(s.mirror ?? {}) }; if (m[a] === undefined) m[a] = 0; else delete m[a]; if (Object.keys(m).length) s.mirror = m; else delete s.mirror; }, `mirror${a}`));
+    num.addEventListener('input', () => { if (Number.isFinite(num.valueAsNumber)) edit((s) => { s.mirror = { ...(s.mirror ?? {}), [a]: Math.round(num.valueAsNumber * 2) }; }, `mirrorpos${a}`); });
+    row.append(btn, num);
+    return { btn, num, a };
+  });
+  return { el: row, sync: () => {
+    const m = get().mirror;
+    for (const { btn, num, a } of parts) {
+      const on = m?.[a] !== undefined;
+      btn.setAttribute('aria-pressed', String(on));
+      num.hidden = !on;
+      if (on && document.activeElement !== num) num.value = String((m![a] as number) / 2);
+    }
+  } };
+}
+
 export class PartsPanel {
   readonly el = h('div', { class: 'parts' });
   private list = h('div', { class: 'part-list' });
@@ -48,9 +70,12 @@ export class PartsPanel {
   private mainBody = h('div', { class: 'part-body', id: 'part-body-main', hidden: false });
   private mainToggle = h('button', { class: 'part-toggle open', type: 'button', 'aria-expanded': 'true', 'aria-controls': 'part-body-main' },
     icon('chevron', 12), h('span', { class: 'dot', title: 'Preview colour of the main shape', style: { background: hex(defaultLabelColor(-1)) } }), this.mainTitle, h('span', { class: 'muted part-meta' }, 'Unite'));
+  private mainEye = iconButton('eye', 'Show or hide the main shape (H)', () => this.toggleHidden(-2));
+  private mainMirror = mirrorRow(() => this.ctx.store.state.params, (fn, key) => this.ctx.store.update((p) => fn(p.params), { key: `main:${key}` }));
   private mainCard = h('section', { class: 'part main', 'aria-label': 'Main shape' },
     h('div', { class: 'part-head' }, this.mainToggle,
       h('div', { class: 'part-actions' },
+        this.mainEye,
         iconButton('down', 'Swap with the first part (it becomes the main shape)', () => this.swapMain()),
         iconButton('copy', 'Copy the main shape into a new part', () => this.duplicateMain()),
         iconButton('hammer', 'Convert to sculpt: bake the shape and its modifiers into blocks you can edit face by face', () => this.convert(MAIN_SEL)),
@@ -72,7 +97,20 @@ export class PartsPanel {
   }
 
   /** the main shape's parameter editor lives in the main card */
-  mountMain(el: HTMLElement): void { this.mainBody.append(el); }
+  mountMain(el: HTMLElement): void { this.mainBody.prepend(this.mainMirror.el); this.mainBody.append(el); }
+
+  /** show or hide an object (-2 = the main shape); used by the cards and the H hotkey */
+  toggleHidden(i: number): void {
+    this.ctx.store.update((p) => {
+      const s = i === -2 ? p.params : p.params.parts[i]?.shape;
+      if (!s) return;
+      if (s.hidden) delete s.hidden; else s.hidden = true;
+    });
+  }
+
+  showAll(): void {
+    this.ctx.store.update((p) => { delete p.params.hidden; for (const q of p.params.parts) delete q.shape.hidden; });
+  }
 
   /** copies the main shape (without its parts) into a new Unite part at the origin */
   duplicateMain(): void {
@@ -162,7 +200,11 @@ export class PartsPanel {
     const sig = this.signature();
     if (sig !== this.sig || parts.length !== this.cards.length) this.rebuild();
     this.info.textContent = `Objects · ${parts.length} / ${MAX_PARTS} parts`;
-    this.mainTitle.textContent = `Main: ${shapeLabel(this.ctx.store.state.params.type)}`;
+    const mainParams = this.ctx.store.state.params;
+    this.mainTitle.textContent = `Main: ${shapeLabel(mainParams.type)}`;
+    this.mainCard.classList.toggle('is-hidden', !!mainParams.hidden);
+    this.mainEye.classList.toggle('off', !!mainParams.hidden);
+    this.mainMirror.sync();
     this.addBtn.disabled = parts.length >= MAX_PARTS;
     this.empty.hidden = parts.length > 0;
     this.syncCounts();
@@ -226,12 +268,14 @@ export class PartsPanel {
     const setOpen = (on: boolean): void => { this.expanded[i] = on; body.hidden = !on; toggle.setAttribute('aria-expanded', String(on)); toggle.classList.toggle('open', on); };
     toggle.addEventListener('click', () => { this.mark(i); this.onSelect?.(i); setOpen(body.hidden); if (!body.hidden) editor.sync(); });
     toggle.classList.toggle('open', !!this.expanded[i]);
+    const eyeBtn = iconButton('eye', 'Show or hide this part (H)', () => this.toggleHidden(i));
     const actions = h('div', { class: 'part-actions' },
-      iconButton('up', 'Move up', () => this.move(i, -1)), iconButton('down', 'Move down', () => this.move(i, 1)),
+      eyeBtn, iconButton('up', 'Move up', () => this.move(i, -1)), iconButton('down', 'Move down', () => this.move(i, 1)),
       iconButton('copy', 'Duplicate part', () => this.duplicate(i)),
       iconButton('hammer', 'Convert to sculpt: bake the shape and its modifiers into blocks you can edit face by face', () => this.convert(i)),
       iconButton('trash', 'Remove part', () => this.remove(i), 'danger'));
     const head = h('div', { class: 'part-head' }, toggle, actions);
+    const mirror = mirrorRow(() => part().shape, (fn, key) => this.edit(i, (p) => fn(p.shape), `shape:${key}`));
 
     // operation
     const op = segmentedControl({ label: 'Operation', options: OPS.map((o) => o.label), small: true, onPick: (k) => this.edit(i, (p) => { p.operation = OPS[k].v; }, 'op') });
@@ -286,6 +330,7 @@ export class PartsPanel {
       h('div', { class: 'prm row-inline' }, h('span', { class: 'plabel' }, 'Shape'), typeBtn),
       h('div', { class: 'offsets' }, nx.el, ny.el, nz.el, nr.el),
       h('div', { class: 'row gap' }, center),
+      mirror.el,
       h('div', { class: 'prm row-inline' }, h('span', { class: 'plabel' }, 'Block'), h('div', { class: 'row gap grow' }, blockBtn, blockClear)),
       editor.el);
 
@@ -295,6 +340,9 @@ export class PartsPanel {
       sync: (p, count) => {
         const s: ShapeParams = p.shape;
         title.textContent = `${i + 1}. ${shapeLabel(s.type)}`;
+        el.classList.toggle('is-hidden', !!s.hidden);
+        eyeBtn.classList.toggle('off', !!s.hidden);
+        mirror.sync();
         meta.textContent = `${OPS.find((o) => o.v === p.operation)?.label ?? ''}${p.repeat > 1 ? ` ×${p.repeat}` : ''}${count !== undefined ? ` · ${count.toLocaleString()}` : ''}`;
         op.sync(OPS.findIndex((o) => o.v === p.operation), 0);
         typeBtn.textContent = shapeLabel(s.type);

@@ -124,7 +124,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   viewport.extraBar.append(sculpt.bar);
   partGizmo.onSelect = (i) => { parts.setSelected(i); sculpt.select(i); };
   parts.onSelect = (i) => { partGizmo.select(i, false); sculpt.select(i); };
-  partGizmo.actions = { add: () => parts.add(), duplicate: (i) => parts.duplicate(i), remove: (i) => parts.remove(i), duplicateMain: () => parts.duplicateMain(), removeMain: () => parts.removeMain() };
+  partGizmo.actions = { add: () => parts.add(), duplicate: (i) => parts.duplicate(i), remove: (i) => parts.remove(i), duplicateMain: () => parts.duplicateMain(), removeMain: () => parts.removeMain(), toggleHidden: (i) => parts.toggleHidden(i), showAll: () => parts.showAll() };
   const palette = new PalettePanel(ctx);
   const materials = new MaterialsPanel(ctx);
   const exportPanel = new ExportPanel(ctx, () => viewport.screenshot(`${store.state.name || 'shapewright'}`.replace(/[^\w.-]+/g, '_')));
@@ -276,7 +276,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
       h('h3', { class: 'sub' }, 'Shortcuts'),
       row('Ctrl+Z', 'Undo'), row('Ctrl+Shift+Z', 'Redo'), row('F', 'Frame selected part, or fit view'), row('Shift+F', 'Fit view'), row('1 – 7', 'Iso, top, front, back, left, right, bottom'), row('/', 'Search shapes'),
       h('h3', { class: 'sub' }, 'Parts (Shapes tab)'),
-      row('Click', 'Select a part in the view'), row('G  R  T', 'Move, rotate, scale gizmo'), row('Del  X', 'Delete selected part'), row('Ctrl+D', 'Duplicate part'),
+      row('Click', 'Select a part in the view'), row('G  R  T', 'Move, rotate, scale gizmo'), row('Del  X', 'Delete selected part'), row('Ctrl+D', 'Duplicate part'), row('H  Shift+H', 'Hide / show the selected object; show all'),
       row('Insert  +', 'Add part'), row('[  ]  Tab', 'Previous / next part'), row('Arrows  PgUp  PgDn', 'Nudge part (Shift = 5)'), row('Esc', 'Deselect'),
       row('W A S D  Space  C', 'Fly the camera (Shift = fast)'),
       h('h3', { class: 'sub' }, 'Sculpt edit (Sculpt button on a sculpt object)'),

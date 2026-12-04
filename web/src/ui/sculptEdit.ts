@@ -60,7 +60,13 @@ export class SculptEditor {
       h('span', { class: 'sculpt-axis', title: 'Mirror: every edit also happens on the opposite side of the sculpt\'s centre' }, AXES.map((a, i) => {
         const b = h('button', { class: 'btn tb toggle', type: 'button', 'aria-pressed': 'false', title: `Mirror edits across the ${a} centre plane`, onClick: () => this.toggleMirror(i) }, `Mirror ${a}`);
         this.mirrorBtns.push(b);
-        return b;
+        const n = h('input', { class: 'input num tb-num', type: 'number', step: 0.5, hidden: true, title: `Mirror ${a} plane position (blocks, in the sculpt's own coordinates)`, 'aria-label': `Mirror ${a} plane position` });
+        n.addEventListener('input', () => { if (Number.isFinite(n.valueAsNumber)) { this.planes[i] = Math.round(n.valueAsNumber * 2) - 1; this.syncMirror(); } });
+        this.mirrorInputs.push(n);
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x5aa0ff, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false }));
+        m.visible = false; m.renderOrder = 800; m.frustumCulled = false; view.scene.add(m);
+        this.mirrorPlanes.push(m);
+        return h('span', null, b, n);
       })),
       axisGroup, this.amount, this.status);
     this.bar.append(this.editBtn, this.tools);
@@ -220,12 +226,43 @@ export class SculptEditor {
       if (!b) return;
       this.planes[a] = b.lo[a] + b.hi[a];
     }
+    this.syncMirror();
+  }
+
+  private mirrorInputs: HTMLInputElement[] = [];
+  private mirrorPlanes: THREE.Mesh[] = [];
+
+  /** buttons, position boxes and the translucent plane in the view */
+  private syncMirror(): void {
     this.mirrorBtns.forEach((m, i) => m.setAttribute('aria-pressed', String(this.planes[i] !== null)));
+    this.mirrorInputs.forEach((n, i) => {
+      const s = this.planes[i];
+      n.hidden = s === null;
+      if (s !== null && document.activeElement !== n) n.value = String((s + 1) / 2);
+    });
+    const b = this.grid()?.tight(), off = this.offset();
+    this.mirrorPlanes.forEach((m, a) => {
+      const s = this.planes[a];
+      m.visible = this.editing && s !== null && !!b && typeof off !== 'string';
+      if (!m.visible || s === null || !b || typeof off === 'string') return;
+      const [u, v] = [(a + 1) % 3, (a + 2) % 3];
+      const size = [b.hi[u] - b.lo[u] + 3, b.hi[v] - b.lo[v] + 3];
+      if (a === 2) m.scale.set(size[0], size[1], 1); else m.scale.set(size[1], size[0], 1);
+      m.position.set(0, 0, 0);
+      const pos = [0, 0, 0];
+      pos[a] = (s + 1) / 2 + off[a];
+      pos[u] = (b.lo[u] + b.hi[u] + 1) / 2 + off[u];
+      pos[v] = (b.lo[v] + b.hi[v] + 1) / 2 + off[v];
+      m.position.set(pos[0], pos[1], pos[2]);
+      // the plane's normal is the mirror axis
+      m.rotation.set(a === 1 ? -Math.PI / 2 : 0, a === 0 ? Math.PI / 2 : 0, 0);
+    });
+    this.view.invalidate();
   }
 
   private clearMirror(): void {
     this.planes = [null, null, null];
-    this.mirrorBtns.forEach((m) => m.setAttribute('aria-pressed', 'false'));
+    this.syncMirror();
   }
 
   private tooBig(): void { toast(`A sculpt is at most ${SCULPT_MAX} blocks on each axis.`, 'error'); }
@@ -386,6 +423,7 @@ export class SculptEditor {
       this.selAt.set(code, this.faces);
       if (this.selAt.size > 300) this.selAt.delete(this.selAt.keys().next().value as string);
     }
+    if (this.mirrorPlanes.length && this.planes.some((p) => p !== null)) this.syncMirror();
     const off = this.offset();
     if (!this.editing || !this.faces.length || typeof off === 'string') { this.overlay.visible = false; this.view.invalidate(); return; }
     this.fill(this.overlay, this.faces, off);
