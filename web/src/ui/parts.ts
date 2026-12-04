@@ -200,14 +200,14 @@ export class PartsPanel {
   private mark(i: number): void {
     this.selected = i;
     if (i !== -1) this.shown = i;
-    this.rows.forEach((r, k) => r.el.classList.toggle('selected', k - 1 === i));
+    this.rows.forEach((r, k) => r.el.classList.toggle('selected', (k === 0 ? MAIN_SEL : k - 1) === i));
     this.showProps();
   }
 
   /** the 3D gizmo selected an object */
   setSelected(i: number): void {
     this.mark(i);
-    this.rows[i + 1]?.el.scrollIntoView({ block: 'nearest' });
+    this.rows[i === MAIN_SEL ? 0 : i + 1]?.el.scrollIntoView({ block: 'nearest' });
   }
 
   setCounts(labelCounts: number[]): void { this.counts = labelCounts; this.syncRows(); }
@@ -243,7 +243,7 @@ export class PartsPanel {
       this.rows.push({ el, name, meta, eye });
       this.outliner.append(el);
     }
-    this.rows.forEach((r, k) => r.el.classList.toggle('selected', k - 1 === this.selected));
+    this.rows.forEach((r, k) => r.el.classList.toggle('selected', (k === 0 ? MAIN_SEL : k - 1) === this.selected));
   }
 
   private syncRows(): void {
@@ -253,7 +253,7 @@ export class PartsPanel {
       const s = k === 0 ? params : params.parts[k - 1].shape;
       const part = k === 0 ? null : params.parts[k - 1];
       r.name.textContent = k === 0 ? `Main: ${shapeLabel(params.type)}` : `${k}. ${shapeLabel(s.type)}`;
-      const count = k === 0 ? undefined : this.counts[k - 1 + 2];
+      const count = this.counts[k];
       r.meta.textContent = `${part ? `${OPS.find((o) => o.v === part.operation)?.label ?? ''}${part.repeat > 1 ? ` ×${part.repeat}` : ''}` : ''}${count !== undefined ? ` ${count.toLocaleString()}` : ''}`;
       r.el.classList.toggle('is-hidden', !!s.hidden);
       r.eye.classList.toggle('off', !!s.hidden);

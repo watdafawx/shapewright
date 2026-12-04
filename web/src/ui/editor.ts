@@ -31,9 +31,11 @@ export class ShapeEditor {
   private ctls = new Map<string, ParamCtl>();
   private extra: { sync(s: ShapeParams): void } | null = null;
   private sizeRow!: HTMLElement;
-  private stack!: ModStack;
+  private stack: ModStack;
 
-  constructor(private host: EditorHost, private ctx: Ctx, private opts: { groupPrefix?: string } = {}) {}
+  constructor(private host: EditorHost, private ctx: Ctx, private opts: { groupPrefix?: string } = {}) {
+    this.stack = new ModStack(host, ctx);
+  }
 
   sync(): void {
     const s = this.host.get();
@@ -48,6 +50,7 @@ export class ShapeEditor {
     this.hollow.sync(s.hollow ? 1 : 0, s.size);
     for (const [k, c] of this.ctls) c.sync(s.values[k], s.size);
     this.extra?.sync(s);
+    this.stack.sync(s);
   }
 
   private build(type: string): void {
@@ -97,6 +100,7 @@ export class ShapeEditor {
       det.addEventListener('toggle', () => { const o = openGroups(); o[id] = det.open; lsSet('shapewright.groups', JSON.stringify(o)); });
       this.el.appendChild(det);
     }
+    this.el.appendChild(this.stack.el);
   }
 
   private extraBlock(type: string): HTMLElement {

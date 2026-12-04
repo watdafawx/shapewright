@@ -146,6 +146,8 @@ export function wheelIndex(cur: number, disabled: readonly boolean[], deltaY: nu
 export function installWheelAdjust(root: Document = document): void {
   root.addEventListener('wheel', (e) => {
     const el = e.target as HTMLElement | null;
+    // only adjust a control that has focus (or with Alt held): otherwise scrolling a panel changes whatever is under the cursor
+    if (el && !e.altKey && !el.matches(':focus') && !el.closest('.seg:focus-within')) return;
     if (el && el.tagName === 'SELECT' && !e.ctrlKey && e.deltaY !== 0) {
       const sel = el as HTMLSelectElement;
       if (sel.disabled || sel.multiple) return;
