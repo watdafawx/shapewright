@@ -12,9 +12,48 @@ import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
 import { isModifierKey } from './keys';
 import { isIdentityTurn } from '../gen/transform';
 import { modalHud, modalKey, modalOwnsKey, modalMoveDelta, modalRotate, modalScale, modalStart, typedValue, type ModalMode, type ModalState, type ScreenAxes } from './modalTransform';
+import * as THREE from 'three';
+import { SNAP_THRESHOLD, shiftBox, snapCandidates, snapReadout, snapTargets, type SnapGuide } from './snapLogic';
 
 /** what a running drag (mouse or modal) edits and how it began; `ids` is every object it moves (several only for a multi move) */
-interface DragStart { pos: number[]; size: number; rot: number[]; all: number[][]; grp: number[][]; turn: [number, number, number]; sel: number; ids: number[]; key: string; count: number; /** corner of the dragged box when the drag began (null: no drift correction) */ lo: number[] | null }
+interface DragStart { pos: number[]; size: number; rot: number[]; all: number[][]; grp: number[][]; turn: [number, number, number]; sel: number; ids: number[]; key: string; count: number; /** corner of the dragged box when the drag began (null: no drift correction) */ lo: number[] | null; /** box of the dragged object(s) when the drag began (null: no snapping) */ box0: Box; /** boxes this drag may snap to, as they were when it began */ others: Box[] }
+
+const SNAP_KEY = 'shapewright.snapToObjects';
+function loadSnap(): boolean { try { return localStorage.getItem(SNAP_KEY) !== '0'; } catch { return true; } }
+function saveSnap(on: boolean): void { try { localStorage.setItem(SNAP_KEY, on ? '1' : '0'); } catch { /* storage blocked: the choice lasts this session */ } }
+
+/** thin magenta frames in the planes where a dragged box lined up with another object (drawn over the model, cleared on drop) */
+class SnapGuides {
+  private group = new THREE.Group();
+  private mat = new THREE.LineBasicMaterial({ color: 0xff4fd8, transparent: true, opacity: 0.95, depthTest: false });
+  private geos: THREE.BufferGeometry[] = [];
+  private key = '';
+  constructor(private view: VoxelView) { this.group.renderOrder = 8; view.scene.add(this.group); }
+
+  set(guides: readonly SnapGuide[]): void {
+    const key = JSON.stringify(guides);
+    if (key === this.key) return;
+    this.key = key;
+    this.clearGeos();
+    for (const g of guides) {
+      const [b, c] = [0, 1, 2].filter((k) => k !== g.axis);
+      const corner = (u: number, v: number): THREE.Vector3 => { const p = [0, 0, 0]; p[g.axis] = g.pos; p[b] = u; p[c] = v; return new THREE.Vector3(p[0], p[1], p[2]); };
+      const [u0, u1] = g.span[b], [v0, v1] = g.span[c];
+      const pts = [corner(u0, v0), corner(u1, v0), corner(u1, v0), corner(u1, v1), corner(u1, v1), corner(u0, v1), corner(u0, v1), corner(u0, v0)];
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      const lines = new THREE.LineSegments(geo, this.mat);
+      lines.renderOrder = 8;
+      this.group.add(lines);
+      this.geos.push(geo);
+    }
+    this.view.invalidate();
+  }
+
+  clear(): void { if (this.key !== '') this.set([]); }
+  private clearGeos(): void { this.group.clear(); for (const g of this.geos) g.dispose(); this.geos = []; }
+  dispose(): void { this.clearGeos(); this.mat.dispose(); this.view.scene.remove(this.group); }
+}
+const SNAP_TITLE = 'Snap to objects: while dragging, line faces and centres up with other objects (hold Alt to turn it off for one drag)';
 const FALLBACK_AXES: ScreenAxes = [[20, 0], [0, -20], [-14, 14]];
 
 export { MAIN_SEL };
@@ -28,6 +67,11 @@ export class PartGizmo {
   readonly bar = h('div', { class: 'tb-group', role: 'group', 'aria-label': 'Part gizmo', hidden: true });
   private gizmo: Gizmo;
   private overlay: SelectionOverlay;
+  private guides: SnapGuides;
+  /** snap to other objects while dragging (the toolbar toggle; Alt held turns it off for the moment) */
+  private snapOn = loadSnap();
+  private alt = false;
+  private snapBtn: HTMLButtonElement;
   private selected = -1;
   private boxes: Box[] = [];
   /** box of each group (in `groups` order), same evaluation as `boxes` */
@@ -81,6 +125,7 @@ export class PartGizmo {
   constructor(private view: VoxelView, private ctx: Ctx) {
     this.gizmo = new Gizmo(view);
     this.overlay = new SelectionOverlay(view);
+    this.guides = new SnapGuides(view);
     document.body.append(this.readout);
     this.gizmo.onDrag = (d, phase) => this.drag(d, phase);
     const modes: [GizmoMode, string, string][] = [['move', 'Move', 'Drag the arrows (or a corner square for two axes) to move the selection. G with the pointer over the view: type or drag a move, X / Y / Z to constrain'], ['rotate', 'Rotate', 'Drag a ring to turn the selected part (15° steps, Shift = 5°). R with the pointer over the view: turn by keyboard'], ['scale', 'Scale', 'Drag the cube to resize the selected shape (uniform: one size for all axes). S with the pointer over the view: scale by keyboard (T just switches to this mode)']];
@@ -90,6 +135,8 @@ export class PartGizmo {
       this.modeTitles.set(m, title);
       this.bar.append(b);
     }
+    this.snapBtn = h('button', { class: 'btn tb toggle', type: 'button', 'aria-pressed': String(this.snapOn), title: SNAP_TITLE, 'aria-label': 'Snap to objects', onClick: () => this.setSnap(!this.snapOn) }, 'Snap');
+    this.bar.append(this.snapBtn);
     this.liveSig = geometrySignature(ctx.store.state.params);
     window.addEventListener('keydown', this.onTrack);
     window.addEventListener('keyup', this.onTrack);
@@ -104,7 +151,7 @@ export class PartGizmo {
     this.unsubFrames = ctx.client.addFrameListener(this.onFrame);
   }
 
-  private onTrack = (e: KeyboardEvent | PointerEvent): void => { this.shift = e.shiftKey; };
+  private onTrack = (e: KeyboardEvent | PointerEvent): void => { this.shift = e.shiftKey; this.alt = e.altKey; };
   private onPointer = (e: PointerEvent): void => { this.onTrack(e); this.pointer.x = e.clientX; this.pointer.y = e.clientY; this.moveReadout(); if (this.modal) this.updateModal(); };
   private onKeyDown = (e: KeyboardEvent): void => this.key(e);
   private onPick = (p: PickInfo | null, ev: PointerEvent): void => this.pick(p, ev);
@@ -129,6 +176,7 @@ export class PartGizmo {
     this.fallbackTimer = 0;
     this.gizmo.dispose();
     this.overlay.dispose();
+    this.guides.dispose();
     this.readout.remove();
     this.bar.remove();
   }
@@ -209,6 +257,7 @@ export class PartGizmo {
   private abortDrag(restore: boolean): void {
     this.endSettle(); // a dropped move still waiting for its last frame is committed as it is
     this.drift = null;
+    this.guides.clear();
     const had = this.start !== null;
     this.start = null; // a later move or end finds nothing to apply to
     this.modal = null;
@@ -474,6 +523,7 @@ export class PartGizmo {
     const { store } = this.ctx;
     if (phase === 'cancel') {
       this.hideReadout();
+      this.guides.clear();
       this.drift = null;
       if (this.start) { this.start = null; store.cancelDrag(); this.refresh(true); }
       return;
@@ -491,7 +541,8 @@ export class PartGizmo {
       const world = [0, 0, 0];
       if (d.plane && d.delta) for (let a = 0; a < 3; a++) world[a] = a === d.axis ? 0 : Math.round(d.delta[a]);
       else world[d.axis] = Math.round(d.value);
-      this.applyMove(s, world, d.plane ? [0, 1, 2].filter((a) => a !== d.axis) : [d.axis]);
+      const axes = d.plane ? [0, 1, 2].filter((a) => a !== d.axis) : [d.axis];
+      this.applyMove(s, world, axes, this.snapWorld(s, world, axes));
     } else if (d.mode === 'rotate') {
       const step = this.shift ? 5 : 15;
       this.applyRotate(s, d.axis, Math.round((d.value * ROT_SIGN[d.axis]) / step) * step);
@@ -524,8 +575,9 @@ export class PartGizmo {
     this.start = {
       pos: grp ? [grp.x, grp.y, grp.z] : part ? [part.x, part.y, part.z] : [0, 0, 0], size: shape.size, rot: ROT_KEYS.map((k) => shape.values[k] ?? 0),
       all: params.parts.map((q) => [q.x, q.y, q.z]), grp: (params.groups ?? []).map((g) => [g.x, g.y, g.z]), turn: mainTurn(params),
-      sel: i, ids, key, count: params.parts.length, lo: null,
+      sel: i, ids, key, count: params.parts.length, lo: null, box0: null, others: [],
     };
+    this.snapSetup(this.start, mode, params);
     // a move of parts / groups while the main shape is turned: the build turns about its combined box, so follow where the box lands
     this.drift = null;
     const turn = this.start.turn;
@@ -538,6 +590,7 @@ export class PartGizmo {
 
   private finishGesture(): void {
     this.hideReadout();
+    this.guides.clear();
     const d = this.drift;
     this.start = null;
     this.modal = null;
@@ -552,6 +605,43 @@ export class PartGizmo {
     this.drift = null;
     this.ctx.store.setDragging(false);
     this.refresh();
+  }
+
+  private setSnap(on: boolean): void {
+    this.snapOn = on;
+    saveSnap(on);
+    this.snapBtn.setAttribute('aria-pressed', String(on));
+    if (!on) this.guides.clear();
+  }
+
+  /**
+   * Boxes to snap a move to, taken when the drag begins. Not while the main shape is turned: the build turns about its combined
+   * box, so every other object shifts as the dragged one moves, and a recorded box would be wrong a step later.
+   */
+  private snapSetup(s: DragStart, mode: GizmoMode, params: ShapeParams): void {
+    if (mode !== 'move' || s.ids.includes(MAIN_SEL) || !isIdentityTurn(s.turn[0], s.turn[1], s.turn[2])) return;
+    const b = this.box();
+    if (!b) return;
+    s.box0 = { lo: [...b.lo], hi: [...b.hi] };
+    s.others = snapTargets(params, this.boxes, this.groupBoxes, s.ids);
+  }
+
+  /**
+   * Snaps `world` (the raw move on `axes`, changed in place) to faces and centres of other objects. Returns the readout text
+   * ('snapped: X face') and shows the guide frames; '' with no guides when snapping is off, Alt is held or nothing is near.
+   * The snapped move is what applyMove records for the drift loop, so a turned main shape corrects toward it, not against it.
+   */
+  private snapWorld(s: DragStart, world: number[], axes: readonly number[]): string {
+    if (!this.snapOn || this.alt || !s.box0) { this.guides.clear(); return ''; }
+    const r = snapCandidates(shiftBox(s.box0, world), s.others, SNAP_THRESHOLD, axes);
+    for (const a of axes) world[a] += r.delta[a];
+    this.guides.set(r.guides);
+    return snapReadout(r.guides);
+  }
+
+  /** the boxes of the current frame when they match the document (null while a build is pending): what the Align section reads */
+  currentBoxes(): { boxes: Box[]; groupBoxes: Box[] } | null {
+    return this.valid() ? { boxes: this.boxes, groupBoxes: this.groupBoxes } : null;
   }
 
   /**
@@ -684,7 +774,9 @@ export class PartGizmo {
     const typed = typedValue(m.st.text);
     if (m.st.mode === 'move') {
       const r = modalMoveDelta(m.st, mouse, m.screen, typed);
-      this.applyMove(s, r.delta, r.axes, modalHud(m.st, r.axes));
+      const hud = modalHud(m.st, r.axes);
+      const snap = typed === null ? this.snapWorld(s, r.delta, r.axes) : (this.guides.clear(), '');
+      this.applyMove(s, r.delta, r.axes, snap ? `${hud} · ${snap}` : hud);
     } else if (m.st.mode === 'rotate') {
       const r = modalRotate(m.st, mouse[0], typed, this.shift);
       this.applyRotate(s, r.axis, r.degrees, modalHud(m.st, [r.axis]));

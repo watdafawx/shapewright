@@ -14,7 +14,8 @@ import { segmentedControl, shapeLabel, shapePicker } from './controls';
 import type { Ctx } from './ctx';
 import { ShapeEditor, type EditorHost } from './editor';
 import { ModStack } from './modStack';
-import { isTypingTarget } from './gizmoLogic';
+import { isTypingTarget, mainTurn, worldToStoredDelta, type Box } from './gizmoLogic';
+import { ALIGN_MODES, alignAll, alignBlockReason, alignButtonTitle, alignDelta, alignLabel, alignTargets, boxOfId, type AlignMode } from './snapLogic';
 import {
   MAX_GROUPS, OP_BADGE, deleteGroup, duplicateGroup, groupBlocker, groupIndexById, groupLabel, groupParts, membersOf, moveToGroup, pruneEmptyGroups,
   groupDropGap, moveGroupBlock, removeFromGroup, ungroup,
@@ -115,6 +116,11 @@ export class PartsPanel {
   private partProps = h('div', { class: 'props-body' });
   private groupProps = h('div', { class: 'props-body' });
   private mainMirror = mirrorRow(() => this.ctx.store.state.params, (fn, key) => this.ctx.store.update((p) => fn(p.params), { key: `main:${key}` }));
+  /** the latest frame's boxes when they match the document (set by the app from the gizmo); null: no frame ready yet */
+  boxSource: (() => { boxes: Box[]; groupBoxes: Box[] } | null) | null = null;
+  /** target of the Align section ('main', 'part:N' or 'group:ID'): shared by the part and group panels */
+  private alignKey = 'main';
+  private aligns: { sync(): void }[] = [];
   private partSync: () => void = () => { /* set when built */ };
   private groupSync: () => void = () => { /* set when built */ };
 
@@ -1009,6 +1015,7 @@ export class PartsPanel {
     this.tools.convert.title = multi ? `Convert ${nSel} selected objects to sculpts` : 'Convert to sculpt: bake the shape and its modifiers into blocks you can edit face by face';
     this.tools.trash.title = isGroup ? 'Delete the group and its parts' : main ? 'Remove the main shape (the first part takes over)' : multi ? `Remove ${nPartSel} selected parts` : 'Remove part';
     if (main) this.mainMirror.sync(); else if (isGroup) this.groupSync(); else this.partSync();
+    if (!main) this.syncAlign();
     this.onTarget?.();
   }
 
@@ -1102,6 +1109,7 @@ export class PartsPanel {
     }, ctx, { groupPrefix: 'part:' });
 
     this.partProps.append(op.el,
+      this.makeAlign(),
       h('div', { class: 'prm row-inline' }, h('span', { class: 'plabel' }, 'Shape'), typeBtn),
       h('div', { class: 'offsets' }, nx.el, ny.el, nz.el, nr.el),
       h('div', { class: 'row gap' }, center),
@@ -1132,6 +1140,84 @@ export class PartsPanel {
       groupSelect.value = p.group ?? '';
       editor.sync();
     };
+  }
+
+  /** frames changed (a build finished): the Align buttons re-check whether the boxes are ready */
+  syncAlign(): void { for (const a of this.aligns) a.sync(); }
+
+  /**
+   * The Align section: line the shown part or group up with another object (the main shape by default) per axis, from the
+   * latest frame's boxes. One click is one undo step. The move is a world delta; it becomes a stored offset change through the
+   * main shape's turn (a part inside a group needs nothing extra: its box already includes the group offset and offsets add).
+   */
+  private makeAlign(): HTMLElement {
+    const store = this.ctx.store;
+    const select = h('select', { class: 'input', 'aria-label': 'Align target', title: 'The object to line this one up with' }) as HTMLSelectElement;
+    let sig = '';
+    const targets = () => alignTargets(this.params, this.shown);
+    const current = () => { const t = targets(); return t.find((x) => x.key === this.alignKey) ?? t[0]; };
+    select.addEventListener('change', () => { this.alignKey = select.value; this.syncAlign(); });
+    const status = h('p', { class: 'muted small align-note', hidden: true, role: 'status' });
+
+    const state = () => {
+      const src = this.boxSource?.() ?? null;
+      const t = current();
+      const mb = src ? boxOfId(src.boxes, src.groupBoxes, this.shown) : null;
+      const tb = src ? boxOfId(src.boxes, src.groupBoxes, t.id) : null;
+      return { t, mb, tb, reason: alignBlockReason(!!src, mb, tb, t.label) };
+    };
+    const run = (what: { mode: AlignMode; axis: number } | 'all'): void => {
+      const { t, mb, tb, reason } = state();
+      if (reason || !mb || !tb) { toast(reason ?? 'Nothing to align', 'info'); return; }
+      const world = what === 'all' ? alignAll(mb, tb) : [0, 1, 2].map((a) => (a === what.axis ? alignDelta(mb, tb, a, what.mode) : 0));
+      const st = worldToStoredDelta(world, mainTurn(this.params));
+      if (st.every((v) => v === 0)) { toast('Already aligned', 'info'); return; }
+      const label = alignLabel(this.params, this.shown, t.id, what);
+      const gid = isGroupSel(this.shown) ? this.groups[groupIndexOf(this.shown)]?.id : undefined;
+      const pi = this.shown;
+      store.update((p) => {
+        const q: { x: number; y: number; z: number } | undefined = gid !== undefined ? p.params.groups?.find((g) => g.id === gid) : p.params.parts[pi];
+        if (q) { q.x = clamp(q.x + st[0], -512, 512); q.y = clamp(q.y + st[1], -512, 512); q.z = clamp(q.z + st[2], -512, 512); }
+      }, { label });
+    };
+
+    const btns: { btn: HTMLButtonElement; mode: AlignMode; axis: number }[] = [];
+    const rows = [0, 1, 2].map((axis) => h('div', { class: 'align-row', role: 'group', 'aria-label': `Align ${'XYZ'[axis]}` },
+      h('span', { class: 'plabel' }, 'XYZ'[axis]),
+      ...ALIGN_MODES.map(({ mode, text }) => {
+        const btn = h('button', { class: 'btn small', type: 'button', onClick: () => run({ mode, axis }) }, text);
+        btns.push({ btn, mode, axis });
+        return btn;
+      })));
+    const all = h('button', { class: 'btn', type: 'button', onClick: () => run('all') }, icon('target', 14), 'Center all');
+
+    const el = h('div', { class: 'align', role: 'group', 'aria-label': 'Align' },
+      h('div', { class: 'prm row-inline' }, h('span', { class: 'plabel' }, 'Align to'), select),
+      ...rows, h('div', { class: 'row gap' }, all), status);
+    const sync = (): void => {
+      const t = targets();
+      const nsig = t.map((x) => `${x.key}:${x.label}`).join('|');
+      if (nsig !== sig) {
+        sig = nsig;
+        select.textContent = '';
+        select.append(...t.map((x) => h('option', { value: x.key }, x.label)));
+      }
+      const { t: cur, reason } = state();
+      select.value = cur.key;
+      for (const { btn, mode, axis } of btns) {
+        const title = reason ?? alignButtonTitle(mode, axis, cur.label);
+        btn.disabled = !!reason;
+        btn.title = title;
+        btn.setAttribute('aria-label', title);
+      }
+      all.disabled = !!reason;
+      all.title = reason ?? `Center on ${cur.label} on all three axes`;
+      all.setAttribute('aria-label', all.title);
+      status.textContent = reason ?? '';
+      status.hidden = !reason;
+    };
+    this.aligns.push({ sync });
+    return el;
   }
 
   /** the controls for the selected group: name, operation, offset, repeat, hidden, mirror and the modifier stack of the whole group */
@@ -1195,6 +1281,7 @@ export class PartsPanel {
       op.el,
       h('div', { class: 'offsets' }, nx.el, ny.el, nz.el, nr.el),
       h('div', { class: 'row gap' }, hiddenBtn, ungroupBtn),
+      this.makeAlign(),
       mirror.el, stack.el, info);
 
     this.groupSync = () => {
