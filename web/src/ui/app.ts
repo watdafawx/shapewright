@@ -25,7 +25,8 @@ import { SculptEditor } from './sculptEdit';
 import { SchematicRegistry } from './schematics';
 import { Store, decodeShare, defaultProject, parseAnyText, type ChangeKind, type Project } from './store';
 import { Thumbs } from './thumbs';
-import { Viewport, isTypingTarget } from './viewport';
+import { Viewport } from './viewport';
+import { installBlurOnRelease, isTextEntryTarget, isTypingTarget } from './keys';
 import { OBJECT_HINTS, OBJECT_HINTS_BLENDER, SCULPT_HINTS, SCULPT_HINTS_BLENDER, StatusBar } from './statusbar';
 import { setHighlightTarget } from './highlight';
 import { game, gameButton } from './game';
@@ -44,16 +45,11 @@ const THROTTLE_MS = 60;
 const FAST_PREVIEW_ABOVE_MS = 45;
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
-const isTextField = (t: EventTarget | null): boolean => {
-  const el = t as HTMLElement | null;
-  if (!el) return false;
-  if (el.tagName === 'TEXTAREA' || el.isContentEditable) return true;
-  if (el.tagName === 'INPUT') return !['range', 'checkbox', 'radio', 'button', 'number'].includes((el as HTMLInputElement).type);
-  return false;
-};
+const isTextField = isTextEntryTarget;
 
 export async function startApp(): Promise<{ store: Store; client: GenClient; viewport: Viewport; ctx: Ctx }> {
   installWheelAdjust();
+  installBlurOnRelease();
   // the block catalog is needed by every panel (thumbnails, names), so it loads before they are built
   const blocks = await loadBlocks(`${import.meta.env.BASE_URL}blocks/blocks.json`);
 
@@ -145,14 +141,8 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   viewport.extraBar.append(partGizmo.bar);
   const sculpt = new SculptEditor(viewport.view, ctx, partGizmo);
   viewport.extraBar.append(sculpt.bar);
-  // sculpt.ts does not announce editing, so watch its toolbar: the tool row is only shown while editing
-  new MutationObserver(() => {
-    const on = !!sculpt.bar.querySelector('.sculpt-tools:not([hidden])') && !sculpt.bar.hidden;
-    if (on === sculptEditing) return;
-    sculptEditing = on;
-    viewport.view.setSculptNav(on);
-    refreshHints();
-  }).observe(sculpt.bar, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  sculpt.statusBar = statusBar;
+  sculpt.onEditingChange((on) => { sculptEditing = on; viewport.setSculpting(on); refreshHints(); });
   partGizmo.onSelect = (i) => { parts.setSelected(i); sculpt.select(i); };
   parts.onSelect = (i) => { partGizmo.select(i, false); sculpt.select(i); };
   // start with the main shape selected everywhere so the Sculpt button and highlights match on first load

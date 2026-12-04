@@ -1,10 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import {
-  allCubeKeys, angleDelta, cubeDirection, cubeKeyId, cubeKind, cubeName, dragPose, easeOutCubic, faceCellKey, lerpPose, offsetFromPose,
-  poseFromOffset, quickTurn, type CubeFace, type CubeKey,
+  angleDelta, cubeDirection, cubeHit, cubeName, dragPose, easeOutCubic, hotPolygons, keyAtPoint, lerpPose, offsetFromPose,
+  poseFromOffset, projectCube, quickTurn, rotateByInverse, type CubeKey,
 } from '../src/render/viewCubeLogic';
-import { keyAtPoint } from '../src/ui/viewCube';
+
+/** the 26 regions (6 faces, 12 edges, 8 corners) */
+function allKeys(): CubeKey[] {
+  const out: CubeKey[] = [];
+  for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) if (x || y || z) out.push([x, y, z]);
+  return out;
+}
+const kind = (k: CubeKey): 'face' | 'edge' | 'corner' => ({ 1: 'face', 2: 'edge', 3: 'corner' } as const)[(Math.abs(k[0]) + Math.abs(k[1]) + Math.abs(k[2])) as 1 | 2 | 3];
+/** camera orientation looking at the origin from a position (y up) */
+function camQ(pos: [number, number, number]): { x: number; y: number; z: number; w: number } {
+  const c = new THREE.PerspectiveCamera();
+  c.position.set(...pos); c.lookAt(0, 0, 0); c.updateMatrixWorld();
+  return c.quaternion;
+}
 
 describe('cube directions', () => {
   it('faces match the View menu presets', () => {
@@ -21,43 +34,20 @@ describe('cube directions', () => {
     const c = cubeDirection([-1, 1, 1]);
     expect(Math.hypot(...c)).toBeCloseTo(1, 12);
     expect(c[0]).toBeLessThan(0); expect(c[1]).toBeGreaterThan(0); expect(c[2]).toBeGreaterThan(0);
-    for (const k of allCubeKeys()) expect(Math.hypot(...cubeDirection(k))).toBeCloseTo(1, 9);
+    for (const k of allKeys()) expect(Math.hypot(...cubeDirection(k))).toBeCloseTo(1, 9);
   });
   it('26 regions, correct kinds and names', () => {
-    const keys = allCubeKeys();
+    const keys = allKeys();
     expect(keys).toHaveLength(26);
-    expect(keys.filter((k) => cubeKind(k) === 'face')).toHaveLength(6);
-    expect(keys.filter((k) => cubeKind(k) === 'edge')).toHaveLength(12);
-    expect(keys.filter((k) => cubeKind(k) === 'corner')).toHaveLength(8);
+    expect(keys.filter((k) => kind(k) === 'face')).toHaveLength(6);
+    expect(keys.filter((k) => kind(k) === 'edge')).toHaveLength(12);
+    expect(keys.filter((k) => kind(k) === 'corner')).toHaveLength(8);
     expect(cubeName([0, 0, 1])).toBe('Front');
     expect(cubeName([0, 1, 0])).toBe('Top');
     expect(cubeName([-1, 0, 0])).toBe('Left');
     expect(cubeName([1, 1, 0])).toBe('Top-Right');
     expect(cubeName([-1, -1, -1])).toBe('Back-Bottom-Left');
     expect(new Set(keys.map(cubeName)).size).toBe(26);
-  });
-  it('every region appears on the right number of drawn cells, each on a face it touches', () => {
-    const faces: CubeFace[] = ['front', 'back', 'right', 'left', 'top', 'bottom'];
-    const seen = new Map<string, number>();
-    for (const f of faces) for (let r = -1; r <= 1; r++) for (let c = -1; c <= 1; c++) {
-      const k = faceCellKey(f, c, r);
-      seen.set(cubeKeyId(k), (seen.get(cubeKeyId(k)) ?? 0) + 1);
-      // the cell's normal axis component is the face normal
-      const normal: Record<CubeFace, CubeKey> = { front: [0, 0, 1], back: [0, 0, -1], right: [1, 0, 0], left: [-1, 0, 0], top: [0, 1, 0], bottom: [0, -1, 0] };
-      const n = normal[f];
-      expect(k[0] * n[0] + k[1] * n[1] + k[2] * n[2]).toBe(1);
-    }
-    for (const k of allCubeKeys()) expect(seen.get(cubeKeyId(k))).toBe({ face: 1, edge: 2, corner: 3 }[cubeKind(k)]);
-  });
-  it('adjacent cells on a face are spatially adjacent (no mirrored mapping)', () => {
-    // front face: right column is +X, top row is +Y
-    expect(faceCellKey('front', 1, -1)).toEqual([1, 1, 1]);
-    // right face seen from +X: its left column is the front side (+Z), top row is up
-    expect(faceCellKey('right', -1, -1)).toEqual([1, 1, 1]);
-    expect(faceCellKey('back', -1, -1)).toEqual([1, 1, -1]);
-    expect(faceCellKey('left', -1, -1)).toEqual([-1, 1, -1]);
-    expect(faceCellKey('top', -1, 1)).toEqual([-1, 1, 1]); // bottom-left of top as drawn = front-left
-    expect(faceCellKey('bottom', -1, -1)).toEqual([-1, -1, 1]);
   });
 });
 
@@ -108,5 +98,73 @@ describe('cube hover regions', () => {
     expect(keyAtPoint({ x: 0.4, y: 0, z: 0.5 })).toEqual([1, 0, 1]);
     expect(keyAtPoint({ x: -0.4, y: 0.45, z: 0.5 })).toEqual([-1, 1, 1]);
     expect(keyAtPoint({ x: 0.1, y: -0.5, z: -0.1 })).toEqual([0, -1, 0]);
+  });
+});
+
+describe('2D cube projection', () => {
+  it('rotateByInverse undoes the camera rotation', () => {
+    const q = camQ([3, 2, 5]);
+    const v = rotateByInverse(q, [0, 0, 1]);
+    // the camera looks along -z of its own space, toward the origin: the origin direction (-pos) maps to (0, 0, -1)
+    const toOrigin = rotateByInverse(q, [-3 / Math.hypot(3, 2, 5), -2 / Math.hypot(3, 2, 5), -5 / Math.hypot(3, 2, 5)]);
+    expect(toOrigin[2]).toBeCloseTo(-1, 6);
+    expect(Math.hypot(...v)).toBeCloseTo(1, 9);
+  });
+  it('front view shows only the front face, centred', () => {
+    const q = camQ([0, 0, 5]);
+    const faces = projectCube(q);
+    expect(faces).toHaveLength(1);
+    expect(faces[0].face.label).toBe('Front');
+    expect(faces[0].c[0]).toBeCloseTo(0, 9);
+    // label axes: right is +x on screen, up is -y on screen (y grows downward)
+    expect(faces[0].u[0]).toBeCloseTo(1, 9);
+    expect(faces[0].v[1]).toBeCloseTo(-1, 9);
+  });
+  it('an iso view shows three faces, nearest last', () => {
+    const faces = projectCube(camQ([1, 1, 1]));
+    expect(faces.map((f) => f.face.label).sort()).toEqual(['Front', 'Right', 'Top']);
+    expect(faces[0].depth).toBeLessThanOrEqual(faces[2].depth);
+  });
+  it('hit testing agrees with the face names from the front', () => {
+    const q = camQ([0, 0, 5]);
+    expect(cubeHit(q, 0, 0)).toEqual([0, 0, 1]);
+    expect(cubeHit(q, 0.4, -0.4)).toEqual([1, 1, 1]); // right and up on screen = +x, +y
+    expect(cubeHit(q, -0.4, 0.4)).toEqual([-1, -1, 1]);
+    expect(cubeHit(q, 0.4, 0)).toEqual([1, 0, 1]);
+    expect(cubeHit(q, 0.6, 0)).toBeNull();
+    expect(cubeHit(q, 0, 0.7)).toBeNull();
+  });
+  it('the iso centre is the nearest corner; the Top face hit has +y', () => {
+    const q = camQ([1, 1, 1]);
+    expect(cubeHit(q, 0, 0)).toEqual([1, 1, 1]);
+    const top = projectCube(q).find((f) => f.face.label === 'Top')!;
+    const k = cubeHit(q, top.c[0], top.c[1])!;
+    expect(k).toEqual([0, 1, 0]);
+  });
+  it('the top view puts Back at the top of the screen and Front at the bottom', () => {
+    const q = camQ([0, 5, 0.0001]);
+    expect(cubeHit(q, 0, 0)).toEqual([0, 1, 0]);
+    expect(cubeHit(q, 0, -0.45)).toEqual([0, 1, -1]); // screen up = -z (back)
+    expect(cubeHit(q, 0, 0.45)).toEqual([0, 1, 1]);
+  });
+  it('every hit region has a polygon on a visible face; hot polygons stay inside the cube outline', () => {
+    const q = camQ([2, 1.5, 3]);
+    let hits = 0;
+    for (let y = -0.8; y <= 0.8; y += 0.05) for (let x = -0.8; x <= 0.8; x += 0.05) {
+      const k = cubeHit(q, x, y);
+      if (!k) continue;
+      hits++;
+      const polys = hotPolygons(q, k);
+      expect(polys.length).toBeGreaterThan(0);
+      for (const p of polys) for (const pt of p) expect(Math.hypot(pt[0], pt[1])).toBeLessThan(0.87);
+    }
+    expect(hits).toBeGreaterThan(100);
+  });
+  it('face hover polygon is the middle ninth of the face', () => {
+    const q = camQ([0, 0, 5]);
+    const [poly] = hotPolygons(q, [0, 0, 1]);
+    const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(1 / 3, 9);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(1 / 3, 9);
   });
 });

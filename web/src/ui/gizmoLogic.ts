@@ -26,13 +26,7 @@ export function geometrySignature(params: ShapeParams): string {
   return JSON.stringify(params, (k, v) => (k === 'block' || k === 'camo' || k === 'centerBlock' ? undefined : v));
 }
 
-/** True for elements the user types into: hotkeys must not fire there. */
-export function isTypingTarget(t: EventTarget | null): boolean {
-  const el = t as { tagName?: string; isContentEditable?: boolean } | null;
-  if (!el || typeof el.tagName !== 'string') return false;
-  const tag = el.tagName.toLowerCase();
-  return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable === true;
-}
+export { isTypingTarget } from './keys';
 
 export interface OverlayItem {
   /** part index, or MAIN_SEL */

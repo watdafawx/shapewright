@@ -6,6 +6,8 @@ import type { GenStats } from '../worker/protocol';
 import { ATLAS, atlasUrl, blockTitle } from './blocks';
 import type { Frame } from './client';
 import { ViewCube } from './viewCube';
+import { isTypingTarget } from './keys';
+import { navAriaLabel } from './statusbar';
 import { download, fmt, h, icon, iconButton, lsGet, lsSet, popover, toast } from './dom';
 import { defaultLabelColor } from '../render/mesh';
 import { VANILLA_ATLAS_ROWS, composeAtlas } from '../render/runtimeAtlas';
@@ -22,20 +24,11 @@ export const NAV_LABELS: Record<Navigation, string> = {
   blender: 'Blender (MMB orbit, Shift+MMB pan, wheel zoom)',
 };
 
-/** Typing target: a field where plain keys are text, number boxes included (digits there must never reach the view hotkeys). */
-export function isTypingTarget(t: EventTarget | null): boolean {
-  const el = t as HTMLElement | null;
-  if (!el || !el.tagName) return false;
-  if (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
-  if (el.tagName === 'INPUT') return !['range', 'checkbox', 'radio', 'button', 'submit', 'file', 'color'].includes((el as HTMLInputElement).type);
-  return false;
-}
-
 export interface HudInfo { stats: GenStats | null; mode: 'fast' | 'full'; genMs: number; busy: boolean }
 
 export class Viewport {
   readonly el = h('div', { class: 'viewport' });
-  readonly canvas = h('canvas', { class: 'view-canvas', tabindex: 0, 'aria-label': '3D preview. Drag to orbit, right-drag to pan, scroll to zoom, W A S D to fly.' });
+  readonly canvas = h('canvas', { class: 'view-canvas', tabindex: 0, 'aria-label': navAriaLabel('classic', false) });
   readonly view: VoxelView;
   /** extra toolbar group (the part gizmo's mode buttons go here) */
   readonly extraBar = h('div', { class: 'tb-group', role: 'group', 'aria-label': 'Part tools' });
@@ -51,6 +44,7 @@ export class Viewport {
   private viewBtn!: HTMLButtonElement;
   private orthoBtn!: HTMLButtonElement;
   readonly cube: ViewCube;
+  private sculpting = false;
   private navListeners = new Set<(n: Navigation) => void>();
   private labelOf: (label: number) => string = (l) => (l < 0 ? 'Main shape' : `Part ${l + 1}`);
   private lastPalette: string[] | null = null;
@@ -75,6 +69,7 @@ export class Viewport {
     {
       const saved = lsGet(NAV_KEY);
       if (saved === 'blender' || saved === 'classic') this.view.setNavigation(saved);
+      this.syncAria();
     }
 
     this.viewBtn = h('button', { class: 'btn tb', type: 'button', title: 'Camera view, projection and navigation (keys 1-7)', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, icon('cube', 14), 'View', icon('chevron', 12));
@@ -100,7 +95,9 @@ export class Viewport {
       iconButton('fit', 'Fit to view (F)', () => this.view.fitToContent(), 'tb'),
       iconButton('maximize', 'Fullscreen', () => this.fullscreen(), 'tb'),
       iconButton('camera', 'Screenshot (PNG)', () => this.screenshot(), 'tb'));
-    this.el.append(h('div', { class: 'toolbar' }, views, this.extraBar, toggles, actions));
+    const toolbar = h('div', { class: 'toolbar' }, views, this.extraBar, toggles, actions);
+    this.el.append(toolbar);
+    this.trackToolbar(toolbar);
     this.cube = new ViewCube(this.view);
     this.el.append(h('div', { class: 'hud' }, this.cube.axes, h('div', { class: 'hud-row' }, this.busyDot, this.hudStats), this.hudNote), this.hudHover, this.cube.el);
   }
@@ -141,12 +138,8 @@ export class Viewport {
       f.y = (keys.has('e') || keys.has(' ') ? 1 : 0) - (keys.has('q') || keys.has('c') ? 1 : 0);
       this.view.invalidate();
     };
-    const typing = (t: EventTarget | null): boolean => {
-      const el = t as HTMLElement | null;
-      return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
-    };
     window.addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || !this.canvas.offsetParent) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target) || !this.canvas.offsetParent) return;
       if (e.code === 'Numpad5') { e.preventDefault(); this.setOrthographic(!this.view.orthographic); return; }
       const k = e.key.toLowerCase();
       if (!'wasdeqc '.includes(k) || k.length !== 1) return;
@@ -161,6 +154,23 @@ export class Viewport {
       sync();
     });
     window.addEventListener('blur', () => { keys.clear(); sync(); });
+  }
+
+  /** Keep `--toolbar-h` (the wrapped toolbar's height) on the viewport so the ViewCube always sits below it. */
+  private trackToolbar(bar: HTMLElement): void {
+    const set = (): void => { this.el.style.setProperty('--toolbar-h', `${bar.offsetHeight}px`); };
+    set();
+    if (typeof ResizeObserver === 'undefined') return;
+    new ResizeObserver(set).observe(bar);
+  }
+
+  private syncAria(): void { this.canvas.setAttribute('aria-label', navAriaLabel(this.navigation, this.sculpting)); }
+
+  /** Sculpt editing on / off: remaps the mouse buttons (Classic only) and updates the canvas description. */
+  setSculpting(on: boolean): void {
+    this.sculpting = on;
+    this.view.setSculptNav(on);
+    this.syncAria();
   }
 
   setTheme(light: boolean): void { this.view.setBackground(light ? 0xe6eaf0 : 0x12151a); this.cube.sync(true); }
@@ -203,6 +213,7 @@ export class Viewport {
   setNavigation(n: Navigation): void {
     this.view.setNavigation(n);
     lsSet(NAV_KEY, n);
+    this.syncAria();
     for (const l of this.navListeners) l(n);
   }
   onNavigation(fn: (n: Navigation) => void): void { this.navListeners.add(fn); }

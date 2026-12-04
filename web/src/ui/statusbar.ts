@@ -13,21 +13,32 @@ export interface StatusContext { mode: string; hints: readonly Hint[] }
 
 export const OBJECT_HINTS: readonly Hint[] = [
   { keys: 'LMB', text: 'select / orbit' }, { keys: 'G', text: 'move' }, { keys: 'R', text: 'rotate' }, { keys: 'T', text: 'scale' },
-  { keys: 'H', text: 'hide' }, { keys: 'Tab', text: 'cycle' },
+  { keys: 'H', text: 'hide' }, { keys: 'Tab', text: 'sculpt edit (on a sculpt) / cycle' }, { keys: '[ ]', text: 'cycle' },
 ];
 export const SCULPT_HINTS: readonly Hint[] = [
   { keys: 'LMB', text: 'select faces' }, { keys: 'Shift', text: 'add' }, { keys: 'Alt', text: 'flat region' }, { keys: 'Ctrl', text: 'loop' },
-  { keys: 'E', text: 'extrude' }, { keys: 'RMB', text: 'orbit' },
+  { keys: 'E', text: 'extrude' }, { keys: 'RMB', text: 'orbit' }, { keys: 'Tab', text: 'leave' },
 ];
 /** Same hints for the Blender navigation preset (middle mouse orbits, the left button only selects). */
 export const OBJECT_HINTS_BLENDER: readonly Hint[] = [
   { keys: 'LMB', text: 'select' }, { keys: 'MMB', text: 'orbit' }, { keys: 'Shift+MMB', text: 'pan' }, { keys: 'G', text: 'move' }, { keys: 'R', text: 'rotate' },
-  { keys: 'T', text: 'scale' }, { keys: 'H', text: 'hide' }, { keys: 'Tab', text: 'cycle' },
+  { keys: 'T', text: 'scale' }, { keys: 'H', text: 'hide' }, { keys: 'Tab', text: 'sculpt edit (on a sculpt) / cycle' }, { keys: '[ ]', text: 'cycle' },
 ];
 export const SCULPT_HINTS_BLENDER: readonly Hint[] = [
   { keys: 'LMB', text: 'select faces' }, { keys: 'Shift', text: 'add' }, { keys: 'Alt', text: 'flat region' }, { keys: 'Ctrl', text: 'loop' },
-  { keys: 'E', text: 'extrude' }, { keys: 'MMB', text: 'orbit' },
+  { keys: 'E', text: 'extrude' }, { keys: 'MMB', text: 'orbit' }, { keys: 'Tab', text: 'leave' },
 ];
+
+/** Accessible name of the 3D canvas for the active navigation preset and mode. */
+export function navAriaLabel(nav: 'classic' | 'blender', sculpting: boolean): string {
+  const fly = 'W A S D to fly.';
+  if (nav === 'blender') return sculpting
+    ? `3D preview, sculpt editing. Left-click selects faces, middle-drag to orbit, Shift plus middle-drag to pan, scroll to zoom, ${fly}`
+    : `3D preview. Left-click selects, middle-drag to orbit, Shift plus middle-drag to pan, scroll to zoom, ${fly}`;
+  return sculpting
+    ? `3D preview, sculpt editing. Left-drag box-selects faces, right-drag to orbit, middle-drag to pan, scroll to zoom, ${fly}`
+    : `3D preview. Drag to orbit, right-drag to pan, scroll to zoom, ${fly}`;
+}
 
 /** One line of text for tests and the aria-label: "LMB select / orbit · G move". */
 export function hintsText(hints: readonly Hint[]): string { return hints.map((x) => `${x.keys} ${x.text}`).join(' · '); }

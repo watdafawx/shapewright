@@ -1,4 +1,4 @@
-// Pure maths for the ViewCube: directions of faces / edges / corners, naming, and camera-orbit interpolation. No DOM, no three.
+// Pure maths for the ViewCube: directions of faces / edges / corners, naming, 2D projection / hit testing for the canvas cube, and camera-orbit interpolation. No DOM, no three.
 
 export type Vec3 = [number, number, number];
 /** a cube region: each component -1, 0 or 1 (camera sits on that side of the shape). Not all zero. */
@@ -33,33 +33,112 @@ export function cubeName(k: CubeKey): string {
   return parts.length === 1 ? FACE_NAME[cubeKeyId(k)] : parts.join('-');
 }
 
-/** The 26 regions (6 faces, 12 edges, 8 corners). */
-export function allCubeKeys(): CubeKey[] {
-  const out: CubeKey[] = [];
-  for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) if (x || y || z) out.push([x, y, z]);
-  return out;
+/** a face is split in thirds: the outer thirds are edges / corners, the middle is the face itself */
+export const THIRD = 1 / 6;
+
+/** the region of the cube under a point on its surface (cube centred on the origin, side 1) */
+export function keyAtPoint(p: { x: number; y: number; z: number }): CubeKey {
+  const f = (v: number): number => (v > THIRD ? 1 : v < -THIRD ? -1 : 0);
+  return [f(p.x), f(p.y), f(p.z)];
 }
 
-/** 'face' | 'edge' | 'corner' by number of non-zero components */
-export function cubeKind(k: CubeKey): 'face' | 'edge' | 'corner' {
-  const n = Math.abs(k[0]) + Math.abs(k[1]) + Math.abs(k[2]);
-  return n === 1 ? 'face' : n === 2 ? 'edge' : 'corner';
+// ---------------------------------------------------------------------------------------------- 2D projection (the cube is drawn on a plain canvas)
+
+export interface Quat { x: number; y: number; z: number; w: number }
+
+/** rotate `v` by the inverse of the unit quaternion `q` (world direction -> camera space: x right, y up, z toward the viewer) */
+export function rotateByInverse(q: Quat, v: Vec3): Vec3 {
+  const x = -q.x, y = -q.y, z = -q.z;
+  // t = 2 * (q' x v); v' = v + w t + q' x t
+  const tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
+  return [
+    v[0] + q.w * tx + (y * tz - z * ty),
+    v[1] + q.w * ty + (z * tx - x * tz),
+    v[2] + q.w * tz + (x * ty - y * tx),
+  ];
 }
 
-/**
- * The 3x3 cells of one cube face: for a face (outward normal `n`) and cell column c / row r (-1..1, left to right and top to bottom
- * as drawn), the region key it triggers. `face` is one of the six names used by the CSS transforms in viewCube.ts.
- */
-export type CubeFace = 'front' | 'back' | 'right' | 'left' | 'top' | 'bottom';
-export function faceCellKey(face: CubeFace, c: number, r: number): CubeKey {
-  switch (face) {
-    case 'front': return [c, -r, 1];
-    case 'back': return [-c, -r, -1];
-    case 'right': return [1, -r, -c];
-    case 'left': return [-1, -r, c];
-    case 'top': return [c, 1, r];
-    case 'bottom': return [c, -1, -r];
+export interface FaceDef {
+  label: string;
+  /** outward normal */
+  n: Vec3;
+  /** directions of the label's right and up as seen from outside (u x v = n) */
+  u: Vec3;
+  v: Vec3;
+}
+
+export const CUBE_FACES: readonly FaceDef[] = [
+  { label: 'Right', n: [1, 0, 0], u: [0, 0, -1], v: [0, 1, 0] },
+  { label: 'Left', n: [-1, 0, 0], u: [0, 0, 1], v: [0, 1, 0] },
+  { label: 'Top', n: [0, 1, 0], u: [1, 0, 0], v: [0, 0, -1] },
+  { label: 'Bottom', n: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1] },
+  { label: 'Front', n: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] },
+  { label: 'Back', n: [0, 0, -1], u: [-1, 0, 0], v: [0, 1, 0] },
+];
+
+export type P2 = [number, number];
+export interface ProjectedFace {
+  face: FaceDef;
+  /** 1 = facing the viewer, 0 = edge on */
+  depth: number;
+  /** screen position of the face centre and of one face-width to the right / up (cube side = 1, y grows downward, origin = cube centre) */
+  c: P2;
+  u: P2;
+  v: P2;
+  /** the four corners as screen points: (-u,-v), (+u,-v), (+u,+v), (-u,+v) */
+  corners: P2[];
+}
+
+const screen = (cam: Vec3): P2 => [cam[0], -cam[1]];
+
+/** The faces that face the viewer under camera orientation `q`, farthest first (paint in this order). */
+export function projectCube(q: Quat): ProjectedFace[] {
+  const out: ProjectedFace[] = [];
+  for (const face of CUBE_FACES) {
+    const nv = rotateByInverse(q, face.n);
+    if (nv[2] < 0.01) continue;
+    const c = screen([nv[0] * 0.5, nv[1] * 0.5, nv[2] * 0.5]);
+    const u = screen(rotateByInverse(q, face.u)), v = screen(rotateByInverse(q, face.v));
+    const at = (a: number, b: number): P2 => [c[0] + 0.5 * (a * u[0] + b * v[0]), c[1] + 0.5 * (a * u[1] + b * v[1])];
+    out.push({ face, depth: nv[2], c, u, v, corners: [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)] });
   }
+  return out.sort((a, b) => a.depth - b.depth);
+}
+
+/** The cube region under screen point (x, y) (cube side = 1, origin = cube centre, y downward), or null off the cube. */
+export function cubeHit(q: Quat, x: number, y: number): CubeKey | null {
+  const faces = projectCube(q);
+  for (let i = faces.length - 1; i >= 0; i--) {
+    const f = faces[i];
+    const det = f.u[0] * f.v[1] - f.u[1] * f.v[0];
+    if (Math.abs(det) < 1e-9) continue;
+    const dx = x - f.c[0], dy = y - f.c[1];
+    const a = (dx * f.v[1] - dy * f.v[0]) / det, b = (f.u[0] * dy - f.u[1] * dx) / det;
+    if (Math.abs(a) > 0.5 || Math.abs(b) > 0.5) continue;
+    const { n, u, v } = f.face;
+    return keyAtPoint({ x: n[0] * 0.5 + u[0] * a + v[0] * b, y: n[1] * 0.5 + u[1] * a + v[1] * b, z: n[2] * 0.5 + u[2] * a + v[2] * b });
+  }
+  return null;
+}
+
+/** Screen polygons (one per visible face the region touches) that highlight region `key`: the hovered third(s) of each face. */
+export function hotPolygons(q: Quat, key: CubeKey): P2[][] {
+  const polys: P2[][] = [];
+  for (const f of projectCube(q)) {
+    const n = f.face.n;
+    const a = n[0] !== 0 ? 0 : n[1] !== 0 ? 1 : 2;
+    if (key[a] !== n[a]) continue; // the region does not reach this face
+    const b = (a + 1) % 3, c = (a + 2) % 3;
+    const range = (k: number): [number, number] => (k === 0 ? [-THIRD, THIRD] : k > 0 ? [THIRD, 0.5] : [-0.5, -THIRD]);
+    const rb = range(key[b]), rc = range(key[c]);
+    const pt = (vb: number, vc: number): P2 => {
+      const w: Vec3 = [0, 0, 0];
+      w[a] = n[a] * 0.5; w[b] = vb; w[c] = vc;
+      return screen(rotateByInverse(q, w));
+    };
+    polys.push([pt(rb[0], rc[0]), pt(rb[1], rc[0]), pt(rb[1], rc[1]), pt(rb[0], rc[1])]);
+  }
+  return polys;
 }
 
 // ---------------------------------------------------------------------------------------------- orbit maths
