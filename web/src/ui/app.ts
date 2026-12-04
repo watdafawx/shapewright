@@ -31,6 +31,7 @@ import { installBlurOnRelease, isTextEntryTarget, isTypingTarget } from './keys'
 import { OBJECT_HINTS, OBJECT_HINTS_BLENDER, SCULPT_HINTS, SCULPT_HINTS_BLENDER, StatusBar } from './statusbar';
 import { setHighlightTarget } from './highlight';
 import { game, gameButton } from './game';
+import { ToolRail } from './toolRail';
 
 type Mode = 'shapes' | 'designers' | 'rooms' | 'concept' | 'tools';
 const MODES: { id: Mode; label: string; icon: string; hint: string }[] = [
@@ -101,17 +102,70 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     get: () => store.state.params,
     edit: (fn, key) => store.update((p) => fn(p.params), { key }),
   }, ctx);
-  const picker = shapePicker(ctx, (type) => pickShape(type));
+  const picker = shapePicker(ctx, (type) => { pickShape(type); closePopover(); });
   const shapeTitle = h('span', { class: 'current' });
-  const pickerBody = h('div', { class: 'picker-body' }, picker.el);
-  const pickerToggle = h('button', { class: 'section-toggle', type: 'button', 'aria-expanded': 'true', 'aria-controls': 'picker-body' }, icon('chevron', 12), 'Shape for:', shapeTitle);
-  pickerBody.id = 'picker-body';
-  pickerToggle.addEventListener('click', () => {
-    const open = pickerBody.hidden; pickerBody.hidden = !open; pickerToggle.setAttribute('aria-expanded', String(open)); pickerToggle.classList.toggle('open', open); lsSet('shapewright.picker', open ? '1' : '0');
-  });
-  if (lsGet('shapewright.picker') === '0') { pickerBody.hidden = true; pickerToggle.setAttribute('aria-expanded', 'false'); } else pickerToggle.classList.add('open');
   const left = $('left');
-  left.append(h('section', { class: 'section' }, pickerToggle, pickerBody), h('p', { class: 'muted left-help' }, 'Pick a shape. Changes the object named above: select a part in the Parts tab to change that part instead. Sizes and options are in the Parts tab on the right.'));
+  // the shape list lives in a flyout opened from the rail's Shape button; the rail holds the other Shapes-mode tools
+  const SHAPE_KEY = '/';
+  let shapeFlyout: ReturnType<typeof popover> | null = null;
+  const flyoutBody = h('div', { class: 'shape-flyout' },
+    h('div', { class: 'flyout-head' }, h('span', { class: 'muted' }, 'Shape for:'), shapeTitle),
+    picker.el,
+    h('p', { class: 'muted left-help' }, 'Pick a shape. Changes the object named above: select a part in the Parts tab to change that part instead. Sizes and options are in the Parts tab on the right.'));
+  function placeFlyout(): void {
+    const pop = shapeFlyout, btn = rail.button('shape');
+    if (!pop || !btn) return;
+    if (window.matchMedia('(max-width: 1020px)').matches) return; // drawer: the popover's own placement (below the button) fits
+    const r = btn.getBoundingClientRect();
+    pop.el.style.left = `${Math.round(r.right + 8)}px`;
+    pop.el.style.top = `${Math.round(Math.max(8, Math.min(r.top, window.innerHeight - pop.el.offsetHeight - 8)))}px`;
+  }
+  function openShapeFlyout(): void {
+    const btn = rail.button('shape');
+    if (!btn) return;
+    if (shapeFlyout) { closePopover(); return; }
+    const pop = popover(btn, flyoutBody, { width: 332, className: 'shape-flyout-pop', onClose: () => { shapeFlyout = null; window.removeEventListener('resize', placeFlyout); rail.setExpanded('shape', false); } });
+    shapeFlyout = pop;
+    rail.setExpanded('shape', true);
+    placeFlyout();
+    window.addEventListener('resize', placeFlyout);
+    syncPicker();
+    picker.focusSearch();
+  }
+  // gizmo and sculpt buttons stay the single source of truth: the rail clicks them and mirrors their state
+  /** a greyed-out tool tells the reason instead of doing nothing */
+  const act = (id: string, fn: () => void): void => { const why = rail.button(id)?.dataset.why; if (why) toast(why, 'info'); else fn(); };
+  const rail: ToolRail = new ToolRail([
+    { label: 'Transform', items: [
+      { id: 'move', label: 'Move', key: 'G', icon: 'move', toggle: true, onClick: () => act('move', () => gizmoBtn(0)?.click()) },
+      { id: 'rotate', label: 'Rotate', key: 'R', icon: 'rotate', toggle: true, onClick: () => act('rotate', () => gizmoBtn(1)?.click()) },
+      { id: 'scale', label: 'Scale', key: 'T', icon: 'scale', toggle: true, onClick: () => act('scale', () => gizmoBtn(2)?.click()) },
+    ] },
+    { label: 'Edit', items: [
+      { id: 'sculpt', label: 'Sculpt', key: 'Tab', icon: 'sculpt', toggle: true, onClick: () => act('sculpt', () => sculptBtn()?.click()) },
+      { id: 'shape', label: 'Shape', key: SHAPE_KEY, icon: 'cube', popup: true, onClick: () => openShapeFlyout() },
+    ] },
+    { label: 'Actions', items: [
+      { id: 'add', label: 'Add part', key: 'Insert', icon: 'plus', onClick: () => parts.add() },
+      { id: 'fit', label: 'Fit view', key: 'F', icon: 'fit', onClick: () => viewport.view.fitToContent() },
+    ] },
+  ]);
+  left.append(rail.el);
+  const gizmoBtn = (i: number): HTMLButtonElement | undefined => partGizmo.bar.querySelectorAll('button')[i] as HTMLButtonElement | undefined;
+  const sculptBtn = (): HTMLButtonElement | undefined => sculpt.bar.querySelector('button') as HTMLButtonElement | undefined;
+  /** keep a rail button in step with the toolbar button it drives (pressed, greyed-out + reason, hidden) */
+  function mirrorRail(id: string, src: HTMLButtonElement | undefined, hiddenBy?: HTMLElement, hiddenReason?: string): void {
+    if (!src) return;
+    const sync = (): void => {
+      rail.setPressed(id, src.getAttribute('aria-pressed') === 'true');
+      const blocked = src.disabled || src.getAttribute('aria-disabled') === 'true';
+      rail.setDisabled(id, hiddenReason && hiddenBy?.hidden ? hiddenReason : blocked ? (src.title || 'Not available') : null);
+    };
+    new MutationObserver(sync).observe(src, { attributes: true, attributeFilter: ['aria-pressed', 'aria-disabled', 'disabled', 'title'] });
+    const wrap = hiddenBy ?? src.parentElement;
+    if (wrap) new MutationObserver(sync).observe(wrap, { attributes: true, attributeFilter: ['hidden'] });
+    sync();
+  }
 
   /** the object the left picker changes: the part shown in the Parts tab, else the main shape */
   function pickTarget(): { id: number; shape: ShapeParams } {
@@ -122,7 +176,9 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   /** header ("Shape for: 2. Sphere") and highlighted card follow the targeted object */
   function syncPicker(): void {
     const { id, shape } = pickTarget();
-    shapeTitle.textContent = displayName(shape.name, rowOf(id), shapeLabel(shape.type));
+    const name = displayName(shape.name, rowOf(id), shapeLabel(shape.type));
+    shapeTitle.textContent = name;
+    rail.setLabel('shape', `Shape: ${name}`, SHAPE_KEY);
     picker.sync(shape.type);
   }
   function pickShape(type: string): void {
@@ -151,6 +207,24 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   // start with the main shape selected everywhere so the Sculpt button and highlights match on first load
   partGizmo.select(MAIN_SEL, false); sculpt.select(MAIN_SEL);
   partGizmo.actions = { add: () => parts.add(), duplicate: (i) => parts.duplicate(i), remove: (i) => parts.remove(i), duplicateMain: () => parts.duplicateMain(), removeMain: () => parts.removeMain(), toggleHidden: (i) => parts.toggleHidden(i), showAll: () => parts.showAll() };
+  ['move', 'rotate', 'scale'].forEach((id, i) => mirrorRail(id, gizmoBtn(i), partGizmo.bar));
+  mirrorRail('sculpt', sculptBtn(), sculpt.bar, 'Select a sculpt object to edit it face by face');
+  // brush radius ring: the sculpt amount box is the radius while a brush tool (Fill / Erase) is active
+  viewport.brush.radius = () => {
+    const box = sculpt.bar.querySelector<HTMLInputElement>('#sculpt-amount');
+    if (!box || box.getAttribute('aria-label') !== 'Brush radius' || box.closest('[hidden]')) return null;
+    const v = Math.round(Number(box.value));
+    return Number.isFinite(v) && v >= 1 ? v : 1;
+  };
+  {
+    const box = sculpt.bar.querySelector('#sculpt-amount');
+    const refresh = (): void => viewport.brush.refresh();
+    box?.addEventListener('input', refresh);
+    box?.addEventListener('change', refresh);
+    if (box) new MutationObserver(refresh).observe(box, { attributes: true, attributeFilter: ['aria-label'] });
+    if (box?.parentElement) new MutationObserver(refresh).observe(box.parentElement, { attributes: true, attributeFilter: ['hidden'] });
+    sculpt.bar.addEventListener('click', refresh);
+  }
   const palette = new PalettePanel(ctx);
   const materials = new MaterialsPanel(ctx);
   const exportPanel = new ExportPanel(ctx, () => viewport.screenshot(`${store.state.name || 'shapewright'}`.replace(/[^\w.-]+/g, '_')));
@@ -231,7 +305,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
       { label: 'Paste code or link…', icon: 'link', onClick: () => pasteDialog(importBtn) },
     ]);
   } }, icon('upload', 14), h('span', { class: 'lbl' }, 'Import'), fileInput);
-  const leftToggle = iconButton('panelLeft', 'Toggle shape panel', () => togglePanel('left'), 'panel-toggle');
+  const leftToggle = iconButton('panelLeft', 'Toggle tool rail', () => togglePanel('left'), 'panel-toggle');
   const rightToggle = iconButton('panelRight', 'Toggle project panel', () => togglePanel('right'), 'panel-toggle');
   const helpBtn = iconButton('help', 'Shortcuts and tips', () => openHelp(helpBtn));
   $('topbar').append(
@@ -314,7 +388,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     const row = (k: string, v: string): HTMLElement => h('div', { class: 'krow' }, h('kbd', null, k), h('span', null, v));
     popover(anchor, h('div', { class: 'help-pop' },
       h('h3', { class: 'sub' }, 'Shortcuts'),
-      row('Ctrl+Z', 'Undo'), row('Ctrl+Shift+Z', 'Redo'), row('Ctrl+Y', 'Redo (also Ctrl+Shift+Z)'), row('F', 'Frame selected part, or fit view'), row('Shift+F', 'Fit view'), row('1 – 7', 'Iso, top, front, back, left, right, bottom'), row('Numpad 5', 'Perspective / orthographic'), row('/', 'Search shapes'),
+      row('Ctrl+Z', 'Undo'), row('Ctrl+Shift+Z', 'Redo'), row('Ctrl+Y', 'Redo (also Ctrl+Shift+Z)'), row('F', 'Frame selected part, or fit view'), row('Shift+F', 'Fit view'), row('1 – 7', 'Iso, top, front, back, left, right, bottom'), row('Numpad 5', 'Perspective / orthographic'), row('/', 'Open the shape list (Shape button in the tool rail) and search it'), row('Tool rail', 'Up / Down / Home / End move between tools, Enter or Space picks one'),
       h('h3', { class: 'sub' }, 'Parts (Shapes tab)'),
       row('Click', 'Select a part in the view; a part in a group selects its group first, click the same spot again to select the part'), row('G  R  T', 'Move, rotate, scale gizmo'), row('Esc  right-click', 'Cancel a gizmo drag; Esc also deselects'), row('Del  X', 'Delete selected part'), row('Ctrl+D', 'Duplicate part'), row('Ctrl+C  Ctrl+V', 'Copy / paste the selected parts'), row('F2', 'Rename the selected object'), row('H  Shift+H', 'Hide / show the selected object; show all'),
       row('Insert  +', 'Add part'), row('[  ]  Tab', 'Previous / next part (Shift+Tab back)'), row('Arrows  PgUp  PgDn', 'Nudge part (Shift = 5)'),
@@ -328,7 +402,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
       h('h3', { class: 'sub' }, 'Sliders'),
       row('Shift', 'Fine steps while dragging'), row('Double-click', 'Reset to default'),
       h('h3', { class: 'sub' }, 'Mouse'),
-      row('Left drag', 'Orbit'), row('Right drag', 'Pan'), row('Wheel', 'Zoom to cursor'), row('View menu', 'Navigation: Classic or Blender (middle mouse orbits)'),
+      row('Left drag', 'Orbit'), row('Right drag', 'Pan'), row('Wheel', 'Zoom to cursor'), row('Touch', 'Two fingers pan and pinch-zoom. The Orbit / Edit button (touch screens) picks what one finger does: orbit, or work the gizmo and sculpt tools'), row('View menu', 'Navigation: Classic or Blender (middle mouse orbits)'),
       h('p', { class: 'muted small' }, 'Everything saves to this browser automatically. Drop a .nbt, .litematic or .schem file, a preset .json or a share code anywhere to import it.')),
     { align: 'end', width: 320 });
   }
@@ -454,7 +528,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     rooms.left.hidden = rooms.right.hidden = next !== 'rooms';
     concept.left.hidden = concept.right.hidden = next !== 'concept';
     tools.left.hidden = tools.right.hidden = next !== 'tools';
-    leftToggle.setAttribute('title', next === 'shapes' ? 'Toggle shape panel' : 'Toggle settings panel');
+    leftToggle.setAttribute('title', next === 'shapes' ? 'Toggle tool rail' : 'Toggle settings panel');
     rightToggle.setAttribute('title', next === 'shapes' ? 'Toggle project panel' : 'Toggle output panel');
     fileInput.accept = next === 'tools' ? '.nbt,.litematic,.schem,.schematic,.obj,.mtl,image/*' : '.nbt,.litematic,.schem,.schematic,.json,.txt';
     if (next === 'shapes') { request('full', true); syncAll('load'); }
@@ -545,7 +619,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
       if (isTypingTarget(e.target)) return; // number boxes too: digits, F and / are text there
       if (e.key === 'F' && e.shiftKey) { viewport.view.fitToContent(); }
       else if (e.key === 'f' || e.key === 'F') { if (!(mode === 'shapes' && partGizmo.frame())) viewport.view.fitToContent(); }
-      else if (e.key === '/' && mode === 'shapes') { e.preventDefault(); if (app.classList.contains('hide-left')) togglePanel('left'); if (pickerBody.hidden) pickerToggle.click(); picker.focusSearch(); }
+      else if (e.key === '/' && mode === 'shapes') { e.preventDefault(); if (app.classList.contains('hide-left')) togglePanel('left'); if (!shapeFlyout) openShapeFlyout(); else picker.focusSearch(); }
       else if (/^[1-7]$/.test(e.key) && e.code !== 'Numpad5' && !isTypingTarget(e.target)) { const v = (['iso', 'top', 'front', 'back', 'left', 'right', 'bottom'] as const)[Number(e.key) - 1]; viewport.view.setViewPreset(v); }
     }
   });

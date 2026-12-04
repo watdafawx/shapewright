@@ -3,6 +3,7 @@
 import { blocks, getBlock, rgbOf } from '../palette';
 import { defaultBlockColor } from '../render/style';
 import { clear, h, humanize, icon, popover, type Popover } from './dom';
+import { ListboxController } from './listboxNav';
 
 export const ATLAS = { cols: 32, rows: 16, tile: 16 };
 /** Texture atlas of the connected game (object URL of its PNG): modded block thumbnails read from it. Set by game.ts. */
@@ -63,8 +64,10 @@ export function openBlockPicker(anchor: HTMLElement, current: string | null, onP
   for (const b of blocks) if (b.modded) { const ns = b.id.slice(0, b.id.indexOf(':')); nsCounts.set(ns, (nsCounts.get(ns) ?? 0) + 1); }
   if (nsCounts.size) { cats.push('modded'); for (const ns of [...nsCounts.keys()].sort()) cats.push(`ns:${ns}`); }
   const catLabel = (c: string): string => c === 'all' ? 'All categories' : c === 'modded' ? `Modded (${[...nsCounts.values()].reduce((a, b) => a + b, 0)})` : c.startsWith('ns:') ? `  ${c.slice(3)} (${nsCounts.get(c.slice(3))})` : humanize(c);
-  const search = h('input', { class: 'input', type: 'search', placeholder: 'Search blocks', 'aria-label': 'Search blocks', spellcheck: 'false', autocomplete: 'off' });
-  const grid = h('div', { class: 'bgrid', role: 'listbox', 'aria-label': 'Blocks' });
+  // combobox pattern: DOM focus stays in the search box, Up / Down / Home / End move the active option (aria-activedescendant), Enter picks it
+  const search = h('input', { class: 'input', type: 'search', placeholder: 'Search blocks', 'aria-label': 'Search blocks', spellcheck: 'false', autocomplete: 'off',
+    role: 'combobox', 'aria-autocomplete': 'list', 'aria-haspopup': 'listbox', 'aria-expanded': 'true', 'aria-controls': 'block-picker-list' });
+  const grid = h('div', { class: 'bgrid', role: 'listbox', id: 'block-picker-list', 'aria-label': 'Blocks' });
   const count = h('span', { class: 'muted' });
   const catSel = h('select', { class: 'input', 'aria-label': 'Category' },
     cats.map((c) => h('option', { value: c }, catLabel(c))));
@@ -79,6 +82,11 @@ export function openBlockPicker(anchor: HTMLElement, current: string | null, onP
     grid, h('div', { class: 'picker-foot' }, count));
   const pop = popover(anchor, body, { width: 360, className: 'picker-pop' });
 
+  const nav = new ListboxController({
+    input: search, list: grid, firstOnEnter: true,
+    options: () => Array.from(grid.children) as HTMLElement[],
+    onChoose: (el) => { const id = el.dataset.block; if (id) { pop.close(); onPick(id); } },
+  });
   const render = (): void => {
     const q = search.value.trim().toLowerCase();
     pickerCategory = catSel.value;
@@ -92,11 +100,13 @@ export function openBlockPicker(anchor: HTMLElement, current: string | null, onP
       if (q && !b.name.toLowerCase().includes(q) && !b.id.includes(q)) continue;
       n++;
       if (n > 600) continue;
-      const btn = h('button', { class: `bcell${b.id === current ? ' sel' : ''}`, type: 'button', role: 'option', title: b.name, 'aria-label': b.name,
+      const btn = h('button', { class: `bcell${b.id === current ? ' sel' : ''}`, type: 'button', role: 'option', title: b.name, 'aria-label': b.name, tabindex: -1,
         'aria-selected': b.id === current ? 'true' : 'false', onClick: () => { pop.close(); onPick(b.id); } }, blockThumb(b.id, 32));
+      btn.dataset.block = b.id;
       frag.appendChild(btn);
     }
     grid.appendChild(frag);
+    nav.reset(grid.querySelector('.bcell.sel') ? Array.from(grid.children).findIndex((c) => (c as HTMLElement).classList.contains('sel')) : -1);
     count.textContent = n === 0 ? 'No blocks match' : `${n} block${n === 1 ? '' : 's'}${n > 600 ? ' (first 600 shown)' : ''}`;
   };
   search.addEventListener('input', render);

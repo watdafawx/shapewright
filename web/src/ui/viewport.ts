@@ -11,6 +11,8 @@ import { navAriaLabel } from './statusbar';
 import { download, fmt, h, icon, iconButton, lsGet, lsSet, popover, toast } from './dom';
 import { defaultLabelColor } from '../render/mesh';
 import { VANILLA_ATLAS_ROWS, composeAtlas } from '../render/runtimeAtlas';
+import { BrushPreview } from './brushPreview';
+import { COARSE_QUERY, TOUCH_KEY, parseTouchMode, touchBindings, touchModeLabel, type TouchMode } from './touchMode';
 
 const VIEWS: { v: ViewPreset; label: string; key: string }[] = [
   { v: 'iso', label: 'Iso', key: '1' }, { v: 'top', label: 'Top', key: '2' }, { v: 'front', label: 'Front', key: '3' },
@@ -45,6 +47,12 @@ export class Viewport {
   private orthoBtn!: HTMLButtonElement;
   readonly cube: ViewCube;
   private sculpting = false;
+  /** translucent brush radius ring on the hovered face (sculpt editing with a brush tool) */
+  readonly brush: BrushPreview;
+  private touchMode: TouchMode = 'orbit';
+  private touchBtn!: HTMLButtonElement;
+  private touchGroup!: HTMLElement;
+  private coarse = typeof matchMedia === 'function' ? matchMedia(COARSE_QUERY) : null;
   private navListeners = new Set<(n: Navigation) => void>();
   /** extra hover text for a cell (the group a part sits in); set by the app */
   hoverInfo: ((p: PickInfo) => string | null) | null = null;
@@ -66,6 +74,10 @@ export class Viewport {
       loader.load(atlasUrl(), (tex) => { this.vanillaTex = tex; this.view.setAtlas({ texture: tex, cols: ATLAS.cols, rows: ATLAS.rows }); resolve(); }, undefined, () => resolve());
     });
     this.view.onHover = (p) => this.hover(p);
+    this.brush = new BrushPreview(this.view);
+    // a press starts a drag / stroke: the ring would lag behind it, so hide until the pointer hovers again
+    this.canvas.addEventListener('pointerdown', () => this.brush.setHover(null));
+    this.canvas.addEventListener('pointerleave', () => this.brush.setHover(null));
     this.installFlyKeys();
     this.view.controls.addEventListener('change', () => this.pulse());
     {
@@ -97,7 +109,13 @@ export class Viewport {
       iconButton('fit', 'Fit to view (F)', () => this.view.fitToContent(), 'tb'),
       iconButton('maximize', 'Fullscreen', () => this.fullscreen(), 'tb'),
       iconButton('camera', 'Screenshot (PNG)', () => this.screenshot(), 'tb'));
-    const toolbar = h('div', { class: 'toolbar' }, views, this.extraBar, toggles, actions);
+    this.touchBtn = h('button', { class: 'btn tb touch-mode', type: 'button' });
+    this.touchBtn.addEventListener('click', () => this.setTouchMode(this.touchMode === 'edit' ? 'orbit' : 'edit'));
+    this.touchGroup = h('div', { class: 'tb-group touch-group', role: 'group', 'aria-label': 'Touch' }, this.touchBtn);
+    const toolbar = h('div', { class: 'toolbar' }, views, this.extraBar, toggles, actions, this.touchGroup);
+    try { this.touchMode = parseTouchMode(lsGet(TOUCH_KEY)); } catch { /* storage blocked */ }
+    this.syncTouch();
+    this.coarse?.addEventListener?.('change', () => this.syncTouch());
     this.el.append(toolbar);
     this.trackToolbar(toolbar);
     this.cube = new ViewCube(this.view);
@@ -171,6 +189,7 @@ export class Viewport {
   /** Sculpt editing on / off: remaps the mouse buttons (Classic only) and updates the canvas description. */
   setSculpting(on: boolean): void {
     this.sculpting = on;
+    this.brush.setEnabled(on);
     this.view.setSculptNav(on);
     this.syncAria();
   }
@@ -201,12 +220,38 @@ export class Viewport {
   setLabelNamer(fn: (label: number) => string): void { this.labelOf = fn; }
 
   private hover(p: PickInfo | null): void {
+    this.brush.setHover(p);
     if (!p) { this.hudHover.textContent = ''; this.hudHover.hidden = true; return; }
     const what = p.state ? blockTitle(p.state) + (p.state.includes('[') ? ` ${p.state.slice(p.state.indexOf('['))}` : '') : this.labelOf(p.label ?? -1);
     this.hudHover.hidden = false;
     const extra = this.hoverInfo?.(p) ?? null;
     this.hudHover.textContent = `${p.x}, ${p.y}, ${p.z}   ${extra ? (p.state ? `${what} · ${extra}` : extra) : what}`;
     if (p.label !== null) this.hudHover.style.setProperty('--dot', `#${defaultLabelColor(p.label).toString(16).padStart(6, '0')}`);
+  }
+
+  // ---------------------------------------------------------------------------------------------- touch
+
+  get touchModeValue(): TouchMode { return this.touchMode; }
+  /** true on phones and tablets (the Orbit / Edit toggle is only shown there) */
+  get isCoarse(): boolean { return !!this.coarse?.matches; }
+
+  /** One finger: orbit the camera, or edit (gizmo / sculpt). Two fingers always pan and zoom. Saved in this browser. */
+  setTouchMode(m: TouchMode): void {
+    this.touchMode = m;
+    lsSet(TOUCH_KEY, m);
+    this.syncTouch();
+  }
+
+  private syncTouch(): void {
+    const coarse = this.isCoarse;
+    this.touchGroup.hidden = !coarse;
+    const l = touchModeLabel(this.touchMode);
+    this.touchBtn.replaceChildren(icon(this.touchMode === 'edit' ? 'edit' : 'rotate', 14), h('span', null, l.text));
+    this.touchBtn.title = l.title;
+    this.touchBtn.setAttribute('aria-label', l.aria);
+    this.touchBtn.setAttribute('aria-pressed', String(this.touchMode === 'edit'));
+    this.touchBtn.classList.toggle('active', this.touchMode === 'edit');
+    Object.assign(this.view.controls.touches, touchBindings(this.touchMode, coarse));
   }
 
   // ---------------------------------------------------------------------------------------------- camera options
