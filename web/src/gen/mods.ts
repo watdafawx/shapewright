@@ -30,6 +30,10 @@ export const MOD_DEFS: Record<ModKind, ModDef> = {
   radial: { label: 'Radial array', hint: 'Repeat the shape around a ring', params: [
     spec('count', 6, 2, 32, 1), spec('radius', 8, 0, 128, 1), spec('axis', 1, 0, 2, 1, true, ['X', 'Y (up)', 'Z']),
   ] },
+  extrude: { label: 'Extrude', hint: 'Pull the end of the shape out along an axis, optionally tapering', params: [
+    spec('axis', 1, 0, 2, 1, true, ['X', 'Y (up)', 'Z']), spec('side', 0, 0, 2, 1, true, ['End (+)', 'Start (-)', 'Both']),
+    spec('length', 4, 1, 64, 1), spec('depth', 1, 1, 16, 1), spec('taper', 0, 0, 1, 0.05, false),
+  ] },
   hollow: { label: 'Hollow', hint: 'Keep only a shell of this thickness', params: [spec('thickness', 1, 1, 8, 1)] },
   smooth: { label: 'Smooth', hint: 'Round off jagged blocks', params: [spec('passes', 1, 1, 4, 1)] },
   stretch: { label: 'Stretch', hint: 'Scale each axis on its own', params: [
@@ -134,6 +138,36 @@ function radial(g: Grid, m: Modifier): Grid {
   return repeatAround(moved, m.v.count, axis, pivot);
 }
 
+/** Pulls the shape's end layer(s) out along an axis: the silhouette of the outer `depth` layers is repeated `length` times, shrinking by `taper` per layer. */
+function extrude(g: Grid, m: Modifier): Grid {
+  const tb = g.tight();
+  if (!tb) return g;
+  const a = m.v.axis, p = (a + 1) % 3, q = (a + 2) % 3;
+  const cells = cellsOf(g);
+  const out = cells.slice();
+  const sides = m.v.side === 2 ? [1, -1] : [m.v.side === 1 ? -1 : 1];
+  for (const dir of sides) {
+    const end = dir > 0 ? tb.hi[a] : tb.lo[a];
+    // silhouette of the outer layers, as p,q pairs
+    let prof = new Set<number>();
+    const key = (u: number, v: number): number => (u + 4096) * 8192 + (v + 4096);
+    for (let i = 0; i < cells.length; i += 3) if (Math.abs(cells[i + a] - end) < m.v.depth) prof.add(key(cells[i + p], cells[i + q]));
+    for (let t = 1; t <= m.v.length && prof.size > 0; t++) {
+      if (Math.floor(t * m.v.taper) > Math.floor((t - 1) * m.v.taper) || (m.v.taper >= 1)) {
+        const next = new Set<number>();
+        for (const k of prof) if (prof.has(k + 8192) && prof.has(k - 8192) && prof.has(k + 1) && prof.has(k - 1)) next.add(k);
+        prof = next;
+      }
+      for (const k of prof) {
+        const c = [0, 0, 0];
+        c[a] = end + dir * t; c[p] = Math.floor(k / 8192) - 4096; c[q] = (k % 8192) - 4096;
+        out.push(c[0], c[1], c[2]);
+      }
+    }
+  }
+  return fromCells(out);
+}
+
 const NEIGHBOURS6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
 function hollow(g: Grid, m: Modifier): Grid {
@@ -219,6 +253,7 @@ export function applyMods(g: Grid, p: ShapeParams): Grid {
     if (!m.on) continue;
     if (!cur.tight()) return cur;
     switch (m.kind) {
+      case 'extrude': cur = extrude(cur, m); break;
       case 'mirror': cur = mirror(cur, m); break;
       case 'array': cur = array(cur, m); break;
       case 'radial': cur = radial(cur, m); break;

@@ -37,7 +37,7 @@ export interface Part {
   camo: string;
 }
 
-export type ModKind = 'mirror' | 'array' | 'radial' | 'hollow' | 'smooth' | 'stretch' | 'taper' | 'twist' | 'bend' | 'shear' | 'wave' | 'grow' | 'noise' | 'decimate';
+export type ModKind = 'extrude' | 'mirror' | 'array' | 'radial' | 'hollow' | 'smooth' | 'stretch' | 'taper' | 'twist' | 'bend' | 'shear' | 'wave' | 'grow' | 'noise' | 'decimate';
 
 /** One entry of a shape's modifier stack (web only; the Java mod ignores it). */
 export interface Modifier {

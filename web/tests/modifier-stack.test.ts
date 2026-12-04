@@ -108,3 +108,28 @@ describe('modifier stack storage', () => {
     expect(paramsToJson(defaultParams('BOX'))).not.toMatch(/mods/);
   });
 });
+
+describe('extrude modifier', () => {
+  const run = (v: Record<string, number>) => {
+    const p = defaultParams('SPHERE');
+    p.size = 3;
+    p.mods = normalizeMods([{ kind: 'extrude', on: true, v }]);
+    return generate(p);
+  };
+  const height = (r: ReturnType<typeof generate>): number => {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 1; i < r.cells.length; i += 3) { lo = Math.min(lo, r.cells[i]); hi = Math.max(hi, r.cells[i]); }
+    return hi - lo + 1;
+  };
+  it('lengthens along the axis', () => {
+    const base = run({ length: 1 });
+    const long = run({ length: 6, axis: 1 });
+    expect(height(long)).toBe(height(base) + 5);
+  });
+  it('both sides adds twice', () => {
+    expect(height(run({ length: 3, side: 2, axis: 1 }))).toBe(height(run({ length: 3, side: 0, axis: 1 })) + 3);
+  });
+  it('taper shrinks the extruded cross-section', () => {
+    expect(run({ length: 8, taper: 1 }).cells.length).toBeLessThan(run({ length: 8, taper: 0 }).cells.length);
+  });
+});

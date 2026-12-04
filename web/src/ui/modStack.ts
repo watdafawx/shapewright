@@ -7,11 +7,11 @@ import type { Ctx } from './ctx';
 import type { EditorHost } from './editor';
 import { h, icon, iconButton } from './dom';
 
-const LABELS: Record<string, string> = { dx: 'Offset X', dy: 'Offset Y', dz: 'Offset Z', passes: 'Passes', percent: 'Amount %', degrees: 'Degrees', amount: 'Amount', count: 'Copies', radius: 'Radius', thickness: 'Thickness', axis: 'Axis', origin: 'Origin', mode: 'Mode', length: 'Wave length', seed: 'Seed', x: 'X', y: 'Y', z: 'Z' };
+const LABELS: Record<string, string> = { dx: 'Offset X', dy: 'Offset Y', dz: 'Offset Z', passes: 'Passes', percent: 'Amount %', degrees: 'Degrees', amount: 'Amount', count: 'Copies', radius: 'Radius', thickness: 'Thickness', axis: 'Axis', origin: 'Origin', mode: 'Mode', length: 'Wave length', seed: 'Seed', x: 'X', y: 'Y', z: 'Z', side: 'Side', depth: 'Profile depth', taper: 'Taper' };
 
 const GROUPS: [string, ModKind[]][] = [
   ['Copies', ['mirror', 'array', 'radial']],
-  ['Shape', ['hollow', 'smooth', 'stretch', 'grow', 'noise', 'decimate']],
+  ['Shape', ['extrude', 'hollow', 'smooth', 'stretch', 'grow', 'noise', 'decimate']],
   ['Deform', ['taper', 'twist', 'bend', 'shear', 'wave']],
 ];
 
