@@ -15,8 +15,10 @@ dialog.slib::backdrop { background: rgba(0, 0, 0, 0.55); }
 .slib-searchwrap svg { position: absolute; left: 8px; color: var(--fg-faint); pointer-events: none; }
 .slib-search { width: 100%; padding-left: 28px; }
 .slib-creator { flex: 0 1 240px; min-width: 0; }
+.slib-size { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; color: var(--fg-faint); }
+.slib-size input { width: 110px; }
 .slib-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--s2) var(--s3); scrollbar-width: thin; display: grid; gap: var(--s3); align-content: start; }
-.slib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s2); }
+.slib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--slib-size, 150px), 1fr)); gap: var(--s2); }
 .slib-card {
   display: grid; gap: 2px; padding: 6px; text-align: left; min-width: 0; align-content: start;
   background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r); color: var(--fg); font: inherit; cursor: pointer;
@@ -43,7 +45,7 @@ dialog.slib::backdrop { background: rgba(0, 0, 0, 0.55); }
 
 @media (max-width: 600px) {
   dialog.slib { width: 100vw; height: 100dvh; max-height: none; border-radius: 0; border-left: 0; border-right: 0; }
-  .slib-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  .slib-grid { grid-template-columns: repeat(auto-fill, minmax(min(var(--slib-size, 150px), 45vw), 1fr)); }
   .slib-creator { flex: 1 1 100%; }
   .slib-acts, .slib-acts .btn { width: 100%; justify-content: center; }
 }

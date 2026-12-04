@@ -102,13 +102,23 @@ export function openSchematicLibrary(ctx: Ctx, opts: { onUse?: (name: string) =>
   const creatorSel = h('select', { class: 'input slib-creator', 'aria-label': 'Creator' });
   const count = h('span', { class: 'muted slib-count', 'aria-live': 'polite' });
   const grid = h('div', { class: 'slib-grid', role: 'list', 'aria-label': 'Schematics' });
+  let size = 150;
+  try { const v = Number(localStorage.getItem('shapewright.libThumbSize')); if (v >= 90 && v <= 360) size = v; } catch { /* storage blocked */ }
+  grid.style.setProperty('--slib-size', `${size}px`);
+  const sizeInput = h('input', { type: 'range', min: '90', max: '360', step: '10', value: String(size), 'aria-label': 'Thumbnail size', title: 'Thumbnail size' });
+  sizeInput.addEventListener('input', () => {
+    size = Number(sizeInput.value);
+    grid.style.setProperty('--slib-size', `${size}px`);
+    try { localStorage.setItem('shapewright.libThumbSize', String(size)); } catch { /* storage blocked */ }
+  });
+  const sizeWrap = h('label', { class: 'slib-size' }, icon('image', 14), sizeInput);
   const more = h('button', { class: 'btn slib-more', type: 'button', hidden: true, onClick: () => { shown = nextShown(shown, list.length); renderCards(false); } });
   const scroller = h('div', { class: 'slib-scroll' }, grid, more);
   const detail = h('div', { class: 'slib-detail' });
   const closeBtn = h('button', { class: 'btn icon', type: 'button', title: 'Close', 'aria-label': 'Close', onClick: () => dlg.close() }, icon('x', 16));
   const dlg = h('dialog', { class: 'slib', 'aria-labelledby': 'slib-title' },
     h('div', { class: 'slib-head' }, h('h2', { id: 'slib-title' }, 'Schematic library'), count, closeBtn),
-    h('div', { class: 'slib-tools' }, h('span', { class: 'slib-searchwrap' }, icon('search', 14), search), creatorSel),
+    h('div', { class: 'slib-tools' }, h('span', { class: 'slib-searchwrap' }, icon('search', 14), search), creatorSel, sizeWrap),
     scroller, detail);
   document.body.appendChild(dlg);
   open = dlg;
