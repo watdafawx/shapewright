@@ -2,6 +2,8 @@
 
 export const SCHEMATIC_EXTS = ['.schem', '.litematic', '.nbt', '.schematic'];
 export const PREVIEW_EXTS = ['.png', '.jpg', '.jpeg', '.webp'];
+/** Folder (at the library root) holding the rendered thumbnails; never walked as a build. */
+export const THUMBS_DIR = 'thumbs';
 export const MAX_BYTES = 40 * 1024 * 1024;
 export const LOOSE_CREATOR = 'Loose files';
 
@@ -70,9 +72,9 @@ export function compareItems(a, b) {
 
 /**
  * Items for one directory's listing. `dir` = path relative to the root ('' for the root), `files` = file names in it with sizes,
- * `meta` = parsed _build.json or null. Skipped files (too big) come back in `skipped`.
+ * `meta` = parsed _build.json or null, `thumbs` = optional Set of ids that have a rendered thumbs/<id>.png (used when the build has no preview image). Skipped files (too big) come back in `skipped`.
  */
-export function itemsForFolder({ dir, files, meta }) {
+export function itemsForFolder({ dir, files, meta, thumbs }) {
   const parts = dir ? dir.split('/') : [];
   const creator = parts.length ? parts[0] : LOOSE_CREATOR;
   const schems = files.filter((f) => isSchematic(f.name));
@@ -87,15 +89,16 @@ export function itemsForFolder({ dir, files, meta }) {
     const base = stripExt(f.name);
     const loose = !parts.length;
     const prev = loose ? pickPreview(images.filter((i) => squash(stripExt(i)) === squash(base)), base) : pickPreview(images, base);
+    const id = makeId(rel);
     items.push({
-      id: makeId(rel),
+      id,
       name: pickName({ build: loose ? '' : build, fileBase: base, siblings: loose ? 1 : schems.length }),
       creator: parts.length ? (metaCreator ?? creator) : LOOSE_CREATOR,
       folder: dir,
       file: rel,
       ext: extOf(f.name).slice(1),
       bytes: f.bytes,
-      preview: prev ? (dir ? `${dir}/${prev}` : prev) : null,
+      preview: prev ? (dir ? `${dir}/${prev}` : prev) : (thumbs && thumbs.has(id) ? `${THUMBS_DIR}/${id}.png` : null),
       url,
     });
   }

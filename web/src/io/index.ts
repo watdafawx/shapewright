@@ -8,11 +8,17 @@ export * from './nbt';
 
 const DATA_VERSION = 3955;
 const MAX_VOXELS = 256 ** 3;
+/** Voxel cap in force; the offline thumbnail script raises it (withVoxelLimit) for huge builds. The app always uses MAX_VOXELS. */
+let voxelLimit = MAX_VOXELS;
+export function withVoxelLimit<T>(limit: number, fn: () => T): T {
+  const old = voxelLimit; voxelLimit = limit;
+  try { return fn(); } finally { voxelLimit = old; }
+}
 type Vec = [number, number, number];
 function volume(size: Vec): number {
-  if (size.some(v => !Number.isSafeInteger(v) || v < 0) || size.some(v => v > MAX_VOXELS)) throw new Error('Invalid schematic dimensions');
+  if (size.some(v => !Number.isSafeInteger(v) || v < 0) || size.some(v => v > voxelLimit)) throw new Error('Invalid schematic dimensions');
   const n = size[0] * size[1] * size[2];
-  if (!Number.isSafeInteger(n) || n > MAX_VOXELS) throw new Error('Schematic exceeds 16,777,216 voxels');
+  if (!Number.isSafeInteger(n) || n > voxelLimit) throw new Error(`Schematic exceeds ${voxelLimit.toLocaleString('en-US')} voxels`);
   return n;
 }
 const air = (s: string): boolean => /^(minecraft:)?(air|cave_air|void_air)$/.test(s);

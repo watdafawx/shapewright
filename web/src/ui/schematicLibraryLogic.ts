@@ -77,3 +77,6 @@ export function libFileName(it: Pick<LibItem, 'name' | 'ext' | 'file'>): string 
   const base = it.name.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'schematic';
   return `${base}.${it.ext || /\.([^./]+)$/.exec(it.file)?.[1] || 'schem'}`;
 }
+
+/** True when a preview path is a rendered thumbnail (thumbs/<id>.png from build-schematic-thumbs) rather than a creator's own image. */
+export const isRenderedThumb = (preview: string | null): boolean => !!preview && preview.startsWith('thumbs/');

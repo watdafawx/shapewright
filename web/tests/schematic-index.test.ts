@@ -72,3 +72,21 @@ describe('compareItems', () => {
     expect(a.map((x) => x.file)).toEqual(['d', 'c', 'z', 'b', 'a']);
   });
 });
+
+describe('rendered thumbnail fallback', () => {
+  const files = [{ name: 'a.schem', bytes: 10 }, { name: 'b.schem', bytes: 10 }];
+  it('uses thumbs/<id>.png when the build has no image', () => {
+    const id = lib.makeId('X/Build/a.schem');
+    const r = lib.itemsForFolder({ dir: 'X/Build', files, meta: null, thumbs: new Set([id]) });
+    expect(r.items.find((i: { file: string }) => i.file === 'X/Build/a.schem').preview).toBe(`thumbs/${id}.png`);
+    expect(r.items.find((i: { file: string }) => i.file === 'X/Build/b.schem').preview).toBeNull();
+  });
+  it('keeps the real preview image over a rendered one', () => {
+    const id = lib.makeId('X/Build/a.schem');
+    const r = lib.itemsForFolder({ dir: 'X/Build', files: [files[0], { name: 'cover.png', bytes: 5 }], meta: null, thumbs: new Set([id]) });
+    expect(r.items[0].preview).toBe('X/Build/cover.png');
+  });
+  it('works without a thumbs set', () => {
+    expect(lib.itemsForFolder({ dir: '', files: [files[0]], meta: null }).items[0].preview).toBeNull();
+  });
+});

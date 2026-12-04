@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseIndex, filterItems, creatorCounts, nextShown, firstShown, formatBytes, libUrl, libFileName, type LibItem } from '../src/ui/schematicLibraryLogic';
+import { parseIndex, filterItems, creatorCounts, nextShown, firstShown, formatBytes, isRenderedThumb, libUrl, libFileName, type LibItem } from '../src/ui/schematicLibraryLogic';
 
 const item = (o: Partial<LibItem>): LibItem => ({ id: 'x', name: 'N', creator: 'C', folder: '', file: 'f.schem', ext: 'schem', bytes: 1, preview: null, url: null, ...o });
 
@@ -60,5 +60,13 @@ describe('formatting and urls', () => {
   it('file name keeps the real extension', () => {
     expect(libFileName(item({ name: 'Mob: Spire [End]', ext: 'litematic', file: 'a/b.litematic' }))).toBe('Mob Spire [End].litematic');
     expect(libFileName(item({ name: '', ext: '', file: 'a/b.nbt' }))).toBe('schematic.nbt');
+  });
+});
+
+describe('isRenderedThumb', () => {
+  it('tells rendered thumbs from creator images', () => {
+    expect(isRenderedThumb('thumbs/a-1.png')).toBe(true);
+    expect(isRenderedThumb('X/Build/cover.png')).toBe(false);
+    expect(isRenderedThumb(null)).toBe(false);
   });
 });

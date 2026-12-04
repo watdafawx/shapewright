@@ -5,7 +5,7 @@
 import type { Ctx } from './ctx';
 import { clear, closePopover, h, icon, toast } from './dom';
 import {
-  creatorCounts, filterItems, firstShown, formatBytes, libFileName, libUrl, nextShown, parseIndex, type LibItem,
+  creatorCounts, filterItems, firstShown, formatBytes, isRenderedThumb, libFileName, libUrl, nextShown, parseIndex, type LibItem,
 } from './schematicLibraryLogic';
 import './schematicLibrary.css';
 
@@ -128,7 +128,7 @@ export function openSchematicLibrary(ctx: Ctx, opts: { onUse?: (name: string) =>
 
   // ------------------------------------------------------------------ cards
   const makeCard = (it: LibItem): HTMLButtonElement => {
-    const thumb = h('span', { class: 'slib-thumb' });
+    const thumb = h('span', { class: isRenderedThumb(it.preview) ? 'slib-thumb rendered' : 'slib-thumb' });
     if (it.preview) {
       const img = h('img', { alt: '', loading: 'lazy', decoding: 'async', src: libUrl(BASE, it.preview) });
       img.addEventListener('error', () => { img.remove(); thumb.classList.add('empty'); thumb.appendChild(icon('cube', 28)); });
