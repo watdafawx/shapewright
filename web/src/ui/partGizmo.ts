@@ -26,6 +26,8 @@ export class PartGizmo {
   private overlayKey = '';
   private loader = new LatestWins(() => this.load());
   private active = false;
+  /** true while the gizmo is hidden on purpose (solo main shape, nothing to move) */
+  private noGizmo = false;
   /** the mode the user picked; the shown one differs when the selection cannot take it */
   private wanted: GizmoMode = 'move';
   private modeButtons = new Map<GizmoMode, HTMLButtonElement>();
@@ -91,9 +93,11 @@ export class PartGizmo {
       btn.title = why ?? this.modeTitles.get(m) ?? '';
     }
     const order: GizmoMode[] = [this.wanted, 'move', 'rotate', 'scale'];
-    const shown = this.selected === -1 ? this.wanted : order.find((m) => !this.blocked(m)) ?? 'rotate';
-    this.gizmo.setMode(shown);
-    this.gizmo.setLocked(this.selected !== -1 && !!this.blocked(shown));
+    // a lone main shape cannot move: show no gizmo at all (not a giant rotate gimbal) until the user picks a mode or adds a part
+    const bare = this.selected === MAIN_SEL && this.wanted === 'move' && !!this.blocked('move');
+    const shown: GizmoMode | null = bare ? null : this.selected === -1 ? this.wanted : order.find((m) => !this.blocked(m)) ?? 'rotate';
+    if (bare !== this.noGizmo) { this.noGizmo = bare; if (!this.gizmo.dragging) this.place(); }
+    if (shown) { this.gizmo.setMode(shown); this.gizmo.setLocked(this.selected !== -1 && !!this.blocked(shown)); }
     for (const [k, btn] of this.modeButtons) btn.setAttribute('aria-pressed', String(k === shown));
   }
 
@@ -148,7 +152,7 @@ export class PartGizmo {
 
   private place(): void {
     const b = this.box();
-    if (!this.active || !b) { this.gizmo.setCenter(null); return; }
+    if (!this.active || !b || this.noGizmo) { this.gizmo.setCenter(null); return; }
     this.gizmo.setCenter([(b.lo[0] + b.hi[0] + 1) / 2, (b.lo[1] + b.hi[1] + 1) / 2, (b.lo[2] + b.hi[2] + 1) / 2]);
   }
 

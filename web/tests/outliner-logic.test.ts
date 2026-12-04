@@ -5,7 +5,7 @@ import type { Part } from '../src/gen/types';
 import { paramsFromJson, paramsToJson, paramsToShareCode } from '../src/io/presets';
 import {
   CLIP_PREFIX, MAIN_SEL, afterDelete, applyOrder, countLabel, decodeClipboard, displayName, duplicatePlan, encodeClipboard, isIdentity,
-  normalizeShapeName, offsetParts, partsOf, pasteCapacity, pruneSelection, rangeSelect, remapAfterOrder, reorderOrder, toggleSelection,
+  normalizeShapeName, newPartPlacement, offsetParts, partsOf, pasteCapacity, pruneSelection, rangeSelect, remapAfterOrder, reorderOrder, reshape, selectionAfterHistory, structureKeys, toggleSelection,
 } from '../src/ui/outlinerLogic';
 
 const part = (type = 'SPHERE', x = 0): Part => ({ shape: { ...defaultParams(type), size: 4 }, operation: 'UNITE', x, y: 0, z: 0, block: '', repeat: 1, camo: '' });
@@ -131,5 +131,62 @@ describe('clipboard', () => {
     expect([moved[0].x, moved[0].y, moved[0].z]).toEqual([7, 2, 2]);
     expect(src[0].x).toBe(5);
     expect(moved[0].shape).not.toBe(src[0].shape);
+  });
+});
+
+describe('reshape (shape picker policy)', () => {
+  it('keeps name, mods, mirror, hidden and size when a part changes shape', () => {
+    const old = { ...defaultParams('SPHERE'), size: 9, name: 'Dome', hidden: true, mirror: { x: 0 }, mods: [{ type: 'NOISE' }] } as never;
+    const next = reshape(old, 'BOX', false);
+    expect(next.type).toBe('BOX');
+    expect(next.size).toBe(9);
+    expect(next.name).toBe('Dome');
+    expect(next.hidden).toBe(true);
+    expect(next.mirror).toEqual({ x: 0 });
+    expect(next.mods).toEqual([{ type: 'NOISE' }]);
+    expect(next.parts).toEqual([]);
+  });
+  it('main keeps its parts and centre block; fixed-size types reset the size', () => {
+    const main = { ...defaultParams('SPHERE'), size: 9, centerBlock: 'minecraft:gold_block' };
+    main.parts = [part()];
+    const next = reshape(main, 'BOX', true);
+    expect(next.parts).toBe(main.parts);
+    expect(next.centerBlock).toBe('minecraft:gold_block');
+    expect(reshape(main, 'TEXT', true).size).toBe(defaultParams('TEXT').size);
+  });
+});
+
+describe('new part placement', () => {
+  it('sits beside the main shape along +X, clear of it', () => {
+    const { size, x } = newPartPlacement(12);
+    expect(size).toBe(6);
+    expect(x).toBe(9);
+    expect(x - size / 2).toBeGreaterThanOrEqual(12 / 2);
+  });
+  it('clamps tiny and huge mains', () => {
+    expect(newPartPlacement(1).size).toBe(2);
+    expect(newPartPlacement(5000).x).toBe(512);
+  });
+});
+
+describe('selection across undo / redo', () => {
+  const keys = (...t: string[]) => structureKeys(t.map((x) => part(x)));
+  it('structureKeys uses type and name', () => {
+    const p = part('BOX'); p.shape.name = 'Wall';
+    expect(structureKeys([p])).toEqual(['BOX|Wall']);
+  });
+  it('keeps the selection when the list did not change structurally', () => {
+    const k = keys('SPHERE', 'BOX');
+    expect(selectionAfterHistory([MAIN_SEL, 1], 1, k, k)).toEqual({ sel: [MAIN_SEL, 1], primary: 1 });
+  });
+  it('drops ids that now point at a different object (undo of a reorder)', () => {
+    expect(selectionAfterHistory([0], 0, keys('SPHERE', 'BOX'), keys('BOX', 'SPHERE'))).toEqual({ sel: [MAIN_SEL], primary: MAIN_SEL });
+  });
+  it('drops ids that vanished (undo of a duplicate) and keeps the others', () => {
+    expect(selectionAfterHistory([MAIN_SEL, 0, 2], 2, keys('BOX', 'BOX', 'BOX'), keys('BOX', 'BOX'))).toEqual({ sel: [MAIN_SEL, 0], primary: 0 });
+    expect(selectionAfterHistory([2], 2, keys('BOX', 'BOX', 'BOX'), keys('BOX', 'BOX'))).toEqual({ sel: [MAIN_SEL], primary: MAIN_SEL });
+  });
+  it('keeps main selected and nothing-selected stays valid', () => {
+    expect(selectionAfterHistory([MAIN_SEL], MAIN_SEL, keys('BOX'), keys('BOX', 'SPHERE'))).toEqual({ sel: [MAIN_SEL], primary: MAIN_SEL });
   });
 });

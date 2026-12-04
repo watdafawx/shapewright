@@ -3,8 +3,9 @@
 // Objects are addressed like the gizmo does: MAIN_SEL for the main shape, 0..n-1 for parts. A "row" is the position in the
 // list: row 0 is the main shape, row k is part k-1.
 
+import { defaultParams, specs } from '../gen';
 import { MAX_NAME, MAX_PARTS, normalize, normalizeShapeName } from '../gen/params';
-import type { Operation, Part } from '../gen/types';
+import type { Operation, Part, ShapeParams } from '../gen/types';
 import { MAIN_SEL } from './gizmoLogic';
 
 export { MAIN_SEL, MAX_NAME, MAX_PARTS, normalizeShapeName };
@@ -86,6 +87,48 @@ export const countLabel = (verb: string, n: number, word = 'part'): string => (n
 /** What a row (and the properties title) show: the custom name, else `Main: Shape` / `n. Shape`. */
 export function displayName(custom: string | undefined, row: number, shapeLabel: string): string {
   return custom || (row === 0 ? `Main: ${shapeLabel}` : `${row}. ${shapeLabel}`);
+}
+
+// ------------------------------------------------------------------------------------------------ shape change, placement, history
+
+const FIXED_SIZE = (t: string): boolean => t === 'SCHEMATIC' || t === 'TEXT';
+
+/**
+ * `old` turned into another shape type. Keeps the name, hidden flag, modifiers, mirror, size (unless either side has no size),
+ * hollow (when the new type can) and, for the main shape, its parts and centre block. One policy for the left picker and the part picker.
+ */
+export function reshape(old: ShapeParams, type: string, isMain: boolean): ShapeParams {
+  const next = defaultParams(type);
+  if (!FIXED_SIZE(old.type) && !FIXED_SIZE(type)) next.size = old.size;
+  next.hollow = old.hollow && !!specs.find((s) => s.name === type)?.hollowable;
+  next.parts = isMain ? old.parts : [];
+  if (isMain) next.centerBlock = old.centerBlock;
+  if (old.mods) next.mods = old.mods;
+  if (old.mirror) next.mirror = old.mirror;
+  if (old.hidden) next.hidden = true;
+  if (old.name) next.name = old.name;
+  return next;
+}
+
+/** Size and +X offset of a new part so it sits visibly beside the main shape instead of inside it. */
+export function newPartPlacement(mainSize: number, limit = 512): { size: number; x: number } {
+  const size = Math.max(2, Math.round(mainSize / 2));
+  return { size, x: Math.max(-limit, Math.min(limit, Math.round(mainSize / 2 + size / 2))) };
+}
+
+/** What identifies a part across an undo (type and name only: edits to other fields keep the selection). */
+export const structureKeys = (parts: readonly Part[]): string[] => parts.map((p) => `${p.shape.type}|${p.shape.name ?? ''}`);
+
+/**
+ * Selection after undo / redo replaced the project. Part ids whose key at the same index changed (or that vanished) are dropped
+ * so the selection never silently lands on a different object. Falls back to the main shape when nothing is left.
+ */
+export function selectionAfterHistory(sel: readonly number[], primary: number, before: readonly string[], after: readonly string[]): { sel: number[]; primary: number } {
+  if (before.length === after.length && before.every((k, i) => k === after[i])) return { sel: [...sel], primary };
+  const ok = (id: number): boolean => id < 0 || (id < after.length && before[id] === after[id]);
+  const kept = sel.filter(ok);
+  if (!kept.length) return { sel: [MAIN_SEL], primary: MAIN_SEL };
+  return { sel: kept, primary: ok(primary) ? primary : kept[kept.length - 1] };
 }
 
 // ------------------------------------------------------------------------------------------------ clipboard

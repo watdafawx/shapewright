@@ -16,7 +16,8 @@ import { MAIN_SEL } from './partGizmo';
 import { clamp, h, icon, iconButton, popover, toast } from './dom';
 import {
   MAX_NAME, MAX_PARTS, afterDelete, applyOrder, countLabel, decodeClipboard, displayName, duplicatePlan, encodeClipboard, idOf, inListOrder,
-  isIdentity, normalizeShapeName, offsetParts, partsOf, pasteCapacity, pruneSelection, rangeSelect, remapAfterOrder, reorderOrder, rowOf, toggleSelection,
+  isIdentity, newPartPlacement, normalizeShapeName, offsetParts, partsOf, pasteCapacity, pruneSelection, rangeSelect, remapAfterOrder, reorderOrder, reshape,
+  rowOf, selectionAfterHistory, structureKeys, toggleSelection,
 } from './outlinerLogic';
 
 const OPS: { v: Operation; label: string; hint: string }[] = [
@@ -71,6 +72,12 @@ export class PartsPanel {
   private anchor = MAIN_SEL;
   /** called when the primary object changes in the list */
   onSelect: ((index: number) => void) | null = null;
+  /** called whenever the object the properties show (and the left shape picker targets) may have changed */
+  onTarget: (() => void) | null = null;
+  /** part identity keys at the last store change, to map the selection across undo / redo */
+  private keys: string[] = [];
+  /** bumped whenever the part list is rebuilt or replaced: async work captured against an older value is stale */
+  private layoutRev = 0;
 
   // rename, drag, menu, clipboard
   private cancelRename: (() => void) | null = null;
@@ -95,7 +102,7 @@ export class PartsPanel {
     const propsHead = h('div', { class: 'props-head' }, this.propsTitle, h('div', { class: 'part-actions' },
       tool('up', 'up', 'Move up in the list', () => this.move(this.shown, -1)),
       tool('down', 'down', 'Move down in the list', () => this.move(this.shown, 1)),
-      tool('swap', 'down', 'Swap with the first part (it becomes the main shape)', () => this.swapMain()),
+      tool('swap', 'shuffle', 'Swap with the first part (it becomes the main shape)', () => (this.shown === MAIN_SEL ? this.swapMain() : this.promote(this.shown, true))),
       tool('copy', 'copy', 'Duplicate', () => (this.shown === MAIN_SEL ? this.duplicateMain() : this.duplicate(this.shown))),
       tool('convert', 'hammer', 'Convert to sculpt: bake the shape and its modifiers into blocks you can edit face by face', () => this.convert(this.shown)),
       tool('trash', 'trash', 'Remove', () => (this.shown === MAIN_SEL ? this.removeMain() : this.remove(this.shown)), 'danger')));
@@ -110,6 +117,8 @@ export class PartsPanel {
       this.showDrop(this.rows.length - 1, 'after', this.rows.length - 1);
     });
     this.outliner.addEventListener('drop', (e) => { if (this.dragIds && e.target === this.outliner) { e.preventDefault(); this.finishDrop(); } });
+    this.keys = structureKeys(this.parts);
+    ctx.store.subscribe((kind) => this.onStore(kind));
     window.addEventListener('keydown', (e) => this.clipKey(e));
     window.addEventListener('paste', (e) => this.onPaste(e));
   }
@@ -118,6 +127,27 @@ export class PartsPanel {
   mountMain(el: HTMLElement): void { this.mainProps.append(this.mainMirror.el, el); }
 
   // ------------------------------------------------------------------------------------------------ helpers
+
+  /** the object the properties show and the left shape picker changes: a part index, or MAIN_SEL */
+  get targetId(): number { return this.shown; }
+
+  /** undo / redo / load swap the whole project: keep the selection on the same objects, or fall back to the main shape */
+  private onStore(kind: string): void {
+    const after = structureKeys(this.parts);
+    if (kind === 'history' || kind === 'load') {
+      this.layoutRev++;
+      const m = selectionAfterHistory(this.sel, this.selected, this.keys, after);
+      const shown = selectionAfterHistory([this.shown], this.shown, this.keys, after).primary;
+      const anchor = selectionAfterHistory([this.anchor], this.anchor, this.keys, after).primary;
+      const changed = m.primary !== this.selected || m.sel.length !== this.sel.length || shown !== this.shown;
+      this.sel = m.sel; this.selected = m.primary; this.shown = shown; this.anchor = anchor;
+      this.keys = after;
+      if (changed) this.onSelect?.(this.selected);
+      return;
+    }
+    if (after.length !== this.keys.length || after.some((k, i) => k !== this.keys[i])) this.layoutRev++;
+    this.keys = after;
+  }
 
   private get parts(): Part[] { return this.ctx.store.state.params.parts; }
 
@@ -222,7 +252,9 @@ export class PartsPanel {
     if (store.state.params.parts.length >= MAX_PARTS) return;
     const base = defaultParams('SPHERE');
     store.update((p) => {
-      p.params.parts.push({ shape: { ...base, size: Math.max(2, Math.round(p.params.size / 2)) }, operation: 'UNITE', x: 0, y: 0, z: 0, block: '', repeat: 1, camo: '' });
+      // beside the main shape (not buried inside it), so the new part is visible at once
+      const { size, x } = newPartPlacement(p.params.size);
+      p.params.parts.push({ shape: { ...base, size }, operation: 'UNITE', x, y: 0, z: 0, block: '', repeat: 1, camo: '' });
     }, { label: 'Add part' });
     this.rebuild();
     this.pick(store.state.params.parts.length - 1);
@@ -321,6 +353,7 @@ export class PartsPanel {
   // ------------------------------------------------------------------------------------------------ outliner
 
   private rebuild(): void {
+    this.layoutRev++;
     this.cancelRename?.();
     this.closeMenuFn?.();
     this.sig = this.signature();
@@ -533,7 +566,10 @@ export class PartsPanel {
       { label: shape.hidden ? (multi ? 'Show selected' : 'Show') : (multi ? 'Hide selected' : 'Hide'), run: () => this.toggleHidden(idx) },
       { label: multi ? `Convert ${ids.length} to sculpt` : 'Convert to sculpt', run: () => this.convert(idx) },
     ];
-    if (idx === 0 && !multi) items.push({ label: 'Swap with main', run: () => this.swapMain() });
+    if (!multi) {
+      if (idx === MAIN_SEL) items.push({ label: 'Swap with first part', run: () => this.swapMain(), disabled: !this.parts.length });
+      else items.push({ label: 'Swap with main', run: () => { this.promote(idx, true); } });
+    }
     items.push({ label: multi ? `Delete ${nParts} parts` : 'Delete', run: () => (idx === MAIN_SEL ? this.removeMain() : this.remove(idx)), danger: true, disabled: multi && !nParts });
 
     const menu = h('div', { class: 'ctx-menu', role: 'menu', 'aria-label': 'Object actions' });
@@ -645,12 +681,14 @@ export class PartsPanel {
     this.tools.up.hidden = this.tools.down.hidden = main;
     this.tools.up.disabled = this.shown <= 0;
     this.tools.down.disabled = this.shown >= n - 1;
-    this.tools.swap.hidden = !main;
-    this.tools.swap.disabled = n === 0;
+    this.tools.swap.disabled = main && n === 0;
+    this.tools.swap.title = main ? 'Swap with the first part (it becomes the main shape)' : 'Swap with the main shape';
+    this.tools.swap.setAttribute('aria-label', this.tools.swap.title);
     this.tools.copy.title = multi && !main ? `Duplicate ${nPartSel} selected parts` : 'Duplicate';
     this.tools.convert.title = multi ? `Convert ${nSel} selected objects to sculpts` : 'Convert to sculpt: bake the shape and its modifiers into blocks you can edit face by face';
     this.tools.trash.title = main ? 'Remove the main shape (the first part takes over)' : multi ? `Remove ${nPartSel} selected parts` : 'Remove part';
     if (main) this.mainMirror.sync(); else this.partSync();
+    this.onTarget?.();
   }
 
   private edit(i: number, fn: (p: Part) => void, key: string): void {
@@ -677,10 +715,13 @@ export class PartsPanel {
       const i = this.shown;
       const sp = shapePicker(ctx, (type) => {
         pop.close();
+        const cur = store.state.params.parts[i]?.shape;
+        if (!cur) return;
+        if (cur.type === 'SCULPT' && type !== 'SCULPT' && !window.confirm('Replace the sculpt with a new shape? The edited blocks are lost (Undo brings them back).')) return;
         store.update((p) => {
-          const old = p.params.parts[i].shape;
-          p.params.parts[i].shape = { ...defaultParams(type), size: type === 'SCHEMATIC' || type === 'TEXT' ? 1 : old.size, ...(old.name ? { name: old.name } : {}) };
-        });
+          const q = p.params.parts[i];
+          if (q) q.shape = reshape(q.shape, type, false);
+        }, { label: 'Change part shape' });
       }, { compact: true });
       const pop = popover(typeBtn, sp.el, { width: 300, className: 'shape-pop' });
       sp.sync(part().shape.type);
@@ -710,10 +751,12 @@ export class PartsPanel {
     const nr = mkNum('Repeat', 'repeat', 1, 64, false);
     nr.el.title = 'Copies placed around the main shape\'s vertical axis';
     const center = h('button', { class: 'btn', type: 'button', title: 'Offset so this part sits in the middle of the main shape', onClick: async () => {
-      const i = this.shown;
+      const i = this.shown, rev = this.layoutRev;
       try {
         const off = await ctx.client.centerOffset(store.state.params, i);
         if (!off) return;
+        // reorder / delete / undo while the worker was busy: index i may be a different part now
+        if (rev !== this.layoutRev || !store.state.params.parts[i]) { toast('The part list changed while centering. Press Center again.', 'info'); return; }
         this.edit(i, (p) => { p.x = off[0]; p.y = off[1]; p.z = off[2]; }, 'center');
       } catch (e) { toast(`Could not center: ${(e as Error).message}`, 'error'); }
     } }, icon('target', 14), 'Center in main');

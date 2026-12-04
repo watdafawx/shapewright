@@ -71,10 +71,14 @@ describe('overlayItems', () => {
     expect(c).toHaveLength(2);
     expect(c.find((i) => i.ghost)?.selected).toBe(true);
   });
-  it('shows nothing for a hidden main shape or missing boxes', () => {
+  it('a hidden main shape has no outline of its own but keeps visible parts overlays', () => {
     const p = params();
     p.hidden = true;
-    expect(overlayItems(p, boxes, MAIN_SEL)).toEqual([]);
+    expect(overlayItems(p, boxes, MAIN_SEL).some((i) => i.index === MAIN_SEL)).toBe(false);
+    expect(overlayItems(p, boxes, -1).filter((i) => i.ghost).map((i) => i.index)).toEqual([1, 2]);
+    expect(overlayItems(p, boxes, 0).filter((i) => !i.ghost).map((i) => i.index)).toEqual([0]);
+  });
+  it('shows nothing for missing boxes', () => {
     expect(overlayItems(params(), [null, null, null, null, null], 1)).toEqual([]);
   });
 });

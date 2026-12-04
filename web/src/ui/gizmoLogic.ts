@@ -50,7 +50,7 @@ export const CUTTER_COLORS = { SUBTRACT: 0xff4d4f, INTERSECT: 0xffa940 } as cons
 
 /**
  * What to draw over the model: a coloured box around the selection and a red / orange ghost box for every visible
- * SUBTRACT / INTERSECT part (they add no blocks, so nothing else shows them). Hidden objects show nothing.
+ * SUBTRACT / INTERSECT part (they add no blocks, so nothing else shows them). Hidden objects show nothing, but a hidden main shape does not hide its visible parts.
  * `boxes` is partBoxes(): parts first, the main shape last.
  */
 export function overlayItems(params: ShapeParams, boxes: Box[], selected: number): OverlayItem[] {
@@ -58,7 +58,7 @@ export function overlayItems(params: ShapeParams, boxes: Box[], selected: number
   const n = params.parts.length;
   params.parts.forEach((part, i) => {
     const b = boxes[i];
-    if (!b || part.shape.hidden || params.hidden) return;
+    if (!b || part.shape.hidden) return;
     const cutter = part.operation === 'SUBTRACT' ? CUTTER_COLORS.SUBTRACT : part.operation === 'INTERSECT' ? CUTTER_COLORS.INTERSECT : 0;
     const sel = selected === i;
     if (cutter) out.push({ index: i, lo: b.lo, hi: b.hi, color: cutter, ghost: true, selected: sel });

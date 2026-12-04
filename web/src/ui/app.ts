@@ -19,6 +19,7 @@ import { ExportPanel, MaterialsPanel } from './outputs';
 import { PalettePanel } from './palette';
 import { FitSetting } from './fitPanel';
 import { PartsPanel } from './parts';
+import { displayName, reshape, rowOf } from './outlinerLogic';
 import { MAIN_SEL, PartGizmo } from './partGizmo';
 import { SculptEditor } from './sculptEdit';
 import { SchematicRegistry } from './schematics';
@@ -106,35 +107,40 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   const picker = shapePicker(ctx, (type) => pickShape(type));
   const shapeTitle = h('span', { class: 'current' });
   const pickerBody = h('div', { class: 'picker-body' }, picker.el);
-  const pickerToggle = h('button', { class: 'section-toggle', type: 'button', 'aria-expanded': 'true', 'aria-controls': 'picker-body' }, icon('chevron', 12), 'Shape', shapeTitle);
+  const pickerToggle = h('button', { class: 'section-toggle', type: 'button', 'aria-expanded': 'true', 'aria-controls': 'picker-body' }, icon('chevron', 12), 'Shape for:', shapeTitle);
   pickerBody.id = 'picker-body';
   pickerToggle.addEventListener('click', () => {
     const open = pickerBody.hidden; pickerBody.hidden = !open; pickerToggle.setAttribute('aria-expanded', String(open)); pickerToggle.classList.toggle('open', open); lsSet('shapewright.picker', open ? '1' : '0');
   });
   if (lsGet('shapewright.picker') === '0') { pickerBody.hidden = true; pickerToggle.setAttribute('aria-expanded', 'false'); } else pickerToggle.classList.add('open');
   const left = $('left');
-  left.append(h('section', { class: 'section' }, pickerToggle, pickerBody), h('p', { class: 'muted hint' }, 'Main shape parameters: Parts tab, first row.'));
+  left.append(h('section', { class: 'section' }, pickerToggle, pickerBody), h('p', { class: 'muted left-help' }, 'Pick a shape. Changes the object named above: select a part in the Parts tab to change that part instead. Sizes and options are in the Parts tab on the right.'));
 
+  /** the object the left picker changes: the part shown in the Parts tab, else the main shape */
+  function pickTarget(): { id: number; shape: ShapeParams } {
+    const root = store.state.params, id = parts.targetId;
+    const shape = id === MAIN_SEL ? root : root.parts[id]?.shape;
+    return shape ? { id, shape } : { id: MAIN_SEL, shape: root };
+  }
+  /** header ("Shape for: 2. Sphere") and highlighted card follow the targeted object */
+  function syncPicker(): void {
+    const { id, shape } = pickTarget();
+    shapeTitle.textContent = displayName(shape.name, rowOf(id), shapeLabel(shape.type));
+    picker.sync(shape.type);
+  }
   function pickShape(type: string): void {
-    if (store.state.params.type === 'SCULPT' && type !== 'SCULPT' && !window.confirm('Replace the sculpt with a new shape? The edited blocks are lost (Undo brings them back).')) return;
+    const { id, shape } = pickTarget();
+    if (shape.type === 'SCULPT' && type !== 'SCULPT' && !window.confirm('Replace the sculpt with a new shape? The edited blocks are lost (Undo brings them back).')) return;
     store.update((p) => {
-      const old = p.params;
-      const next = defaultParams(type);
-      const fixed = (t: string): boolean => t === 'SCHEMATIC' || t === 'TEXT';
-      if (!fixed(old.type) && !fixed(type)) next.size = old.size;
-      next.hollow = old.hollow && !!specs.find((s) => s.name === type)?.hollowable;
-      next.parts = old.parts;
-      next.centerBlock = old.centerBlock;
-      if (old.mods) next.mods = old.mods;
-      if (old.mirror) next.mirror = old.mirror;
-      if (old.hidden) next.hidden = true;
-      p.params = next;
-    });
+      if (id === MAIN_SEL) p.params = reshape(p.params, type, true);
+      else { const q = p.params.parts[id]; if (q) q.shape = reshape(q.shape, type, false); }
+    }, { label: id === MAIN_SEL ? 'Change main shape' : 'Change part shape' });
   }
 
   // ---------------------------------------------------------------------------------------------- right panel
   const parts = new PartsPanel(ctx);
   parts.mountMain(editor.el);
+  parts.onTarget = () => syncPicker();
   const partGizmo = new PartGizmo(viewport.view, ctx);
   viewport.extraBar.append(partGizmo.bar);
   const sculpt = new SculptEditor(viewport.view, ctx, partGizmo);
@@ -317,12 +323,12 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
       h('h3', { class: 'sub' }, 'Shortcuts'),
       row('Ctrl+Z', 'Undo'), row('Ctrl+Shift+Z', 'Redo'), row('Ctrl+Y', 'Redo (also Ctrl+Shift+Z)'), row('F', 'Frame selected part, or fit view'), row('Shift+F', 'Fit view'), row('1 – 7', 'Iso, top, front, back, left, right, bottom'), row('Numpad 5', 'Perspective / orthographic'), row('/', 'Search shapes'),
       h('h3', { class: 'sub' }, 'Parts (Shapes tab)'),
-      row('Click', 'Select a part in the view'), row('Drag', 'Box select'), row('G  R  T', 'Move, rotate, scale gizmo'), row('Del  X', 'Delete selected part'), row('Ctrl+D', 'Duplicate part'), row('H  Shift+H', 'Hide / show the selected object; show all'),
-      row('Insert  +', 'Add part'), row('[  ]  Tab', 'Previous / next part (Shift+Tab back)'), row('Arrows  PgUp  PgDn', 'Nudge part (Shift = 5)'), row('Esc', 'Deselect'),
-      row('W A S D  Space  C', 'Fly the camera (Shift = fast)'),
+      row('Click', 'Select a part in the view'), row('G  R  T', 'Move, rotate, scale gizmo'), row('Esc  right-click', 'Cancel a gizmo drag; Esc also deselects'), row('Del  X', 'Delete selected part'), row('Ctrl+D', 'Duplicate part'), row('Ctrl+C  Ctrl+V', 'Copy / paste the selected parts'), row('F2', 'Rename the selected object'), row('H  Shift+H', 'Hide / show the selected object; show all'),
+      row('Insert  +', 'Add part'), row('[  ]  Tab', 'Previous / next part (Shift+Tab back)'), row('Arrows  PgUp  PgDn', 'Nudge part (Shift = 5)'),
+      row('W A S D  Q  E  Space  C', 'Fly the camera (Q down, E up, Shift = fast)'), row('ViewCube', 'Click a face, edge or corner to snap the view; drag to orbit'),
       h('h3', { class: 'sub' }, 'Sculpt edit (Sculpt button on a sculpt object)'),
-      row('Click', 'Select a face (Shift adds, Alt = flat region, drag = box)'), row('Ctrl+click', 'Select the loop around the part'), row('Right drag', 'Orbit (middle drag pans)'), row('A', 'Select all faces / none'), row('E', 'Extrude: move or type a distance, click / Enter applies, - carves'),
-      row('↑ ↓  PgUp PgDn  + -', 'Push / pull the faces'), row('I  B', 'Inset, bevel by the amount'), row('K', 'Loop cut at the cursor (axis X Y Z)'), row('N', 'Knife: cut the band under the cursor'),
+      row('Click', 'Select a face (Shift adds, Alt = flat region, drag = box)'), row('Ctrl+click', 'Select the loop around the part'), row('Right drag', 'Orbit (middle drag pans)'), row('A', 'Select all faces / none'), row('E', 'Extrude: drag or type a distance, click / Enter applies, Esc cancels, - carves'),
+      row('↑ ↓  PgUp PgDn  + -', 'Push / pull the faces'), row('I  B', 'Inset, bevel: like E, drag or type the amount, Enter applies, Esc cancels'), row('K', 'Loop cut at the cursor (axis X Y Z)'), row('N', 'Knife: cut the band under the cursor'),
       row('F  X', 'Fill / erase brush'), row('Esc', 'Brush off, clear faces, then leave'),
       h('h3', { class: 'sub' }, 'Designers editor'),
       row('B  G  E  I', 'Brush, fill, eraser, eyedropper'), row('1 – 5', 'Pick a slot'), row('[  ]', 'Brush size'), row('T', 'Toggle grid'), row('Wheel / right drag', 'Zoom / pan'),
@@ -504,7 +510,10 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     parts.setCounts(f.stats.labelCounts);
     materials.setStats(f.stats, f.mode === 'full' && f.final);
   };
-  viewport.setLabelNamer((l) => (l < 0 ? `Main: ${shapeLabel(store.state.params.type)}` : `Part ${l + 1}: ${shapeLabel(store.state.params.parts[l]?.shape.type ?? '')}`));
+  viewport.setLabelNamer((l) => {
+    const shape = l < 0 ? store.state.params : store.state.params.parts[l]?.shape;
+    return displayName(shape?.name, l < 0 ? 0 : l + 1, shapeLabel(shape?.type ?? ''));
+  });
 
   // ---------------------------------------------------------------------------------------------- sync
   function syncAll(kind: ChangeKind): void {
@@ -512,8 +521,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     if (document.activeElement !== nameInput) nameInput.value = s.name;
     document.title = `${s.name || 'Untitled'} – Shapewright`;
     syncUndo();
-    shapeTitle.textContent = shapeLabel(s.params.type);
-    picker.sync(s.params.type);
+    syncPicker();
     editor.sync();
     partsBadge.hidden = s.params.parts.length === 0;
     partsBadge.textContent = String(s.params.parts.length);
