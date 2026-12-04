@@ -16,6 +16,7 @@ import { specOf } from '../gen/params';
 import type { Ctx } from './ctx';
 import { ShapeEditor, type EditorHost } from './editor';
 import { ModStack } from './modStack';
+import { libraryButton, setLibraryPartAdder } from './schematicLibrary';
 import { isTypingTarget, mainTurn, worldToStoredDelta, type Box } from './gizmoLogic';
 import { ALIGN_MODES, ALIGN_WAITING, alignAll, alignBlockReason, alignButtonTitle, alignDelta, alignLabel, alignTargets, boxOfId, type AlignMode } from './snapLogic';
 import {
@@ -138,7 +139,7 @@ export class PartsPanel {
     this.buildPartProps();
     this.buildGroupProps();
     this.el.append(
-      h('div', { class: 'panel-head' }, this.info, h('div', { class: 'row gap' }, this.groupBtn, this.addBtn)),
+      h('div', { class: 'panel-head' }, this.info, h('div', { class: 'row gap' }, this.groupBtn, libraryButton(ctx, { compact: true }), this.addBtn)),
       this.outliner,
       h('section', { class: 'props', 'aria-label': 'Properties' }, propsHead, this.mainProps, this.partProps, this.groupProps));
     this.outliner.addEventListener('dragover', (e) => {
@@ -152,6 +153,7 @@ export class PartsPanel {
     window.addEventListener('keydown', (e) => this.clipKey(e));
     window.addEventListener('keydown', (e) => this.groupKey(e));
     window.addEventListener('paste', (e) => this.onPaste(e));
+    setLibraryPartAdder((name, size) => this.addSchematicPart(name, size));
   }
 
   /** the main shape's parameter editor lives in the properties when the main shape is shown */
@@ -315,6 +317,20 @@ export class PartsPanel {
     }, { label: 'Add part' });
     this.rebuild();
     this.pick(store.state.params.parts.length - 1);
+  }
+
+  /** adds a SCHEMATIC part for an imported schematic (the schematic library's "Add as new part") and selects it */
+  addSchematicPart(name: string, size: readonly number[]): boolean {
+    const { store } = this.ctx;
+    if (store.state.params.parts.length >= MAX_PARTS) { toast(`A shape holds at most ${MAX_PARTS} parts.`, 'error'); return false; }
+    store.update((p) => {
+      // beside the main shape, using the schematic's own width (a schematic part ignores `size`)
+      const x = Math.max(-512, Math.min(512, Math.round(p.params.size / 2 + (size[0] ?? 0) / 2)));
+      p.params.parts.push({ shape: { ...defaultParams('SCHEMATIC'), schematic: name, name: name.slice(0, MAX_NAME) }, operation: 'UNITE', x, y: 0, z: 0, block: '', repeat: 1, camo: '' });
+    }, { label: 'Add schematic part' });
+    this.rebuild();
+    this.pick(store.state.params.parts.length - 1);
+    return true;
   }
 
   private move(i: number, d: -1 | 1): void {

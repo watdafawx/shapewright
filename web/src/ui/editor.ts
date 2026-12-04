@@ -9,6 +9,7 @@ import type { Orientation, ParamSpec, ShapeParams, ShapeSpec } from '../gen/type
 import { ModStack } from './modStack';
 import { GROUP_ORDER, groupOf, paramControl, segmentedControl, sliderControl, switchControl, type ParamCtl } from './controls';
 import type { Ctx } from './ctx';
+import { libraryButton } from './schematicLibrary';
 import { h, humanize, icon, lsGet, lsSet, toast } from './dom';
 
 export interface EditorHost {
@@ -275,6 +276,6 @@ function schematicBlock(host: EditorHost, ctx: Ctx): { el: HTMLElement; sync(s: 
   let lastSaved = true;
   ctx.schematics.onChange(() => fill(last, lastSaved));
   const el = h('div', { class: 'special' }, h('div', { class: 'prm' }, h('label', { class: 'plabel' }, 'Schematic'), sel),
-    h('div', { class: 'row gap' }, importBtn, removeBtn, picker), info);
+    h('div', { class: 'row gap' }, importBtn, libraryButton(ctx, { onUse: (name) => host.edit((s) => { s.schematic = name; }, 'schem') }), removeBtn, picker), info);
   return { el, sync(s) { last = s.schematic; lastSaved = usesSavedBlocks(s); fill(last, lastSaved); } };
 }
