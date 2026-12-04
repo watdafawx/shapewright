@@ -52,20 +52,25 @@ export interface SchematicInfo {
 
 export interface ThumbCells { type: string; cells: Int32Array }
 
+/** Placed inclusive cell box of a part (the main shape's last), in the coordinates of the generated cells. */
+export type PartBox = { lo: number[]; hi: number[] };
+
 export type Req =
   | { t: 'init'; blocks: BlockInfo[]; atlas: { cols: number; rows: number } }
   | { t: 'import'; id: number; bytes: Uint8Array; fileName: string; name: string }
   | { t: 'dropSchematic'; name: string }
-  | { t: 'gen'; id: number; args: GenArgs }
+  /** `rev` is the document revision the request was made for; the worker echoes it on every frame */
+  | { t: 'gen'; id: number; rev: number; args: GenArgs }
   | { t: 'center'; id: number; params: ShapeParams; index: number }
   | { t: 'boxes'; id: number; params: ShapeParams }
+  | { t: 'toSculpt'; id: number; params: ShapeParams }
   | { t: 'export'; id: number; format: 'nbt' | 'litematic'; name: string; args: Omit<GenArgs, 'mode' | 'progressive'> }
   | { t: 'grid'; id: number; args: Omit<GenArgs, 'mode' | 'progressive'> }
   | { t: 'thumbs'; id: number; types: string[] };
 
 export type Res =
   | { t: 'ready' }
-  | { t: 'frame'; id: number; stage: GenMode; final: boolean; mode: GenMode; mesh: MeshData; gridPalette: string[] | null; stats: GenStats }
+  | { t: 'frame'; id: number; rev: number; stage: GenMode; final: boolean; mode: GenMode; mesh: MeshData; gridPalette: string[] | null; stats: GenStats; boxes: (PartBox | null)[] }
   | { t: 'result'; id: number; value: unknown }
   | { t: 'error'; id: number; message: string };
 

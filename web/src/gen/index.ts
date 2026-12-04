@@ -76,22 +76,34 @@ function extract(g: Grid, maxAxis: number | null): GenResult {
   return { cells, labels };
 }
 
-/** The finished grid of one placement: parts combined, turned, anchored (not yet clipped). */
-function combined(p: ShapeParams, o: GenOptions | undefined): Grid {
-  return finish(layout(p, o).res, p);
+export type PartBox = { lo: number[]; hi: number[] };
+type Box = PartBox;
+
+const boxOf = (g: Grid): Box | null => {
+  const b = g.tight();
+  return b ? { lo: [...b.lo], hi: [...b.hi] } : null;
+};
+
+/** The main shape's turn and anchor, applied to the combination of main and parts. `shiftOut` receives how far cells moved (the turn's lowest-layer fix included). */
+function finish(res: Grid, p: ShapeParams, shiftOut?: number[]): Grid {
+  const { rotate_x: rx, rotate_y: ry, rotate_z: rz } = p.values;
+  const turn = { dy: 0 };
+  const t = rotateGrid(res, rx, ry, rz, turn);
+  const before = [t.x0, t.y0, t.z0]; // moveAnchor shifts in place
+  const done = moveAnchor(t, int(p, 'anchor'), int(p, 'anchor_x'), int(p, 'anchor_y'), int(p, 'anchor_z'));
+  if (shiftOut) { shiftOut[0] = done.x0 - before[0]; shiftOut[1] = done.y0 - before[1] + turn.dy; shiftOut[2] = done.z0 - before[2]; }
+  return done;
 }
 
-/** The main shape's turn and anchor, applied to the combination of main and parts. */
-function finish(res: Grid, p: ShapeParams): Grid {
-  return moveAnchor(turned(res, p), int(p, 'anchor'), int(p, 'anchor_x'), int(p, 'anchor_y'), int(p, 'anchor_z'));
-}
-
-/** Main and parts combined, before the main shape's own turn and anchor. `shown` is the main shape alone (mirrored). */
-function layout(p: ShapeParams, o: GenOptions | undefined): { res: Grid; shown: Grid } {
+/**
+ * Main and parts combined, before the main shape's own turn and anchor. `shown` is the main shape alone (mirrored).
+ * `boxesOut` (optional) receives each part's placed box (its own turn and offset), then the main shape's box last.
+ */
+function layout(p: ShapeParams, o: GenOptions | undefined, boxesOut?: (Box | null)[]): { res: Grid; shown: Grid } {
   const main = single(p, o);
   // hidden shapes stay out of the build; mirrored ones are joined by their reflection
   const shown = p.hidden ? Grid.empty() : reflectPlanes(main, p.mirror);
-  if (p.parts.length === 0) return { res: shown, shown };
+  if (p.parts.length === 0) { boxesOut?.push(boxOf(shown)); return { res: shown, shown }; }
   const axis = depthAxis(p.orientation);
   const pivot = center(main);
   // each part turns on its own before it is placed at its offset
@@ -104,9 +116,12 @@ function layout(p: ShapeParams, o: GenOptions | undefined): { res: Grid; shown: 
     for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], b.lo[a]); hi[a] = Math.max(hi[a], b.hi[a]); }
   };
   grow(shown);
+  const mainBox = boxesOut ? boxOf(shown) : null;
   for (const part of p.parts) {
+    const at = turned(single(part.shape, o), part.shape).translate(part.x, part.y, part.z);
+    boxesOut?.push(boxOf(at)); // taken before the mirror or the repeat touch the grid
     if (part.shape.hidden) { others.push(Grid.empty()); continue; }
-    const placed = reflectPlanes(turned(single(part.shape, o), part.shape).translate(part.x, part.y, part.z), part.shape.mirror);
+    const placed = reflectPlanes(at, part.shape.mirror);
     const other = repeatAround(placed, part.repeat, axis, pivot);
     others.push(other);
     if (part.operation === 'UNITE' || part.operation === 'EXCLUDE') grow(other);
@@ -150,6 +165,7 @@ function layout(p: ShapeParams, o: GenOptions | undefined): { res: Grid; shown: 
       }
     }
   }
+  boxesOut?.push(mainBox);
   return { res, shown };
 }
 
@@ -170,7 +186,45 @@ const int = (p: ShapeParams, key: string): number => Math.round(p.values[key]);
 
 function generateOne(p: ShapeParams, o: GenOptions | undefined): GenResult {
   const maxAxis = o?.maxAxis ?? 10_000;
-  return extract(combined(p, o), maxAxis);
+  return extract(finish(layout(p, o).res, p), maxAxis);
+}
+
+/** generateOne that also returns the part boxes, from the same layout pass. */
+function generateOneBoxed(p: ShapeParams, o: GenOptions | undefined): { res: GenResult; boxes: (Box | null)[] } {
+  const maxAxis = o?.maxAxis ?? 10_000;
+  const raw: (Box | null)[] = [];
+  const l = layout(p, o, raw);
+  // the turn pivot is read before the grid is turned and moved (both can happen in place)
+  const pivot = pivotOf(l.res);
+  const shift = [0, 0, 0];
+  const grid = finish(l.res, p, shift);
+  return { res: extract(grid, maxAxis), boxes: pivot ? mapBoxes(raw, pivot, shift, p) : raw };
+}
+
+function pivotOf(res: Grid): number[] | null {
+  const rb = res.tight();
+  return rb ? [fdiv(rb.lo[0] + rb.hi[0], 2), fdiv(rb.lo[1] + rb.hi[1], 2), fdiv(rb.lo[2] + rb.hi[2], 2)] : null;
+}
+
+/** Where the layout boxes end up once the main shape is turned about `c` and shifted by `shift`. */
+function mapBoxes(raw: (Box | null)[], c: number[], shift: number[], p: ShapeParams): (Box | null)[] {
+  const { rotate_x: rx, rotate_y: ry, rotate_z: rz } = p.values;
+  const m = isIdentityTurn(rx, ry, rz) ? null : rotationMatrix(rx, ry, rz);
+  if (!m && shift[0] === 0 && shift[1] === 0 && shift[2] === 0) return raw;
+  return raw.map((b) => {
+    if (!b) return null;
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let corner = 0; corner < 8; corner++) {
+      const d = [((corner & 1) ? b.hi[0] : b.lo[0]) - c[0], ((corner & 2) ? b.hi[1] : b.lo[1]) - c[1], ((corner & 4) ? b.hi[2] : b.lo[2]) - c[2]];
+      for (let a = 0; a < 3; a++) {
+        const t = m ? Math.round(m[a * 3] * d[0] + m[a * 3 + 1] * d[1] + m[a * 3 + 2] * d[2]) : d[a];
+        const v = t + c[a] + shift[a];
+        if (v < lo[a]) lo[a] = v;
+        if (v > hi[a]) hi[a] = v;
+      }
+    }
+    return { lo, hi };
+  });
 }
 
 /**
@@ -233,6 +287,16 @@ export function generate(params: ShapeParams, o?: GenOptions): GenResult {
 }
 
 /**
+ * generate() plus partBoxes(), from one evaluation (one layout pass, nothing generated twice). Path sizing copies the
+ * shape along a curve; its boxes stay those of the single placement, as partBoxes() gives them.
+ */
+export function generateWithBoxes(params: ShapeParams, o?: GenOptions): { res: GenResult; boxes: (PartBox | null)[] } {
+  const p = normalize(params);
+  if (p.sizing === 'PATH') return { res: generatePath(p, o), boxes: partBoxes(p, o) };
+  return generateOneBoxed(p, o);
+}
+
+/**
  * The offset that puts part `index` (its own turn applied, before the offset) in the middle of the main shape's
  * bounding box on every axis. An even span has no middle block, so it rounds up. Null for a bad index.
  */
@@ -246,53 +310,20 @@ export function centeredOffset(params: ShapeParams, index: number, o?: GenOption
   return [Math.round(main[0] - mine[0]) || 0, Math.round(main[1] - mine[1]) || 0, Math.round(main[2] - mine[2]) || 0];
 }
 
-type Box = { lo: number[]; hi: number[] };
-
 /**
  * Where each part sits, then the main shape's own box as the last entry (first copy), in the same coordinates as the
  * cells of generate(): the main shape's turn and anchor are applied too. hi is inclusive. Boxes of turned groups are the
- * bounds of the mapped corners (exact at quarter turns).
+ * bounds of the mapped corners (exact at quarter turns). Prefer generateWithBoxes() when the cells are needed too.
  */
 export function partBoxes(params: ShapeParams, o?: GenOptions): (Box | null)[] {
   const p = normalize(params);
-  const raw: (Box | null)[] = p.parts.map((part) => {
-    try {
-      const b = turned(single(part.shape, o), part.shape).translate(part.x, part.y, part.z).tight();
-      return b ? { lo: [...b.lo], hi: [...b.hi] } : null;
-    } catch { return null; }
-  });
-  let res: Grid;
   try {
-    const l = layout(p, o);
-    res = l.res;
-    const mb = l.shown.tight();
-    raw.push(mb ? { lo: [...mb.lo], hi: [...mb.hi] } : null);
-  } catch { raw.push(null); return raw.map(() => null); }
-  const rb = res.tight();
-  if (!rb) return raw;
-  // same turn pivot as rotateGrid and same shift as moveAnchor, taken from the real grids
-  const c = [fdiv(rb.lo[0] + rb.hi[0], 2), fdiv(rb.lo[1] + rb.hi[1], 2), fdiv(rb.lo[2] + rb.hi[2], 2)];
-  const { rotate_x: rx, rotate_y: ry, rotate_z: rz } = p.values;
-  const m = isIdentityTurn(rx, ry, rz) ? null : rotationMatrix(rx, ry, rz);
-  const turn = { dy: 0 };
-  const turnedGrid = rotateGrid(res, rx, ry, rz, turn);
-  const before = [turnedGrid.x0, turnedGrid.y0, turnedGrid.z0];
-  const done = moveAnchor(turnedGrid, int(p, 'anchor'), int(p, 'anchor_x'), int(p, 'anchor_y'), int(p, 'anchor_z'));
-  // rotateGrid keeps the lowest layer in place (turn.dy), then the anchor move follows
-  const shift = [done.x0 - before[0], done.y0 - before[1] + turn.dy, done.z0 - before[2]];
-  if (!m && shift[0] === 0 && shift[1] === 0 && shift[2] === 0) return raw;
-  return raw.map((b) => {
-    if (!b) return null;
-    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (let corner = 0; corner < 8; corner++) {
-      const d = [((corner & 1) ? b.hi[0] : b.lo[0]) - c[0], ((corner & 2) ? b.hi[1] : b.lo[1]) - c[1], ((corner & 4) ? b.hi[2] : b.lo[2]) - c[2]];
-      for (let a = 0; a < 3; a++) {
-        const t = m ? Math.round(m[a * 3] * d[0] + m[a * 3 + 1] * d[1] + m[a * 3 + 2] * d[2]) : d[a];
-        const v = t + c[a] + shift[a];
-        if (v < lo[a]) lo[a] = v;
-        if (v > hi[a]) hi[a] = v;
-      }
-    }
-    return { lo, hi };
-  });
+    const raw: (Box | null)[] = [];
+    const l = layout(p, o, raw);
+    const pivot = pivotOf(l.res);
+    if (!pivot) return raw;
+    const shift = [0, 0, 0];
+    finish(l.res, p, shift);
+    return mapBoxes(raw, pivot, shift, p);
+  } catch { return new Array<Box | null>(p.parts.length + 1).fill(null); }
 }

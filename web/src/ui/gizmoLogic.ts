@@ -101,3 +101,26 @@ export class LatestWins {
     });
   }
 }
+
+/**
+ * Whether part boxes may be used to pick or act: they must have been generated for the document as it is now (same
+ * geometry signature) and cover every object. A reorder, delete or load makes older boxes wrong for the same indices.
+ */
+export function boxesUsable(boxesSig: string, liveSig: string, boxCount: number, partCount: number): boolean {
+  return boxesSig !== '' && boxesSig === liveSig && boxCount === partCount + 1;
+}
+
+const TURN_KEYS = ['rotate_x', 'rotate_y', 'rotate_z'];
+
+/**
+ * Identity of the object a gizmo drag edits: everything about it except what the drag itself writes (the part offset, the
+ * turn and the size). Two reads give the same key while the same object is under the drag; a delete, reorder, load or
+ * undo that puts another object at the index changes it. Null when the index has no object.
+ */
+export function dragTargetKey(params: ShapeParams, index: number): string | null {
+  const strip = (s: ShapeParams): ShapeParams => ({ ...s, size: 0, parts: [], values: Object.fromEntries(Object.entries(s.values).filter(([k]) => !TURN_KEYS.includes(k))) });
+  if (index === MAIN_SEL) return `main:${params.parts.length}:${geometrySignature(strip(params))}`;
+  const part = params.parts[index];
+  if (!part) return null;
+  return `part${index}:${params.parts.length}:${part.operation}:${geometrySignature(strip(part.shape))}`;
+}
