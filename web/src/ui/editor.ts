@@ -1,7 +1,7 @@
 // ShapeEditor: everything needed to edit one ShapeParams (main shape or a part's shape): size, orientation, hollow,
 // per-type extras (formula / text / schematic) and the grouped, auto-generated parameter controls.
 
-import { specs } from '../gen';
+import { specOf } from '../gen/params';
 import { ParseException, parse } from '../gen/expr';
 import { ALL as EQ_PRESETS, match as matchPreset, type Preset } from '../gen/equationPresets';
 import type { Orientation, ParamSpec, ShapeParams, ShapeSpec } from '../gen/types';
@@ -16,7 +16,6 @@ export interface EditorHost {
   edit(fn: (s: ShapeParams) => void, key: string): void;
 }
 
-const specOf = (type: string): ShapeSpec => specs.find((s) => s.name === type)!;
 const ORIENT: { v: Orientation; label: string }[] = [{ v: 'FLAT', label: 'Flat' }, { v: 'UPRIGHT_NS', label: 'Upright N–S' }, { v: 'UPRIGHT_EW', label: 'Upright E–W' }];
 
 function openGroups(): Record<string, boolean> {
@@ -41,8 +40,9 @@ export class ShapeEditor {
     if (s.type !== this.builtType) this.build(s.type);
     const spec = specOf(s.type);
     this.size.sync(s.size, s.size);
-    const resizable = s.type !== 'SCHEMATIC' && s.type !== 'TEXT';
+    const resizable = s.type !== 'SCHEMATIC' && s.type !== 'TEXT' && s.type !== 'SCULPT';
     this.sizeRow.hidden = !resizable;
+    this.orient.el.hidden = s.type === 'SCULPT';
     this.orient.sync(ORIENT.findIndex((o) => o.v === s.orientation), s.size);
     this.hollow.el.hidden = !spec.hollowable;
     this.hollow.sync(s.hollow ? 1 : 0, s.size);
