@@ -275,7 +275,7 @@ export class PartGizmo {
     }
     if (i === -1) return;
     if (i === MAIN_SEL && (k === 'Delete' || k === 'Backspace' || lower === 'x')) { done(); this.actions?.removeMain(); return; }
-    if (i !== MAIN_SEL && (k === 'Delete' || k === 'Backspace' || lower === 'x')) { done(); this.actions?.remove(i); this.select(Math.min(i, n - 2)); return; }
+    if (i !== MAIN_SEL && (k === 'Delete' || k === 'Backspace' || lower === 'x')) { done(); this.actions?.remove(i); return; } // the panel removes the whole selection and reselects
     const step = e.shiftKey ? 5 : 1;
     const nudge = (axis: 0 | 1 | 2, d: number): void => {
       done();
@@ -293,9 +293,8 @@ export class PartGizmo {
   }
 
   private duplicate(i: number): void {
-    if (i === MAIN_SEL) { this.actions?.duplicateMain(); this.select(this.ctx.store.state.params.parts.length - 1); this.setMode('move'); return; }
-    this.actions?.duplicate(i);
-    this.select(i + 1);
+    // the panel duplicates the whole selection and selects the copies
+    if (i === MAIN_SEL) this.actions?.duplicateMain(); else this.actions?.duplicate(i);
     this.setMode('move');
   }
 

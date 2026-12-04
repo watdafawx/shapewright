@@ -27,6 +27,15 @@ specByName.set(SCULPT, SCULPT_SPEC);
 export const MAX_SIZE = 256;
 export const MAX_PARTS = 16;
 export const MAX_REPEAT = 64;
+export const MAX_NAME = 40;
+
+/** Custom shape name: control characters become spaces, trimmed, cut to 40 chars; undefined when nothing is left. */
+export function normalizeShapeName(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  // eslint-disable-next-line no-control-regex
+  const s = v.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, MAX_NAME).trim();
+  return s || undefined;
+}
 export const MAX_PATH_POINTS = 64;
 
 export function specOf(type: string): ShapeSpec {
@@ -87,6 +96,7 @@ export function normalize(p: ShapeParams): ShapeParams {
   const mods = normalizeMods(p.mods);
   return {
     ...(mods.length ? { mods } : {}),
+    ...(normalizeShapeName(p.name) ? { name: normalizeShapeName(p.name) } : {}),
     ...(p.hidden ? { hidden: true } : {}),
     ...(normalizeMirror(p.mirror) ? { mirror: normalizeMirror(p.mirror) } : {}),
     ...(p.type === SCULPT ? { sculpt: normalizeSculpt(p.sculpt) } : {}),

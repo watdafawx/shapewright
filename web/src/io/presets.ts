@@ -60,6 +60,7 @@ function decodeShape(value: unknown, part = false): ShapeParams {
     hollow: Boolean(o.hollow), sizing,
     schematic: text(o.schematic), centerBlock: text(o.center_block ?? o.centerBlock), parts, path: new Int32Array(), mods: decodeMods(o.mods),
     ...(typeof o.sculpt === 'string' ? { sculpt: o.sculpt } : {}),
+    ...(typeof o.name === 'string' ? { name: o.name } : {}),
     ...(o.hidden === true ? { hidden: true } : {}),
     ...(o.mirror && typeof o.mirror === 'object' ? { mirror: o.mirror as ShapeParams['mirror'] } : {}) });
 }
@@ -68,6 +69,7 @@ function encodeShape(p: ShapeParams, part = false): Json {
   if (p.centerBlock) shape.center_block = p.centerBlock;
   if (p.mods && p.mods.length) shape.mods = p.mods;
   if (p.sculpt !== undefined) shape.sculpt = p.sculpt;
+  if (p.name) shape.name = p.name;
   if (p.hidden) shape.hidden = true;
   if (p.mirror && Object.keys(p.mirror).length) shape.mirror = p.mirror as Json;
   if (!part && p.parts.length) shape.parts = p.parts.slice(0, 16).map(p => {
