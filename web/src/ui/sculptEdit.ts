@@ -229,6 +229,7 @@ export class SculptEditor {
     if (this.sel === MAIN_SEL) return [0, 0, 0];
     const part = p.parts[this.sel];
     if (!part) return 'Nothing selected.';
+    if (part.instanceOf !== undefined) return 'This part is a linked instance: edit its original (Select original), or press Make unique.';
     if (turned(part.shape)) return 'Sculpt editing needs this part unturned (rotate 0).';
     return [part.x, part.y, part.z];
   }

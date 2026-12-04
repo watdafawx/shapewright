@@ -109,10 +109,13 @@ export function duplicateGroup(p: ShapeParams, groupId: string): { params: Shape
   return { params: out, groupId: id, copied: take.length, total: members.length };
 }
 
-/** Parts join group `groupId` keeping their world position (the offset difference is folded into their x/y/z). */
+/**
+ * Parts join group `groupId` keeping their world position (the offset difference is folded into their x/y/z). An instance
+ * group takes no parts (its members are copies of its original's, see gen/instances.ts): `p` comes back unchanged.
+ */
 export function moveToGroup(p: ShapeParams, partIndices: readonly number[], groupId: string): ShapeParams {
   const to = p.groups?.find((g) => g.id === groupId);
-  if (!to) return p;
+  if (!to || to.instanceOf !== undefined) return p;
   const out = clone(p);
   const old = new Map((p.groups ?? []).map((g) => [g.id, g]));
   let changed = false;

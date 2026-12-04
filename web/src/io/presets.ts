@@ -1,6 +1,7 @@
 import { Gunzip, gzipSync, strFromU8, strToU8 } from 'fflate';
 import { SCULPT_SPEC, normalize, specs } from '../gen/params';
 import { MOD_KINDS, normalizeMods } from '../gen/mods';
+import { expandInstances } from '../gen/instances';
 import type { Group, ModKind, Modifier, Orientation, Part, ShapeParams, Sizing } from '../gen/types';
 
 type Json = Record<string, unknown>;
@@ -53,7 +54,8 @@ export function decodeShape(value: unknown, part = false): ShapeParams {
       parts.push({ shape: decodeShape(p.shape, true), operation: choice(p.operation, ['UNITE', 'SUBTRACT', 'INTERSECT', 'EXCLUDE'] as const, 'UNITE'),
         x: Math.trunc(numeric(p.x, 0)), y: Math.trunc(numeric(p.y, 0)), z: Math.trunc(numeric(p.z, 0)),
         block: text(p.block), repeat: Math.trunc(numeric(p.repeat, 1)), camo: text(p.camo),
-        ...(typeof p.group === 'string' ? { group: p.group } : {}) });
+        ...(typeof p.group === 'string' ? { group: p.group } : {}),
+        ...(typeof p.id === 'string' ? { id: p.id } : {}), ...(typeof p.instanceOf === 'string' ? { instanceOf: p.instanceOf } : {}) });
     }
   }
   const groups: Group[] = [];
@@ -67,7 +69,8 @@ export function decodeShape(value: unknown, part = false): ShapeParams {
         ...(g.mirror && typeof g.mirror === 'object' ? { mirror: g.mirror as Group['mirror'] } : {}),
         mods: decodeMods(g.mods),
         ...(typeof g.rx === 'number' ? { rx: g.rx } : {}), ...(typeof g.ry === 'number' ? { ry: g.ry } : {}), ...(typeof g.rz === 'number' ? { rz: g.rz } : {}),
-        ...(g.pivot && typeof g.pivot === 'object' ? { pivot: g.pivot as Group['pivot'] } : {}) });
+        ...(g.pivot && typeof g.pivot === 'object' ? { pivot: g.pivot as Group['pivot'] } : {}),
+        ...(typeof g.instanceOf === 'string' ? { instanceOf: g.instanceOf } : {}) });
     }
   }
   return normalize({ type: spec.name, size: Math.trunc(numeric(o.size, spec.defaultSize)), values,
@@ -79,7 +82,11 @@ export function decodeShape(value: unknown, part = false): ShapeParams {
     ...(o.hidden === true ? { hidden: true } : {}),
     ...(o.mirror && typeof o.mirror === 'object' ? { mirror: o.mirror as ShapeParams['mirror'] } : {}) });
 }
-/** The Java-compatible shape object (what presets, EBS1 codes and project files carry). PATH control points are not part of it. */
+/**
+ * The Java-compatible shape object (what presets, EBS1 codes and project files carry). PATH control points are not part of it.
+ * Instance links (part `id`, `instanceOf`) are written as given: the web project formats keep them; the mod outputs
+ * (paramsToJson, paramsToShareCode) drop them first through expandInstances.
+ */
 export function encodeShape(p: ShapeParams, part = false): Json {
   const shape: Json = { type: p.type, size: p.size, orientation: p.orientation, hollow: p.hollow, sizing: p.sizing, schematic: p.schematic, values: p.values };
   if (p.centerBlock) shape.center_block = p.centerBlock;
@@ -94,6 +101,8 @@ export function encodeShape(p: ShapeParams, part = false): Json {
     if (p.repeat > 1) out.repeat = p.repeat;
     if (p.camo) out.camo = p.camo;
     if (p.group) out.group = p.group;
+    if (p.id) out.id = p.id;
+    if (p.instanceOf) out.instanceOf = p.instanceOf;
     return out;
   });
   if (!part && p.groups && p.groups.length) shape.groups = p.groups.map((g) => {
@@ -107,18 +116,19 @@ export function encodeShape(p: ShapeParams, part = false): Json {
     if (g.ry) out.ry = g.ry;
     if (g.rz) out.rz = g.rz;
     if (g.pivot) out.pivot = { anchor: g.pivot.anchor, x: g.pivot.x, y: g.pivot.y, z: g.pivot.z };
+    if (g.instanceOf) out.instanceOf = g.instanceOf;
     return out;
   });
   return shape;
 }
 
-/** A mod-compatible custom design file for config/shapewright/designs/. Path points are transient. */
+/** A mod-compatible custom design file for config/shapewright/designs/. Path points are transient. Instances become plain copies (expandInstances). */
 export function paramsToJson(p: ShapeParams): string {
-  return JSON.stringify({ id: p.type.toLowerCase(), name: p.type, shape: encodeShape(p) }, null, 2);
+  return JSON.stringify({ id: p.type.toLowerCase(), name: p.type, shape: encodeShape(expandInstances(p)) }, null, 2);
 }
-/** Java ShareCode.SHAPE: URL-safe Base64, gzip JSON, no padding. */
+/** Java ShareCode.SHAPE: URL-safe Base64, gzip JSON, no padding. Instances become plain copies (expandInstances). */
 export function paramsToShareCode(p: ShapeParams): string {
-  const bytes = gzipSync(strToU8(JSON.stringify(encodeShape(p))));
+  const bytes = gzipSync(strToU8(JSON.stringify(encodeShape(expandInstances(p)))));
   let binary = ''; for (const b of bytes) binary += String.fromCharCode(b);
   return 'EBS1:' + btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }

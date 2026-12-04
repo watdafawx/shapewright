@@ -2,7 +2,7 @@ import type { BlockGrid } from '../gen/types';
 import { compound, int, list, NbtReader, NbtWriter, readNbt, string, TagType } from './nbt';
 import type { Compound, NbtTag } from './nbt';
 export { paramsFromJson, paramsToJson, paramsToShareCode } from './presets';
-export { webOnlyFeatures, webOnlyWarning } from './webOnly';
+export { instanceNote, webOnlyFeatures, webOnlyWarning } from './webOnly';
 export { SCHEMA_VERSION, checkProjectVersion } from './schema';
 export * from './nbt';
 

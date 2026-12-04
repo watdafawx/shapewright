@@ -29,8 +29,12 @@ export function geometrySignature(params: ShapeParams): string {
   return JSON.stringify(params, (k, v) => (k === 'block' || k === 'camo' || k === 'centerBlock' ? undefined : v));
 }
 
-/** Why `mode` cannot be used on a selected group, or null when it can (groups move, rotate about their pivot, and scale through a Stretch modifier). */
-export function groupModeBlockReason(_mode: GizmoMode): string | null {
+/**
+ * Why `mode` cannot be used on a selected group, or null when it can (groups move, rotate about their pivot, and scale through a
+ * Stretch modifier). An instance group (`instance`) cannot scale: its modifiers follow its original.
+ */
+export function groupModeBlockReason(mode: GizmoMode, instance = false): string | null {
+  if (instance && mode === 'scale') return 'Linked instance: its modifiers follow the original. Scale the original group, or press Make unique';
   return null;
 }
 
@@ -219,6 +223,8 @@ export function groupOfPart(params: ShapeParams, part: number): number {
 export function resolveGroupPick(params: ShapeParams, part: number, selected: number, cell: string | null, lastGroupCell: string | null): { sel: number; groupCell: string | null } {
   const gi = groupOfPart(params, part);
   if (gi < 0) return { sel: part, groupCell: null };
+  // an instance group is one object: its members are copies of the original's, never selected on their own
+  if (params.groups?.[gi]?.instanceOf !== undefined) return { sel: groupSel(gi), groupCell: null };
   if (selected >= 0 && groupOfPart(params, selected) === gi) return { sel: part, groupCell: null };
   if (selected === groupSel(gi) && cell !== null && cell === lastGroupCell) return { sel: part, groupCell: null };
   return { sel: groupSel(gi), groupCell: cell };

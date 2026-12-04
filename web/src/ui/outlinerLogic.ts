@@ -4,7 +4,8 @@
 // list: row 0 is the main shape, row k is part k-1.
 
 import { defaultParams, specs } from '../gen';
-import { GROUP_ID, MAX_GROUPS, MAX_NAME, MAX_PARTS, normalize, normalizeShapeName } from '../gen/params';
+import { LINK_ID } from '../gen/instances';
+import { GROUP_ID, MAX_GROUPS, MAX_NAME, MAX_PARTS, normalize, normalizeGroups, normalizeShapeName } from '../gen/params';
 import type { Group, Operation, Part, ShapeParams } from '../gen/types';
 import { MAIN_SEL } from './gizmoLogic';
 import { groupIndexById, membersOf, moveToGroup, newGroupId, remapGroupIndices, removeFromGroup } from './groupOps';
@@ -159,6 +160,10 @@ export function decodeClipboard(text: string | null | undefined): Part[] | null 
         operation: OPS.includes(o.operation as Operation) ? (o.operation as Operation) : 'UNITE',
         x: num(o.x, 0), y: num(o.y, 0), z: num(o.z, 0),
         block: typeof o.block === 'string' ? o.block : '', repeat: num(o.repeat, 1), camo: typeof o.camo === 'string' ? o.camo : '',
+        // instance links travel too: pasted into the same project an instance stays linked (a pasted copy of an original
+        // loses its duplicate id in normalize()); elsewhere the link is repaired there (gen/instances.ts)
+        ...(typeof o.id === 'string' && LINK_ID.test(o.id) ? { id: o.id } : {}),
+        ...(typeof o.instanceOf === 'string' && LINK_ID.test(o.instanceOf) ? { instanceOf: o.instanceOf } : {}),
       });
     }
     return out;
@@ -189,7 +194,8 @@ export function buildRows(params: ShapeParams, collapsed: ReadonlySet<string> = 
     if (done.has(gi)) return;
     done.add(gi);
     rows.push({ kind: 'group', id: groupSel(gi), group: gi, indent: 0 });
-    if (collapsed.has(groups[gi].id)) return;
+    // an instance group always shows as one row: its members are copies kept in step with the original
+    if (collapsed.has(groups[gi].id) || groups[gi].instanceOf !== undefined) return;
     params.parts.forEach((q, j) => { if (q.group === groups[gi].id) rows.push({ kind: 'part', id: j, part: j, indent: 1 }); });
   });
   groups.forEach((_, gi) => { if (!done.has(gi)) rows.push({ kind: 'group', id: groupSel(gi), group: gi, indent: 0 }); });
@@ -237,7 +243,7 @@ export function dropParts(p: ShapeParams, ids: readonly number[], gap: number, g
   const n = p.parts.length;
   const moving = [...new Set(ids.filter((i) => i >= 0 && i < n))].sort((a, b) => a - b);
   if (!moving.length) return null;
-  if (groupId !== undefined && groupIndexById(p, groupId) < 0) return null;
+  if (groupId !== undefined && (groupIndexById(p, groupId) < 0 || p.groups?.find((g) => g.id === groupId)?.instanceOf !== undefined)) return null;
   const order = reorderOrder(n, moving, gap);
   const member = moving.every((i) => p.parts[i].group === groupId);
   if (isIdentity(order) && member) return null;
@@ -291,6 +297,8 @@ export function pastePlan(p: ShapeParams, incoming: readonly Part[], groups: rea
     let g = map.get(src.id);
     if (!g && used.length < MAX_GROUPS) {
       g = { ...structuredClone(src), id: newGroupId(used) };
+      // an instance group's members are regenerated from its original (at their source offsets): move the group itself
+      if (g.instanceOf !== undefined) { g.x += d; g.y += d; g.z += d; }
       map.set(src.id, g); used.push(g); addGroups.push(g);
     }
     if (g) q.group = g.id;
@@ -318,7 +326,8 @@ export function decodeClipboardG(text: string | null | undefined): { parts: Part
     if (!parts) return null;
     // decodeClipboard drops Part.group: put it back
     parts.forEach((q, i) => { const g = (o.parts as { group?: unknown }[])[i]?.group; if (typeof g === 'string' && GROUP_ID.test(g)) q.group = g; });
-    const gs = normalize({ ...defaultParams('BOX'), parts: [{ ...parts[0] }], groups: Array.isArray(o.groups) ? (o.groups as Group[]) : [] }).groups ?? [];
+    // field checks only (normalizeGroups): a full normalize() would already resolve instance links against this partial list
+    const gs = normalizeGroups(Array.isArray(o.groups) ? (o.groups as Group[]) : []);
     return { parts: parts.map((q) => { if (q.group !== undefined && !gs.some((g) => g.id === q.group)) { const c = { ...q }; delete c.group; return c; } return q; }), groups: gs };
   } catch { return null; }
 }

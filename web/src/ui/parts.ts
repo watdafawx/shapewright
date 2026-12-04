@@ -24,6 +24,8 @@ import {
   groupDropGap, moveGroupBlock, removeFromGroup, ungroup,
 } from './groupOps';
 import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
+import { instanceIssues } from '../gen/instances';
+import { createInstance, instanceCount, instanceName, isInstance, makeUnique, originalOf } from './instanceOps';
 import { MAIN_SEL } from './partGizmo';
 import { clamp, h, icon, iconButton, popover, toast } from './dom';
 import {
@@ -63,7 +65,7 @@ function mirrorRow(get: () => ShapeParams, edit: (fn: (s: ShapeParams) => void, 
   } };
 }
 
-interface Row { el: HTMLElement; name: HTMLElement; meta: HTMLElement; eye: HTMLButtonElement; chev?: HTMLButtonElement }
+interface Row { el: HTMLElement; name: HTMLElement; meta: HTMLElement; eye: HTMLButtonElement; chev?: HTMLButtonElement; link: HTMLElement }
 interface MenuItem { label: string; run: () => void; disabled?: boolean; danger?: boolean }
 /** where a drag would land: the parts[] gap, and the group the parts join (undefined = root) */
 interface Drop { gap: number; group: string | undefined }
@@ -134,6 +136,7 @@ export class PartsPanel {
       tool('down', 'down', 'Move down in the list', () => this.move(this.shown, 1)),
       tool('swap', 'shuffle', 'Swap with the first part (it becomes the main shape)', () => (this.shown === MAIN_SEL ? this.swapMain() : this.promote(this.shown, true))),
       tool('copy', 'copy', 'Duplicate', () => (this.shown === MAIN_SEL ? this.duplicateMain() : this.duplicate(this.shown))),
+      tool('instance', 'link', 'Duplicate as instance (Alt+D): a linked copy that follows this object', () => this.instance(this.shown)),
       tool('convert', 'hammer', 'Convert to sculpt: bake the shape and its modifiers into blocks you can edit face by face', () => this.convert(this.shown)),
       tool('trash', 'trash', 'Remove', () => (this.shown === MAIN_SEL ? this.removeMain() : this.remove(this.shown)), 'danger')));
     this.buildPartProps();
@@ -285,6 +288,7 @@ export class PartsPanel {
     for (const id of ids) {
       const shape = this.shapeOf(id);
       if (!shape) continue;
+      if (id >= 0 && this.parts[id]?.instanceOf !== undefined) { why ||= 'A linked instance follows its original: convert the original, or press Make unique first.'; continue; }
       if (shape.type === 'SCULPT') { why ||= 'Already a sculpt: select it and press the Sculpt button.'; continue; }
       if (shape.type === 'SCHEMATIC') { why ||= 'Schematics cannot be converted to a sculpt yet.'; continue; }
       jobs.push({ id, shape });
@@ -372,6 +376,46 @@ export class PartsPanel {
     this.setSelection(plan.created, plan.created[plan.created.length - 1], true);
   }
 
+  // ------------------------------------------------------------------------------------------------ instances (linked copies, gen/instances.ts)
+
+  /** display name of object `id` (part or group) for labels and the "Linked to" banner */
+  private objectLabel(id: number): string {
+    const g = this.groupOfId(id);
+    if (g) return groupLabel(g, groupIndexOf(id));
+    const s = this.shapeOf(id);
+    return s ? s.name?.trim() || shapeLabel(s.type) : '';
+  }
+
+  /** Alt+D: a linked copy of part `i` (or group groupSel(i)) next to it, selected, as one undo step. An instance's instance links to the same original. */
+  instance(i: number): void {
+    if (i === MAIN_SEL || i === -1) { toast('The main shape cannot be instanced: instance a part or a group.', 'info'); return; }
+    const before = this.params;
+    const orig = originalOf(before, i) ?? i;
+    const res = createInstance(before, i, instanceName(this.objectLabel(orig)));
+    if ('error' in res) { toast(res.error, 'error', 4000); return; }
+    this.ctx.store.update((p) => { p.params = res.params; }, { label: `${res.label}: ${this.objectLabel(orig)}` });
+    this.afterGroupEdit(before, [res.id]);
+  }
+
+  /** the instance `i` gets its own copy of what it shows now (the link is dropped), as one undo step */
+  makeUniqueAt(i: number): void {
+    const before = this.params;
+    const next = makeUnique(before, i);
+    if (!next) return;
+    this.ctx.store.update((p) => { p.params = next; }, { label: `Make unique: ${this.objectLabel(i)}` });
+    this.afterGroupEdit(before, [i]);
+  }
+
+  /** selects the original of instance `i` */
+  selectOriginal(i: number): void {
+    const o = originalOf(this.params, i);
+    if (o === null) return;
+    if (o >= 0) { const gid = this.parts[o]?.group; if (gid !== undefined && this.collapsed.delete(gid)) this.rebuild(); }
+    this.anchor = o;
+    this.pick(o);
+    this.rows[this.rowIdx(o)]?.el.scrollIntoView({ block: 'nearest' });
+  }
+
   // ------------------------------------------------------------------------------------------------ groups
 
   /** the selected parts become a new group (Ctrl+G) */
@@ -448,6 +492,7 @@ export class PartsPanel {
   joinGroup(ids: number[], groupId: string): void {
     const before = this.params;
     const g = before.groups?.find((q) => q.id === groupId);
+    if (g?.instanceOf !== undefined) { toast('An instance group takes its parts from its original: add the parts there.', 'info'); return; }
     const next = moveToGroup(before, ids, groupId);
     if (!g || next === before) return;
     this.ctx.store.update((p) => { p.params = next; }, { label: `${countLabel('Move', ids.length)} into ${groupLabel(g, groupIndexById(before, groupId))}` });
@@ -572,16 +617,22 @@ export class PartsPanel {
       let lead: HTMLElement;
       let chev: HTMLButtonElement | undefined;
       if (r.kind === 'group') {
-        const id = this.groups[r.group!]?.id ?? '';
-        const open = !this.collapsed.has(id);
-        chev = iconButton('chevron', open ? 'Collapse group' : 'Expand group', () => this.toggleCollapse(id), `out-chev${open ? '' : ' closed'}`);
-        chev.setAttribute('aria-expanded', String(open));
+        const g = this.groups[r.group!];
+        const id = g?.id ?? '';
+        // an instance group has no member rows (its parts are copies of the original's): no chevron
+        if (g?.instanceOf === undefined) {
+          const open = !this.collapsed.has(id);
+          chev = iconButton('chevron', open ? 'Collapse group' : 'Expand group', () => this.toggleCollapse(id), `out-chev${open ? '' : ' closed'}`);
+          chev.setAttribute('aria-expanded', String(open));
+        }
         lead = h('span', { class: 'out-folder' }, icon('folder', 14));
       } else lead = h('span', { class: 'dot', style: { background: hex(defaultLabelColor(r.kind === 'main' ? -1 : r.part!)) } });
+      // link mark of instances (title and visibility set in syncRows)
+      const link = h('span', { class: 'out-link', hidden: true }, icon('link', 12));
       const el = h('div', {
         class: `out-row${r.kind === 'group' ? ' group' : ''}${r.indent ? ' indent' : ''}`, role: 'option', tabindex: -1, 'aria-selected': 'false',
         'aria-level': r.indent + 1, draggable: r.kind !== 'main' ? 'true' : undefined,
-      }, chev, eye, lead, name, meta);
+      }, chev, eye, lead, name, link, meta);
       el.addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('button, input')) this.rowClick(idx, e); });
       el.addEventListener('dblclick', (e) => { if ((e.target as HTMLElement).closest('.out-name')) this.startRename(idx); });
       el.addEventListener('keydown', (e) => this.rowKey(idx, e));
@@ -594,7 +645,7 @@ export class PartsPanel {
       el.addEventListener('dragover', (e) => this.dragOver(idx, e));
       el.addEventListener('drop', (e) => { if (this.dragIds) { e.preventDefault(); this.finishDrop(); } });
       el.addEventListener('dragend', () => this.endDrag());
-      this.rows.push({ el, name, meta, eye, chev });
+      this.rows.push({ el, name, meta, eye, chev, link });
       this.outliner.append(el);
     }
     this.syncRows();
@@ -615,15 +666,23 @@ export class PartsPanel {
   private syncRows(): void {
     const { params } = this;
     if (this.rows.length !== this.model.length) return;
+    const issues = instanceIssues(params);
     this.model.forEach((m, k) => {
       const r = this.rows[k];
+      // instances carry a link mark naming their original; originals with instances say how many follow them
+      const orig = m.kind === 'main' ? null : originalOf(params, m.id);
+      const follows = m.kind === 'main' ? 0 : instanceCount(params, m.id);
+      r.link.hidden = orig === null && follows === 0;
+      r.link.classList.toggle('original', orig === null);
+      r.link.title = orig !== null ? `Linked instance of ${this.objectLabel(orig)}` : `${follows} ${follows === 1 ? 'instance follows' : 'instances follow'} this`;
       if (m.kind === 'group') {
         const g = this.groups[m.group!];
         if (!g) return;
         const n = membersOf(params, g.id).length;
+        const missing = issues.find((x) => x.group === g.id)?.missing ?? 0;
         r.name.textContent = groupLabel(g, m.group!);
         r.name.title = 'Double-click to rename (F2)';
-        r.meta.textContent = `${OP_BADGE[g.operation]}${g.repeat > 1 ? ` ×${g.repeat}` : ''} · ${n} ${n === 1 ? 'part' : 'parts'}`;
+        r.meta.textContent = `${OP_BADGE[g.operation]}${g.repeat > 1 ? ` ×${g.repeat}` : ''} · ${n} ${n === 1 ? 'part' : 'parts'}${missing ? ` (${missing} missing: part limit)` : ''}`;
         r.el.classList.toggle('is-hidden', !!g.hidden);
         r.eye.classList.toggle('off', !!g.hidden);
         return;
@@ -792,6 +851,12 @@ export class PartsPanel {
     if (m.kind === 'group') {
       const g = this.groups[m.group!];
       const mem = membersOf(this.params, g.id);
+      // an instance group takes no parts (its members are copies of the original's): before or after it only
+      if (g.instanceOf !== undefined) {
+        if (y < r.height / 2) this.showDrop(k, 'drop-before', { gap: mem.length ? mem[0] : this.parts.length, group: undefined });
+        else this.showDrop(k, 'drop-after', { gap: mem.length ? mem[mem.length - 1] + 1 : this.parts.length, group: undefined });
+        return;
+      }
       if (y < r.height * 0.25) this.showDrop(k, 'drop-before', { gap: mem.length ? mem[0] : this.parts.length, group: undefined });
       else this.showDrop(k, 'drop-into', { gap: mem.length ? mem[mem.length - 1] + 1 : this.parts.length, group: g.id });
       return;
@@ -868,11 +933,22 @@ export class PartsPanel {
     const full = this.parts.length >= MAX_PARTS;
     const hidden = this.hiddenHolder(this.params, idx)?.hidden;
     const items: MenuItem[] = [];
+    // linked copies: make one, or (on an instance) jump to its original / cut the link
+    const linkItems = (): MenuItem[] => {
+      if (multi || idx === MAIN_SEL) return [];
+      const out: MenuItem[] = [{ label: 'Duplicate as instance (Alt+D)', run: () => this.instance(idx), disabled: grp ? this.groups.length >= MAX_GROUPS : full }];
+      if (isInstance(this.params, idx)) {
+        out.push({ label: 'Select original', run: () => this.selectOriginal(idx), disabled: originalOf(this.params, idx) === null });
+        out.push({ label: 'Make unique', run: () => this.makeUniqueAt(idx) });
+      }
+      return out;
+    };
     if (grp) {
       const gi = groupIndexOf(idx);
       items.push(
         { label: 'Rename', run: () => this.startRename(idx), disabled: multi },
         { label: 'Duplicate', run: () => this.duplicateGroupAt(gi), disabled: this.groups.length >= MAX_GROUPS || full },
+        ...linkItems(),
         { label: hidden ? (multi ? 'Show selected' : 'Show') : (multi ? 'Hide selected' : 'Hide'), run: () => this.toggleHidden(idx) },
         { label: 'Ungroup', run: () => this.ungroupIds([grp.id]) },
         { label: 'Delete group', run: () => this.deleteGroupAt(gi), danger: true },
@@ -881,6 +957,7 @@ export class PartsPanel {
       items.push(
         { label: 'Rename', run: () => this.startRename(idx), disabled: multi },
         { label: multi ? `Duplicate ${nParts} parts` : 'Duplicate', run: () => (idx === MAIN_SEL ? this.duplicateMain() : this.duplicate(idx)), disabled: full || (multi && !nParts) },
+        ...linkItems(),
         { label: hidden ? (multi ? 'Show selected' : 'Show') : (multi ? 'Hide selected' : 'Hide'), run: () => this.toggleHidden(idx) },
         { label: multi ? `Convert ${ids.length} to sculpt` : 'Convert to sculpt', run: () => this.convert(idx) },
       );
@@ -897,7 +974,7 @@ export class PartsPanel {
           items.push({ label: 'Remove from group', run: () => this.leaveGroup(pids) });
         }
         this.groups.forEach((g, gi) => {
-          if (pids.every((k) => this.parts[k]?.group === g.id)) return;
+          if (g.instanceOf !== undefined || pids.every((k) => this.parts[k]?.group === g.id)) return;
           items.push({ label: `Add to group › ${groupLabel(g, gi)}`, run: () => this.joinGroup(pids, g.id) });
         });
       }
@@ -1024,6 +1101,8 @@ export class PartsPanel {
     const nPartSel = multi ? partsOf(this.sel).length : 1;
     this.tools.up.hidden = this.tools.down.hidden = main || isGroup;
     this.tools.swap.hidden = this.tools.convert.hidden = isGroup;
+    this.tools.instance.hidden = main;
+    this.tools.convert.disabled = !main && !isGroup && !multi && this.parts[this.shown]?.instanceOf !== undefined;
     this.tools.up.disabled = this.shown <= 0;
     this.tools.down.disabled = this.shown >= n - 1;
     this.tools.swap.disabled = main && n === 0;
@@ -1039,6 +1118,28 @@ export class PartsPanel {
 
   private edit(i: number, fn: (p: Part) => void, key: string): void {
     this.ctx.store.update((p) => { const part = p.params.parts[i]; if (part) fn(part); }, { key: `part${i}:${key}` });
+  }
+
+  /**
+   * The instance banner at the top of the part and group properties: on an instance "Linked to <original>" with Select
+   * original and Make unique; on an original with instances how many follow it. Hidden otherwise.
+   */
+  private linkBanner(): { el: HTMLElement; sync(): void } {
+    const text = h('span', { class: 'link-text' });
+    const selBtn = h('button', { class: 'btn small', type: 'button', title: 'Select the object this instance follows', onClick: () => this.selectOriginal(this.shown) }, 'Select original');
+    const uniqBtn = h('button', { class: 'btn small', type: 'button', title: 'Cut the link: this object keeps what it shows now as its own copy (one undo step)', onClick: () => this.makeUniqueAt(this.shown) }, icon('unlock', 14), 'Make unique');
+    const el = h('div', { class: 'link-banner', role: 'note', hidden: true }, icon('link', 14), text, h('div', { class: 'row gap' }, selBtn, uniqBtn));
+    return { el, sync: () => {
+      const id = this.shown;
+      const orig = id === MAIN_SEL ? null : originalOf(this.params, id);
+      const follows = id === MAIN_SEL ? 0 : instanceCount(this.params, id);
+      const linked = id !== MAIN_SEL && isInstance(this.params, id);
+      el.hidden = !linked && follows === 0;
+      el.classList.toggle('original', !linked);
+      text.textContent = linked ? `Linked to ${orig !== null ? this.objectLabel(orig) : 'its original'}` : `${follows} ${follows === 1 ? 'instance follows' : 'instances follow'} this ${isGroupSel(id) ? 'group' : 'part'}`;
+      selBtn.hidden = uniqBtn.hidden = !linked;
+      selBtn.disabled = orig === null;
+    } };
   }
 
   /** the controls for the selected part, built once and re-pointed at whichever part is shown */
@@ -1126,19 +1227,43 @@ export class PartsPanel {
       edit: (fn, key) => ed((p) => fn(p.shape), `shape:${key}`),
     }, ctx, { groupPrefix: 'part:' });
 
-    this.partProps.append(op.el,
+    // a linked instance: the shape, its settings and the block come from the original (hidden here); size (its scale) and
+    // turn are its own, so they get controls of their own in place of the shape editor
+    const banner = this.linkBanner();
+    const sizeSpec = { key: 'size', default: 8, min: 1, max: 256, scales: false, integer: true, step: 1, options: [] as string[] };
+    const ownSize = sliderControl({ label: 'Size', spec: sizeSpec, ctx, onInput: (v) => ed((p) => { p.shape.size = clamp(Math.round(v), 1, 256); }, 'shape:size') });
+    const rotSpec = specOf('BOX').params.find((q) => q.key === 'rotate_x')!;
+    const ownRot = (['rotate_x', 'rotate_y', 'rotate_z'] as const).map((key, a) => ({ key, ctl: sliderControl({ label: `Rotate ${'XYZ'[a]}`, spec: { ...rotSpec, key }, ctx,
+      onInput: (v) => ed((p) => { p.shape.values = { ...p.shape.values, [key]: v }; }, `shape:v:${key}`) }) }));
+    const ownNote = h('p', { class: 'muted small' });
+    const own = h('div', { class: 'instance-own', hidden: true }, ownSize.el, ...ownRot.map((r) => r.ctl.el), ownNote);
+    const shapeRow = h('div', { class: 'prm row-inline' }, h('span', { class: 'plabel' }, 'Shape'), typeBtn);
+    const blockRow = h('div', { class: 'prm row-inline' }, h('span', { class: 'plabel' }, 'Block'), h('div', { class: 'row gap grow' }, blockBtn, blockClear));
+
+    this.partProps.append(banner.el, op.el,
       this.makeAlign(),
-      h('div', { class: 'prm row-inline' }, h('span', { class: 'plabel' }, 'Shape'), typeBtn),
+      shapeRow,
       h('div', { class: 'offsets' }, nx.el, ny.el, nz.el, nr.el),
       h('div', { class: 'row gap' }, center),
       mirror.el,
       groupRow,
-      h('div', { class: 'prm row-inline' }, h('span', { class: 'plabel' }, 'Block'), h('div', { class: 'row gap grow' }, blockBtn, blockClear)),
+      blockRow,
+      own,
       editor.el);
 
     this.partSync = () => {
       const p = part();
       if (!p) return;
+      banner.sync();
+      const linked = p.instanceOf !== undefined;
+      shapeRow.hidden = blockRow.hidden = editor.el.hidden = linked;
+      own.hidden = !linked;
+      if (linked) {
+        ownSize.sync(p.shape.size, p.shape.size);
+        for (const r of ownRot) r.ctl.sync(p.shape.values[r.key] ?? 0, p.shape.size);
+        const o = originalOf(this.params, this.shown);
+        ownNote.textContent = `Shape, settings, modifiers and block follow ${o !== null ? this.objectLabel(o) : 'the original'}. Offset, operation, repeat, mirror, size and turn are this instance's own.`;
+      }
       mirror.sync();
       op.sync(OPS.findIndex((o) => o.v === p.operation), 0);
       typeBtn.textContent = shapeLabel(p.shape.type);
@@ -1147,16 +1272,17 @@ export class PartsPanel {
       if (p.block) blockBtn.append(blockThumb(p.block, 16), h('span', null, blockTitle(p.block)));
       else blockBtn.append(h('span', { class: 'muted' }, 'Main palette'));
       blockClear.hidden = !p.block;
-      const gs = this.groups;
+      // instance groups take no parts: they are not offered here
+      const gs = this.groups.map((g, i) => ({ g, i })).filter(({ g }) => g.instanceOf === undefined);
       groupRow.hidden = gs.length === 0;
-      const sig = gs.map((g, i) => `${g.id}:${groupLabel(g, i)}`).join('|');
+      const sig = gs.map(({ g, i }) => `${g.id}:${groupLabel(g, i)}`).join('|');
       if (sig !== groupSig) {
         groupSig = sig;
         groupSelect.textContent = '';
-        groupSelect.append(h('option', { value: '' }, 'None'), ...gs.map((g, i) => h('option', { value: g.id }, groupLabel(g, i))));
+        groupSelect.append(h('option', { value: '' }, 'None'), ...gs.map(({ g, i }) => h('option', { value: g.id }, groupLabel(g, i))));
       }
       groupSelect.value = p.group ?? '';
-      editor.sync();
+      if (!linked) editor.sync();
     };
   }
 
@@ -1340,7 +1466,8 @@ export class PartsPanel {
     const ungroupBtn = h('button', { class: 'btn', type: 'button', title: 'Dissolve the group: members stay where they are, the group modifiers, mirror, rotation and repeat are dropped (Ctrl+Shift+G)', onClick: () => { const g = grp(); if (g) this.ungroupIds([g.id]); } }, icon('folder', 14), 'Ungroup');
     const info = h('p', { class: 'muted small' });
 
-    this.groupProps.append(
+    const banner = this.linkBanner();
+    this.groupProps.append(banner.el,
       h('div', { class: 'prm row-inline' }, h('span', { class: 'plabel' }, 'Name'), nameIn),
       op.el,
       h('div', { class: 'offsets' }, nx.el, ny.el, nz.el, nr.el),
@@ -1352,6 +1479,10 @@ export class PartsPanel {
     this.groupSync = () => {
       const g = grp();
       if (!g) return;
+      banner.sync();
+      // an instance group's members and modifiers come from its original: the stack is hidden (the original edits them)
+      const linked = g.instanceOf !== undefined;
+      stack.el.hidden = linked;
       if (document.activeElement !== nameIn) nameIn.value = g.name ?? '';
       nameIn.placeholder = `Group ${groupIndexOf(this.shown) + 1}`;
       op.sync(OPS.findIndex((o) => o.v === g.operation), 0);
@@ -1362,8 +1493,13 @@ export class PartsPanel {
       pivReset.disabled = !g.pivot;
       hiddenBtn.setAttribute('aria-pressed', String(!!g.hidden));
       mirror.sync();
-      stack.sync(scratch(g));
+      if (!linked) stack.sync(scratch(g));
       const n = membersOf(this.params, g.id).length;
+      if (linked) {
+        const o = originalOf(this.params, this.shown);
+        info.textContent = `${n} ${n === 1 ? 'part' : 'parts'} and the modifiers follow ${o !== null ? this.objectLabel(o) : 'the original'} (edit them there). Name, operation, offset, repeat, hidden, mirror, rotation and pivot are this instance's own.`;
+        return;
+      }
       info.textContent = `${n} ${n === 1 ? 'part' : 'parts'} combine with each other first; then the mirror, modifiers, rotation about the pivot, offset and repeat above apply to the result, which joins the build by ${OPS.find((o) => o.v === g.operation)?.label.toLowerCase()}.`;
     };
   }
