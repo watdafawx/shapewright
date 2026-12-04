@@ -18,7 +18,7 @@ export interface HudInfo { stats: GenStats | null; mode: 'fast' | 'full'; genMs:
 
 export class Viewport {
   readonly el = h('div', { class: 'viewport' });
-  readonly canvas = h('canvas', { class: 'view-canvas', tabindex: 0, 'aria-label': '3D preview. Drag to orbit, right-drag to pan, scroll to zoom.' });
+  readonly canvas = h('canvas', { class: 'view-canvas', tabindex: 0, 'aria-label': '3D preview. Drag to orbit, right-drag to pan, scroll to zoom, W A S D to fly.' });
   readonly view: VoxelView;
   private hudStats = h('div', { class: 'hud-stats', 'aria-live': 'off' });
   private hudHover = h('div', { class: 'hud-hover' });
@@ -47,6 +47,7 @@ export class Viewport {
       loader.load(atlasUrl(), (tex) => { this.vanillaTex = tex; this.view.setAtlas({ texture: tex, cols: ATLAS.cols, rows: ATLAS.rows }); resolve(); }, undefined, () => resolve());
     });
     this.view.onHover = (p) => this.hover(p);
+    this.installFlyKeys();
     this.view.controls.addEventListener('change', () => this.pulse());
 
     const views = h('div', { class: 'tb-group', role: 'group', 'aria-label': 'Camera views' },
@@ -97,6 +98,37 @@ export class Viewport {
     this.extraTex?.dispose();
     this.extraTex = next.texture === vanilla ? null : next.texture;
     return { cols: next.cols, rows: next.rows };
+  }
+
+  /** Fly with the keyboard: W A S D move, Space or E up, Q or C down, Shift is fast. Ignored while typing or when the view is hidden. */
+  private installFlyKeys(): void {
+    const keys = new Set<string>();
+    const sync = (): void => {
+      const f = this.view.fly;
+      f.z = (keys.has('w') ? 1 : 0) - (keys.has('s') ? 1 : 0);
+      f.x = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0);
+      f.y = (keys.has('e') || keys.has(' ') ? 1 : 0) - (keys.has('q') || keys.has('c') ? 1 : 0);
+      this.view.invalidate();
+    };
+    const typing = (t: EventTarget | null): boolean => {
+      const el = t as HTMLElement | null;
+      return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+    };
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || !this.canvas.offsetParent) return;
+      const k = e.key.toLowerCase();
+      if (!'wasdeqc '.includes(k) || k.length !== 1) return;
+      if (k === ' ') e.preventDefault();
+      keys.add(k);
+      this.view.fly.fast = e.shiftKey;
+      sync();
+    });
+    window.addEventListener('keyup', (e) => {
+      keys.delete(e.key.toLowerCase());
+      this.view.fly.fast = e.shiftKey;
+      sync();
+    });
+    window.addEventListener('blur', () => { keys.clear(); sync(); });
   }
 
   setTheme(light: boolean): void { this.view.setBackground(light ? 0xe6eaf0 : 0x12151a); }

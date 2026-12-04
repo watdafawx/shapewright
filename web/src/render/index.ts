@@ -733,12 +733,42 @@ void main() {`)
     this.raf = requestAnimationFrame(this.frame);
   };
 
+  /** Held fly keys: x = strafe right, y = up, z = forward (each -1..0..1). Set by the UI (WASD, Space/Shift or Q/E). */
+  readonly fly = { x: 0, y: 0, z: 0, fast: false };
+  private flyLast = 0;
+  private flyVec = new THREE.Vector3();
+  private flyRight = new THREE.Vector3();
+
+  /** Move camera and orbit target together along the view, speed scaled by distance to the target. */
+  private flyStep(): boolean {
+    const f = this.fly;
+    if (!f.x && !f.y && !f.z) { this.flyLast = 0; return false; }
+    const now = performance.now();
+    const dt = this.flyLast ? Math.min(0.1, (now - this.flyLast) / 1000) : 1 / 60;
+    this.flyLast = now;
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    const speed = Math.max(4, dist * 0.9) * (f.fast ? 3 : 1) * dt;
+    const fwd = this.flyVec;
+    this.camera.getWorldDirection(fwd);
+    fwd.y = 0;
+    if (fwd.lengthSq() < 1e-6) { fwd.copy(this.camera.up).applyQuaternion(this.camera.quaternion); fwd.y = 0; }
+    fwd.normalize();
+    const right = this.flyRight.crossVectors(fwd, this.camera.up).normalize();
+    const d = new THREE.Vector3().addScaledVector(fwd, f.z).addScaledVector(right, f.x);
+    d.y += f.y;
+    d.multiplyScalar(speed);
+    this.camera.position.add(d);
+    this.controls.target.add(d);
+    return true;
+  }
+
   private frame = (): void => {
     this.raf = 0;
     if (this.disposed) return;
+    const flying = this.flyStep();
     const moving = this.controls.update();
     this.render();
-    if (moving) this.invalidate();
+    if (moving || flying) this.invalidate();
   };
 
   /** Draw immediately. Returns the CPU time spent submitting, in ms. */
