@@ -474,7 +474,19 @@ export class PartsPanel {
     this.selected = primary;
     if (primary !== -1) this.shown = primary;
     this.paint();
-    if (notify) this.onSelect?.(primary);
+    if (notify) { this.onSelect?.(primary); this.onMulti?.(ids.slice()); }
+  }
+
+  /** fires after a user selection change with the whole set (after onSelect, which carries only the primary) */
+  onMulti: ((ids: number[]) => void) | null = null;
+
+  /** the 3D view changed the selection set: mirror it here without notifying back */
+  setMulti(ids: number[]): void {
+    if (ids.length === 0) return;
+    this.sel = ids.slice();
+    this.selected = ids[ids.length - 1];
+    if (this.selected !== -1) this.shown = this.selected;
+    this.paint();
   }
 
   /** the 3D gizmo selected an object (a part inside a collapsed group opens the group) */
