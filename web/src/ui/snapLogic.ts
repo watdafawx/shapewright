@@ -161,8 +161,9 @@ export function alignButtonTitle(mode: AlignMode, axis: number, targetLabel: str
 }
 
 /** Why an align cannot run now, or null: frame not ready, or the moving / target box is missing (hidden or empty). */
+export const ALIGN_WAITING = 'Waiting for the build to finish';
 export function alignBlockReason(ready: boolean, moving: Box, target: Box, targetLabel: string): string | null {
-  if (!ready) return 'Waiting for the build to finish';
+  if (!ready) return ALIGN_WAITING;
   if (!moving) return 'This object has no blocks to align (hidden or empty)';
   if (!target) return `${targetLabel} has no blocks to align to (hidden or empty)`;
   return null;

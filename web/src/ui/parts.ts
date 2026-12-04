@@ -17,7 +17,7 @@ import type { Ctx } from './ctx';
 import { ShapeEditor, type EditorHost } from './editor';
 import { ModStack } from './modStack';
 import { isTypingTarget, mainTurn, worldToStoredDelta, type Box } from './gizmoLogic';
-import { ALIGN_MODES, alignAll, alignBlockReason, alignButtonTitle, alignDelta, alignLabel, alignTargets, boxOfId, type AlignMode } from './snapLogic';
+import { ALIGN_MODES, ALIGN_WAITING, alignAll, alignBlockReason, alignButtonTitle, alignDelta, alignLabel, alignTargets, boxOfId, type AlignMode } from './snapLogic';
 import {
   MAX_GROUPS, OP_BADGE, deleteGroup, duplicateGroup, groupBlocker, groupIndexById, groupLabel, groupParts, membersOf, moveToGroup, pruneEmptyGroups,
   groupDropGap, moveGroupBlock, removeFromGroup, ungroup,
@@ -1227,8 +1227,10 @@ export class PartsPanel {
       all.disabled = !!reason;
       all.title = reason ?? `Center on ${cur.label} on all three axes`;
       all.setAttribute('aria-label', all.title);
-      status.textContent = reason ?? '';
-      status.hidden = !reason;
+      // the brief "waiting for the build" state (every edit triggers one) stays in the button tooltips: showing it in the panel made it jump on every change
+      const note = reason && reason !== ALIGN_WAITING ? reason : '';
+      if (status.textContent !== note) status.textContent = note;
+      status.hidden = !note;
     };
     this.aligns.push({ sync });
     return el;
