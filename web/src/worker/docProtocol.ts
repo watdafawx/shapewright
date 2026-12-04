@@ -2,6 +2,7 @@
 // Types only: safe to import anywhere.
 
 import type { BlockGrid } from '../gen/types';
+import type { ConceptSpec } from '../concept/spec';
 import type { CeilingConfig, DesignerConfig, FloorConfig, WallConfig } from '../designers';
 import type { BlockFamily, FitMode } from '../fit';
 import type { BuildingOptions, RoomPart, RoomSpec } from '../rooms';
@@ -62,7 +63,8 @@ export type DocJob =
   | { k: 'layerMaterials'; grid: BlockGrid; axis: Axis }
   | { k: 'analyze'; grid: BlockGrid; other: BlockGrid | null }
   | { k: 'variants'; config: DesignerConfig; n: number; seed: number; /** set: mutations of the config at this strength; unset: variants() */ strength?: number }
-  | { k: 'room'; build: RoomBuild; view: boolean };
+  | { k: 'room'; build: RoomBuild; view: boolean }
+  | { k: 'concept'; spec: ConceptSpec; view: boolean };
 
 /** What the Rooms mode asks the worker to compose. */
 export type RoomBuild =
@@ -91,6 +93,7 @@ export type JobResultMap = {
   analyze: AnalyzeResult;
   variants: VariantsResult;
   room: RoomJobResult;
+  concept: OpResult;
 };
 export type JobResult = JobResultMap[keyof JobResultMap];
 

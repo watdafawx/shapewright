@@ -7,6 +7,7 @@ import type { GenArgs } from '../worker/protocol';
 import { ATLAS } from './blocks';
 import { DesignersMode } from './designers';
 import { RoomsMode } from './rooms';
+import { ConceptMode } from './concept';
 import { DocClient } from './docClient';
 import { ToolsMode } from './tools';
 import { GenClient, type Frame } from './client';
@@ -25,11 +26,12 @@ import { Viewport } from './viewport';
 import { setHighlightTarget } from './highlight';
 import { game, gameButton } from './game';
 
-type Mode = 'shapes' | 'designers' | 'rooms' | 'tools';
+type Mode = 'shapes' | 'designers' | 'rooms' | 'concept' | 'tools';
 const MODES: { id: Mode; label: string; icon: string; hint: string }[] = [
   { id: 'shapes', label: 'Shapes', icon: 'cube', hint: 'Build solid shapes from presets and parts' },
   { id: 'designers', label: 'Designers', icon: 'grid', hint: 'Paint floor, wall and ceiling patterns' },
   { id: 'rooms', label: 'Rooms', icon: 'home', hint: 'Build rooms, buildings and layouts from the designers' },
+  { id: 'concept', label: 'Concept', icon: 'wand', hint: 'Describe a build or paste a reference image and let a model design it' },
   { id: 'tools', label: 'Tools', icon: 'wrench', hint: 'Edit, combine, convert and measure any schematic' },
 ];
 
@@ -291,7 +293,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
 
   async function importFiles(files: FileList | File[]): Promise<void> {
     if (mode !== 'shapes') {
-      if (mode === 'designers' || mode === 'rooms') setMode('tools');
+      if (mode === 'designers' || mode === 'rooms' || mode === 'concept') setMode('tools');
       await tools.loadFiles(Array.from(files));
       return;
     }
@@ -341,6 +343,10 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     docs, viewport,
     sendToTools: (grid, name) => { setMode('tools'); tools.receive(grid, name); },
   });
+  const concept: ConceptMode = new ConceptMode({
+    docs, viewport,
+    sendToTools: (grid, name) => { setMode('tools'); tools.receive(grid, name); },
+  });
   const tools: ToolsMode = new ToolsMode({
     docs, viewport,
     shapeGrid: async () => {
@@ -352,18 +358,18 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     shapePalette: () => store.state.palette,
     shapeSeed: () => store.state.seed,
   });
-  designers.left.hidden = true; designers.right.hidden = true; rooms.left.hidden = true; rooms.right.hidden = true; tools.left.hidden = true; tools.right.hidden = true;
-  left.append(designers.left, rooms.left, tools.left);
-  right.append(designers.right, rooms.right, tools.right);
+  designers.left.hidden = true; designers.right.hidden = true; rooms.left.hidden = true; rooms.right.hidden = true; concept.left.hidden = true; concept.right.hidden = true; tools.left.hidden = true; tools.right.hidden = true;
+  left.append(designers.left, rooms.left, concept.left, tools.left);
+  right.append(designers.right, rooms.right, concept.right, tools.right);
   stage.append(designers.stageEl, tools.layerBarEl);
   designers.stageEl.hidden = true;
   docs.onBusy = (b) => { viewport.setBusy(b); app.classList.toggle('is-busy', b); };
 
-  function undoCur(): void { if (mode === 'shapes') store.undo(); else if (mode === 'designers') designers.undo(); else if (mode === 'rooms') rooms.undo(); else tools.undo(); }
-  function redoCur(): void { if (mode === 'shapes') store.redo(); else if (mode === 'designers') designers.redo(); else if (mode === 'rooms') rooms.redo(); else tools.redo(); }
+  function undoCur(): void { if (mode === 'shapes') store.undo(); else if (mode === 'designers') designers.undo(); else if (mode === 'rooms') rooms.undo(); else if (mode === 'tools') tools.undo(); }
+  function redoCur(): void { if (mode === 'shapes') store.redo(); else if (mode === 'designers') designers.redo(); else if (mode === 'rooms') rooms.redo(); else if (mode === 'tools') tools.redo(); }
   function syncUndo(): void {
-    const u = mode === 'shapes' ? store.canUndo : mode === 'designers' ? designers.canUndo : mode === 'rooms' ? rooms.canUndo : tools.canUndo;
-    const r = mode === 'shapes' ? store.canRedo : mode === 'designers' ? designers.canRedo : mode === 'rooms' ? rooms.canRedo : tools.canRedo;
+    const u = mode === 'shapes' ? store.canUndo : mode === 'designers' ? designers.canUndo : mode === 'rooms' ? rooms.canUndo : mode === 'concept' ? concept.canUndo : tools.canUndo;
+    const r = mode === 'shapes' ? store.canRedo : mode === 'designers' ? designers.canRedo : mode === 'rooms' ? rooms.canRedo : mode === 'concept' ? concept.canRedo : tools.canRedo;
     undoBtn.disabled = !u; redoBtn.disabled = !r;
   }
   designers.setHistoryListener(syncUndo);
@@ -374,6 +380,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     const prev = mode;
     if (prev === 'designers') designers.deactivate();
     if (prev === 'rooms') rooms.deactivate();
+    if (prev === 'concept') concept.deactivate();
     if (prev === 'tools') tools.deactivate();
     mode = next;
     lsSet('shapewright.mode', next);
@@ -382,6 +389,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     shapesLeft.hidden = shapesRight.hidden = next !== 'shapes';
     designers.left.hidden = designers.right.hidden = designers.stageEl.hidden = next !== 'designers';
     rooms.left.hidden = rooms.right.hidden = next !== 'rooms';
+    concept.left.hidden = concept.right.hidden = next !== 'concept';
     tools.left.hidden = tools.right.hidden = next !== 'tools';
     leftToggle.setAttribute('title', next === 'shapes' ? 'Toggle shape panel' : 'Toggle settings panel');
     rightToggle.setAttribute('title', next === 'shapes' ? 'Toggle project panel' : 'Toggle output panel');
@@ -389,6 +397,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     if (next === 'shapes') { request('full', true); syncAll('load'); }
     else if (next === 'designers') designers.activate();
     else if (next === 'rooms') rooms.activate();
+    else if (next === 'concept') concept.activate();
     else tools.activate();
     syncUndo();
   }
@@ -495,6 +504,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
       if (mode === 'shapes') request('full', true);
       else if (mode === 'designers') designers.activate();
       else if (mode === 'rooms') rooms.activate();
+      else if (mode === 'concept') concept.activate();
       else tools.activate();
     },
   });

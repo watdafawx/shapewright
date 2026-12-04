@@ -1,6 +1,7 @@
 // Document jobs: schematic tools, import/export, analysis and meshing. Pure (no DOM, no three): runs inside the
 // document worker and in node tests.
 
+import { buildConcept } from '../concept/build';
 import { generateAny, hashDesigned, mutate, variants as designVariants, type DesignerConfig } from '../designers';
 import { smoothGrid } from '../fit';
 import type { BlockGrid } from '../gen/types';
@@ -267,6 +268,14 @@ export function runJob(job: DocJob): { value: JobResult; transfer: ArrayBuffer[]
       const value: RoomJobResult = { grid: r.grid, parts: r.parts, message: r.message };
       if (job.view) value.view = viewOf(r.grid);
       return { value, transfer: [r.grid.voxels.buffer as ArrayBuffer, ...(value.view ? meshTransferables(value.view.mesh) : [])] };
+    }
+    case 'concept': {
+      const b = buildConcept(job.spec);
+      const n = tools.solidCount(b.grid);
+      if (n === 0) throw new Error('The spec built nothing (check sizes and operations)');
+      const r: OpResult = { grid: b.grid, count: n, message: `${job.spec.name || 'concept'}: ${dims(b.grid)}, ${plural(n, 'block')}` };
+      if (job.view) r.view = viewOf(b.grid);
+      return { value: r, transfer: transferOf(r) };
     }
     case 'materials': return { value: materials(job.grid, job.byState), transfer: [] };
     case 'sheet': {
