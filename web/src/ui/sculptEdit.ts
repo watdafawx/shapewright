@@ -42,7 +42,7 @@ export class SculptEditor {
   constructor(private view: VoxelView, private ctx: Ctx, private gizmo: PartGizmo) {
     this.editBtn.addEventListener('click', () => this.setEditing(!this.editing));
     const tb = (label: string, title: string, fn: () => void): HTMLButtonElement => h('button', { class: 'btn tb', type: 'button', title, onClick: fn }, label);
-    for (const [t, label, title] of [['select', 'Faces', 'Select faces: click, Shift adds, Alt picks the flat region, A all'], ['fill', 'Fill', 'Fill brush: click a face to add a block (F)'], ['erase', 'Erase', 'Erase brush: click to remove a block (X)']] as [Tool, string, string][]) {
+    for (const [t, label, title] of [['select', 'Faces', 'Select faces: click, or drag a box (Shift adds), Alt-click picks the flat region, A all. Right mouse orbits, middle pans'], ['fill', 'Fill', 'Fill brush: click a face to add a block (F)'], ['erase', 'Erase', 'Erase brush: click to remove a block (X)']] as [Tool, string, string][]) {
       const b = h('button', { class: 'btn tb toggle', type: 'button', title, 'aria-pressed': String(t === 'select'), onClick: () => this.setTool(t) }, label);
       this.toolBtns.set(t, b);
       this.tools.append(b);
@@ -75,7 +75,9 @@ export class SculptEditor {
     const prevHover = view.onHover;
     view.onHover = (p) => { prevHover?.(p); if (this.editing) this.setHover(p); };
     window.addEventListener('keydown', (e) => this.key(e), true);
-    window.addEventListener('pointermove', (e) => this.dragMove(e));
+    window.addEventListener('pointermove', (e) => { this.dragMove(e); this.boxMove(e); });
+    window.addEventListener('pointerup', (e) => this.boxEnd(e));
+    window.addEventListener('pointerdown', (e) => this.boxStart(e));
     window.addEventListener('pointerdown', (e) => this.dragDown(e), true);
     ctx.store.subscribe(() => this.refresh());
   }
@@ -146,6 +148,10 @@ export class SculptEditor {
       this.clearMirror();
     }
     this.editing = on;
+    // left button selects (drag = box), right button orbits, middle pans
+    const mb = this.view.controls.mouseButtons as { LEFT: number; MIDDLE: number; RIGHT: number };
+    if (on) { mb.LEFT = -1; mb.MIDDLE = THREE.MOUSE.PAN; mb.RIGHT = THREE.MOUSE.ROTATE; }
+    else { mb.LEFT = THREE.MOUSE.ROTATE; mb.MIDDLE = THREE.MOUSE.DOLLY; mb.RIGHT = THREE.MOUSE.PAN; this.boxCancel(); }
     this.faces = NONE;
     this.tool = 'select';
     for (const [t, b] of this.toolBtns) b.setAttribute('aria-pressed', String(t === 'select'));
@@ -268,6 +274,74 @@ export class SculptEditor {
         this.faces = exposedOnly(g, merged);
       }
     }
+    this.draw();
+    this.sync();
+  }
+
+  // ---------------------------------------------------------------------------------------------- box select
+
+  private box: { x: number; y: number; moved: boolean; el: HTMLElement } | null = null;
+
+  private boxStart(e: PointerEvent): void {
+    if (!this.editing || this.tool !== 'select' || this.drag || e.button !== 0 || e.target !== this.view.canvas) return;
+    const el = h('div', { class: 'box-select' });
+    el.style.cssText = 'position:fixed;pointer-events:none;border:1px solid #ff9a1f;background:rgba(255,154,31,.15);z-index:50;display:none';
+    document.body.append(el);
+    this.box = { x: e.clientX, y: e.clientY, moved: false, el };
+  }
+
+  private boxMove(e: PointerEvent): void {
+    const b = this.box;
+    if (!b) return;
+    if (!b.moved && Math.hypot(e.clientX - b.x, e.clientY - b.y) < 5) return;
+    b.moved = true;
+    const x = Math.min(b.x, e.clientX), y = Math.min(b.y, e.clientY);
+    b.el.style.cssText += `;display:block;left:${x}px;top:${y}px;width:${Math.abs(e.clientX - b.x)}px;height:${Math.abs(e.clientY - b.y)}px`;
+  }
+
+  private boxCancel(): void { this.box?.el.remove(); this.box = null; }
+
+  private boxEnd(e: PointerEvent): void {
+    const b = this.box;
+    if (!b) return;
+    this.boxCancel();
+    if (!b.moved) return; // a plain click goes through pick()
+    const g = this.grid(), off = this.offset();
+    if (!g || typeof off === 'string') return;
+    const r = this.view.canvas.getBoundingClientRect();
+    const x0 = Math.min(b.x, e.clientX), x1 = Math.max(b.x, e.clientX), y0 = Math.min(b.y, e.clientY), y1 = Math.max(b.y, e.clientY);
+    const cam = this.view.camera;
+    cam.updateMatrixWorld();
+    const p = new THREE.Vector3(), eye = cam.position;
+    const out: number[] = [];
+    const all = allFaces(g);
+    for (let i = 0; i < all.length; i += 4) {
+      const [dx, dy, dz] = DIRS[all[i + 3]];
+      // face centre in world space
+      const cx = all[i] + off[0] + 0.5 + dx * 0.5, cy = all[i + 1] + off[1] + 0.5 + dy * 0.5, cz = all[i + 2] + off[2] + 0.5 + dz * 0.5;
+      const vx = eye.x - cx, vy = eye.y - cy, vz = eye.z - cz;
+      if (vx * dx + vy * dy + vz * dz <= 0) continue; // faces away
+      p.set(cx, cy, cz).project(cam);
+      if (p.z > 1) continue;
+      const sx = r.left + ((p.x + 1) / 2) * r.width, sy = r.top + ((1 - p.y) / 2) * r.height;
+      if (sx < x0 || sx > x1 || sy < y0 || sy > y1) continue;
+      // hidden behind other cells of this sculpt? walk the line to the camera
+      const len = Math.hypot(vx, vy, vz), steps = Math.min(400, Math.floor(len / 0.4));
+      let hidden = false;
+      for (let s = 1; s <= steps && !hidden; s++) {
+        const t = (s * 0.4) / len;
+        const gx = Math.floor(cx + vx * t - off[0]), gy = Math.floor(cy + vy * t - off[1]), gz = Math.floor(cz + vz * t - off[2]);
+        if (g.get(gx, gy, gz) !== 0) hidden = true;
+      }
+      if (!hidden) out.push(all[i], all[i + 1], all[i + 2], all[i + 3]);
+    }
+    let faces = Int32Array.from(out);
+    if (e.shiftKey && this.faces.length) {
+      const merged = new Int32Array(this.faces.length + faces.length);
+      merged.set(this.faces); merged.set(faces, this.faces.length);
+      faces = exposedOnly(g, merged);
+    }
+    this.faces = faces;
     this.draw();
     this.sync();
   }
