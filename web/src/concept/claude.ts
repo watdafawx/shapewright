@@ -12,6 +12,34 @@ export const MODELS: readonly ModelChoice[] = [
 ];
 export const DEFAULT_MODEL = MODELS[0].id;
 
+/** US dollars per million tokens: input, output; cache reads cost 5% of input, cache writes (5 min) 125% of it. */
+export const PRICES: Record<string, { input: number; output: number }> = {
+  'claude-sonnet-5-5': { input: 2, output: 10 },
+  'claude-haiku-5-5': { input: 0.1, output: 0.5 }, // prompts over 100K tokens cost more; builds stay far below that
+  'claude-opus-5-5': { input: 4, output: 20 },
+};
+const CACHE_READ = 0.05, CACHE_WRITE = 1.25;
+
+export interface Usage { calls: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; dollars: number }
+export const emptyUsage = (): Usage => ({ calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, dollars: 0 });
+
+/** Cost of one reply, in dollars (0 for a model with no known price). */
+export function costOf(model: string, r: Pick<ClaudeReply, 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens'>): number {
+  const p = PRICES[model];
+  if (!p) return 0;
+  return (r.inputTokens * p.input + r.cacheReadTokens * p.input * CACHE_READ + r.cacheWriteTokens * p.input * CACHE_WRITE + r.outputTokens * p.output) / 1e6;
+}
+
+export function addUsage(u: Usage, model: string, r: ClaudeReply): void {
+  u.calls++; u.inputTokens += r.inputTokens; u.outputTokens += r.outputTokens; u.cacheReadTokens += r.cacheReadTokens; u.cacheWriteTokens += r.cacheWriteTokens;
+  u.dollars += costOf(model, r);
+}
+
+export function formatDollars(d: number): string {
+  if (d <= 0) return '$0';
+  return `$${d.toFixed(d < 0.1 ? 3 : 2)}`;
+}
+
 export type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
 export type ContentBlock =
   | { type: 'text'; text: string }
@@ -33,6 +61,7 @@ export interface ClaudeReply {
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
+  cacheWriteTokens: number;
   stopReason: string;
 }
 
@@ -85,7 +114,7 @@ export async function callClaude(o: ClaudeOptions): Promise<ClaudeReply> {
   }
   const raw = await res.text();
   if (!res.ok) throw new ClaudeError(describeFailure(res.status, raw), res.status);
-  let j: { content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number }; stop_reason?: string };
+  let j: { content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number }; stop_reason?: string };
   try { j = JSON.parse(raw); } catch { throw new ClaudeError('The reply was not valid JSON.', res.status); }
   const text = (j.content ?? []).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('');
   return {
@@ -93,6 +122,7 @@ export async function callClaude(o: ClaudeOptions): Promise<ClaudeReply> {
     inputTokens: j.usage?.input_tokens ?? 0,
     outputTokens: j.usage?.output_tokens ?? 0,
     cacheReadTokens: j.usage?.cache_read_input_tokens ?? 0,
+    cacheWriteTokens: j.usage?.cache_creation_input_tokens ?? 0,
     stopReason: j.stop_reason ?? '',
   };
 }

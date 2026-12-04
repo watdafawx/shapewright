@@ -1,7 +1,7 @@
 // Concept mode: describe a build in words (or paste a reference image), a model writes a concept spec, the tool builds
 // it with the shape generators, palette and detail passes. The spec stays editable as JSON; changes rebuild.
 
-import { callClaude, DEFAULT_MODEL, MODELS, type ChatMessage, type ImageMediaType } from '../concept/claude';
+import { addUsage, callClaude, DEFAULT_MODEL, emptyUsage, formatDollars, MODELS, type ChatMessage, type ImageMediaType, type Usage } from '../concept/claude';
 import { generateConcept, refineConcept, reviseConcept, type GenerateResult, type ImageInput } from '../concept/generate';
 import { systemPrompt } from '../concept/prompt';
 import { issueText, parseConcept, type ConceptSpec } from '../concept/spec';
@@ -24,6 +24,7 @@ export interface ConceptDeps {
 const KEY_KEY = 'shapewright.concept.key';
 const MODEL_KEY = 'shapewright.concept.model';
 const ROUNDS_KEY = 'shapewright.concept.rounds';
+const TOTAL_KEY = 'shapewright.concept.totalDollars';
 const PROMPT_KEY = 'shapewright.concept.prompt';
 const MAX_IMAGE_SIDE = 1280;
 
@@ -62,6 +63,9 @@ export class ConceptMode {
   private specBox = h('textarea', { class: 'input mono', rows: 22, spellcheck: 'false', 'aria-label': 'Concept spec JSON' });
   private nameInput = h('input', { class: 'input', type: 'text', maxlength: 60, spellcheck: 'false', 'aria-label': 'File name', value: 'shapewright-concept' });
   private info = h('p', { class: 'muted small' });
+  private costLine = h('p', { class: 'cost-line small', role: 'status' });
+  private runUsage: Usage = emptyUsage();
+  private totalDollars = Number(lsGet(TOTAL_KEY)) || 0;
   private buttons: HTMLButtonElement[] = [];
   private genBtn: HTMLButtonElement;
   private reviseBtn: HTMLButtonElement;
@@ -78,6 +82,7 @@ export class ConceptMode {
 
   constructor(private deps: ConceptDeps) {
     this.keyInput.value = lsGet(KEY_KEY) ?? '';
+    this.showCost();
     const savedModel = lsGet(MODEL_KEY);
     this.modelSel.value = MODELS.some((m) => m.id === savedModel) ? savedModel! : DEFAULT_MODEL;
     this.promptBox.value = lsGet(PROMPT_KEY) ?? '';
@@ -105,6 +110,7 @@ export class ConceptMode {
         h('div', { class: 'btn-row' }, pick), this.imageInfo, this.imageInput,
         h('div', { class: 'btn-row' }, this.genBtn),
         this.status,
+        this.costLine,
         h('label', { class: 'prm' }, h('span', { class: 'plabel' }, 'Then change it'), this.reviseBox),
         h('div', { class: 'btn-row' }, this.reviseBtn),
         helpLine('The model writes a spec made of shapes, parts, a block palette and detail passes. If the spec has errors, the model is asked to fix them.'))),
@@ -168,6 +174,12 @@ export class ConceptMode {
     if (!apiKey) throw new Error('Paste your Anthropic API key first');
     lsSet(KEY_KEY, apiKey);
     return callClaude({ apiKey, model: this.modelSel.value, system: systemPrompt(), messages, signal: this.abort?.signal }).then((r) => {
+      const model = this.modelSel.value;
+      addUsage(this.runUsage, model, r);
+      this.totalDollars += (this.runUsage.dollars - this.lastRunDollars);
+      this.lastRunDollars = this.runUsage.dollars;
+      lsSet(TOTAL_KEY, String(this.totalDollars));
+      this.showCost();
       this.info.textContent = `Last call: ${r.inputTokens.toLocaleString()} in (${r.cacheReadTokens.toLocaleString()} cached), ${r.outputTokens.toLocaleString()} out.`;
       return r.text;
     });
@@ -189,8 +201,18 @@ export class ConceptMode {
     this.reviseBox.value = '';
   }
 
+  private lastRunDollars = 0;
+
+  private showCost(): void {
+    const u = this.runUsage;
+    this.costLine.textContent = u.calls === 0 ? `All builds so far: ${formatDollars(this.totalDollars)}`
+      : `This build: ${formatDollars(u.dollars)} (${u.calls} call${u.calls === 1 ? '' : 's'}, ${(u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens).toLocaleString()} in, ${u.outputTokens.toLocaleString()} out) · All builds: ${formatDollars(this.totalDollars)}`;
+  }
+
   private async run(go: () => Promise<GenerateResult>): Promise<void> {
     if (this.busy) return;
+    this.runUsage = emptyUsage();
+    this.lastRunDollars = 0;
     this.abort = new AbortController();
     this.setBusy(true);
     this.showProblems('', []);

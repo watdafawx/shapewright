@@ -148,3 +148,25 @@ describe('refineConcept', () => {
     expect(r.log[0]).toMatch(/discarded/);
   });
 });
+
+import { addUsage, costOf, emptyUsage, formatDollars } from '../src/concept/claude';
+
+describe('cost', () => {
+  const r = { text: '', stopReason: '', inputTokens: 1_000_000, outputTokens: 1_000_000, cacheReadTokens: 1_000_000, cacheWriteTokens: 1_000_000 };
+  it('prices input, output, cache reads and cache writes', () => {
+    // sonnet: 2 + 10 + 0.10 + 2.5
+    expect(costOf('claude-sonnet-5-5', r)).toBeCloseTo(14.6, 6);
+    expect(costOf('claude-haiku-5-5', r)).toBeCloseTo(0.1 + 0.5 + 0.005 + 0.125, 6);
+    expect(costOf('unknown-model', r)).toBe(0);
+  });
+  it('accumulates and formats', () => {
+    const u = emptyUsage();
+    addUsage(u, 'claude-opus-5-5', { ...r, inputTokens: 1000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 });
+    addUsage(u, 'claude-opus-5-5', { ...r, inputTokens: 1000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 });
+    expect(u.calls).toBe(2);
+    expect(u.dollars).toBeCloseTo(2 * (0.004 + 0.01), 9);
+    expect(formatDollars(0.0281)).toBe('$0.028');
+    expect(formatDollars(1.234)).toBe('$1.23');
+    expect(formatDollars(0)).toBe('$0');
+  });
+});
