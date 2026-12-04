@@ -44,6 +44,9 @@ public class ShapewrightClient implements ClientModInitializer {
         ClientConfig.INSTANCE.load();
         ShapeTemplateStorage.load();
         io.github.watdafawx.shapewright.palette.PaletteClientState.load();
+        String version = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer(Constants.MOD_ID)
+                .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("unknown");
+        io.github.watdafawx.shapewright.webbridge.WebBridge.start("fabric", version);
         MenuScreens.register(ModMenus.RANDOMIZER, RandomizerScreen::new);
         TooltipComponentCallback.EVENT.register(data -> data instanceof RandomizerTooltipData randomizerData
                 ? new RandomizerTooltipComponent(randomizerData) : null);

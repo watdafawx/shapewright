@@ -48,6 +48,14 @@ public class NeoForgeClientSetup {
             for (var key : KeyBindings.SHAPE_KEYS) event.register(key);
         }
 
+        /** Starts the local web bridge (loopback HTTP server for the Shapewright web app). */
+        @SubscribeEvent
+        public static void onClientSetup(net.neoforged.fml.event.lifecycle.FMLClientSetupEvent event) {
+            String version = net.neoforged.fml.ModList.get().getModContainerById(Constants.MOD_ID)
+                    .map(c -> c.getModInfo().getVersion().toString()).orElse("unknown");
+            io.github.watdafawx.shapewright.webbridge.WebBridge.start("neoforge", version);
+        }
+
         @SubscribeEvent
         public static void onRegisterMenuScreens(RegisterMenuScreensEvent event) {
             event.register(ModMenus.RANDOMIZER, RandomizerScreen::new);

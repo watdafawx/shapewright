@@ -116,10 +116,12 @@ public final class SelfTest {
         out.add(equationStudioScenario());
         out.add(shardRingScenario());
         out.add(hugeOutlineScenario());
+        out.add(WebBridgeTest.scenario());
         out.add(ReadmeShots.scenario());
         if (GhostBridgeTest.present()) out.add(GhostBridgeTest.scenario());
         // EB_SELFTEST_ONLY=shape-ui (comma separated) runs just those scenarios, for quick iteration
-        String only = System.getenv("EB_SELFTEST_ONLY");
+        String env = System.getenv("EB_SELFTEST_ONLY");
+        String only = env != null && !env.isBlank() ? env : System.getProperty("eb.selftest.only");
         if (only != null && !only.isBlank()) out.removeIf(s -> !List.of(only.split(",")).contains(s.name));
     }
 

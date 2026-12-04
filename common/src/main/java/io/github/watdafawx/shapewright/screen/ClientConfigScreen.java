@@ -23,7 +23,10 @@ public class ClientConfigScreen extends Screen {
     private static final int FIELD_W = 104;
     private static final int FIELD_H = 18;
 
-    private int cardH() { return HEADER_H + PAD_Y * 2 + LABEL_KEYS.length * ROW_H + FOOTER_H; }
+    /** Extra block under the rows: the read-only token box and the bridge status line. */
+    private static final int TOKEN_BLOCK_H = 44;
+
+    private int cardH() { return HEADER_H + PAD_Y * 2 + LABEL_KEYS.length * ROW_H + TOKEN_BLOCK_H + FOOTER_H; }
     private int cardLeft() { return (width - PANEL_W) / 2; }
     private int cardTop() { return (height - cardH()) / 2; }
 
@@ -33,12 +36,15 @@ public class ClientConfigScreen extends Screen {
         "shapewright.config.preview_block_transparency",
         "shapewright.config.max_block_previews",
         "shapewright.config.protect_tile_entities",
+        "shapewright.config.web_bridge",
+        "shapewright.config.web_bridge_token",
     };
 
     private float sizeValue;
     private float transparencyValue;
     private int maxBlockPreviews;
     private boolean protectTileEntities;
+    private boolean webBridgeEnabled;
 
     private EditBox maxPreviewsField;
 
@@ -55,6 +61,7 @@ public class ClientConfigScreen extends Screen {
         transparencyValue = cfg.getPreviewBlockTransparency();
         maxBlockPreviews = cfg.getMaxBlockPreviews();
         protectTileEntities = cfg.shouldProtectTileEntities();
+        webBridgeEnabled = cfg.isWebBridgeEnabled();
 
         int left = cardLeft();
         int top = cardTop() + HEADER_H + PAD_Y;
@@ -105,6 +112,33 @@ public class ClientConfigScreen extends Screen {
                         })
                 .bounds(fieldX, rowY, FIELD_W, FIELD_H).build());
 
+        // Row 5: Web bridge (toggle)
+        rowY += ROW_H;
+        addRenderableWidget(ScreenWidgets.flatBuilder(
+                        Component.literal(onOff(webBridgeEnabled)),
+                        btn -> {
+                            webBridgeEnabled = !webBridgeEnabled;
+                            btn.setMessage(Component.literal(onOff(webBridgeEnabled)));
+                        })
+                .bounds(fieldX, rowY, FIELD_W, FIELD_H).build());
+
+        // Row 6: Copy the web bridge token
+        rowY += ROW_H;
+        addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("shapewright.config.web_bridge_copy"),
+                        btn -> {
+                            net.minecraft.client.Minecraft.getInstance().keyboardHandler.setClipboard(cfg.getWebBridgeToken());
+                            btn.setMessage(Component.translatable("shapewright.config.web_bridge_copied"));
+                        })
+                .bounds(fieldX, rowY, FIELD_W, FIELD_H).build());
+
+        // Read-only token box, full width, under the rows
+        rowY += ROW_H;
+        EditBox tokenBox = new EditBox(font, left + PAD_X, rowY, PANEL_W - PAD_X * 2, FIELD_H, Component.empty());
+        tokenBox.setMaxLength(128);
+        tokenBox.setValue(cfg.getWebBridgeToken());
+        tokenBox.setEditable(false);
+        addRenderableWidget(tokenBox);
+
         // Save / Cancel inside footer bar (right-aligned)
         int footerY = cardTop() + cardH() - FOOTER_H + 7;
         addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("gui.cancel"), btn -> onClose())
@@ -125,7 +159,9 @@ public class ClientConfigScreen extends Screen {
         cfg.setPreviewBlockTransparency(transparencyValue);
         cfg.setMaxBlockPreviews(maxBlockPreviews);
         cfg.setProtectTileEntities(protectTileEntities);
+        cfg.setWebBridgeEnabled(webBridgeEnabled);
         cfg.save();
+        io.github.watdafawx.shapewright.webbridge.WebBridge.applyConfig();
         onClose();
     }
 
@@ -165,6 +201,13 @@ public class ClientConfigScreen extends Screen {
             graphics.drawString(font, Component.translatable(key), labelX, rowY + 5, 0xD0D6E2);
             rowY += ROW_H;
         }
+
+        // Bridge status, under the token box
+        int port = io.github.watdafawx.shapewright.webbridge.WebBridge.port();
+        Component status = port > 0
+                ? Component.translatable("shapewright.config.web_bridge_status_on", port)
+                : Component.translatable("shapewright.config.web_bridge_status_off");
+        graphics.drawString(font, status, labelX, rowY + FIELD_H + 6, port > 0 ? 0x6FCF97 : 0x8A93A6);
 
         // Tooltips — render last so they appear on top
         renderRowTooltips(graphics, mouseX, mouseY);

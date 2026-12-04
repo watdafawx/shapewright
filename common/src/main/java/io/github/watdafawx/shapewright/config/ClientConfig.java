@@ -8,6 +8,8 @@ import io.github.watdafawx.shapewright.Constants;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Client-only configuration saved locally (not synced to the server).
@@ -40,6 +42,53 @@ public class ClientConfig {
     private boolean protectTileEntities = DEFAULT_PROTECT_TILE_ENTITIES;
     private int maxBlockPreviews = DEFAULT_MAX_BLOCK_PREVIEWS;
     private boolean showGizmo = true;
+
+    // --- Web bridge (local HTTP server the Shapewright web app talks to) ---
+    public static final boolean DEFAULT_WEB_BRIDGE_ENABLED = true;
+    public static final int DEFAULT_WEB_BRIDGE_PORT = 47863;
+    private boolean webBridgeEnabled = DEFAULT_WEB_BRIDGE_ENABLED;
+    private int webBridgePort = DEFAULT_WEB_BRIDGE_PORT;
+    private String webBridgeToken = "";
+    private List<String> webBridgeOrigins = new ArrayList<>();
+
+    // --- Web bridge ---
+
+    public boolean isWebBridgeEnabled() {
+        return webBridgeEnabled;
+    }
+
+    public void setWebBridgeEnabled(boolean value) {
+        this.webBridgeEnabled = value;
+    }
+
+    public int getWebBridgePort() {
+        return webBridgePort;
+    }
+
+    public void setWebBridgePort(int value) {
+        this.webBridgePort = Math.clamp(value, 1024, 65530);
+    }
+
+    /** The secret the web app must send to upload schematics; generated once, never empty after {@link #load()}. */
+    public String getWebBridgeToken() {
+        return webBridgeToken;
+    }
+
+    /** Extra browser origins (e.g. {@code https://shapewright.example}) allowed to upload schematics. */
+    public List<String> getWebBridgeOrigins() {
+        return List.copyOf(webBridgeOrigins);
+    }
+
+    public void setWebBridgeOrigins(List<String> origins) {
+        this.webBridgeOrigins = new ArrayList<>(origins);
+    }
+
+    /** Makes a token when there is none yet; returns true when it changed (so the caller saves). */
+    public boolean ensureWebBridgeToken() {
+        if (webBridgeToken != null && webBridgeToken.length() >= 8) return false;
+        webBridgeToken = io.github.watdafawx.shapewright.webbridge.BridgeUtil.generateToken();
+        return true;
+    }
 
     // --- Getters ---
 
@@ -98,6 +147,12 @@ public class ClientConfig {
         obj.addProperty("protectTileEntities", protectTileEntities);
         obj.addProperty("maxBlockPreviews", maxBlockPreviews);
         obj.addProperty("showGizmo", showGizmo);
+        obj.addProperty("webBridgeEnabled", webBridgeEnabled);
+        obj.addProperty("webBridgePort", webBridgePort);
+        obj.addProperty("webBridgeToken", webBridgeToken);
+        com.google.gson.JsonArray origins = new com.google.gson.JsonArray();
+        for (String o : webBridgeOrigins) origins.add(o);
+        obj.add("webBridgeOrigins", origins);
         return GSON.toJson(obj);
     }
 
@@ -109,6 +164,14 @@ public class ClientConfig {
             if (obj.has("protectTileEntities")) setProtectTileEntities(obj.get("protectTileEntities").getAsBoolean());
             if (obj.has("maxBlockPreviews")) setMaxBlockPreviews(obj.get("maxBlockPreviews").getAsInt());
             if (obj.has("showGizmo")) setShowGizmo(obj.get("showGizmo").getAsBoolean());
+            if (obj.has("webBridgeEnabled")) setWebBridgeEnabled(obj.get("webBridgeEnabled").getAsBoolean());
+            if (obj.has("webBridgePort")) setWebBridgePort(obj.get("webBridgePort").getAsInt());
+            if (obj.has("webBridgeToken")) webBridgeToken = obj.get("webBridgeToken").getAsString();
+            if (obj.has("webBridgeOrigins") && obj.get("webBridgeOrigins").isJsonArray()) {
+                List<String> origins = new ArrayList<>();
+                for (var e : obj.getAsJsonArray("webBridgeOrigins")) origins.add(e.getAsString());
+                setWebBridgeOrigins(origins);
+            }
         } catch (Exception ignored) {
             // Keep current / default values on parse failure
         }
@@ -132,6 +195,7 @@ public class ClientConfig {
                 Constants.LOG.warn("Failed to load client config: {}", e.getMessage());
             }
         }
+        if (ensureWebBridgeToken()) save();
     }
 
     /** Save to disk. Call after the user changes settings. */

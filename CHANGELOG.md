@@ -1,3 +1,9 @@
+## 5.13.0
+
+New:
+- **Web bridge**: the Shapewright web app can read your modded blocks from the running game and send schematics to it. A small server listens on `127.0.0.1:47863` (this computer only; the next 5 ports are tried when it is busy). It gives the web app the block list with names, colours and textures, and saves uploaded structure files into `config/shapewright/schematics`, where the Shape Generator finds them.
+- Visual Settings: **Web Bridge** on/off, and your **Web Bridge Token** with a **Copy token** button. Uploads need the token; reading blocks does not. Config keys in `config/shapewright-client.json`: `webBridgeEnabled`, `webBridgePort`, `webBridgeToken`, `webBridgeOrigins` (extra website addresses allowed to upload, such as the web app's own).
+
 ## 5.12.0
 
 New:
