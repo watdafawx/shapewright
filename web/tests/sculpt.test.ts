@@ -214,4 +214,23 @@ describe('knife', () => {
     expect(cut.get(11, 0, 0)).not.toBe(0);
     expect(cut.get(6, 0, 0)).not.toBe(0);
   });
+  it('follows the outline across steps', async () => {
+    const { knifeLoop, knifeCut } = await import('../src/gen/sculpt');
+    // a ring whose outer half stands one block higher
+    const g = Grid.box([-12, 0, -12], [12, 1, 12]);
+    for (let x = -12; x <= 12; x++) for (let z = -12; z <= 12; z++) {
+      const r = Math.hypot(x, z);
+      if (r > 12 || r < 5) continue;
+      g.set(x, 0, z, 1);
+      if (r > 9) g.set(x, 1, z, 1);
+    }
+    const f = knifeLoop(g, 7, 0, 0, 2);
+    // the loop is closed: it reaches round to the far side, over the step
+    let minX = 99, maxX = -99;
+    for (let i = 0; i < f.length; i += 4) { minX = Math.min(minX, f[i]); maxX = Math.max(maxX, f[i]); }
+    expect(minX).toBeLessThan(-5);
+    expect(maxX).toBeGreaterThan(5);
+    const cut = knifeCut(g, f)!;
+    expect(cut.get(7, 0, 0)).toBe(0);
+  });
 });
