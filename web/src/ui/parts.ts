@@ -1196,11 +1196,23 @@ export class PartsPanel {
       ...rows, h('div', { class: 'row gap' }, all), status);
     const sync = (): void => {
       const t = targets();
-      const nsig = t.map((x) => `${x.key}:${x.label}`).join('|');
+      // same wording as the outliner rows: "Main: Sculpt", "4. Cylinder · Group 2", "Group 2"
+      const optionText = (x: { id: number; label: string }): string => {
+        const ps = this.params;
+        if (x.id === MAIN_SEL) return displayName(ps.name?.trim() || undefined, 0, shapeLabel(ps.type));
+        if (isGroupSel(x.id)) return x.label;
+        const part = ps.parts[x.id];
+        if (!part) return x.label;
+        const gi = part.group !== undefined ? (ps.groups ?? []).findIndex((g) => g.id === part.group) : -1;
+        const base = displayName(part.shape.name?.trim() || undefined, x.id + 1, shapeLabel(part.shape.type));
+        return gi >= 0 ? `${base} · ${groupLabel(ps.groups![gi], gi)}` : base;
+      };
+      const texts = t.map(optionText);
+      const nsig = t.map((x, i) => `${x.key}:${texts[i]}`).join('|');
       if (nsig !== sig) {
         sig = nsig;
         select.textContent = '';
-        select.append(...t.map((x) => h('option', { value: x.key }, x.label)));
+        select.append(...t.map((x, i) => h('option', { value: x.key }, texts[i])));
       }
       const { t: cur, reason } = state();
       select.value = cur.key;
