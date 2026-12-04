@@ -121,6 +121,41 @@ function grown(g: Grid, m: number): Grid {
   return out;
 }
 
+/**
+ * Mirrors an edit: every cell that `after` changed compared with `before` is changed the same way at its reflection across
+ * each enabled plane (`planes[a]` = lo + hi of the axis, or null for off). Null when the result would exceed SCULPT_MAX.
+ */
+export function mirrorEdit(before: Grid, after: Grid, planes: readonly (number | null)[]): Grid | null {
+  if (planes.every((p) => p === null)) return after;
+  const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
+  const cells = (g: Grid): Map<string, number[]> => {
+    const m = new Map<string, number[]>();
+    const b = g.tight();
+    if (!b) return m;
+    for (let y = b.lo[1]; y <= b.hi[1]; y++) for (let z = b.lo[2]; z <= b.hi[2]; z++) for (let x = b.lo[0]; x <= b.hi[0]; x++) if (g.get(x, y, z) !== 0) m.set(key(x, y, z), [x, y, z]);
+    return m;
+  };
+  const was = cells(before), now = cells(after);
+  let diff: { c: number[]; on: boolean }[] = [];
+  for (const [k, c] of now) if (!was.has(k)) diff.push({ c, on: true });
+  for (const [k, c] of was) if (!now.has(k)) diff.push({ c, on: false });
+  if (diff.length === 0) return after;
+  for (let a = 0; a < 3; a++) {
+    const plane = planes[a];
+    if (plane === null || plane === undefined) continue;
+    const extra = diff.map(({ c, on }) => { const r = [...c]; r[a] = plane - c[a]; return { c: r, on }; });
+    diff = diff.concat(extra);
+  }
+  for (const { c, on } of diff) { if (on) now.set(key(c[0], c[1], c[2]), c); else now.delete(key(c[0], c[1], c[2])); }
+  if (now.size === 0) return Grid.empty();
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const c of now.values()) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], c[a]); hi[a] = Math.max(hi[a], c[a]); }
+  for (let a = 0; a < 3; a++) if (hi[a] - lo[a] + 1 > SCULPT_MAX) return null;
+  const out = Grid.box(lo, hi);
+  for (const c of now.values()) out.set(c[0], c[1], c[2], CELL_MAIN);
+  return out;
+}
+
 /** the grid cropped to its cells, or null when it spans more than SCULPT_MAX on an axis */
 function capped(g: Grid): Grid | null {
   const b = g.tight();

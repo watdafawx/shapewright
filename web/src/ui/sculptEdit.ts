@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import type { Grid } from '../gen/grid';
-import { allFaces, bevel, brush, dirOf, DIRS, exposedOnly, extrude, faceKey, faceKeys, inset, isExposed, loopCut, selectRegion, shiftFaces, type Faces } from '../gen/sculpt';
+import { allFaces, bevel, brush, dirOf, DIRS, exposedOnly, extrude, faceKey, faceKeys, inset, isExposed, loopCut, mirrorEdit, selectRegion, shiftFaces, type Faces } from '../gen/sculpt';
 import { SCULPT, SCULPT_MAX, decodeSculpt, encodeSculpt } from '../gen/sculptCode';
 import type { ShapeParams } from '../gen/types';
 import type { PickInfo, VoxelView } from '../render/index';
@@ -57,6 +57,11 @@ export class SculptEditor {
       tb('Inset', 'Inset (I): shrink the selection by the amount and cut the ring one block deep', () => this.inset()),
       tb('Bevel', 'Bevel (B): chamfer the rim of the selection by the amount', () => this.bevel()),
       tb('Cut', 'Loop cut (K): duplicate the slice under the cursor across the chosen axis', () => this.loopCut()),
+      h('span', { class: 'sculpt-axis', title: 'Mirror: every edit also happens on the opposite side of the sculpt\'s centre' }, AXES.map((a, i) => {
+        const b = h('button', { class: 'btn tb toggle', type: 'button', 'aria-pressed': 'false', title: `Mirror edits across the ${a} centre plane`, onClick: () => this.toggleMirror(i) }, `Mirror ${a}`);
+        this.mirrorBtns.push(b);
+        return b;
+      })),
       axisGroup, this.amount, this.status);
     this.bar.append(this.editBtn, this.tools);
 
@@ -86,6 +91,7 @@ export class SculptEditor {
   select(i: number): void {
     if (i === this.sel) return;
     this.setEditing(false);
+    this.clearMirror();
     this.sel = i;
     this.sync();
   }
@@ -137,6 +143,7 @@ export class SculptEditor {
       if (typeof off === 'string') { toast(off, 'info'); return; }
     } else {
       this.cancelDrag();
+      this.clearMirror();
     }
     this.editing = on;
     this.faces = NONE;
@@ -175,7 +182,12 @@ export class SculptEditor {
   }
 
   /** writes new cells into the selected sculpt (one undo step per `key` burst) */
-  private commit(g: Grid, faces: Faces, key: string): void {
+  private commit(g: Grid, faces: Faces, key: string, before: Grid | null = this.grid()): void {
+    if (before && this.planes.some((p) => p !== null)) {
+      const m = mirrorEdit(before, g, this.planes);
+      if (!m) { this.tooBig(); return; }
+      g = m;
+    }
     const code = encodeSculpt(g);
     this.faces = faces;
     this.cache = { code, grid: g };
@@ -186,6 +198,25 @@ export class SculptEditor {
     }, { key: `sculpt${sel}:${key}` });
     this.draw();
     this.sync();
+  }
+
+  /** mirror planes (lo + hi of the sculpt when the toggle went on), null = off */
+  private planes: (number | null)[] = [null, null, null];
+  private mirrorBtns: HTMLButtonElement[] = [];
+
+  private toggleMirror(a: number): void {
+    if (this.planes[a] !== null) this.planes[a] = null;
+    else {
+      const b = this.grid()?.tight();
+      if (!b) return;
+      this.planes[a] = b.lo[a] + b.hi[a];
+    }
+    this.mirrorBtns.forEach((m, i) => m.setAttribute('aria-pressed', String(this.planes[i] !== null)));
+  }
+
+  private clearMirror(): void {
+    this.planes = [null, null, null];
+    this.mirrorBtns.forEach((m) => m.setAttribute('aria-pressed', 'false'));
   }
 
   private tooBig(): void { toast(`A sculpt is at most ${SCULPT_MAX} blocks on each axis.`, 'error'); }
@@ -375,7 +406,7 @@ export class SculptEditor {
     const r = extrude(d.base, d.faces, n);
     if (!r || r.grid.isEmpty()) return;
     d.n = n;
-    this.commit(r.grid, r.faces, d.key);
+    this.commit(r.grid, r.faces, d.key, d.base);
   }
 
   private dragDown(e: PointerEvent): void {
@@ -388,7 +419,7 @@ export class SculptEditor {
   private endExtrude(apply: boolean): void {
     const d = this.drag;
     if (!d) return;
-    if (!apply && d.n !== 0) this.commit(d.base, d.faces, d.key);
+    if (!apply && d.n !== 0) this.commit(d.base, d.faces, d.key, d.base);
     this.drag = null;
     this.ctx.store.setDragging(false);
     this.sync();

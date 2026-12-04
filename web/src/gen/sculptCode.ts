@@ -7,7 +7,7 @@ import { CELL_MAIN, Grid } from './grid';
 
 export const SCULPT = 'SCULPT';
 /** largest span of a sculpt along any axis, in blocks */
-export const SCULPT_MAX = 128;
+export const SCULPT_MAX = 256;
 /** origin coordinates are kept inside +-this */
 const MAX_ORIGIN = 4096;
 

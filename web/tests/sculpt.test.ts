@@ -178,3 +178,23 @@ describe('convert to sculpt', () => {
     expect(() => toSculpt(normalize({ ...defaultParams('BOX'), size: 200 }))).toThrow(/Too large/);
   });
 });
+
+describe('mirrorEdit', () => {
+  it('repeats an add and a carve on the other side', async () => {
+    const { mirrorEdit } = await import('../src/gen/sculpt');
+    const before = Grid.box([0, 0, 0], [8, 0, 0]);
+    for (let x = 0; x <= 8; x++) before.set(x, 0, 0, 1);
+    const added = Grid.box([0, 0, 0], [8, 1, 0]);
+    for (let x = 0; x <= 8; x++) added.set(x, 0, 0, 1);
+    added.set(1, 1, 0, 1);
+    const m = mirrorEdit(before, added, [8, null, null])!;
+    expect(m.get(1, 1, 0)).not.toBe(0);
+    expect(m.get(7, 1, 0)).not.toBe(0);
+    const carved = Grid.box([0, 0, 0], [8, 0, 0]);
+    for (let x = 0; x <= 8; x++) if (x !== 2) carved.set(x, 0, 0, 1);
+    const c = mirrorEdit(before, carved, [8, null, null])!;
+    expect(c.get(2, 0, 0)).toBe(0);
+    expect(c.get(6, 0, 0)).toBe(0);
+    expect(c.get(4, 0, 0)).not.toBe(0);
+  });
+});
