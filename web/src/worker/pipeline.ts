@@ -1,7 +1,7 @@
 // Generation pipeline: params -> generate() -> (palette | flat labels) -> mesh. Pure (no DOM, no three): runs inside the
 // worker and in node tests.
 
-import { centeredOffset, defaultParams, generate } from '../gen';
+import { centeredOffset, defaultParams, generate, partBoxes } from '../gen';
 import type { BlockGrid, GenOptions, GenResult, ShapeParams } from '../gen/types';
 import { applyPalette, rgbOf, setBlocks, type BlockInfo } from '../palette';
 import { buildGridMesh, buildMesh, defaultLabelColor, type MeshData } from '../render/mesh';
@@ -193,6 +193,10 @@ export class Pipeline {
 
   center(params: ShapeParams, index: number): [number, number, number] | null {
     return centeredOffset(params, index, this.options());
+  }
+
+  boxes(params: ShapeParams): ({ lo: number[]; hi: number[] } | null)[] {
+    return partBoxes(params, this.options());
   }
 
   thumbs(types: string[]): ThumbCells[] {

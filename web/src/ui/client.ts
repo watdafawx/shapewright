@@ -118,6 +118,10 @@ export class GenClient {
   centerOffset(params: GenArgs['params'], index: number): Promise<[number, number, number] | null> {
     return this.call({ t: 'center', params, index });
   }
+  /** Placed bounds (inclusive) of each part's first copy; null for an empty part. */
+  partBoxes(params: GenArgs['params']): Promise<({ lo: number[]; hi: number[] } | null)[]> {
+    return this.call({ t: 'boxes', params });
+  }
   export(format: 'nbt' | 'litematic', name: string, args: Omit<GenArgs, 'mode' | 'progressive'>): Promise<ExportResult> {
     return this.call({ t: 'export', format, name, args });
   }

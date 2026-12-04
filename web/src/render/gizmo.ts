@@ -1,0 +1,236 @@
+// Transform gizmo for the 3D view: move arrows, rotate rings and scale handles, like a 3D package. It only measures the drag
+// (blocks moved, degrees turned, factor scaled); the caller decides what that means for the model.
+
+import * as THREE from 'three';
+import type { VoxelView } from './index';
+
+export type GizmoMode = 'move' | 'rotate' | 'scale';
+export type GizmoPhase = 'start' | 'move' | 'end';
+export interface GizmoDrag {
+  mode: GizmoMode;
+  /** 0 x, 1 y, 2 z */
+  axis: 0 | 1 | 2;
+  /** move: blocks along the axis; rotate: degrees (-180..180, right-handed about the axis); scale: factor (1 = unchanged) */
+  value: number;
+}
+
+const COLORS = [0xe5484d, 0x30a46c, 0x3e63dd];
+const HOVER = [0xff8589, 0x6cdba0, 0x8da4ff];
+const DIRS = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
+/** plane basis for rotation about each axis, U x V = axis */
+const BASIS: [THREE.Vector3, THREE.Vector3][] = [[DIRS[1], DIRS[2]], [DIRS[2], DIRS[0]], [DIRS[0], DIRS[1]]];
+/** on-screen size of the gizmo as a fraction of the view height */
+const SCREEN_FRACTION = 0.16;
+
+function mat(i: number): THREE.MeshBasicMaterial {
+  const m = new THREE.MeshBasicMaterial({ color: COLORS[i], depthTest: false, depthWrite: false, transparent: true, opacity: 0.95 });
+  return m;
+}
+
+export class Gizmo {
+  readonly group = new THREE.Group();
+  mode: GizmoMode = 'move';
+  /** reports a drag; the same object shape on start (value 0 / 1), move and end */
+  onDrag: ((d: GizmoDrag, phase: GizmoPhase) => void) | null = null;
+
+  private groups: Record<GizmoMode, THREE.Group> = { move: new THREE.Group(), rotate: new THREE.Group(), scale: new THREE.Group() };
+  private handles: THREE.Mesh[] = [];
+  private raycaster = new THREE.Raycaster();
+  private center = new THREE.Vector3();
+  private active: { axis: 0 | 1 | 2; mode: GizmoMode; start: number } | null = null;
+  private hover: THREE.Mesh | null = null;
+  private disposed = false;
+
+  constructor(private view: VoxelView) {
+    this.raycaster.params.Line = { threshold: 0.1 };
+    this.group.visible = false;
+    this.group.renderOrder = 1000;
+    for (let a = 0; a < 3; a++) this.build(a as 0 | 1 | 2);
+    for (const m of ['move', 'rotate', 'scale'] as const) this.group.add(this.groups[m]);
+    this.setMode('move');
+    view.scene.add(this.group);
+    const c = view.canvas;
+    window.addEventListener('pointerdown', this.onDown, true);
+    window.addEventListener('pointermove', this.onMove);
+    window.addEventListener('pointerup', this.onUp);
+    window.addEventListener('pointercancel', this.onUp);
+    c.addEventListener('pointerleave', this.clearHover);
+    const prev = view.beforeRender;
+    view.beforeRender = () => { prev?.(); this.fit(); };
+  }
+
+  setCenter(c: readonly [number, number, number] | null): void {
+    this.group.visible = !!c;
+    if (c) { this.center.set(c[0], c[1], c[2]); this.group.position.copy(this.center); this.fit(); }
+    this.view.invalidate();
+  }
+
+  setMode(m: GizmoMode): void {
+    this.mode = m;
+    for (const k of ['move', 'rotate', 'scale'] as const) this.groups[k].visible = k === m;
+    this.view.invalidate();
+  }
+
+  get dragging(): boolean { return !!this.active; }
+
+  private build(a: 0 | 1 | 2): void {
+    const dir = DIRS[a];
+    const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    const tag = (m: THREE.Mesh, mode: GizmoMode): void => { m.userData = { axis: a, mode }; m.renderOrder = 1000; this.handles.push(m); };
+    // move: shaft + cone (a fat invisible cylinder makes it easy to grab)
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.7, 8), mat(a));
+    shaft.position.copy(dir).multiplyScalar(0.45); shaft.quaternion.copy(quat);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.3, 14), mat(a));
+    cone.position.copy(dir).multiplyScalar(1.0); cone.quaternion.copy(quat);
+    const grab = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.2, 6), new THREE.MeshBasicMaterial({ visible: false }));
+    grab.position.copy(dir).multiplyScalar(0.65); grab.quaternion.copy(quat);
+    for (const m of [shaft, cone, grab]) { tag(m, 'move'); this.groups.move.add(m); }
+    // rotate: a ring in the plane perpendicular to the axis
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.025, 8, 64), mat(a));
+    ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+    const ringGrab = new THREE.Mesh(new THREE.TorusGeometry(1, 0.1, 6, 48), new THREE.MeshBasicMaterial({ visible: false }));
+    ringGrab.quaternion.copy(ring.quaternion);
+    for (const m of [ring, ringGrab]) { tag(m, 'rotate'); this.groups.rotate.add(m); }
+    // scale: line + cube at the tip
+    const line = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.85, 6), mat(a));
+    line.position.copy(dir).multiplyScalar(0.5); line.quaternion.copy(quat);
+    const cube = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), mat(a));
+    cube.position.copy(dir);
+    const cubeGrab = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), new THREE.MeshBasicMaterial({ visible: false }));
+    cubeGrab.position.copy(dir);
+    for (const m of [line, cube, cubeGrab]) { tag(m, 'scale'); this.groups.scale.add(m); }
+  }
+
+  /** constant on-screen size */
+  private fit(): void {
+    if (!this.group.visible) return;
+    const cam = this.view.camera;
+    const dist = cam.position.distanceTo(this.center);
+    const h = this.view.canvas.clientHeight || 1;
+    const world = 2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * SCREEN_FRACTION;
+    this.group.scale.setScalar(Math.max(world, 0.01));
+    this.group.updateMatrixWorld(true);
+    void h;
+  }
+
+  private ray(e: PointerEvent): THREE.Ray {
+    const r = this.view.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1));
+    this.raycaster.setFromCamera(ndc, this.view.camera);
+    return this.raycaster.ray;
+  }
+
+  private hit(e: PointerEvent): THREE.Mesh | null {
+    if (!this.group.visible) return null;
+    this.ray(e);
+    const list = this.handles.filter((m) => m.userData.mode === this.mode);
+    const hits = this.raycaster.intersectObjects(list, false);
+    return (hits[0]?.object as THREE.Mesh | undefined) ?? null;
+  }
+
+  /** parameter along the axis line (through the gizmo centre) closest to the mouse ray */
+  private along(ray: THREE.Ray, a: number): number | null {
+    const u = DIRS[a], v = ray.direction;
+    const w0 = this.center.clone().sub(ray.origin);
+    const b = u.dot(v), d = u.dot(w0), e = v.dot(w0);
+    const den = 1 - b * b;
+    if (den < 1e-4) return null;
+    return (b * e - d) / den;
+  }
+
+  /** angle of the mouse ray hit on the plane perpendicular to the axis */
+  private angle(ray: THREE.Ray, a: number): number | null {
+    const n = DIRS[a];
+    const den = ray.direction.dot(n);
+    if (Math.abs(den) < 1e-4) return null;
+    const t = this.center.clone().sub(ray.origin).dot(n) / den;
+    const p = ray.origin.clone().addScaledVector(ray.direction, t).sub(this.center);
+    const [U, V] = BASIS[a];
+    return Math.atan2(p.dot(V), p.dot(U));
+  }
+
+  private measure(e: PointerEvent): number | null {
+    const act = this.active;
+    if (!act) return null;
+    const ray = this.ray(e);
+    if (act.mode === 'rotate') {
+      const ang = this.angle(ray, act.axis);
+      if (ang === null) return null;
+      let d = THREE.MathUtils.radToDeg(ang - act.start);
+      d = ((((d + 180) % 360) + 360) % 360) - 180;
+      return d;
+    }
+    const s = this.along(ray, act.axis);
+    if (s === null) return null;
+    return act.mode === 'move' ? s - act.start : Math.abs(act.start) < 1e-3 ? 1 : Math.min(20, Math.max(0.05, s / act.start));
+  }
+
+  private onDown = (e: PointerEvent): void => {
+    if (this.disposed || e.button !== 0 || e.target !== this.view.canvas) return;
+    const m = this.hit(e);
+    if (!m) return;
+    const axis = m.userData.axis as 0 | 1 | 2;
+    const mode = this.mode;
+    const ray = this.ray(e);
+    const start = mode === 'rotate' ? this.angle(ray, axis) : this.along(ray, axis);
+    if (start === null) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    this.active = { axis, mode, start };
+    this.view.controls.enabled = false;
+    try { this.view.canvas.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
+    this.onDrag?.({ mode, axis, value: mode === 'scale' ? 1 : 0 }, 'start');
+  };
+
+  private onMove = (e: PointerEvent): void => {
+    if (this.disposed) return;
+    if (this.active) {
+      const v = this.measure(e);
+      if (v !== null) this.onDrag?.({ mode: this.active.mode, axis: this.active.axis, value: v }, 'move');
+      return;
+    }
+    if (e.target !== this.view.canvas || e.buttons !== 0) return;
+    this.setHover(this.hit(e));
+  };
+
+  private onUp = (e: PointerEvent): void => {
+    const act = this.active;
+    if (!act) return;
+    const v = this.measure(e);
+    this.active = null;
+    this.view.controls.enabled = true;
+    try { this.view.canvas.releasePointerCapture(e.pointerId); } catch { /* not captured */ }
+    this.onDrag?.({ mode: act.mode, axis: act.axis, value: v ?? (act.mode === 'scale' ? 1 : 0) }, 'end');
+  };
+
+  private setHover(m: THREE.Mesh | null): void {
+    const axis = m ? (m.userData.axis as number) : -1;
+    if (m === this.hover) return;
+    this.hover = m;
+    for (const h of this.handles) {
+      const mm = h.material as THREE.MeshBasicMaterial;
+      if (!mm.visible) continue;
+      const a = h.userData.axis as number;
+      mm.color.setHex(a === axis ? HOVER[a] : COLORS[a]);
+    }
+    this.view.canvas.style.cursor = m ? 'grab' : '';
+    this.view.invalidate();
+  }
+
+  private clearHover = (): void => this.setHover(null);
+
+  dispose(): void {
+    this.disposed = true;
+    window.removeEventListener('pointerdown', this.onDown, true);
+    window.removeEventListener('pointermove', this.onMove);
+    window.removeEventListener('pointerup', this.onUp);
+    window.removeEventListener('pointercancel', this.onUp);
+    this.view.canvas.removeEventListener('pointerleave', this.clearHover);
+    this.view.scene.remove(this.group);
+    this.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      (m.material as THREE.Material | undefined)?.dispose();
+    });
+  }
+}

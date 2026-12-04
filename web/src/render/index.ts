@@ -106,6 +106,8 @@ export class VoxelView {
 
   /** called when the cursor moves over the canvas (null when over nothing). Not called while dragging. */
   onHover: ((p: PickInfo | null) => void) | null = null;
+  /** called at the start of every draw (gizmos keep a constant screen size here) */
+  beforeRender: (() => void) | null = null;
   /** called on a click (press and release without dragging). */
   onPick: ((p: PickInfo | null, ev: PointerEvent) => void) | null = null;
   /** draw an outline on the hovered voxel */
@@ -774,6 +776,7 @@ void main() {`)
   /** Draw immediately. Returns the CPU time spent submitting, in ms. */
   render(): number {
     const t0 = performance.now();
+    this.beforeRender?.();
     if (this.label?.visible) {
       // constant on-screen size: 22 px tall
       const dist = this.camera.position.distanceTo(this.label.position);

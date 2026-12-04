@@ -20,6 +20,8 @@ export class Viewport {
   readonly el = h('div', { class: 'viewport' });
   readonly canvas = h('canvas', { class: 'view-canvas', tabindex: 0, 'aria-label': '3D preview. Drag to orbit, right-drag to pan, scroll to zoom, W A S D to fly.' });
   readonly view: VoxelView;
+  /** extra toolbar group (the part gizmo's mode buttons go here) */
+  readonly extraBar = h('div', { class: 'tb-group', role: 'group', 'aria-label': 'Part tools' });
   private hudStats = h('div', { class: 'hud-stats', 'aria-live': 'off' });
   private hudHover = h('div', { class: 'hud-hover' });
   private hudNote = h('div', { class: 'hud-note', role: 'status' });
@@ -70,7 +72,7 @@ export class Viewport {
       iconButton('fit', 'Fit to view (F)', () => this.view.fitToContent(), 'tb'),
       iconButton('maximize', 'Fullscreen', () => this.fullscreen(), 'tb'),
       iconButton('camera', 'Screenshot (PNG)', () => this.screenshot(), 'tb'));
-    this.el.append(h('div', { class: 'toolbar' }, views, toggles, actions));
+    this.el.append(h('div', { class: 'toolbar' }, views, this.extraBar, toggles, actions));
     this.el.append(h('div', { class: 'hud' }, h('div', { class: 'hud-row' }, this.busyDot, this.hudStats), this.hudNote), this.hudHover);
   }
 

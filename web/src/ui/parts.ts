@@ -36,9 +36,29 @@ export class PartsPanel {
   private empty = h('div', { class: 'empty' }, h('p', null, 'No parts yet.'),
     h('p', { class: 'muted' }, 'Parts are extra shapes combined with the main one: unite a roof onto a tower, subtract a doorway, intersect two shapes.'));
   private info = h('span', { class: 'muted' });
+  /** card the gizmo has selected (-1 none) */
+  private selected = -1;
+  /** called when a card header is clicked */
+  onSelect: ((index: number) => void) | null = null;
 
   constructor(private ctx: Ctx) {
     this.el.append(h('div', { class: 'panel-head' }, this.info, this.addBtn), this.empty, this.list);
+  }
+
+  private mark(i: number): void {
+    this.selected = i;
+    this.cards.forEach((c, k) => c.el.classList.toggle('selected', k === i));
+  }
+
+  /** highlight a card and open it (the 3D gizmo selected that part) */
+  setSelected(i: number): void {
+    this.mark(i);
+    const card = this.cards[i];
+    if (card) {
+      const t = card.el.querySelector<HTMLButtonElement>('.part-toggle');
+      if (t && t.getAttribute('aria-expanded') !== 'true') t.click();
+      card.el.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   setCounts(labelCounts: number[]): void { this.counts = labelCounts; this.syncCounts(); }
@@ -116,7 +136,7 @@ export class PartsPanel {
     const toggle = h('button', { class: 'part-toggle', type: 'button', 'aria-expanded': String(!!this.expanded[i]), 'aria-controls': `part-body-${i}` }, icon('chevron', 12), color, title, meta);
     const body = h('div', { class: 'part-body', id: `part-body-${i}`, hidden: !this.expanded[i] });
     const setOpen = (on: boolean): void => { this.expanded[i] = on; body.hidden = !on; toggle.setAttribute('aria-expanded', String(on)); toggle.classList.toggle('open', on); };
-    toggle.addEventListener('click', () => { setOpen(body.hidden); if (!body.hidden) editor.sync(); });
+    toggle.addEventListener('click', () => { this.mark(i); this.onSelect?.(i); setOpen(body.hidden); if (!body.hidden) editor.sync(); });
     toggle.classList.toggle('open', !!this.expanded[i]);
     const actions = h('div', { class: 'part-actions' },
       iconButton('up', 'Move up', () => this.move(i, -1)), iconButton('down', 'Move down', () => this.move(i, 1)),

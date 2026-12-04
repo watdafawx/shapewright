@@ -34,6 +34,9 @@ ctx.onmessage = (e) => {
       case 'center':
         ctx.postMessage({ t: 'result', id: r.id, value: pipe.center(r.params, r.index) });
         break;
+      case 'boxes':
+        ctx.postMessage({ t: 'result', id: r.id, value: pipe.boxes(r.params) });
+        break;
       case 'export': {
         const v = pipe.export(r.format, r.name, r.args);
         ctx.postMessage({ t: 'result', id: r.id, value: v }, [v.bytes.buffer as ArrayBuffer]);

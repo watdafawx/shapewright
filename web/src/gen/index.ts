@@ -223,3 +223,14 @@ export function centeredOffset(params: ShapeParams, index: number, o?: GenOption
   // Java's rounded long -> int conversion has no negative zero.
   return [Math.round(main[0] - mine[0]) || 0, Math.round(main[1] - mine[1]) || 0, Math.round(main[2] - mine[2]) || 0];
 }
+
+/** Where each part sits (first copy, after its own turn and offset), in the same coordinates as the cells. hi is inclusive. */
+export function partBoxes(params: ShapeParams, o?: GenOptions): ({ lo: number[]; hi: number[] } | null)[] {
+  const p = normalize(params);
+  return p.parts.map((part) => {
+    try {
+      const b = turned(single(part.shape, o), part.shape).translate(part.x, part.y, part.z).tight();
+      return b ? { lo: [...b.lo], hi: [...b.hi] } : null;
+    } catch { return null; }
+  });
+}

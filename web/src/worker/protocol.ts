@@ -58,6 +58,7 @@ export type Req =
   | { t: 'dropSchematic'; name: string }
   | { t: 'gen'; id: number; args: GenArgs }
   | { t: 'center'; id: number; params: ShapeParams; index: number }
+  | { t: 'boxes'; id: number; params: ShapeParams }
   | { t: 'export'; id: number; format: 'nbt' | 'litematic'; name: string; args: Omit<GenArgs, 'mode' | 'progressive'> }
   | { t: 'grid'; id: number; args: Omit<GenArgs, 'mode' | 'progressive'> }
   | { t: 'thumbs'; id: number; types: string[] };

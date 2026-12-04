@@ -19,6 +19,7 @@ import { ExportPanel, MaterialsPanel } from './outputs';
 import { PalettePanel } from './palette';
 import { FitSetting } from './fitPanel';
 import { PartsPanel } from './parts';
+import { PartGizmo } from './partGizmo';
 import { SchematicRegistry } from './schematics';
 import { Store, decodeShare, defaultProject, parseAnyText, type ChangeKind, type Project } from './store';
 import { Thumbs } from './thumbs';
@@ -115,6 +116,10 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
 
   // ---------------------------------------------------------------------------------------------- right panel
   const parts = new PartsPanel(ctx);
+  const partGizmo = new PartGizmo(viewport.view, ctx);
+  viewport.extraBar.append(partGizmo.bar);
+  partGizmo.onSelect = (i) => parts.setSelected(i);
+  parts.onSelect = (i) => partGizmo.select(i, false);
   const palette = new PalettePanel(ctx);
   const materials = new MaterialsPanel(ctx);
   const exportPanel = new ExportPanel(ctx, () => viewport.screenshot(`${store.state.name || 'shapewright'}`.replace(/[^\w.-]+/g, '_')));
@@ -383,6 +388,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     if (prev === 'concept') concept.deactivate();
     if (prev === 'tools') tools.deactivate();
     mode = next;
+    partGizmo.setActive(next === 'shapes');
     lsSet('shapewright.mode', next);
     app.dataset.mode = next;
     for (const [id, b] of modeButtons) { b.setAttribute('aria-checked', String(id === next)); b.classList.toggle('on', id === next); b.tabIndex = id === next ? 0 : -1; }
