@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import type { Grid } from '../gen/grid';
+import { planeToSum, sumToPlane } from '../gen/mirrorPlane';
 import { allFaces, bevel, brushCells, dirOf, dominantDir, DIRS, exposedOnly, extrude, faceKey, faceKeys, inset, isExposed, knifeBand, knifeCut, knifeLoop, knifeSliceCut, loopCut, mirrorEdit, selectRegion, shiftFaces, type EditResult, type Faces } from '../gen/sculpt';
 import { SCULPT, SCULPT_MAX, decodeSculpt, encodeSculpt } from '../gen/sculptCode';
 import type { ShapeParams } from '../gen/types';
@@ -86,7 +87,7 @@ export class SculptEditor {
       const b = h('button', { class: 'btn tb toggle sq', type: 'button', 'aria-pressed': 'false', title: `Mirror edits across the ${a} centre plane: every edit also happens on the opposite side of the sculpt's centre`, onClick: () => this.toggleMirror(i) }, a);
       this.mirrorBtns.push(b);
       const n = h('input', { class: 'input num tb-num', type: 'number', step: 0.5, hidden: true, title: `Mirror ${a} plane position (blocks, in the sculpt's own coordinates)`, 'aria-label': `Mirror ${a} plane position` });
-      n.addEventListener('input', () => { if (Number.isFinite(n.valueAsNumber)) { this.planes[i] = Math.round(n.valueAsNumber * 2) - 1; this.syncMirror(); } });
+      n.addEventListener('input', () => { if (Number.isFinite(n.valueAsNumber)) { this.planes[i] = planeToSum(n.valueAsNumber); this.syncMirror(); } });
       this.mirrorInputs.push(n);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x5aa0ff, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false }));
       m.visible = false; m.renderOrder = 800; m.frustumCulled = false; view.scene.add(m);
@@ -318,7 +319,7 @@ export class SculptEditor {
     this.mirrorInputs.forEach((n, i) => {
       const s = this.planes[i];
       n.hidden = s === null;
-      if (s !== null && document.activeElement !== n) n.value = String((s + 1) / 2);
+      if (s !== null && document.activeElement !== n) n.value = String(sumToPlane(s));
     });
     const b = this.grid()?.tight(), off = this.offset();
     this.mirrorPlanes.forEach((m, a) => {
@@ -330,7 +331,7 @@ export class SculptEditor {
       if (a === 2) m.scale.set(size[0], size[1], 1); else m.scale.set(size[1], size[0], 1);
       m.position.set(0, 0, 0);
       const pos = [0, 0, 0];
-      pos[a] = (s + 1) / 2 + off[a];
+      pos[a] = sumToPlane(s) + off[a];
       pos[u] = (b.lo[u] + b.hi[u] + 1) / 2 + off[u];
       pos[v] = (b.lo[v] + b.hi[v] + 1) / 2 + off[v];
       m.position.set(pos[0], pos[1], pos[2]);

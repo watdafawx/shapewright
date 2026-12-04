@@ -104,3 +104,12 @@ export function skippedMods(params: ShapeParams, o?: GenOptions): SkipReport {
 export function skipMessage(s: ModSkip): string {
   return `Skipped: output too big (${s.reason})`;
 }
+
+/** Skipped modifiers of one group's stack (run on its members' union). null = nothing to check or too big to check cheaply. */
+export function skippedForGroup(params: ShapeParams, groupId: string, o?: GenOptions): ModSkip[] | null {
+  const g = (params.groups ?? []).find((q) => q.id === groupId);
+  if (!g || !hasActiveMods(g.mods)) return [];
+  const grid = groupGrid(params, g.id, o);
+  if (!grid) return null;
+  return applyModsChecked(grid, { ...normalize({ ...params, parts: [] }), mods: g.mods }).skipped;
+}

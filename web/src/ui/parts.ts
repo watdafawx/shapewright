@@ -3,6 +3,8 @@
 // (Ctrl/Shift+click), drag-to-reorder and drag-into-group, copy/paste and a context menu. Ctrl+G groups the selected parts.
 
 import { defaultParams } from '../gen';
+import { planeToValue, valueToPlane } from '../gen/mirrorPlane';
+import { skippedForGroup } from '../gen/modsSkipped';
 import { promoteBlocker, promotePart } from '../gen/promote';
 import type { Group, Operation, Part, ShapeParams } from '../gen/types';
 import { defaultLabelColor } from '../render/mesh';
@@ -15,7 +17,7 @@ import { ModStack } from './modStack';
 import { isTypingTarget } from './gizmoLogic';
 import {
   MAX_GROUPS, OP_BADGE, deleteGroup, duplicateGroup, groupBlocker, groupIndexById, groupLabel, groupParts, membersOf, moveToGroup, pruneEmptyGroups,
-  removeFromGroup, ungroup,
+  groupDropGap, moveGroupBlock, removeFromGroup, ungroup,
 } from './groupOps';
 import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
 import { MAIN_SEL } from './partGizmo';
@@ -23,7 +25,7 @@ import { clamp, h, icon, iconButton, popover, toast } from './dom';
 import {
   MAX_NAME, MAX_PARTS, afterDelete, buildRows, clipboardPayload, countLabel, decodeClipboardG, displayName, dropParts, duplicatePlan, encodeClipboardG,
   groupsOf, inRowOrder, newPartPlacement, normalizeShapeName, partsOf, pastePlan, pruneSelectionG, rangeSelectRows,
-  remapGroupSel, reshape, selectionAfterHistoryG, structKeys, toggleSelection, type OutRow, type StructKeys,
+  historySnap, remapGroupSel, reshape, selectionAfterHistoryMap, toggleSelection, type HistorySnap, type OutRow,
 } from './outlinerLogic';
 
 const OPS: { v: Operation; label: string; hint: string }[] = [
@@ -42,7 +44,7 @@ function mirrorRow(get: () => ShapeParams, edit: (fn: (s: ShapeParams) => void, 
     const btn = h('button', { class: 'btn tb toggle', type: 'button', 'aria-pressed': 'false', title: `Reflect across a plane on the ${a.toUpperCase()} axis` }, a.toUpperCase());
     const num = h('input', { class: 'input num', type: 'number', step: 0.5, 'aria-label': `Mirror ${a.toUpperCase()} plane position`, title: 'Plane position in blocks from the main shape origin' });
     btn.addEventListener('click', () => edit((s) => { const m = { ...(s.mirror ?? {}) }; if (m[a] === undefined) m[a] = 0; else delete m[a]; if (Object.keys(m).length) s.mirror = m; else delete s.mirror; }, `mirror${a}`));
-    num.addEventListener('input', () => { if (Number.isFinite(num.valueAsNumber)) edit((s) => { s.mirror = { ...(s.mirror ?? {}), [a]: Math.round(num.valueAsNumber * 2) }; }, `mirrorpos${a}`); });
+    num.addEventListener('input', () => { if (Number.isFinite(num.valueAsNumber)) edit((s) => { s.mirror = { ...(s.mirror ?? {}), [a]: planeToValue(num.valueAsNumber) }; }, `mirrorpos${a}`); });
     row.append(btn, num);
     return { btn, num, a };
   });
@@ -52,7 +54,7 @@ function mirrorRow(get: () => ShapeParams, edit: (fn: (s: ShapeParams) => void, 
       const on = m?.[a] !== undefined;
       btn.setAttribute('aria-pressed', String(on));
       num.hidden = !on;
-      if (on && document.activeElement !== num) num.value = String((m![a] as number) / 2);
+      if (on && document.activeElement !== num) num.value = String(valueToPlane(m![a] as number));
     }
   } };
 }
@@ -90,13 +92,15 @@ export class PartsPanel {
   /** called whenever the object the properties show (and the left shape picker targets) may have changed */
   onTarget: (() => void) | null = null;
   /** part and group identity keys at the last store change, to map the selection across undo / redo */
-  private keys: StructKeys = { parts: [], groups: [] };
+  private keys: HistorySnap = { parts: [], keys: [], groups: [] };
   /** bumped whenever the part list is rebuilt or replaced: async work captured against an older value is stale */
   private layoutRev = 0;
 
   // rename, drag, menu, clipboard
   private cancelRename: (() => void) | null = null;
   private dragIds: number[] | null = null;
+  /** id of the group being dragged as a whole block (dragIds is [] then) */
+  private dragGroup: string | null = null;
   private drop: Drop | null = null;
   private menuEl: HTMLElement | null = null;
   private closeMenuFn: (() => void) | null = null;
@@ -135,7 +139,7 @@ export class PartsPanel {
       this.showDrop(this.rows.length - 1, 'drop-after', { gap: this.parts.length, group: undefined });
     });
     this.outliner.addEventListener('drop', (e) => { if (this.dragIds && e.target === this.outliner) { e.preventDefault(); this.finishDrop(); } });
-    this.keys = structKeys(this.params);
+    this.keys = historySnap(this.params);
     ctx.store.subscribe((kind) => this.onStore(kind));
     window.addEventListener('keydown', (e) => this.clipKey(e));
     window.addEventListener('keydown', (e) => this.groupKey(e));
@@ -152,14 +156,14 @@ export class PartsPanel {
 
   /** undo / redo / load swap the whole project: keep the selection on the same objects, or fall back to the main shape */
   private onStore(kind: string): void {
-    const after = structKeys(this.params);
-    const changed = after.parts.length !== this.keys.parts.length || after.groups.length !== this.keys.groups.length
-      || after.parts.some((k, i) => k !== this.keys.parts[i]) || after.groups.some((k, i) => k !== this.keys.groups[i]);
+    const after = historySnap(this.params);
+    const same = (a: string[], b: string[]): boolean => a.length === b.length && a.every((k, i) => k === b[i]);
+    const changed = !same(after.keys, this.keys.keys) || !same(after.groups, this.keys.groups);
     if (kind === 'history' || kind === 'load') {
       this.layoutRev++;
-      const m = selectionAfterHistoryG(this.sel, this.selected, this.keys, after);
-      const shown = selectionAfterHistoryG([this.shown], this.shown, this.keys, after).primary;
-      const anchor = selectionAfterHistoryG([this.anchor], this.anchor, this.keys, after).primary;
+      const m = selectionAfterHistoryMap(this.sel, this.selected, this.keys, after);
+      const shown = selectionAfterHistoryMap([this.shown], this.shown, this.keys, after).primary;
+      const anchor = selectionAfterHistoryMap([this.anchor], this.anchor, this.keys, after).primary;
       const moved = m.primary !== this.selected || m.sel.length !== this.sel.length || shown !== this.shown;
       this.sel = m.sel; this.selected = m.primary; this.shown = shown; this.anchor = anchor;
       this.keys = after;
@@ -541,7 +545,7 @@ export class PartsPanel {
       } else lead = h('span', { class: 'dot', style: { background: hex(defaultLabelColor(r.kind === 'main' ? -1 : r.part!)) } });
       const el = h('div', {
         class: `out-row${r.kind === 'group' ? ' group' : ''}${r.indent ? ' indent' : ''}`, role: 'option', tabindex: -1, 'aria-selected': 'false',
-        'aria-level': r.indent + 1, draggable: r.kind === 'part' ? 'true' : undefined,
+        'aria-level': r.indent + 1, draggable: r.kind !== 'main' ? 'true' : undefined,
       }, chev, eye, lead, name, meta);
       el.addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('button, input')) this.rowClick(idx, e); });
       el.addEventListener('dblclick', (e) => { if ((e.target as HTMLElement).closest('.out-name')) this.startRename(idx); });
@@ -710,7 +714,16 @@ export class PartsPanel {
   // ------------------------------------------------------------------------------------------------ drag to reorder / into groups
 
   private dragStart(idx: number, e: DragEvent): void {
-    if (idx < 0 || (e.target as HTMLElement).closest('input')) { e.preventDefault(); return; }
+    if (idx === MAIN_SEL || (idx < 0 && !isGroupSel(idx)) || (e.target as HTMLElement).closest('input')) { e.preventDefault(); return; }
+    if (isGroupSel(idx)) {
+      const g = this.groupOfId(idx);
+      if (!g) { e.preventDefault(); return; }
+      this.dragGroup = g.id; this.dragIds = [];
+      e.dataTransfer?.setData('text/plain', 'shapewright-reorder');
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+      this.rows[this.rowIdx(idx)]?.el.classList.add('dragging');
+      return;
+    }
     if (!this.sel.includes(idx)) { this.anchor = idx; this.pick(idx); }
     this.dragIds = this.sel.length > 1 ? partsOf(this.sel) : [idx];
     e.dataTransfer?.setData('text/plain', 'shapewright-reorder');
@@ -731,6 +744,15 @@ export class PartsPanel {
     if (!m) return;
     const r = this.rows[k].el.getBoundingClientRect();
     const y = e.clientY - r.top;
+    if (this.dragGroup !== null) {
+      // a whole group moves as a block: before / after the row's top-level item (an ungrouped part or another group's block)
+      if (m.kind === 'main') { this.showDrop(k, 'drop-after', { gap: 0, group: undefined }); return; }
+      const after = y >= r.height / 2;
+      const gap = groupDropGap(this.params, this.dragGroup, m.kind === 'group' ? { group: this.groups[m.group!]?.id ?? '' } : { part: m.part! }, after);
+      if (gap === null) { this.clearDrop(); return; }
+      this.showDrop(k, after ? 'drop-after' : 'drop-before', { gap, group: undefined });
+      return;
+    }
     if (m.kind === 'main') { this.showDrop(k, 'drop-after', { gap: 0, group: undefined }); return; }
     if (m.kind === 'group') {
       const g = this.groups[m.group!];
@@ -759,11 +781,13 @@ export class PartsPanel {
     this.clearDrop();
     for (const r of this.rows) r.el.classList.remove('dragging');
     this.dragIds = null;
+    this.dragGroup = null;
   }
 
   private finishDrop(): void {
-    const ids = this.dragIds, drop = this.drop;
+    const ids = this.dragIds, drop = this.drop, grp = this.dragGroup;
     this.endDrag();
+    if (grp !== null) { if (drop) this.moveGroupTo(grp, drop.gap); return; }
     if (ids && drop) this.dropMove(ids, drop.gap, drop.group);
   }
 
@@ -778,6 +802,16 @@ export class PartsPanel {
     this.ctx.store.update((p) => { p.params = res.params; }, { label });
     if (group !== undefined) this.collapsed.delete(group);
     this.afterGroupEdit(before, res.created);
+  }
+
+  /** moves the whole block of group `groupId` to the parts[] gap `gap` (0 = first): parts[] order is the op order. One undo step. */
+  moveGroupTo(groupId: string, gap: number): void {
+    const before = this.params;
+    const gi = groupIndexById(before, groupId);
+    const res = moveGroupBlock(before, groupId, gap);
+    if (!res || gi < 0) return;
+    this.ctx.store.update((p) => { p.params = res.params; }, { label: `Move group ${groupLabel(before.groups![gi], gi)}` });
+    this.afterGroupEdit(before, [groupSel(groupIndexById(this.params, groupId))]);
   }
 
   /** moves parts `ids` to the gap `gap` (0 = first) as one undo step; they keep their group when they share one */
@@ -1136,7 +1170,11 @@ export class PartsPanel {
       edit: (fn, key) => gedit((g) => { const t = scratch(g); fn(t); writeBack(g, t); }, key, key.startsWith('mods') ? 'Edit modifiers of group' : 'Change mirror of group'),
     };
     const mirror = mirrorRow(host.get, host.edit);
-    const stack = new ModStack(host, ctx);
+    // skipped-modifier notes (same 'Skipped: ...' line as the shape stacks): the group's mods run on its members' union, so the check does too
+    const stack = new ModStack(host, ctx, {
+      key: (t) => { const q = this.params; return JSON.stringify([grp()?.id, t.mods, q.size, q.values, q.orientation, historySnap(q).parts]); },
+      check: () => { const g = grp(); return g ? skippedForGroup(this.params, g.id) : null; },
+    });
 
     const ungroupBtn = h('button', { class: 'btn', type: 'button', title: 'Dissolve the group: members stay where they are, the group modifiers, mirror and repeat are dropped (Ctrl+Shift+G)', onClick: () => { const g = grp(); if (g) this.ungroupIds([g.id]); } }, icon('folder', 14), 'Ungroup');
     const info = h('p', { class: 'muted small' });

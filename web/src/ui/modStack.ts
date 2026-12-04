@@ -20,6 +20,14 @@ interface Card { el: HTMLElement; sync(m: Modifier, size: number): void; skip(ms
 
 const SKIP_DEBOUNCE_MS = 400;
 
+/** Where a stack gets its skipped-modifier notes from: the shape's own check by default; a group supplies one that runs on its members. */
+export interface SkipSource {
+  /** changes whenever the notes may change (cheap string) */
+  key(s: ShapeParams): string;
+  /** skipped modifiers (index = position in the stack), null = unknown */
+  check(): ModSkip[] | null;
+}
+
 export class ModStack {
   readonly el: HTMLElement;
   private list = h('div', { class: 'mod-list' });
@@ -32,7 +40,7 @@ export class ModStack {
   private skipKey = '';
   private skipTimer = 0;
 
-  constructor(private host: EditorHost, private ctx: Ctx) {
+  constructor(private host: EditorHost, private ctx: Ctx, private skipSource?: SkipSource) {
     this.add.append(h('option', { value: '' }, 'Add modifier…'));
     for (const [name, kinds] of GROUPS) {
       this.add.append(h('optgroup', { label: name }, kinds.map((k) => h('option', { value: k, title: MOD_DEFS[k].hint }, MOD_DEFS[k].label))));
@@ -66,13 +74,13 @@ export class ModStack {
   private scheduleSkipCheck(s: ShapeParams): void {
     const active = (s.mods ?? []).some((m) => m.on);
     if (!active) { window.clearTimeout(this.skipTimer); this.skipKey = ''; if (this.skips.size) { this.skips.clear(); this.paintSkips(); } return; }
-    const key = JSON.stringify([s.type, s.size, s.values, s.orientation, s.hollow, s.schematic, s.sculpt ?? '', Array.from(s.path), s.mods]);
+    const key = this.skipSource ? this.skipSource.key(s) : JSON.stringify([s.type, s.size, s.values, s.orientation, s.hollow, s.schematic, s.sculpt ?? '', Array.from(s.path), s.mods]);
     if (key === this.skipKey) return;
     this.skipKey = key;
     window.clearTimeout(this.skipTimer);
     this.skipTimer = window.setTimeout(() => {
       let list: ModSkip[] | null = null;
-      try { list = skippedForShape(this.host.get()); } catch { list = null; }
+      try { list = this.skipSource ? this.skipSource.check() : skippedForShape(this.host.get()); } catch { list = null; }
       this.skips = new Map((list ?? []).map((x) => [x.index, x]));
       this.paintSkips();
     }, SKIP_DEBOUNCE_MS);

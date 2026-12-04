@@ -1,6 +1,6 @@
 // Pure group edits on ShapeParams for the outliner. Every function returns NEW params (the input is never touched) and
 // leaves them normalize-safe. No DOM. A part belongs to a group through Part.group (the group id); the group itself carries
-// the shared offset / mods / mirror / repeat / operation (see gen/types.ts). Order in parts[] is the op order: nothing here reorders it.
+// the shared offset / mods / mirror / repeat / operation (see gen/types.ts). Order in parts[] is the op order: only moveGroupBlock reorders it.
 
 import { MAX_GROUPS, MAX_PARTS, normalizeShapeName } from '../gen/params';
 import type { Group, Operation, Part, ShapeParams } from '../gen/types';
@@ -166,4 +166,46 @@ export function remapGroupIndices(indices: readonly number[], before: readonly G
     if (j >= 0) out.push(j);
   }
   return out;
+}
+
+/**
+ * Moves the whole block of group `groupId`'s members to the parts[] gap `gap` (0 = before the first part, n = after the last), keeping
+ * their relative order. parts[] order is the op order, so this changes how the group combines with the rest. A gap that falls between two
+ * members of ANOTHER group is snapped to that group's block edge nearest to the gap, so no other group is split. Null when nothing would change.
+ * `order[newIndex] = oldIndex`.
+ */
+export function moveGroupBlock(p: ShapeParams, groupId: string, gap: number): { params: ShapeParams; order: number[]; gap: number } | null {
+  const members = membersOf(p, groupId);
+  if (!members.length) return null;
+  const n = p.parts.length;
+  let g = Math.max(0, Math.min(n, Math.trunc(gap)));
+  const inner = (k: number): string | undefined => { const a = p.parts[k - 1]?.group; return a !== undefined && a !== groupId && a === p.parts[k]?.group ? a : undefined; };
+  const other = inner(g);
+  if (other !== undefined) {
+    let lo = g, hi = g;
+    while (lo > 0 && p.parts[lo - 1].group === other) lo--;
+    while (hi < n && p.parts[hi].group === other) hi++;
+    g = g - lo <= hi - g ? lo : hi;
+  }
+  const set = new Set(members);
+  const order = [...Array.from({ length: g }, (_, i) => i).filter((i) => !set.has(i)), ...members, ...Array.from({ length: n - g }, (_, i) => g + i).filter((i) => !set.has(i))];
+  if (order.every((v, i) => v === i)) return null;
+  return { params: { ...p, parts: order.map((i) => structuredClone(p.parts[i])) }, order, gap: g };
+}
+
+/**
+ * The parts[] gap a group drag lands on when dropped before or after the top-level item `target`: an ungrouped part (`{ part }`) or
+ * another group's block (`{ group }`, from its first to its last member). Null when the target is the dragged group itself or has no members.
+ */
+export function groupDropGap(p: ShapeParams, dragged: string, target: { part: number } | { group: string }, after: boolean): number | null {
+  if ('part' in target) {
+    const q = p.parts[target.part];
+    if (!q) return null;
+    if (q.group !== undefined) return groupDropGap(p, dragged, { group: q.group }, after);
+    return after ? target.part + 1 : target.part;
+  }
+  if (target.group === dragged) return null;
+  const m = membersOf(p, target.group);
+  if (!m.length) return null;
+  return after ? m[m.length - 1] + 1 : m[0];
 }
