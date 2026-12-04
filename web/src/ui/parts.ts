@@ -10,7 +10,9 @@ import type { Group, Operation, Part, ShapeParams } from '../gen/types';
 import { defaultLabelColor } from '../render/mesh';
 import { blockThumb, blockTitle, openBlockPicker } from './blocks';
 import { bindBlockHover } from './highlight';
-import { segmentedControl, shapeLabel, shapePicker } from './controls';
+import { segmentedControl, selectControl, shapeLabel, shapePicker, sliderControl, type ParamCtl } from './controls';
+import { PIVOT_ANCHORS } from '../gen/groupPivot';
+import { specOf } from '../gen/params';
 import type { Ctx } from './ctx';
 import { ShapeEditor, type EditorHost } from './editor';
 import { ModStack } from './modStack';
@@ -1285,7 +1287,39 @@ export class PartsPanel {
       check: () => { const g = grp(); return g ? skippedForGroup(this.params, g.id) : null; },
     });
 
-    const ungroupBtn = h('button', { class: 'btn', type: 'button', title: 'Dissolve the group: members stay where they are, the group modifiers, mirror and repeat are dropped (Ctrl+Shift+G)', onClick: () => { const g = grp(); if (g) this.ungroupIds([g.id]); } }, icon('folder', 14), 'Ungroup');
+    // rotation: the same slider as a part's turn (-180..180, step 15); one undo step per drag / typed value
+    const rotSpec = specOf('CUBE').params.find((q) => q.key === 'rotate_x')!;
+    const rotCtl = (field: 'rx' | 'ry' | 'rz', label: string): ParamCtl => sliderControl({ label, spec: { ...rotSpec, key: field }, ctx,
+      onInput: (v) => gedit((g) => { if (v) g[field] = v; else delete g[field]; }, `rot:${field}`, 'Rotate group') });
+    const rots = { rx: rotCtl('rx', 'Rotate X'), ry: rotCtl('ry', 'Rotate Y'), rz: rotCtl('rz', 'Rotate Z') };
+    const rotDet = h('details', { class: 'group', open: true, title: 'Turns the whole group about its pivot (after its mods and mirror, before its offset and repeat)' },
+      h('summary', null, icon('chevron', 12), 'Rotation'), h('div', { class: 'group-body' }, rots.rx.el, rots.ry.el, rots.rz.el));
+
+    // pivot: an anchor on the group's grid bounds plus a whole-block offset
+    const pivotOf = (g: Group): NonNullable<Group['pivot']> => g.pivot ?? { anchor: 0, x: 0, y: 0, z: 0 };
+    const setPivot = (g: Group, fn: (pv: NonNullable<Group['pivot']>) => void): void => {
+      const pv = { ...pivotOf(g) }; fn(pv);
+      if (pv.anchor === 0 && !pv.x && !pv.y && !pv.z) delete g.pivot; else g.pivot = pv;
+    };
+    const anchorSel = selectControl({ label: 'Anchor', options: [...PIVOT_ANCHORS], onPick: (i) => gedit((g) => setPivot(g, (pv) => { pv.anchor = clamp(i, 0, 3) as 0 | 1 | 2 | 3; }), 'pivot:anchor', 'Move pivot of group') });
+    anchorSel.el.title = "Where the pivot sits on the group's bounding box: its centre, the centre of its base, or its min / max corner";
+    const pivNum = (axis: 'x' | 'y' | 'z'): { el: HTMLElement; sync(g: Group): void } => {
+      const input = h('input', { class: 'input num', type: 'number', min: -512, max: 512, step: 1, 'aria-label': `Pivot ${axis.toUpperCase()} offset` });
+      input.addEventListener('input', () => {
+        if (!Number.isFinite(input.valueAsNumber)) return;
+        const v = clamp(Math.round(input.valueAsNumber), -512, 512);
+        gedit((g) => setPivot(g, (pv) => { pv[axis] = v; }), `pivot:${axis}`, 'Move pivot of group');
+      });
+      return { el: h('label', { class: 'field' }, h('span', { class: 'plabel' }, axis.toUpperCase()), input), sync: (g) => { if (document.activeElement !== input) input.value = String(pivotOf(g)[axis]); } };
+    };
+    const pvx = pivNum('x'), pvy = pivNum('y'), pvz = pivNum('z');
+    pvx.el.title = pvy.el.title = pvz.el.title = 'Pivot offset from the anchor, in blocks';
+    const pivReset = h('button', { class: 'btn', type: 'button', title: 'Pivot back to the centre of the group' }, 'Reset');
+    pivReset.addEventListener('click', () => gedit((g) => { delete g.pivot; }, 'pivot:reset', 'Reset pivot of group'));
+    const pivDet = h('details', { class: 'group', open: true, title: 'The point the group rotates about' }, h('summary', null, icon('chevron', 12), 'Pivot'),
+      h('div', { class: 'group-body' }, anchorSel.el, h('div', { class: 'offsets' }, pvx.el, pvy.el, pvz.el), h('div', { class: 'row gap' }, pivReset)));
+
+    const ungroupBtn = h('button', { class: 'btn', type: 'button', title: 'Dissolve the group: members stay where they are, the group modifiers, mirror, rotation and repeat are dropped (Ctrl+Shift+G)', onClick: () => { const g = grp(); if (g) this.ungroupIds([g.id]); } }, icon('folder', 14), 'Ungroup');
     const info = h('p', { class: 'muted small' });
 
     this.groupProps.append(
@@ -1294,6 +1328,7 @@ export class PartsPanel {
       h('div', { class: 'offsets' }, nx.el, ny.el, nz.el, nr.el),
       h('div', { class: 'row gap' }, hiddenBtn, ungroupBtn),
       this.makeAlign(),
+      rotDet, pivDet,
       mirror.el, stack.el, info);
 
     this.groupSync = () => {
@@ -1303,11 +1338,15 @@ export class PartsPanel {
       nameIn.placeholder = `Group ${groupIndexOf(this.shown) + 1}`;
       op.sync(OPS.findIndex((o) => o.v === g.operation), 0);
       for (const n of [nx, ny, nz, nr]) n.sync();
+      rots.rx.sync(g.rx ?? 0, this.params.size); rots.ry.sync(g.ry ?? 0, this.params.size); rots.rz.sync(g.rz ?? 0, this.params.size);
+      anchorSel.sync(pivotOf(g).anchor, 0);
+      pvx.sync(g); pvy.sync(g); pvz.sync(g);
+      pivReset.disabled = !g.pivot;
       hiddenBtn.setAttribute('aria-pressed', String(!!g.hidden));
       mirror.sync();
       stack.sync(scratch(g));
       const n = membersOf(this.params, g.id).length;
-      info.textContent = `${n} ${n === 1 ? 'part' : 'parts'} combine with each other first; then the offset, mirror, modifiers and repeat above apply to the result, which joins the build by ${OPS.find((o) => o.v === g.operation)?.label.toLowerCase()}.`;
+      info.textContent = `${n} ${n === 1 ? 'part' : 'parts'} combine with each other first; then the mirror, modifiers, rotation about the pivot, offset and repeat above apply to the result, which joins the build by ${OPS.find((o) => o.v === g.operation)?.label.toLowerCase()}.`;
     };
   }
 }

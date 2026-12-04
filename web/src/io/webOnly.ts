@@ -23,8 +23,10 @@ export function webOnlyFeatures(p: ShapeParams): string[] {
     if (some(g.mods, (m) => m.kind === 'extrude')) found.add('extrude');
     if (g.mirror && Object.keys(g.mirror).length) found.add('mirror');
     if (g.hidden) found.add('hidden shapes');
+    if ((g.rx ?? 0) !== 0 || (g.ry ?? 0) !== 0 || (g.rz ?? 0) !== 0) found.add('group rotation');
+    if (g.pivot) found.add('group pivots');
   }
-  const order = ['modifiers', 'extrude', 'sculpt shapes', 'mirror', 'hidden shapes', 'groups'];
+  const order = ['modifiers', 'extrude', 'sculpt shapes', 'mirror', 'hidden shapes', 'groups', 'group rotation', 'group pivots'];
   return order.filter((k) => found.has(k));
 }
 

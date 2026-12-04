@@ -53,6 +53,30 @@ class SnapGuides {
   private clearGeos(): void { this.group.clear(); for (const g of this.geos) g.dispose(); this.geos = []; }
   dispose(): void { this.clearGeos(); this.mat.dispose(); this.view.scene.remove(this.group); }
 }
+/** a small always-on-top cross at the selected group's rotation pivot (one cell centre); three line segments, nothing else */
+class PivotMarker {
+  private lines: THREE.LineSegments;
+  private key = '';
+  constructor(private view: VoxelView) {
+    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-0.9, 0, 0), new THREE.Vector3(0.9, 0, 0), new THREE.Vector3(0, -0.9, 0), new THREE.Vector3(0, 0.9, 0), new THREE.Vector3(0, 0, -0.9), new THREE.Vector3(0, 0, 0.9)]);
+    this.lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xffd23f, transparent: true, depthTest: false }));
+    this.lines.renderOrder = 9;
+    this.lines.visible = false;
+    view.scene.add(this.lines);
+  }
+
+  /** the pivot cell to mark, or null to hide */
+  set(cell: readonly number[] | null | undefined): void {
+    const key = cell ? cell.join(',') : '';
+    if (key === this.key) return;
+    this.key = key;
+    this.lines.visible = !!cell;
+    if (cell) this.lines.position.set(cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5);
+    this.view.invalidate();
+  }
+
+  dispose(): void { this.lines.geometry.dispose(); (this.lines.material as THREE.Material).dispose(); this.view.scene.remove(this.lines); }
+}
 const SNAP_TITLE = 'Snap to objects: while dragging, line faces and centres up with other objects (hold Alt to turn it off for one drag)';
 const FALLBACK_AXES: ScreenAxes = [[20, 0], [0, -20], [-14, 14]];
 
@@ -68,6 +92,7 @@ export class PartGizmo {
   private gizmo: Gizmo;
   private overlay: SelectionOverlay;
   private guides: SnapGuides;
+  private pivotMarker: PivotMarker;
   /** snap to other objects while dragging (the toolbar toggle; Alt held turns it off for the moment) */
   private snapOn = loadSnap();
   private alt = false;
@@ -126,6 +151,7 @@ export class PartGizmo {
     this.gizmo = new Gizmo(view);
     this.overlay = new SelectionOverlay(view);
     this.guides = new SnapGuides(view);
+    this.pivotMarker = new PivotMarker(view);
     document.body.append(this.readout);
     this.gizmo.onDrag = (d, phase) => this.drag(d, phase);
     const modes: [GizmoMode, string, string][] = [['move', 'Move', 'Drag the arrows (or a corner square for two axes) to move the selection. G with the pointer over the view: type or drag a move, X / Y / Z to constrain'], ['rotate', 'Rotate', 'Drag a ring to turn the selected part (15° steps, Shift = 5°). R with the pointer over the view: turn by keyboard'], ['scale', 'Scale', 'Drag the cube to resize the selected shape (uniform: one size for all axes). S with the pointer over the view: scale by keyboard (T just switches to this mode)']];
@@ -177,6 +203,7 @@ export class PartGizmo {
     this.gizmo.dispose();
     this.overlay.dispose();
     this.guides.dispose();
+    this.pivotMarker.dispose();
     this.readout.remove();
     this.bar.remove();
   }
@@ -375,6 +402,8 @@ export class PartGizmo {
   /** selection outline and cutter ghosts follow the boxes */
   private syncOverlay(): void {
     const items = this.active && this.drawable() ? overlayItemsMulti(this.ctx.store.state.params, this.boxes, this.multi.length > 1 ? this.multi : [this.selected], this.groupBoxes) : [];
+    const sel = this.selected;
+    this.pivotMarker.set(this.active && this.drawable() && this.multi.length <= 1 && isGroupSel(sel) ? (this.groupBoxes[groupIndexOf(sel)] as Box & { pivot?: number[] })?.pivot : null);
     const key = JSON.stringify(items);
     if (key === this.overlayKey) return;
     this.overlayKey = key;

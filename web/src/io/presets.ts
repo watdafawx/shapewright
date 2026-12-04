@@ -65,7 +65,9 @@ export function decodeShape(value: unknown, part = false): ShapeParams {
         x: Math.trunc(numeric(g.x, 0)), y: Math.trunc(numeric(g.y, 0)), z: Math.trunc(numeric(g.z, 0)),
         repeat: Math.trunc(numeric(g.repeat, 1)), ...(g.hidden === true ? { hidden: true } : {}),
         ...(g.mirror && typeof g.mirror === 'object' ? { mirror: g.mirror as Group['mirror'] } : {}),
-        mods: decodeMods(g.mods) });
+        mods: decodeMods(g.mods),
+        ...(typeof g.rx === 'number' ? { rx: g.rx } : {}), ...(typeof g.ry === 'number' ? { ry: g.ry } : {}), ...(typeof g.rz === 'number' ? { rz: g.rz } : {}),
+        ...(g.pivot && typeof g.pivot === 'object' ? { pivot: g.pivot as Group['pivot'] } : {}) });
     }
   }
   return normalize({ type: spec.name, size: Math.trunc(numeric(o.size, spec.defaultSize)), values,
@@ -101,6 +103,10 @@ export function encodeShape(p: ShapeParams, part = false): Json {
     if (g.hidden) out.hidden = true;
     if (g.mirror && Object.keys(g.mirror).length) out.mirror = g.mirror as Json;
     if (g.mods && g.mods.length) out.mods = g.mods;
+    if (g.rx) out.rx = g.rx;
+    if (g.ry) out.ry = g.ry;
+    if (g.rz) out.rz = g.rz;
+    if (g.pivot) out.pivot = { anchor: g.pivot.anchor, x: g.pivot.x, y: g.pivot.y, z: g.pivot.z };
     return out;
   });
   return shape;

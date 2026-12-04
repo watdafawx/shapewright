@@ -6,6 +6,7 @@ import { defaultParams, normalize, specs } from './params';
 import { pathStops } from './pathCurve';
 import { buildShape } from './shapes';
 import { applyMods, reflectPlanes } from './mods';
+import { boundsCenter, groupPivotPoint, groupTurned, rotateAboutPivot, rotateBoxAboutPivot } from './groupPivot';
 import { center, depthAxis, isIdentityTurn, moveAnchor, repeatAround, rotateGrid, rotationMatrix } from './transform';
 import { fdiv, toDeg } from './mathx';
 import { MAIN } from './types';
@@ -76,7 +77,8 @@ function extract(g: Grid, maxAxis: number | null): GenResult {
   return { cells, labels };
 }
 
-export type PartBox = { lo: number[]; hi: number[] };
+/** inclusive cell bounds; a group's box also carries its rotation pivot (a cell, same coordinates) */
+export type PartBox = { lo: number[]; hi: number[]; pivot?: number[] };
 type Box = PartBox;
 
 const boxOf = (g: Grid): Box | null => {
@@ -133,6 +135,7 @@ function layout(p: ShapeParams, o: GenOptions | undefined, boxesOut?: (Box | nul
     done.add(g.id);
     const members = p.parts.map((_, j) => j).filter((j) => groupOf(j) === g);
     let grid = Grid.empty();
+    const turnFrame: { c: number[]; p: number[] }[] = []; // pivot frame of a turned group (set by its first, whole-group transform)
     if (!g.hidden) {
       let glo: number[] | null = null, ghi: number[] | null = null;
       for (const j of members) {
@@ -146,12 +149,19 @@ function layout(p: ShapeParams, o: GenOptions | undefined, boxesOut?: (Box | nul
         grid = Grid.box(glo, ghi);
         for (const j of members) if (others[j]) combine(grid, others[j]!, p.parts[j].operation, cellOfPart(j));
         const mp = { ...p, mods: g.mods };
+        const turn = groupTurned(g);
         const transform = (src: Grid): Grid => {
           let t = g.mods && g.mods.length ? applyMods(src, mp) : src;
-          t = reflectPlanes(t, g.mirror).translate(g.x, g.y, g.z);
+          t = reflectPlanes(t, g.mirror);
+          // the first call is the whole group: its bounds fix the pivot for every later (per-member) call too
+          if (!turnFrame.length) { const tb = t.tight(); if (tb) turnFrame.push({ c: boundsCenter(tb), p: groupPivotPoint(tb, g.pivot) }); }
+          if (turn) {
+            if (turnFrame.length) t = rotateAboutPivot(t, g.rx ?? 0, g.ry ?? 0, g.rz ?? 0, turnFrame[0].p);
+          }
+          t = t.translate(g.x, g.y, g.z);
           return repeatAround(t, g.repeat, axis, pivot);
         };
-        const flattens = (g.mods && g.mods.length > 0) || (g.mirror && Object.keys(g.mirror).length > 0) || g.repeat > 1;
+        const flattens = turn || (g.mods && g.mods.length > 0) || (g.mirror && Object.keys(g.mirror).length > 0) || g.repeat > 1;
         const source = grid;
         grid = transform(source);
         // the modifier, mirror and repeat steps drop which part a cell came from: transform each member's own cells
@@ -175,7 +185,11 @@ function layout(p: ShapeParams, o: GenOptions | undefined, boxesOut?: (Box | nul
       blo = blo ? blo.map((v, a) => Math.min(v, b.lo[a])) : [...b.lo];
       bhi = bhi ? bhi.map((v, a) => Math.max(v, b.hi[a])) : [...b.hi];
     }
-    groupBoxes[groups.indexOf(g)] = blo && bhi ? { lo: blo, hi: bhi } : null;
+    // a turned group's box follows the turn: bounds of the turned corners (exact at quarter turns)
+    const memberBox: Box | null = blo && bhi ? { lo: blo, hi: bhi } : null;
+    const fr = turnFrame[0];
+    const placed = memberBox && fr && groupTurned(g) ? rotateBoxAboutPivot(memberBox, g.rx ?? 0, g.ry ?? 0, g.rz ?? 0, fr.c, fr.p, [g.x, g.y, g.z]) : memberBox;
+    groupBoxes[groups.indexOf(g)] = placed && fr ? { ...placed, pivot: [fr.p[0] + g.x, fr.p[1] + g.y, fr.p[2] + g.z] } : placed;
   }
   let lo: number[] | null = null, hi: number[] | null = null;
   const grow = (g: Grid): void => {
@@ -329,7 +343,10 @@ function mapBoxes(raw: (Box | null)[], c: number[], shift: number[], p: ShapePar
         if (v > hi[a]) hi[a] = v;
       }
     }
-    return { lo, hi };
+    const pv = b.pivot;
+    if (!pv) return { lo, hi };
+    const d = [pv[0] - c[0], pv[1] - c[1], pv[2] - c[2]];
+    return { lo, hi, pivot: [0, 1, 2].map((a) => (m ? Math.round(m[a * 3] * d[0] + m[a * 3 + 1] * d[1] + m[a * 3 + 2] * d[2]) : d[a]) + c[a] + shift[a]) };
   });
 }
 

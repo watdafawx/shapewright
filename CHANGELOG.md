@@ -1,3 +1,8 @@
+## Unreleased
+
+New:
+- Web editor only: groups can be rotated (X / Y / Z) about a movable pivot (Center, Base center, Min or Max corner, plus a block offset). The mod ignores both until it is ported.
+
 ## 5.14.1
 
 Fixed:

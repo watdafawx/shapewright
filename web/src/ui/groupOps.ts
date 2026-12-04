@@ -70,7 +70,7 @@ export function groupParts(p: ShapeParams, partIndices: readonly number[]): { pa
   return { params: pruneEmptyGroups(out), groupId: g.id, name: g.name ?? '' };
 }
 
-/** Members leave the group in place (the group's offset is added to each); the group's mods, mirror and repeat are lost. */
+/** Members leave the group in place (the group's offset is added to each); the group's mods, mirror, rotation and repeat are lost. */
 export function ungroup(p: ShapeParams, groupId: string): ShapeParams {
   const g = p.groups?.find((q) => q.id === groupId);
   if (!g) return p;

@@ -34,8 +34,8 @@ export function promoteBlocker(p: ShapeParams, k: number): string | null {
   if (part.camo) return 'This part has camouflage set; the main shape cannot hold it. Clear it first.';
   // leaving the group drops the group's mirror, modifiers and repeat for this part: only a plain group offset can be carried over
   const own = groupOf(p, k);
-  if (own && (own.repeat > 1 || own.operation !== 'UNITE' || own.mirror && Object.values(own.mirror).some((v) => v !== undefined) || own.mods?.some((m) => m.on))) {
-    return 'Its group has a mirror, modifiers, repeat or a non-Unite operation, which the main shape cannot hold. Move the part out of the group first.';
+  if (own && (own.repeat > 1 || own.operation !== 'UNITE' || own.mirror && Object.values(own.mirror).some((v) => v !== undefined) || own.mods?.some((m) => m.on) || own.rx || own.ry || own.rz)) {
+    return 'Its group has a mirror, modifiers, rotation, repeat or a non-Unite operation, which the main shape cannot hold. Move the part out of the group first.';
   }
   // every other offset is re-based on the chosen part and saturates at +-512, which would move that part
   const [cx, cy, cz] = partWorldOffset(p, k);

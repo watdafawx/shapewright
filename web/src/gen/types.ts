@@ -53,6 +53,17 @@ export interface Group {
   hidden?: boolean;
   mirror?: { x?: number; y?: number; z?: number };
   mods?: Modifier[];
+  /**
+   * Web only. Group rotation in degrees (same range and step as a part's rotate_x/y/z: -180..180, step 15); omitted when 0.
+   * Order: group mods -> mirror -> rotate about the pivot -> offset (x,y,z) -> repeat.
+   */
+  rx?: number; ry?: number; rz?: number;
+  /**
+   * Web only. The point the group rotates about, in the group's grid (after its mods and mirror): `anchor` 0 Center,
+   * 1 Base center (centre x/z, lowest y), 2 Min corner, 3 Max corner of the grid's bounding box, plus x/y/z whole-block
+   * offsets (-512..512). Omitted when default (anchor 0, offsets 0).
+   */
+  pivot?: { anchor: 0 | 1 | 2 | 3; x: number; y: number; z: number };
 }
 
 export type ModKind = 'extrude' | 'mirror' | 'array' | 'radial' | 'hollow' | 'smooth' | 'stretch' | 'taper' | 'twist' | 'bend' | 'shear' | 'wave' | 'grow' | 'noise' | 'decimate';

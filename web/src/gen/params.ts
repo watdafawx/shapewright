@@ -120,7 +120,7 @@ export function normalize(p: ShapeParams): ShapeParams {
 export const MAX_GROUPS = 8;
 export const GROUP_ID = /^[A-Za-z0-9_-]{1,16}$/;
 
-function normalizeGroups(list: readonly Group[] | undefined): Group[] {
+export function normalizeGroups(list: readonly Group[] | undefined): Group[] {
   const out: Group[] = [];
   const seen = new Set<string>();
   const limit = MAX_SIZE * 2;
@@ -130,6 +130,7 @@ function normalizeGroups(list: readonly Group[] | undefined): Group[] {
     const mods = normalizeMods(g.mods);
     const mirror = normalizeMirror(g.mirror);
     const name = normalizeShapeName(g.name);
+    const pivot = normalizePivot(g.pivot);
     out.push({
       id: g.id,
       ...(name ? { name } : {}),
@@ -139,9 +140,28 @@ function normalizeGroups(list: readonly Group[] | undefined): Group[] {
       ...(g.hidden ? { hidden: true } : {}),
       ...(mirror ? { mirror } : {}),
       ...(mods.length ? { mods } : {}),
+      ...(normalizeTurn(g.rx) ? { rx: normalizeTurn(g.rx) } : {}),
+      ...(normalizeTurn(g.ry) ? { ry: normalizeTurn(g.ry) } : {}),
+      ...(normalizeTurn(g.rz) ? { rz: normalizeTurn(g.rz) } : {}),
+      ...(pivot ? { pivot } : {}),
     });
   }
   return out;
+}
+
+/** A group rotation in degrees: clamped to -180..180, 0 for anything that is not a finite number. */
+function normalizeTurn(v: unknown): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return 0;
+  return Math.round(Math.max(-180, Math.min(180, v)) * 100) / 100 || 0;
+}
+
+/** A group pivot: anchor 0..3 and whole-block offsets within +-512; undefined when it is the default. */
+export function normalizePivot(p: Group['pivot'] | undefined): Group['pivot'] {
+  if (!p || typeof p !== 'object') return undefined;
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? clampInt(v, -512, 512) : 0);
+  const anchor = clampInt(typeof p.anchor === 'number' && Number.isFinite(p.anchor) ? p.anchor : 0, 0, 3) as 0 | 1 | 2 | 3;
+  const out = { anchor, x: num(p.x) || 0, y: num(p.y) || 0, z: num(p.z) || 0 };
+  return out.anchor === 0 && !out.x && !out.y && !out.z ? undefined : out;
 }
 
 function normalizeMirror(m: ShapeParams['mirror']): ShapeParams['mirror'] {
