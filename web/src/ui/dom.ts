@@ -90,6 +90,9 @@ const ICONS: Record<string, string> = {
   hammer: '<path d="m15 12-8.4 8.4a2.1 2.1 0 0 1-3-3L12 9"/><path d="M17.6 15 22 10.6l-2.5-2.5-1.1 1.1-3.3-3.3 1.1-1.1-2.5-2.5L9.4 6.2"/>',
 };
 
+/** Add icons from another module (path markup in the 24x24 stroke style). */
+export function registerIcons(more: Record<string, string>): void { Object.assign(ICONS, more); }
+
 export function icon(name: string, size = 16): SVGSVGElement {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   s.setAttribute('viewBox', '0 0 24 24');

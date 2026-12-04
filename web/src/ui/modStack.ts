@@ -6,7 +6,8 @@ import type { ModKind, Modifier, ParamSpec, ShapeParams } from '../gen/types';
 import { paramControl, type ParamCtl } from './controls';
 import type { Ctx } from './ctx';
 import type { EditorHost } from './editor';
-import { h, icon, iconButton } from './dom';
+import { h, icon, iconButton, popover } from './dom';
+import { modIconName } from './modIcons';
 
 const LABELS: Record<string, string> = { dx: 'Offset X', dy: 'Offset Y', dz: 'Offset Z', passes: 'Passes', percent: 'Amount %', degrees: 'Degrees', amount: 'Amount', count: 'Copies', radius: 'Radius', thickness: 'Thickness', axis: 'Axis', origin: 'Origin', mode: 'Mode', length: 'Wave length', seed: 'Seed', x: 'X', y: 'Y', z: 'Z', side: 'Side', depth: 'Profile depth', taper: 'Taper' };
 
@@ -31,7 +32,7 @@ export interface SkipSource {
 export class ModStack {
   readonly el: HTMLElement;
   private list = h('div', { class: 'mod-list' });
-  private add = h('select', { class: 'input', 'aria-label': 'Add modifier' }) as HTMLSelectElement;
+  private add = h('button', { class: 'btn mod-add', type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, icon('plus', 14), h('span', null, 'Add modifier…'), icon('chevron', 12)) as HTMLButtonElement;
   private count = h('span', { class: 'count' }, '0');
   private cards: Card[] = [];
   private sig = '';
@@ -41,16 +42,21 @@ export class ModStack {
   private skipTimer = 0;
 
   constructor(private host: EditorHost, private ctx: Ctx, private skipSource?: SkipSource) {
-    this.add.append(h('option', { value: '' }, 'Add modifier…'));
-    for (const [name, kinds] of GROUPS) {
-      this.add.append(h('optgroup', { label: name }, kinds.map((k) => h('option', { value: k, title: MOD_DEFS[k].hint }, MOD_DEFS[k].label))));
-    }
-    this.add.addEventListener('change', () => {
-      const kind = this.add.value as ModKind | '';
-      this.add.value = '';
-      if (!kind) return;
+    const addKind = (kind: ModKind): void => {
       this.edit((m) => { if (m.length < MAX_MODS) m.push(defaultMod(kind)); }, 'add');
       this.open[(this.host.get().mods?.length ?? 1) - 1] = true;
+    };
+    this.add.addEventListener('click', () => {
+      const list = h('div', { class: 'mod-picker-list', role: 'menu' });
+      const pop = popover(this.add, list, { width: 280, className: 'mod-picker' });
+      for (const [name, kinds] of GROUPS) {
+        list.append(h('div', { class: 'mp-group' }, name));
+        for (const k of kinds) {
+          list.append(h('button', { class: 'menu-item mp-item', role: 'menuitem', type: 'button', onClick: () => { pop.close(); addKind(k); } },
+            icon(modIconName(k), 18), h('span', { class: 'mp-text' }, h('span', { class: 'mp-name' }, MOD_DEFS[k].label), h('span', { class: 'mp-hint' }, MOD_DEFS[k].hint))));
+        }
+      }
+      (list.querySelector('.mp-item') as HTMLElement | null)?.focus();
     });
     const body = h('div', { class: 'group-body' }, this.add, this.list,
       h('p', { class: 'muted small' }, 'Modifiers run top to bottom after the sliders above. Order matters. The game builds them too (Shapewright 5.14.0 or newer).'));
@@ -103,7 +109,7 @@ export class ModStack {
     const mod = (): Modifier => this.host.get().mods![i];
     const body = h('div', { class: 'mod-body', hidden: !(this.open[i] ?? true) });
     const title = h('span', { class: 'part-title' }, def.label);
-    const toggle = h('button', { class: 'part-toggle', type: 'button', 'aria-expanded': String(!body.hidden), title: def.hint }, icon('chevron', 12), title);
+    const toggle = h('button', { class: 'part-toggle', type: 'button', 'aria-expanded': String(!body.hidden), title: def.hint }, icon('chevron', 12), icon(modIconName(kind), 16), title);
     toggle.classList.toggle('open', !body.hidden);
     toggle.addEventListener('click', () => { body.hidden = !body.hidden; this.open[i] = !body.hidden; toggle.setAttribute('aria-expanded', String(!body.hidden)); toggle.classList.toggle('open', !body.hidden); });
     const eye = h('button', { class: 'btn icon-btn', type: 'button', 'aria-pressed': 'true', title: 'Enable or disable this modifier', onClick: () => this.edit((m) => { m[i].on = !m[i].on; }, `on${i}`) }, icon('eye', 14));
