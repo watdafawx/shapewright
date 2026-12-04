@@ -221,7 +221,13 @@ public enum ShapeType {
             new ParamSpec("swirl", 30, -90, 90, false, true, 5, List.of()),
             ParamSpec.length("scatter", 5, 0),
             ParamSpec.length("lift", 3, 0),
-            ParamSpec.ratio("size_jitter", 0.4, 0, 0.9)));
+            ParamSpec.ratio("size_jitter", 0.4, 0, 0.9))),
+    /**
+     * A free voxel shape made in the web editor: its filled cells are {@link ShapeParams#sculpt()} (see
+     * {@link SculptCodec}), placed as they are (no orientation, fixed size). Not offered in the shape pickers; it comes
+     * in through designs and share codes.
+     */
+    SCULPT(1, false, ShapeParams.Orientation.FLAT, List.of());
 
     /** Size (main radius in blocks) the parameter defaults are designed for. */
     public final int defaultSize;
@@ -311,7 +317,12 @@ public enum ShapeType {
 
     /** Whether the shape can be sized by clicking (everything but fixed-size schematics). */
     public boolean resizable() {
-        return this != SCHEMATIC && this != TEXT;
+        return this != SCHEMATIC && this != TEXT && this != SCULPT;
+    }
+
+    /** Whether the shape pickers offer this type (a sculpt only comes from the web editor). */
+    public boolean pickable() {
+        return this != SCULPT;
     }
 
     public ParamSpec param(String key) {

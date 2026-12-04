@@ -38,15 +38,33 @@ public final class ShapeModifiers {
         };
     }
 
+    /** Where the modifiers read their settings: a shape's values, or raw values from a modifier-stack entry. */
+    @FunctionalInterface
+    public interface Values {
+        double get(String key);
+
+        default int getInt(String key) {
+            return (int) Math.round(get(key));
+        }
+    }
+
+    private static Values of(ShapeParams p) {
+        return p::get;
+    }
+
     /** True when any modifier would change the shape. */
     public static boolean active(ShapeParams p) {
+        return active(of(p));
+    }
+
+    public static boolean active(Values p) {
         return p.get(TWIST) != 0 || p.get(TAPER) != 0 || p.get(SHEAR) != 0 || p.get(WAVE) != 0 || p.get(BEND) != 0
                 || p.getInt(GROW) != 0 || p.getInt(NOISE) != 0 || p.getInt(DECIMATE) != 0;
     }
 
-    private static int axisOf(ShapeParams p) {
+    private static int axisOf(ShapeParams.Orientation orientation, Values p) {
         int choice = p.getInt(AXIS);
-        return choice == 0 ? ShapeGenerator.depthAxis(p.orientation()) : choice - 1;
+        return choice == 0 ? ShapeGenerator.depthAxis(orientation) : choice - 1;
     }
 
     /**
@@ -54,8 +72,12 @@ public final class ShapeModifiers {
      * start, middle or end of the shape along the deform axis, the middle across it, then shifted by the offsets.
      */
     public static double[] origin(List<Cell> cells, ShapeParams p) {
+        return origin(cells, p.orientation(), of(p));
+    }
+
+    static double[] origin(List<Cell> cells, ShapeParams.Orientation orientation, Values p) {
         if (cells.isEmpty()) return new double[3];
-        int axis = axisOf(p);
+        int axis = axisOf(orientation, p);
         int[][] bb = bounds(cells);
         double[] o = new double[3];
         for (int i = 0; i < 3; i++) o[i] = (bb[0][i] + bb[1][i]) / 2.0;
@@ -67,8 +89,13 @@ public final class ShapeModifiers {
     }
 
     public static List<Cell> apply(List<Cell> cells, ShapeParams p) {
+        return apply(cells, p.orientation(), of(p));
+    }
+
+    /** {@link #apply} with settings read from {@code p} as they are (no clamping to the sliders' ranges). */
+    public static List<Cell> apply(List<Cell> cells, ShapeParams.Orientation orientation, Values p) {
         if (cells.isEmpty() || !active(p)) return cells;
-        List<Cell> out = deform(cells, p);
+        List<Cell> out = deform(cells, orientation, p);
         int lift = lift(cells, out);
         return lift == 0 ? out : shiftY(out, lift);
     }
@@ -81,9 +108,13 @@ public final class ShapeModifiers {
 
     /** The raw deform, before the shape is put back on its base. */
     public static List<Cell> deform(List<Cell> cells, ShapeParams p) {
+        return deform(cells, p.orientation(), of(p));
+    }
+
+    static List<Cell> deform(List<Cell> cells, ShapeParams.Orientation orientation, Values p) {
         if (cells.isEmpty() || !active(p)) return cells;
-        int axis = axisOf(p);
-        double[] origin = origin(cells, p);
+        int axis = axisOf(orientation, p);
+        double[] origin = origin(cells, orientation, p);
         List<Cell> out = cells;
         if (p.get(TWIST) != 0 || p.get(TAPER) != 0 || p.get(SHEAR) != 0 || p.get(WAVE) != 0) out = layerDeform(out, p, axis, origin);
         if (p.get(BEND) != 0) out = bend(out, p.get(BEND), axis, origin);
@@ -112,7 +143,7 @@ public final class ShapeModifiers {
 
     /** The layer transform at {@code t} along the axis: scale, turn (radians) and a shift along a. */
     private record Layer(double scale, double cos, double sin, double shift) {
-        static Layer at(ShapeParams p, int t, double originT, double span) {
+        static Layer at(Values p, int t, double originT, double span) {
             double s = span == 0 ? 0 : (t - originT) / span;
             double scale = Math.max(0.05, 1 - p.get(TAPER) * s);
             double angle = Math.toRadians(p.get(TWIST) * s);
@@ -123,7 +154,7 @@ public final class ShapeModifiers {
         }
     }
 
-    private static List<Cell> layerDeform(List<Cell> cells, ShapeParams p, int axis, double[] origin) {
+    private static List<Cell> layerDeform(List<Cell> cells, Values p, int axis, double[] origin) {
         int a = (axis + 1) % 3, b = (axis + 2) % 3;
         int[][] bb = bounds(cells);
         int[] lo = bb[0], hi = bb[1];

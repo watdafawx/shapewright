@@ -65,7 +65,9 @@ public class Shapewright {
         }
 
         eventBus.addListener((RegisterPayloadHandlersEvent event) -> {
-            var registrar = event.registrar(Constants.MOD_ID);
+            // Versioned with the shape wire format: a client and server with different layouts refuse each other
+            var registrar = event.registrar(Constants.MOD_ID)
+                    .versioned(io.github.watdafawx.shapewright.network.ShapeParamsCodec.WIRE_VERSION);
             registrar.playToServer(
                     PlaceBuildModePacket.TYPE,
                     PlaceBuildModePacket.STREAM_CODEC,
