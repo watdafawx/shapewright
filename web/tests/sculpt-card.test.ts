@@ -7,3 +7,10 @@ describe('sculpt selection hints', () => {
     expect(hintsText(SCULPT_HINTS_BLENDER)).toContain('Alt+click whole flat face');
   });
 });
+
+import { specOf } from '../src/gen/params';
+describe('group rotation controls', () => {
+  it('borrow the rotate_x spec from a real shape type', () => {
+    expect(specOf('BOX').params.find((q) => q.key === 'rotate_x')).toBeTruthy();
+  });
+});

@@ -1288,7 +1288,7 @@ export class PartsPanel {
     });
 
     // rotation: the same slider as a part's turn (-180..180, step 15); one undo step per drag / typed value
-    const rotSpec = specOf('CUBE').params.find((q) => q.key === 'rotate_x')!;
+    const rotSpec = specOf('BOX').params.find((q) => q.key === 'rotate_x')!;
     const rotCtl = (field: 'rx' | 'ry' | 'rz', label: string): ParamCtl => sliderControl({ label, spec: { ...rotSpec, key: field }, ctx,
       onInput: (v) => gedit((g) => { if (v) g[field] = v; else delete g[field]; }, `rot:${field}`, 'Rotate group') });
     const rots = { rx: rotCtl('rx', 'Rotate X'), ry: rotCtl('ry', 'Rotate Y'), rz: rotCtl('rz', 'Rotate Z') };
