@@ -202,6 +202,8 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   sculpt.statusBar = statusBar;
   sculpt.onEditingChange((on) => { sculptEditing = on; viewport.setSculpting(on); refreshHints(); });
   // a group id (groupSel) drives the gizmo only; the sculpt editor knows parts and the main shape
+  parts.boxSource = () => partGizmo.currentBoxes();
+  ctx.client.addFrameListener(() => parts.syncAlign());
   partGizmo.onSelect = (i) => { parts.setSelected(i); sculpt.select(isGroupSel(i) ? -1 : i); };
   partGizmo.onMultiChange((ids) => parts.setMulti(ids));
   parts.onMulti = (ids) => partGizmo.setMulti(ids);
