@@ -443,7 +443,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
         if (bytes.length < 200_000 && /^(EBS1:|P1\.|\{)/.test(new TextDecoder().decode(bytes.subarray(0, 8)))) { importText(new TextDecoder().decode(bytes), f.name); continue; }
         const info = await schematics.add(bytes, f.name);
         store.update((p) => {
-          p.params = { ...defaultParams('SCHEMATIC'), schematic: info.name, parts: p.params.parts, centerBlock: p.params.centerBlock };
+          p.params = { ...defaultParams('SCHEMATIC'), schematic: info.name, parts: p.params.parts, centerBlock: p.params.centerBlock, ...(p.params.groups ? { groups: p.params.groups } : {}) };
           if (p.name === 'Untitled') p.name = info.name;
         }, { label: 'Import schematic' });
         toast(`Imported ${info.name}: ${info.size.join(' × ')}, ${info.blocks.toLocaleString()} blocks`, 'ok');

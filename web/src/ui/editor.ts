@@ -8,7 +8,7 @@ import type { Orientation, ParamSpec, ShapeParams, ShapeSpec } from '../gen/type
 import { ModStack } from './modStack';
 import { GROUP_ORDER, groupOf, paramControl, segmentedControl, sliderControl, switchControl, type ParamCtl } from './controls';
 import type { Ctx } from './ctx';
-import { h, humanize, icon, lsGet, lsSet } from './dom';
+import { h, humanize, icon, lsGet, lsSet, toast } from './dom';
 
 export interface EditorHost {
   get(): ShapeParams;
@@ -236,7 +236,20 @@ function schematicBlock(host: EditorHost, ctx: Ctx): { el: HTMLElement; sync(s: 
   const sel = h('select', { class: 'input', 'aria-label': 'Schematic source' });
   const info = h('p', { class: 'muted' });
   const picker = h('input', { type: 'file', accept: '.nbt,.litematic,.schem,.schematic', hidden: true, 'aria-hidden': 'true', tabindex: -1 });
-  picker.addEventListener('change', () => { if (picker.files?.length) void ctx.importFiles(picker.files); picker.value = ''; });
+  // import from here adds the file to the library and uses it for THIS shape (a part stays a part): the top-bar import replaces the main shape instead
+  picker.addEventListener('change', () => {
+    const files = Array.from(picker.files ?? []);
+    picker.value = '';
+    void (async () => {
+      for (const f of files) {
+        try {
+          const info = await ctx.schematics.add(new Uint8Array(await f.arrayBuffer()), f.name);
+          host.edit((s) => { s.schematic = info.name; }, 'schem');
+          toast(`Imported ${info.name}: ${info.size.join(' × ')}, ${info.blocks.toLocaleString()} blocks`, 'ok');
+        } catch (e) { toast(`Could not import ${f.name}: ${(e as Error).message}`, 'error', 6000); }
+      }
+    })();
+  });
   const importBtn = h('button', { class: 'btn', type: 'button', onClick: () => picker.click() }, icon('upload', 14), 'Import file');
   const removeBtn = h('button', { class: 'btn', type: 'button', title: 'Remove this schematic from the library', onClick: () => { if (sel.value) ctx.schematics.remove(sel.value); } }, icon('trash', 14), 'Remove');
   sel.addEventListener('change', () => { const v = sel.value; host.edit((s) => { s.schematic = v; }, 'schem'); });
