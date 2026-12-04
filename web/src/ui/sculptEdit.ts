@@ -5,13 +5,16 @@
 
 import * as THREE from 'three';
 import type { Grid } from '../gen/grid';
-import { allFaces, bevel, brushCells, dirOf, dominantDir, DIRS, exposedOnly, extrude, faceKey, faceKeys, inset, isExposed, knifeBand, knifeCut, knifeLoop, knifeSliceCut, loopCut, mirrorEdit, selectRegion, shiftFaces, sliceFaces, type EditResult, type Faces } from '../gen/sculpt';
+import { allFaces, bevel, brushCells, dirOf, dominantDir, DIRS, exposedOnly, extrude, faceKey, faceKeys, inset, isExposed, knifeBand, knifeCut, knifeLoop, knifeSliceCut, loopCut, mirrorEdit, selectRegion, shiftFaces, type EditResult, type Faces } from '../gen/sculpt';
 import { SCULPT, SCULPT_MAX, decodeSculpt, encodeSculpt } from '../gen/sculptCode';
 import type { ShapeParams } from '../gen/types';
 import type { PickInfo, VoxelView } from '../render/index';
 import type { Ctx } from './ctx';
 import { clamp, h, toast } from './dom';
 import { MAIN_SEL, type PartGizmo } from './partGizmo';
+import { isTypingTarget } from './keys';
+import { brushFootprint, layerSliceFaces } from './sculptLayer';
+import type { Hint, StatusBar } from './statusbar';
 
 type Tool = 'select' | 'fill' | 'erase' | 'knife' | 'cut';
 type Modal = 'extrude' | 'inset' | 'bevel';
@@ -22,18 +25,17 @@ const MODAL_LABEL: Record<Modal, string> = { extrude: 'Extrude', inset: 'Inset',
 const MODAL_PX = 24;
 
 
-/** true when keystrokes belong to a text field (not merely a focused button or list row) */
-function isTypingTarget(t: EventTarget | null): boolean {
-  const el = t as HTMLElement | null;
-  if (!el || typeof el.tagName !== 'string') return false;
-  const tag = el.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable === true;
-}
-
 /** one toolbar group: a small caption and its controls */
 function group(label: string, ...kids: (HTMLElement | null)[]): HTMLElement {
   return h('span', { class: 'sg', role: 'group', 'aria-label': label }, h('span', { class: 'sg-label' }, label), ...kids);
 }
+
+/** a group without a visible caption (the aria-label still names it): keeps the toolbar compact */
+function quietGroup(label: string, ...kids: (HTMLElement | null)[]): HTMLElement {
+  return h('span', { class: 'sg', role: 'group', 'aria-label': label }, ...kids);
+}
+/** brush radius limit (cells) for Fill / Erase */
+const BRUSH_MAX = 5;
 
 export class SculptEditor {
   readonly bar = h('div', { class: 'sculpt-bar', role: 'group', 'aria-label': 'Sculpt tools', hidden: true });
@@ -49,7 +51,7 @@ export class SculptEditor {
   /** the running modal edit (extrude / inset / bevel): live in the store, rolled back whole on cancel */
   private drag: { kind: Modal; base: Grid; baseCode: string; faces: Faces; x: number; y: number; dir: [number, number]; n: number; typed: string; key: string; moved: boolean } | null = null;
   /** the running Fill / Erase stroke: locked to the plane of the face it started on */
-  private stroke: { d: number; layer: number; plane: number; add: boolean; key: string; px: number; py: number; seen: Set<number> } | null = null;
+  private stroke: { d: number; layer: number; plane: number; add: boolean; key: string; px: number; py: number; seen: Set<number>; faces: Faces } | null = null;
   private ptr: { x: number; y: number } | null = null;
   private overlay: THREE.Mesh;
   private hoverQuad: THREE.Mesh;
@@ -61,6 +63,15 @@ export class SculptEditor {
   private axisBtns: HTMLButtonElement[] = [];
   private amount = h('input', { class: 'input num tb-num', type: 'number', min: 1, max: 32, step: 1, value: '1', title: 'Amount for inset, bevel and push / pull', 'aria-label': 'Sculpt amount' });
   private status = h('span', { class: 'muted small sculpt-status' });
+  /** set by the app: modal edits and brush strokes show their own key hints there */
+  statusBar: StatusBar | null = null;
+  private editingCbs: ((on: boolean) => void)[] = [];
+  private notified = false;
+  private hintKey = '';
+  private hintOff: (() => void) | null = null;
+  private amountLabel = h('label', { class: 'sg-label', title: 'Amount for inset, bevel, knife width and push / pull' }, 'Amount');
+  private amountWrap = h('span', { class: 'sg-pair' });
+  private axisGroup: HTMLElement;
 
   constructor(private view: VoxelView, private ctx: Ctx, private gizmo: PartGizmo) {
     this.editBtn.addEventListener('click', () => this.setEditing(!this.editing));
@@ -82,22 +93,22 @@ export class SculptEditor {
       this.mirrorPlanes.push(m);
       return h('span', { class: 'sg-pair' }, b, n);
     });
-    const amountLabel = h('label', { class: 'sg-label', title: 'Amount for inset, bevel, knife width and push / pull' }, 'Amount');
     this.amount.id = 'sculpt-amount';
-    amountLabel.htmlFor = this.amount.id;
+    this.amountLabel.htmlFor = this.amount.id;
+    this.amountWrap.append(this.amountLabel, this.amount);
+    this.axisGroup = group('Cut axis', ...this.axisBtns);
     this.tools.append(
-      group('Tools',
+      quietGroup('Tools',
         toolBtn('select', 'Faces', 'Select faces: click, or drag a box (Shift adds), Alt-click picks the flat region, Ctrl-click the loop around the whole part at that distance from the edge (click an edge block for the rim), A all. Right mouse orbits, middle pans'),
         toolBtn('fill', 'Fill', 'Fill brush (F): click or drag to add blocks in front of the faces under the cursor, one undo step per stroke'),
         toolBtn('erase', 'Erase', 'Erase brush (X): click or drag to remove blocks under the cursor, one undo step per stroke'),
         toolBtn('knife', 'Knife', 'Knife (N): hover a face. On a face across the chosen axis (X/Y/Z buttons) the line is the contour round the whole part, at the same distance from its edge. On any other face (e.g. a wall with Y chosen) it is the band round the part at that level, and a click cuts the part through there. The amount box sets the cut width')),
-      group('Edit',
-        tb('Extrude', 'Extrude the selected faces (E): move the mouse or type a distance, click / Enter to apply, Esc or right click cancels. Negative carves.', () => this.startModal('extrude')),
-        tb('Inset', 'Inset (I): move the mouse or type how far the selection shrinks, click / Enter to apply, Esc or right click cancels. Enter right away uses the amount box', () => this.startModal('inset')),
-        tb('Bevel', 'Bevel (B): move the mouse or type the chamfer size, click / Enter to apply, Esc or right click cancels. Enter right away uses the amount box', () => this.startModal('bevel')),
-        toolBtn('cut', 'Loop cut', 'Loop cut (K): hover the sculpt to preview the slice (cyan ring), K or click duplicates it across the chosen cut axis'),
-        amountLabel, this.amount),
-      group('Cut axis', ...this.axisBtns),
+      quietGroup('Edit',
+        tb('Extrude', 'Extrude the selected faces (E): move the mouse or type a distance, click / Enter to apply, Esc or right click cancels. Negative carves.', () => this.startModal('extrude', true)),
+        tb('Inset', 'Inset (I): move the mouse or type how far the selection shrinks, click / Enter to apply, Esc or right click cancels. Enter right away uses the amount box', () => this.startModal('inset', true)),
+        tb('Bevel', 'Bevel (B): move the mouse or type the chamfer size, click / Enter to apply, Esc or right click cancels. Enter right away uses the amount box', () => this.startModal('bevel', true)),
+        toolBtn('cut', 'Loop cut', 'Loop cut (K): hover the sculpt to preview the slice (cyan ring), K or click duplicates it across the chosen cut axis')),
+      this.axisGroup, this.amountWrap,
       group('Symmetry', ...mirrorBtns),
       this.status);
     this.bar.append(this.editBtn, h('span', { class: 'sg-sep', 'aria-hidden': 'true' }), this.tools);
@@ -115,7 +126,8 @@ export class SculptEditor {
     window.addEventListener('keydown', (e) => this.key(e), true);
     window.addEventListener('pointermove', (e) => { this.ptr = { x: e.clientX, y: e.clientY }; this.dragMove(e); this.strokeMove(e); this.boxMove(e); });
     window.addEventListener('pointerup', (e) => { this.strokeEnd(); this.boxEnd(e); });
-    window.addEventListener('pointercancel', () => { this.strokeEnd(); this.boxCancel(); });
+    window.addEventListener('pointercancel', () => { this.cancelStroke(); this.boxCancel(); });
+    window.addEventListener('blur', () => { this.cancelStroke(); this.boxCancel(); });
     window.addEventListener('pointerdown', (e) => { this.strokeStart(e); this.boxStart(e); });
     window.addEventListener('pointerdown', (e) => this.dragDown(e), true);
     ctx.store.subscribe(() => this.refresh());
@@ -172,10 +184,40 @@ export class SculptEditor {
     if (!show && this.editing) this.setEditing(false);
     this.editBtn.setAttribute('aria-pressed', String(this.editing));
     this.tools.hidden = !this.editing;
+    this.syncBar();
     const n = this.faces.length / 4;
     const d = this.drag;
     this.status.textContent = !this.editing ? '' : d ? `${MODAL_LABEL[d.kind]} ${d.typed || d.n}  (drag or type, Enter ok, Esc cancel)` : `${n.toLocaleString()} face${n === 1 ? '' : 's'}`;
+    this.updateHints();
   }
+
+  /** show Cut axis only for Knife / Loop cut and the amount box only where a tool reads it */
+  private syncBar(): void {
+    const brush = this.tool === 'fill' || this.tool === 'erase';
+    this.axisGroup.hidden = !(this.tool === 'knife' || this.tool === 'cut');
+    this.amountWrap.hidden = !(brush || this.tool === 'knife' || (this.tool === 'select' && this.faces.length > 0));
+    this.amountLabel.textContent = brush ? 'Radius' : 'Amount';
+    this.amountLabel.title = brush ? `Brush radius in blocks (1-${BRUSH_MAX})` : 'Amount for inset, bevel, knife width and push / pull';
+    this.amount.max = String(brush ? BRUSH_MAX : 32);
+    this.amount.title = this.amountLabel.title;
+    this.amount.setAttribute('aria-label', brush ? 'Brush radius' : 'Sculpt amount');
+  }
+
+  /** live key hints in the status bar while a modal edit or a brush stroke runs */
+  private updateHints(): void {
+    const d = this.drag, st = this.stroke;
+    let hints: Hint[] | null = null;
+    if (d) hints = [{ keys: `${MODAL_LABEL[d.kind]} ${d.typed || d.n}`, text: 'move or type' }, { keys: 'Click / Enter', text: 'apply' }, { keys: 'Esc', text: 'cancel' }];
+    else if (st) hints = [{ keys: st.add ? 'Fill' : 'Erase', text: 'drag to paint' }, { keys: 'Esc', text: 'cancel stroke' }];
+    const key = hints ? JSON.stringify(hints) : '';
+    if (key === this.hintKey) return;
+    this.hintKey = key;
+    this.hintOff?.();
+    this.hintOff = hints && this.statusBar ? this.statusBar.pushTool(hints) : null;
+  }
+
+  /** called with true when sculpt editing starts and false when it ends */
+  onEditingChange(cb: (on: boolean) => void): void { this.editingCbs.push(cb); }
 
   private setEditing(on: boolean): void {
     if (on === this.editing) return;
@@ -185,28 +227,28 @@ export class SculptEditor {
       if (typeof off === 'string') { toast(off, 'info'); return; }
     } else {
       this.cancelDrag();
+      this.cancelStroke();
       this.clearMirror();
     }
     this.editing = on;
-    // left button selects (drag = box), right button orbits, middle pans
-    const mb = this.view.controls.mouseButtons as { LEFT: number; MIDDLE: number; RIGHT: number };
-    if (on) { mb.LEFT = -1; mb.MIDDLE = THREE.MOUSE.PAN; mb.RIGHT = THREE.MOUSE.ROTATE; }
-    else { mb.LEFT = THREE.MOUSE.ROTATE; mb.MIDDLE = THREE.MOUSE.DOLLY; mb.RIGHT = THREE.MOUSE.PAN; this.boxCancel(); }
+    // the mouse mapping (left selects, right orbits in Classic) belongs to the view's navigation preset: the app switches it from onEditingChange
+    if (!on) this.boxCancel();
     this.faces = NONE;
     this.selAt.clear();
-    this.tool = 'select';
-    for (const [t, b] of this.toolBtns) b.setAttribute('aria-pressed', String(t === 'select'));
+    this.setTool('select'); // also clears the crosshair cursor
     this.gizmo.setActive(this.active && !on);
     if (on) this.gizmo.select(this.sel, false);
     this.setHover(null);
     this.draw();
     this.sync();
+    if (this.notified !== on) { this.notified = on; for (const cb of this.editingCbs) cb(on); }
   }
 
   private setTool(t: Tool): void {
     this.tool = t;
     for (const [k, b] of this.toolBtns) b.setAttribute('aria-pressed', String(k === t));
     this.view.canvas.style.cursor = t === 'select' ? '' : 'crosshair';
+    this.syncBar();
     this.setHover(this.hover);
   }
 
@@ -217,6 +259,8 @@ export class SculptEditor {
   }
 
   private amountValue(): number { return clamp(Math.round(Number(this.amount.value) || 1), 1, 32); }
+
+  private brushRadius(): number { return clamp(Math.round(Number(this.amount.value) || 1), 1, BRUSH_MAX); }
 
   /** after any change (undo too): drop faces that no longer exist, leave if the object stopped being a sculpt */
   private refresh(): void {
@@ -444,8 +488,8 @@ export class SculptEditor {
     const g = this.grid();
     const shown = this.tool === 'knife' && g ? this.knifeLine(g, f) : Int32Array.of(f[0], f[1], f[2], f[3]);
     this.fill(this.hoverQuad, shown, off);
-    // where a loop cut (K) would slice, shown before pressing
-    if (g && (this.tool === 'select' || this.tool === 'cut')) this.fill(this.sliceQuad, sliceFaces(g, this.axis, f[this.axis]), off);
+    // where a loop cut would slice, shown before clicking: only with the Loop cut tool, and only that layer is scanned
+    if (g && this.tool === 'cut') this.fill(this.sliceQuad, layerSliceFaces(g, this.axis, f[this.axis]), off);
     else this.sliceQuad.visible = false;
     this.view.invalidate();
   }
@@ -553,7 +597,8 @@ export class SculptEditor {
     return Math.hypot(dir[0], dir[1]) < 6 ? [0, -24] : dir; // normal points at the camera: drag up to extrude
   }
 
-  private startModal(kind: Modal): void {
+  /** `fromButton`: launched from a toolbar button, so the pointer is over the toolbar and cannot anchor the drag; the first move over the canvas does */
+  private startModal(kind: Modal, fromButton = false): void {
     const g = this.need();
     if (!g || this.drag) return;
     const off = this.offset();
@@ -561,7 +606,7 @@ export class SculptEditor {
     const dir = kind === 'extrude' ? this.extrudeDir(off) : [MODAL_PX, 0] as [number, number];
     const baseCode = this.target()?.sculpt ?? '';
     this.drag = {
-      kind, base: g, baseCode, faces: this.faces, x: this.ptr?.x ?? NaN, y: this.ptr?.y ?? NaN, dir, n: 0, typed: '', moved: false,
+      kind, base: g, baseCode, faces: this.faces, x: fromButton ? NaN : this.ptr?.x ?? NaN, y: fromButton ? NaN : this.ptr?.y ?? NaN, dir, n: 0, typed: '', moved: false,
       key: `${kind}${++this.seq}`,
     };
     this.ctx.store.setDragging(true);
@@ -572,7 +617,8 @@ export class SculptEditor {
   private dragMove(e: PointerEvent): void {
     const d = this.drag;
     if (!d || d.typed) return;
-    if (Number.isNaN(d.x)) { d.x = e.clientX; d.y = e.clientY; return; }
+    // no anchor yet (started from a button, or before any pointer move): the first move over the canvas sets it and changes nothing
+    if (Number.isNaN(d.x)) { if (e.target === this.view.canvas) { d.x = e.clientX; d.y = e.clientY; } return; }
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     if (Math.hypot(dx, dy) > 3) d.moved = true;
     // extrude follows the face normal on screen (signed); inset and bevel grow with the distance from where they started
@@ -638,8 +684,9 @@ export class SculptEditor {
     if (!f || typeof off === 'string') return;
     const a = f[3] >> 1, sign = DIRS[f[3]][a];
     // the stroke stays on the plane of the face it started on, so a mesh that has not caught up yet cannot stack layers
-    this.stroke = { d: f[3], layer: f[a], plane: off[a] + f[a] + (sign > 0 ? 1 : 0), add: this.tool === 'fill', key: `stroke${++this.seq}`, px: e.clientX, py: e.clientY, seen: new Set() };
+    this.stroke = { d: f[3], layer: f[a], plane: off[a] + f[a] + (sign > 0 ? 1 : 0), add: this.tool === 'fill', key: `stroke${++this.seq}`, px: e.clientX, py: e.clientY, seen: new Set(), faces: this.faces };
     this.ctx.store.setDragging(true); // the whole stroke is one undo step, however long it pauses
+    this.updateHints();
     this.paint(e.clientX, e.clientY, e.clientX, e.clientY);
   }
 
@@ -655,6 +702,19 @@ export class SculptEditor {
     if (!this.stroke) return;
     this.stroke = null;
     this.ctx.store.setDragging(false);
+    this.updateHints();
+  }
+
+  /** abort a running stroke (Esc, pointercancel, window blur, leaving edit mode): the project, undo stack and face selection go back to before it */
+  private cancelStroke(): void {
+    const s = this.stroke;
+    if (!s) return;
+    this.stroke = null;
+    this.ctx.store.cancelDrag();
+    const g = this.grid();
+    this.faces = g ? exposedOnly(g, s.faces) : NONE;
+    this.draw();
+    this.sync();
   }
 
   /** paints the cells under the pointer path (x0,y0) -> (x1,y1) in one edit */
@@ -675,7 +735,7 @@ export class SculptEditor {
       cells.push(c[0], c[1], c[2]);
     }
     if (!cells.length) return;
-    const out = brushCells(g, cells, s.d, s.add);
+    const out = brushCells(g, brushFootprint(cells, s.d, this.brushRadius()), s.d, s.add);
     if (!out) { this.tooBig(); this.strokeEnd(); return; }
     if (out === g) return;
     if (out.isEmpty()) { toast('That is the last block of the sculpt.', 'info'); this.strokeEnd(); return; }
@@ -686,10 +746,18 @@ export class SculptEditor {
 
   /** Hotkeys while editing (capture phase, so the gizmo, camera and app keys stay quiet). Ignored only while typing in a text field. */
   private key(e: KeyboardEvent): void {
-    if (!this.editing || e.ctrlKey || e.metaKey || !this.view.canvas.offsetParent) return;
+    if (e.ctrlKey || e.metaKey || !this.view.canvas.offsetParent) return;
     if (isTypingTarget(e.target)) return;
+    if ((e.target as HTMLElement | null)?.closest?.('.viewcube')) return; // the focused view cube has its own arrow keys
     const k = e.key, lower = k.toLowerCase();
     const take = (): void => { e.preventDefault(); e.stopImmediatePropagation(); };
+    // Tab enters / leaves edit mode on a sculpt (never traps Tab out of a focused control); on anything else the part gizmo cycles objects
+    if (k === 'Tab' && !e.shiftKey && !e.altKey && this.active && (!e.target || e.target === document.body || e.target === this.view.canvas) && (this.editing || this.isSculpt())) {
+      take();
+      if (!this.drag) this.setEditing(!this.editing);
+      return;
+    }
+    if (!this.editing) return;
     if (this.drag) {
       take();
       if (k === 'Escape') this.endModal(false);
@@ -707,11 +775,13 @@ export class SculptEditor {
     if (e.altKey) return;
     if (k === 'Escape') {
       take();
+      if (this.stroke) { this.cancelStroke(); return; }
       if (this.tool !== 'select') this.setTool('select');
       else if (this.faces.length) { this.faces = NONE; this.draw(); this.sync(); }
       else this.setEditing(false);
       return;
     }
+    if (k === '[' || k === ']') { this.setEditing(false); return; } // leave edit mode and let the part gizmo cycle objects
     if (e.shiftKey && lower !== 'a') return;
     switch (lower) {
       case 'a': take(); this.selectAll(); return;
@@ -726,7 +796,6 @@ export class SculptEditor {
     }
     if (k === 'ArrowUp' || k === 'PageUp' || k === '+' || k === '=') { take(); this.push(this.amountValue()); }
     else if (k === 'ArrowDown' || k === 'PageDown' || k === '-') { take(); this.push(-this.amountValue()); }
-    else if (k === 'Delete' || k === 'Backspace' || k === 'ArrowLeft' || k === 'ArrowRight' || k === '[' || k === ']' || k === 'Insert') take();
-    else if (k === 'Tab' && (e.target === document.body || e.target === this.view.canvas)) take(); // never trap Tab out of a focused control
+    else if (k === 'Delete' || k === 'Backspace' || k === 'ArrowLeft' || k === 'ArrowRight' || k === 'Insert') take();
   }
 }
