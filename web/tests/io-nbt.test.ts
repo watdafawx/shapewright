@@ -12,7 +12,9 @@ it('round-trips every NBT payload type, signed BigInt longs and Java modified UT
 it('writes big-endian integer bytes independently of round-trip parser', () => {
   expect(Array.from(writeNbt(compound({ x: int(0x12345678) })))) .toEqual([10, 0, 0, 3, 0, 1, 120, 18, 52, 86, 120, 0]);
 });
-it('rejects mixed list types and trailing bytes', () => {
+it('rejects mixed list types and non-zero trailing bytes, tolerates zero padding', () => {
   expect(() => writeNbt(compound({ invalid: list(TagType.Int, [string('wrong')]) }))).toThrow(/Mixed/);
-  expect(() => readNbt(Uint8Array.from([10, 0, 0, 0, 0]))).toThrow(/Trailing/);
+  expect(() => readNbt(Uint8Array.from([10, 0, 0, 0, 1]))).toThrow(/Trailing/);
+  // some exporters pad the stream with zero bytes after the root compound
+  expect(readNbt(Uint8Array.from([10, 0, 0, 0, 0, 0, 0]))).toEqual({ name: '', tag: compound({}) });
 });

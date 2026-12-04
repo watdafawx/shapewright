@@ -139,7 +139,8 @@ export function readNbt(bytes: Uint8Array, listReader?: ListReader): { name: str
   const r = new NbtReader(decompressNbt(bytes), listReader), type = r.u8();
   if (type !== TagType.Compound) throw new Error('NBT root must be a compound');
   const name = r.text(), tag = r.payload(type);
-  if (r.offset !== r.bytes.length) throw new Error('Trailing NBT bytes');
+  // Some exporters pad the stream with zero bytes after the root compound; anything else is a real error.
+  for (let i = r.offset; i < r.bytes.length; i++) if (r.bytes[i] !== 0) throw new Error('Trailing NBT bytes');
   return { name, tag };
 }
 export function writeNbt(tag: NbtTag, name = '', gzip = false): Uint8Array {
