@@ -3,6 +3,7 @@
 import type { ShapeParams } from '../gen/types';
 import type { BlockInfo, PalettePattern } from '../palette';
 import type { MeshData } from '../render/mesh';
+import type { SchematicCounts } from '../palette/fromSchematic';
 
 export interface PaletteState {
   entries: { block: string; weight: number }[];
@@ -59,6 +60,8 @@ export type Req =
   | { t: 'init'; blocks: BlockInfo[]; atlas: { cols: number; rows: number } }
   | { t: 'import'; id: number; bytes: Uint8Array; fileName: string; name: string }
   | { t: 'dropSchematic'; name: string }
+  /** block counts (and counts per role) of an imported schematic; null when the name is unknown */
+  | { t: 'schematicCounts'; id: number; name: string }
   /** `rev` is the document revision the request was made for; the worker echoes it on every frame */
   | { t: 'gen'; id: number; rev: number; args: GenArgs }
   | { t: 'center'; id: number; params: ShapeParams; index: number }

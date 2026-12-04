@@ -3,6 +3,7 @@
 // every entry point stays hidden. See web/README.md.
 
 import type { Ctx } from './ctx';
+import { paletteFromSchematic } from './schematicPalette';
 import { clear, closePopover, h, icon, toast } from './dom';
 import {
   creatorCounts, filterItems, firstShown, formatBytes, isRenderedThumb, libFileName, libUrl, nextShown, parseIndex, type LibItem,
@@ -78,6 +79,7 @@ function loadIndex(): Promise<LibItem[]> {
 
 /** library file -> name in the SchematicRegistry, so picking the same file twice reuses the import */
 const imported = new Map<string, string>();
+let tempSeq = 0;
 
 // ------------------------------------------------------------------------------------------------ dialog
 
@@ -205,6 +207,36 @@ export function openSchematicLibrary(ctx: Ctx, opts: { onUse?: (name: string) =>
     }
   };
 
+  /** fetch, count the blocks and set the palette; a file that is not already imported is read in the worker only and dropped again */
+  const asPalette = async (it: LibItem): Promise<void> => {
+    if (busy) return;
+    setBusy(true, `Loading ${formatBytes(it.bytes)}…`);
+    let temp: string | null = null;
+    try {
+      let name = imported.get(it.file);
+      if (!name || !ctx.schematics.get(name)) {
+        const r = await fetch(libUrl(BASE, it.file), { signal: ac.signal });
+        if (!r.ok) throw new Error(r.status === 404 ? 'file not found on the server' : `HTTP ${r.status}`);
+        const bytes = new Uint8Array(await r.arrayBuffer());
+        if (ac.signal.aborted) return;
+        setBusy(true, 'Reading blocks…');
+        temp = `__palette_tmp_${++tempSeq}`;
+        await ctx.client.importSchematic(bytes, libFileName(it), temp);
+        name = temp;
+      }
+      if (ac.signal.aborted) return;
+      setBusy(true, 'Counting blocks…');
+      if (await paletteFromSchematic(ctx, name, it.name)) { if (!ac.signal.aborted) dlg.close(); return; }
+      setBusy(false, 'No palette made.');
+    } catch (e) {
+      if (ac.signal.aborted) return;
+      toast(`Could not read ${it.name}: ${(e as Error).message}`, 'error', 6000);
+      setBusy(false, 'Failed. Try again.');
+    } finally {
+      if (temp) ctx.client.dropSchematic(temp);
+    }
+  };
+
   function select(it: LibItem): void {
     if (busy) return;
     if (selected) cards.get(selected.id)?.setAttribute('aria-pressed', 'false');
@@ -214,6 +246,7 @@ export function openSchematicLibrary(ctx: Ctx, opts: { onUse?: (name: string) =>
     const acts: HTMLElement[] = [];
     if (opts.onUse) acts.push(h('button', { class: 'btn primary', type: 'button', onClick: () => void run(it, (n) => { opts.onUse?.(n); return true; }) }, 'Use for this shape'));
     if (partAdder) acts.push(h('button', { class: opts.onUse ? 'btn' : 'btn primary', type: 'button', onClick: () => void run(it, (n, s) => partAdder?.(n, s) ?? false) }, icon('plus', 14), 'Add as new part'));
+    acts.push(h('button', { class: 'btn', type: 'button', title: 'Set the palette from the blocks of this schematic without adding it to your schematics', onClick: () => void asPalette(it) }, icon('layers', 14), 'Use as palette'));
     detail.append(
       h('div', { class: 'slib-sel' },
         h('strong', null, it.name),

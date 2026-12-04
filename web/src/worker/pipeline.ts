@@ -10,6 +10,7 @@ import { defaultBlockStyle, guessBlockColor } from '../render/style';
 import { buildGridMesh, buildMesh, defaultLabelColor, type MeshData } from '../render/mesh';
 import { blockName, makePaletteTable, type BlockStyle } from '../render/style';
 import { exportLitematic, exportStructureNbt, importAny } from '../io';
+import { countSchematic, type SchematicCounts } from '../palette/fromSchematic';
 import { blockFamily, fitGenerate } from '../fit';
 import type { ExportResult, GenArgs, GenMode, GenStats, PaletteState, PartBox, SchematicInfo, ThumbCells } from './protocol';
 
@@ -72,6 +73,12 @@ export class Pipeline {
     // cells start at 0,0,0 like the grid's voxels, so the grid itself is the saved-block lookup
     this.schemBlocks.set(name, { origin: [0, 0, 0], size: [sx, sy, sz], palette: g.palette, voxels: g.voxels });
     return { name, size: [sx, sy, sz], blocks: n, distinct: used.size };
+  }
+
+  /** Block counts per block and per role (see palette/fromSchematic.ts); null for a name that was never imported. */
+  schematicCounts(name: string): SchematicCounts | null {
+    const g = this.schemBlocks.get(name);
+    return g ? countSchematic(g) : null;
   }
 
   dropSchematic(name: string): void { this.schem.delete(name); this.schemBlocks.delete(name); }

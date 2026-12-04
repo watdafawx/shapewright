@@ -28,6 +28,9 @@ ctx.onmessage = (e) => {
       case 'import':
         ctx.postMessage({ t: 'result', id: r.id, value: pipe.importSchematic(r.bytes, r.fileName, r.name) });
         break;
+      case 'schematicCounts':
+        ctx.postMessage({ t: 'result', id: r.id, value: pipe.schematicCounts(r.name) });
+        break;
       case 'dropSchematic':
         pipe.dropSchematic(r.name);
         break;

@@ -5,6 +5,7 @@ import { blocks, colorPalettes, getBlock, rgbOf, themeFromColors } from '../pale
 import { clear, h, humanize, icon, popover, type Popover } from './dom';
 import { colorStrip } from './library';
 import { baseId } from './blocks';
+import { schematicThemes } from './schematicPalette';
 
 export interface ThemeFieldOptions {
   label: string;
@@ -85,6 +86,11 @@ export function themeField(o: ThemeFieldOptions): ThemeField {
       if (!q || o.customLabel.toLowerCase().includes(q)) frag.append(item(o.customLabel, null, 'custom', () => { pop.close(); o.onTheme(''); }, value === ''));
       if (!q || 'from colour palette colors colours'.includes(q)) {
         frag.append(item('From colour palette…', icon('layers', 14), 'special', () => { mode = 'colors'; search.value = ''; search.placeholder = 'Search colour palettes'; renderColors(); search.focus(); }));
+      }
+      const fromSchem = schematicThemes().filter((t) => !q || 'from schematic'.includes(q) || t.name.toLowerCase().includes(q));
+      if (fromSchem.length) {
+        frag.append(h('div', { class: 'tp-group', role: 'presentation' }, 'From schematics'));
+        for (const t of fromSchem) frag.append(item(`From schematic: ${t.name}`, themeSwatches(t.blocks), '', () => { pop.close(); o.onColors([...t.blocks], t.name); }));
       }
       for (const g of THEME_GROUPS) {
         const inGroup = themes.filter((t) => themeGroup(t) === g.label && (!q || q.split(/\s+/).every((w) => nameOf(t).toLowerCase().includes(w) || t.id.includes(w) || themeTags(t).some((x) => x.includes(w)))));

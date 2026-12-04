@@ -10,6 +10,7 @@ import { ModStack } from './modStack';
 import { GROUP_ORDER, groupOf, paramControl, segmentedControl, sliderControl, switchControl, type ParamCtl } from './controls';
 import type { Ctx } from './ctx';
 import { libraryButton } from './schematicLibrary';
+import { paletteFromSchematic } from './schematicPalette';
 import { h, humanize, icon, lsGet, lsSet, toast } from './dom';
 
 export interface EditorHost {
@@ -254,6 +255,8 @@ function schematicBlock(host: EditorHost, ctx: Ctx): { el: HTMLElement; sync(s: 
   });
   const importBtn = h('button', { class: 'btn', type: 'button', onClick: () => picker.click() }, icon('upload', 14), 'Import file');
   const removeBtn = h('button', { class: 'btn', type: 'button', title: 'Remove this schematic from the library', onClick: () => { if (sel.value) ctx.schematics.remove(sel.value); } }, icon('trash', 14), 'Remove');
+  const paletteBtn = h('button', { class: 'btn', type: 'button', title: 'Set the palette from the blocks of this schematic (top 16, weighted by count; stairs, slabs and walls count for their full block). Also saves five theme roles for the Designers and Rooms theme lists.',
+    onClick: () => { const n = sel.value; if (!n || paletteBtn.disabled) return; paletteBtn.disabled = true; void paletteFromSchematic(ctx, n).finally(() => { paletteBtn.disabled = !ctx.schematics.get(sel.value); }); } }, icon('layers', 14), 'Palette from schematic');
   sel.addEventListener('change', () => { const v = sel.value; host.edit((s) => { s.schematic = v; }, 'schem'); });
   const fill = (cur: string, saved: boolean): void => {
     const names = ctx.schematics.list().map((i) => i.name);
@@ -271,11 +274,12 @@ function schematicBlock(host: EditorHost, ctx: Ctx): { el: HTMLElement; sync(s: 
       : 'Held: uses its shape only; the palette decides the blocks.'}`
       : names.length ? 'Pick one of your imported schematics.' : 'Import a .nbt, .litematic or .schem file (or drop it anywhere on the page). It becomes a shape you can transform, combine and repaint.';
     removeBtn.disabled = !i;
+    paletteBtn.disabled = !i;
   };
   let last = '';
   let lastSaved = true;
   ctx.schematics.onChange(() => fill(last, lastSaved));
   const el = h('div', { class: 'special' }, h('div', { class: 'prm' }, h('label', { class: 'plabel' }, 'Schematic'), sel),
-    h('div', { class: 'row gap' }, importBtn, libraryButton(ctx, { onUse: (name) => host.edit((s) => { s.schematic = name; }, 'schem') }), removeBtn, picker), info);
+    h('div', { class: 'row gap wrap-row' }, importBtn, libraryButton(ctx, { onUse: (name) => host.edit((s) => { s.schematic = name; }, 'schem') }), paletteBtn, removeBtn, picker), info);
   return { el, sync(s) { last = s.schematic; lastSaved = usesSavedBlocks(s); fill(last, lastSaved); } };
 }

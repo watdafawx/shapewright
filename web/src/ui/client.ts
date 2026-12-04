@@ -5,6 +5,7 @@ import type { BlockGrid, ShapeParams } from '../gen/types';
 import type { MeshData } from '../render/mesh';
 import type { BlockInfo } from '../palette';
 import type { ExportResult, GenArgs, GenStats, PartBox, Req, Res, SchematicInfo, ThumbCells } from '../worker/protocol';
+import type { SchematicCounts } from '../palette/fromSchematic';
 import { geometrySignature } from './gizmoLogic';
 
 export interface Frame {
@@ -155,6 +156,8 @@ export class GenClient {
     const copy = bytes.slice();
     return this.call<SchematicInfo>({ t: 'import', bytes: copy, fileName, name }, [copy.buffer as ArrayBuffer]);
   }
+  /** Block counts of an imported schematic (null when unknown); see palette/fromSchematic.ts. */
+  schematicCounts(name: string): Promise<SchematicCounts | null> { return this.call({ t: 'schematicCounts', name }); }
   dropSchematic(name: string): void { this.worker.postMessage({ t: 'dropSchematic', name } satisfies Req); }
   centerOffset(params: GenArgs['params'], index: number): Promise<[number, number, number] | null> {
     return this.call({ t: 'center', params, index });
