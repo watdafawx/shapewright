@@ -84,6 +84,15 @@ describe('external format fixtures', () => {
   });
 });
 
+it('imports the __reserved__ placeholder as air, whatever the format', () => {
+  const source: BlockGrid = { origin: [0, 0, 0], size: [3, 1, 1], palette: ['minecraft:air', 'minecraft:__reserved__', 'minecraft:stone'], voxels: Uint16Array.from([1, 2, 1]) };
+  for (const [bytes, name] of [[exportStructureNbt(source), 'a.nbt'], [exportLitematic(source, 'a'), 'a.litematic']] as const) {
+    const g = importAny(bytes, name);
+    expect(states(g), name).toEqual(['minecraft:air', 'minecraft:stone', 'minecraft:air']);
+    expect(g.palette.some(p => p.includes('__reserved__')), name).toBe(false);
+  }
+});
+
 it('exports one million occupied voxels without per-block tag objects', () => {
   const source: BlockGrid = { origin: [0, 0, 0], size: [100, 100, 100], palette: ['minecraft:air', 'minecraft:stone'], voxels: new Uint16Array(1_000_000).fill(1) };
   const start = performance.now(), structure = exportStructureNbt(source), structureMs = performance.now() - start;

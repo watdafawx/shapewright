@@ -14,6 +14,8 @@ function volume(size: Vec): number {
   return n;
 }
 const air = (s: string): boolean => /^(minecraft:)?(air|cave_air|void_air)$/.test(s);
+/** Filler some exporters write over the empty bounding box (e.g. `minecraft:__reserved__`); it is not a real block, so import treats it as air. */
+const placeholder = (s: string): boolean => /^([\w.\-]+:)?__reserved__(\[.*\])?$/.test(s);
 function validate(grid: BlockGrid): void {
   if (volume(grid.size) !== grid.voxels.length) throw new Error('Voxel count does not match dimensions');
   if (grid.origin.some(v => !Number.isInteger(v) || v < -2147483648 || v > 2147483647)) throw new Error('Invalid grid origin');
@@ -63,7 +65,7 @@ function paletteMap(source: string[], target: string[], known = new Map(target.m
   const mapping = new Uint16Array(source.length);
   for (let i = 0; i < source.length; i++) {
     const state = source[i];
-    if (air(state)) { mapping[i] = 0; continue; }
+    if (air(state) || placeholder(state)) { mapping[i] = 0; continue; }
     let id = known.get(state);
     if (id === undefined) { id = target.length; if (id > 65535) throw new Error('Merged palette exceeds Uint16 capacity'); known.set(state, id); target.push(state); }
     mapping[i] = id;
