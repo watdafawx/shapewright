@@ -21,6 +21,18 @@ public final class SchematicUploader {
 
     private SchematicUploader() {}
 
+    /**
+     * False (and a chat message) when the shape's sculpt cells are too long for one build packet. Checked for
+     * singleplayer too: the packet codec refuses such a string.
+     */
+    public static boolean fitsPacket(ShapeParams params) {
+        if (io.github.watdafawx.shapewright.network.ShapeParamsCodec.sculptChars(params)
+                <= io.github.watdafawx.shapewright.network.ShapeParamsCodec.MAX_WIRE_SCULPT) return true;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null) mc.player.displayClientMessage(Component.translatable("shapewright.message.sculpt_too_big"), true);
+        return false;
+    }
+
     public static void ensure(ShapeParams params) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.hasSingleplayerServer() || mc.getConnection() == null) return;

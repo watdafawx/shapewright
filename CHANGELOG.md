@@ -1,3 +1,19 @@
+## 5.14.0
+
+New:
+- **Web editor designs build in game exactly as the web editor shows them.** The Shape Generator now reads and builds everything the web editor saves in a design file or share code:
+  - **Modifier stacks** (up to 8 per shape): Mirror, Array, Radial array, Extrude, Hollow, Smooth, Stretch, Taper, Twist, Bend, Shear, Wave, Grow / shrink, Roughen and Decimate, run in order after the shape's own sliders. A step that would get too big is skipped, as in the web editor, and the steps after it still run.
+  - **Sculpt** shapes: hand-made block shapes from the web editor's sculpt tools (up to 256 blocks per side).
+  - **Groups** of parts (up to 8): the members combine first, then the group gets its own modifiers, mirror, offset and repeat, and joins the build with its own operation.
+  - **Mirror planes** on the main shape, on parts and on groups, including planes through the middle of a block.
+  - **Hidden** shapes and groups (left out of the build) and custom **names**.
+- The part list shows a part's custom name and its group.
+
+Changed:
+- Saved templates, design files, share codes and build packets keep all of the above. Old templates and codes load as before.
+- The network format changed: client and server must both run 5.14.0. On NeoForge a mismatched client is refused when it joins.
+- A sculpt too detailed to send in one build packet is not sent; a message says so.
+
 ## 5.13.0
 
 New:

@@ -60,12 +60,18 @@ import java.util.Map;
 public class PacketHandler {
 
     public static void sendToServer(PlaceBuildModePacket packet) {
-        if (packet.shape() != null) SchematicUploader.ensure(packet.shape());
+        if (packet.shape() != null) {
+            if (!SchematicUploader.fitsPacket(packet.shape())) return;
+            SchematicUploader.ensure(packet.shape());
+        }
         Services.NETWORK.sendToServer(packet);
     }
 
     public static void sendToServer(BreakBuildModePacket packet) {
-        if (packet.shape() != null) SchematicUploader.ensure(packet.shape());
+        if (packet.shape() != null) {
+            if (!SchematicUploader.fitsPacket(packet.shape())) return;
+            SchematicUploader.ensure(packet.shape());
+        }
         Services.NETWORK.sendToServer(packet);
     }
 

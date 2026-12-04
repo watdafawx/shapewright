@@ -56,17 +56,18 @@ public final class ShapeGenerator {
         int axis = depthAxis(p.orientation());
         // The repeat pivot comes from the main shape's own cells, hidden or mirrored or not
         double[] pivot = center(main);
+        Set<String> groupsDone = new HashSet<>();
         for (int i = 0; i < p.parts().size(); i++) {
             ShapeParams.Part part = p.parts().get(i);
-            if (part.shape().hidden()) continue;
-            Set<Cell> placed = new HashSet<>();
-            // Each part turns on its own before it is placed at its offset
-            for (Cell c : rotate(single(part.shape(), schematics), part.shape())) {
-                placed.add(new Cell(c.x() + part.x(), c.y() + part.y(), c.z() + part.z()));
+            ShapeParams.Group group = p.group(part.group());
+            if (group != null) {
+                // A group goes in once, at its first member, with the group's operation
+                if (!groupsDone.add(group.id()) || group.hidden()) continue;
+                combine(result, GroupLayout.build(p, group, schematics, axis, pivot), group.operation());
+                continue;
             }
-            // Mirroring comes after the turn and offset, before the repeat
-            placed = reflect(placed, part.shape().mirror());
-            Set<Cell> other = repeatAround(placed, part.repeat(), axis, pivot);
+            if (part.shape().hidden()) continue;
+            Set<Cell> other = placedPart(part, schematics, axis, pivot);
             switch (part.operation()) {
                 case UNITE -> { for (Cell c : other) result.put(c, i); }
                 case SUBTRACT -> result.keySet().removeAll(other);
@@ -83,25 +84,44 @@ public final class ShapeGenerator {
     }
 
     /**
-     * The cells plus their reflection across each plane of the mirror in turn (x, then y, then z, so later
-     * axes also reflect earlier reflections). A plane value is twice the plane position: c goes to value - 1 - c.
+     * One part as it goes into the build (or into its group): its own shape turned on its own, placed at its offset,
+     * mirrored, then repeated around the main shape's axis.
      */
-    static Set<Cell> reflect(Collection<Cell> cells, ShapeParams.Mirror mirror) {
-        Set<Cell> out = new HashSet<>(cells);
-        if (mirror == null || mirror.isEmpty()) return out;
-        for (int axis = 0; axis < 3; axis++) {
-            Integer t = mirror.get(axis);
-            if (t == null) continue;
-            List<Cell> now = new ArrayList<>(out);
-            for (Cell c : now) {
-                out.add(switch (axis) {
-                    case 0 -> new Cell(t - 1 - c.x(), c.y(), c.z());
-                    case 1 -> new Cell(c.x(), t - 1 - c.y(), c.z());
-                    default -> new Cell(c.x(), c.y(), t - 1 - c.z());
-                });
+    static Set<Cell> placedPart(ShapeParams.Part part, Function<String, List<Cell>> schematics, int axis, double[] pivot) {
+        Set<Cell> placed = new HashSet<>();
+        // Each part turns on its own before it is placed at its offset
+        for (Cell c : rotate(single(part.shape(), schematics), part.shape())) {
+            placed.add(new Cell(c.x() + part.x(), c.y() + part.y(), c.z() + part.z()));
+        }
+        // Mirroring comes after the turn and offset, before the repeat
+        placed = reflect(placed, part.shape().mirror());
+        return repeatAround(placed, part.repeat(), axis, pivot);
+    }
+
+    /**
+     * Combines a labelled item (a group) into the result by its operation; cells keep their own labels.
+     */
+    private static void combine(Map<Cell, Integer> result, Map<Cell, Integer> item, ShapeParams.Operation op) {
+        if (op == null) return;
+        switch (op) {
+            case UNITE -> result.putAll(item);
+            case SUBTRACT -> result.keySet().removeAll(item.keySet());
+            case INTERSECT -> result.keySet().retainAll(item.keySet());
+            case EXCLUDE -> {
+                for (Map.Entry<Cell, Integer> e : item.entrySet()) {
+                    if (result.remove(e.getKey()) == null) result.put(e.getKey(), e.getValue());
+                }
             }
         }
-        return out;
+    }
+
+    /**
+     * The cells plus their reflection across each plane of the mirror in turn (x, then y, then z, so later
+     * axes also reflect earlier reflections). A plane value is twice the plane position: c goes to value - 1 - c.
+     * A reflection whose box would be over the modifier size limit is left out, like in the web editor.
+     */
+    static Set<Cell> reflect(Collection<Cell> cells, ShapeParams.Mirror mirror) {
+        return ShapeMods.reflectPlanes(cells, mirror);
     }
 
     /** The axis a shape's face looks along: up for flat shapes, through the face for upright ones (0 x, 1 y, 2 z). */
@@ -138,6 +158,42 @@ public final class ShapeGenerator {
      * (a part repeated around the main shape: spokes, pillars, teeth). Copies are found by inverse
      * mapping, like {@link #rotate}, so turned copies stay solid.
      */
+    /** {@link #repeatAround} keeping labels: each copy takes the label of the cell it maps back to. */
+    static Map<Cell, Integer> repeatAroundLabeled(Map<Cell, Integer> cells, int count, int axis, double[] pivot) {
+        if (count <= 1 || cells.isEmpty()) return cells;
+        int a = (axis + 1) % 3, b = (axis + 2) % 3;
+        Map<Cell, Integer> out = new HashMap<>(cells);
+        for (int k = 1; k < count; k++) {
+            double angle = Math.toRadians(360.0 * k / count);
+            double cos = Math.cos(angle), sin = Math.sin(angle);
+            if (Math.abs(cos) < 1e-9) cos = 0;
+            if (Math.abs(sin) < 1e-9) sin = 0;
+            Set<Cell> candidates = new HashSet<>();
+            for (Cell c : cells.keySet()) {
+                int[] v = {c.x(), c.y(), c.z()};
+                double da = v[a] - pivot[a], db = v[b] - pivot[b];
+                int ta = (int) Math.round(pivot[a] + da * cos - db * sin), tb = (int) Math.round(pivot[b] + da * sin + db * cos);
+                for (int ea = -1; ea <= 1; ea++)
+                    for (int eb = -1; eb <= 1; eb++) {
+                        int[] t = v.clone();
+                        t[a] = ta + ea;
+                        t[b] = tb + eb;
+                        candidates.add(new Cell(t[0], t[1], t[2]));
+                    }
+            }
+            for (Cell t : candidates) {
+                int[] v = {t.x(), t.y(), t.z()};
+                double da = v[a] - pivot[a], db = v[b] - pivot[b];
+                int[] src = v.clone();
+                src[a] = (int) Math.round(pivot[a] + da * cos + db * sin); // turned back
+                src[b] = (int) Math.round(pivot[b] - da * sin + db * cos);
+                Integer label = cells.get(new Cell(src[0], src[1], src[2]));
+                if (label != null) out.putIfAbsent(t, label);
+            }
+        }
+        return out;
+    }
+
     static Set<Cell> repeatAround(Set<Cell> cells, int count, int axis, double[] pivot) {
         if (count <= 1 || cells.isEmpty()) return cells;
         int a = (axis + 1) % 3, b = (axis + 2) % 3;
@@ -329,11 +385,31 @@ public final class ShapeGenerator {
         return Math.sin(Math.toRadians(degrees));
     }
 
-    /** One shape (its parts ignored), oriented and anchored, not clipped. */
-    private static Collection<Cell> single(ShapeParams p, Function<String, List<Cell>> schematics) {
+    /** One shape (its parts ignored), oriented and anchored, its deform sliders and modifier stack applied, not clipped. */
+    static Collection<Cell> single(ShapeParams p, Function<String, List<Cell>> schematics) {
         Collection<Cell> base = oriented(p, schematics);
-        if (base.isEmpty() || !ShapeModifiers.active(p)) return base;
-        return ShapeModifiers.apply(base instanceof List<Cell> list ? list : new ArrayList<>(base), p);
+        if (base.isEmpty()) return base;
+        Collection<Cell> classic = ShapeModifiers.active(p)
+                ? ShapeModifiers.apply(base instanceof List<Cell> list ? list : new ArrayList<>(base), p) : base;
+        if (p.mods().isEmpty()) return classic;
+        return ShapeMods.apply(classic instanceof List<Cell> list ? list : new ArrayList<>(classic), p, p.mods()).cells();
+    }
+
+    /** The modifiers of each shape's stack that are skipped for being too big: main shape first, then each part. */
+    public static List<List<ShapeMods.Skip>> skippedMods(ShapeParams p, Function<String, List<Cell>> schematics) {
+        List<List<ShapeMods.Skip>> out = new ArrayList<>();
+        out.add(skippedOf(p, schematics));
+        for (ShapeParams.Part part : p.parts()) out.add(skippedOf(part.shape(), schematics));
+        return out;
+    }
+
+    private static List<ShapeMods.Skip> skippedOf(ShapeParams p, Function<String, List<Cell>> schematics) {
+        if (p.mods().isEmpty()) return List.of();
+        Collection<Cell> base = oriented(p, schematics);
+        if (base.isEmpty()) return List.of();
+        List<Cell> list = base instanceof List<Cell> l ? l : new ArrayList<>(base);
+        if (ShapeModifiers.active(p)) list = ShapeModifiers.apply(list, p);
+        return ShapeMods.skipped(list, p, p.mods());
     }
 
     /**
@@ -343,6 +419,7 @@ public final class ShapeGenerator {
      */
     public static double[] modifierOrigin(ShapeParams p, Function<String, List<Cell>> schematics) {
         if (!p.parts().isEmpty() || p.hidden() || !p.mirror().isEmpty() || !ShapeModifiers.active(p) || p.type() == ShapeType.SCHEMATIC
+                || !p.mods().isEmpty()
                 || p.get(ShapeType.ROTATE_X) % 360 != 0 || p.get(ShapeType.ROTATE_Y) % 360 != 0 || p.get(ShapeType.ROTATE_Z) % 360 != 0) return null;
         Collection<Cell> base = oriented(p, schematics);
         if (base.isEmpty()) return null;
@@ -371,6 +448,7 @@ public final class ShapeGenerator {
      */
     public static LinkedHashMap<Cell, ShapeFit.Piece> generateFitted(ShapeParams p, int maxAxis, boolean stairs) {
         if (!p.parts().isEmpty() || p.hidden() || !p.mirror().isEmpty() || p.type() == ShapeType.SCHEMATIC || ShapeModifiers.active(p)
+                || !p.mods().isEmpty() || p.type() == ShapeType.SCULPT
                 || p.get(ShapeType.ROTATE_X) % 360 != 0 || p.get(ShapeType.ROTATE_Y) % 360 != 0 || p.get(ShapeType.ROTATE_Z) % 360 != 0
                 || p.getInt(ShapeType.ANCHOR) != 0 || p.getInt(ShapeType.ANCHOR_X) != 0
                 || p.getInt(ShapeType.ANCHOR_Y) != 0 || p.getInt(ShapeType.ANCHOR_Z) != 0) return null;
@@ -438,6 +516,8 @@ public final class ShapeGenerator {
 
     private static Collection<Cell> oriented(ShapeParams p, Function<String, List<Cell>> schematics) {
         if (p.type() == ShapeType.SCHEMATIC) return schematics.apply(p.schematic());
+        // A sculpt's cells are stored as they are placed
+        if (p.type() == ShapeType.SCULPT) return SculptCodec.decode(p.sculpt());
         return orient(localCells(p), p.orientation());
     }
 
@@ -479,7 +559,7 @@ public final class ShapeGenerator {
             case BEZIER_TUBE -> bezierTube(p, local);
             case EQUATION -> equation(p, local);
             case SHARD_RING -> shardRing(p, local);
-            case SCHEMATIC -> { }
+            case SCHEMATIC, SCULPT -> { }
         }
         if (p.hollow() && shellIn3D(p.type())) local = shell(local);
         return local;

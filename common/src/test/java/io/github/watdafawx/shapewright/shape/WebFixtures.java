@@ -185,7 +185,8 @@ class WebFixtures {
 
         // specs.json: every shape, its parameters (defaults, ranges, choices) and the shared modifier parameters
         StringBuilder specs = new StringBuilder("[\n");
-        ShapeType[] types = ShapeType.values();
+        // SCULPT is the web's own type (SCULPT_SPEC in web/src/gen/params.ts), not part of its specs table
+        ShapeType[] types = java.util.Arrays.stream(ShapeType.values()).filter(ShapeType::pickable).toArray(ShapeType[]::new);
         for (int i = 0; i < types.length; i++) {
             ShapeType t = types[i];
             specs.append("  {\"name\":").append(q(t.name())).append(",\"ordinal\":").append(t.ordinal())

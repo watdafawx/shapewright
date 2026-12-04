@@ -53,3 +53,11 @@ While a preview is locked, `RenderHandler.renderAnchorBar` draws a Create-style 
 
 ## In-game selftest (NeoForge)
 `neoforge/.../SelfTest.java` (copied from the `neoforge-ingame-selftest` skill, same as hungry-loop) runs unattended in a scratch world: `.\gradlew.bat :neoforge:runSelftest` (JDK 21 `JAVA_HOME`), then read `neoforge/run/eb-selftest.txt` and `neoforge/run/screenshots/eb-selftest-*.png`. Scenario `floor-anchor` locks a checkerboard FLOOR, uses the lift/move/rotate tools, builds it and checks the server world equals the client preview. Prove new scenarios by breaking the fix first (`MUTATION-TEST`).
+
+## Shape generator and the web editor (web/)
+
+The web editor (web/src/gen) is the reference for shape generation. Ported to Java with exact parity in 5.14.0: modifier stacks (`ShapeMods`, on the dense `VoxelGrid`, same size limits and skip rules), sculpts (`SculptCode` format in `SculptCodec`, type `SCULPT`), groups (`GroupLayout`), mirror planes, hidden shapes, names. `ShapeParams` normalises like web/src/gen/params.ts. Generation order follows web/README.md "File format and generation order".
+- JSON (`ShapeTemplateStorage`) uses the web editor's field names (`mods` `[{kind,on,v}]`, `sculpt`, `name`, `hidden`, `mirror`, `parts[].group`, `groups`, `center_block`/`centerBlock`).
+- Packet layout: `ShapeParamsCodec`, version `WIRE_VERSION` (also the NeoForge channel version). Bump it on any layout change. `ShapeMods.Kind` and enum ordinals are sent: only append.
+- Parity fixtures: `common/src/test/resources/web-parity/*.json`, checked by `WebParityTest`. Regenerate after changing web generation: `cd web; $env:WEB_PARITY_DIR='../common/src/test/resources/web-parity'; npx vitest run tests/web-parity.dump.test.ts`.
+- Known intended difference: inside a group with modifiers, mirror or repeat the mod keeps which part each block came from (its block); the web editor paints those blocks with the main shape's block.

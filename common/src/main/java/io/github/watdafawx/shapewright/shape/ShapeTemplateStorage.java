@@ -74,14 +74,11 @@ public final class ShapeTemplateStorage {
         o.addProperty("sizing", p.sizing().name());
         o.addProperty("schematic", p.schematic());
         if (!p.centerBlock().isEmpty()) o.addProperty("center_block", p.centerBlock());
+        if (!p.mods().isEmpty()) o.add("mods", modsJson(p.mods()));
+        if (p.type() == ShapeType.SCULPT) o.addProperty("sculpt", p.sculpt());
+        if (!p.name().isEmpty()) o.addProperty("name", p.name());
         if (p.hidden()) o.addProperty("hidden", true);
-        if (!p.mirror().isEmpty()) {
-            JsonObject m = new JsonObject();
-            if (p.mirror().x() != null) m.addProperty("x", p.mirror().x());
-            if (p.mirror().y() != null) m.addProperty("y", p.mirror().y());
-            if (p.mirror().z() != null) m.addProperty("z", p.mirror().z());
-            o.add("mirror", m);
-        }
+        if (!p.mirror().isEmpty()) o.add("mirror", mirrorJson(p.mirror()));
         JsonObject values = new JsonObject();
         p.values().forEach(values::addProperty);
         o.add("values", values);
@@ -97,11 +94,95 @@ public final class ShapeTemplateStorage {
                 if (!part.block().isEmpty()) po.addProperty("block", part.block());
                 if (part.repeat() > 1) po.addProperty("repeat", part.repeat());
                 if (!part.camo().isEmpty()) po.addProperty("camo", part.camo());
+                if (!part.group().isEmpty()) po.addProperty("group", part.group());
                 parts.add(po);
             }
             o.add("parts", parts);
         }
+        if (!p.groups().isEmpty()) {
+            JsonArray groups = new JsonArray();
+            for (ShapeParams.Group g : p.groups()) {
+                JsonObject go = new JsonObject();
+                go.addProperty("id", g.id());
+                go.addProperty("operation", g.operation().name());
+                go.addProperty("x", g.x());
+                go.addProperty("y", g.y());
+                go.addProperty("z", g.z());
+                if (!g.name().isEmpty()) go.addProperty("name", g.name());
+                if (g.repeat() > 1) go.addProperty("repeat", g.repeat());
+                if (g.hidden()) go.addProperty("hidden", true);
+                if (!g.mirror().isEmpty()) go.add("mirror", mirrorJson(g.mirror()));
+                if (!g.mods().isEmpty()) go.add("mods", modsJson(g.mods()));
+                groups.add(go);
+            }
+            o.add("groups", groups);
+        }
         return o;
+    }
+
+    private static JsonObject mirrorJson(ShapeParams.Mirror mirror) {
+        JsonObject m = new JsonObject();
+        if (mirror.x() != null) m.addProperty("x", mirror.x());
+        if (mirror.y() != null) m.addProperty("y", mirror.y());
+        if (mirror.z() != null) m.addProperty("z", mirror.z());
+        return m;
+    }
+
+    /** The web editor's modifier objects: {@code {"kind": "twist", "on": true, "v": {...}}}. */
+    private static JsonArray modsJson(List<ShapeMods.Modifier> mods) {
+        JsonArray out = new JsonArray();
+        for (ShapeMods.Modifier m : mods) {
+            JsonObject mo = new JsonObject();
+            mo.addProperty("kind", m.kind().id);
+            mo.addProperty("on", m.on());
+            JsonObject v = new JsonObject();
+            m.values().forEach(v::addProperty);
+            mo.add("v", v);
+            out.add(mo);
+        }
+        return out;
+    }
+
+    /** Lenient like the web editor: entries with an unknown kind and non-numeric values are dropped. */
+    private static List<ShapeMods.Modifier> modsFrom(JsonElement e) {
+        List<ShapeMods.Modifier> out = new ArrayList<>();
+        if (e == null || !e.isJsonArray()) return out;
+        for (JsonElement me : e.getAsJsonArray()) {
+            if (!me.isJsonObject()) continue;
+            JsonObject mo = me.getAsJsonObject();
+            ShapeMods.Kind kind = mo.has("kind") && mo.get("kind").isJsonPrimitive() && mo.get("kind").getAsJsonPrimitive().isString()
+                    ? ShapeMods.Kind.byId(mo.get("kind").getAsString()) : null;
+            if (kind == null) continue;
+            Map<String, Double> values = new HashMap<>();
+            if (mo.has("v") && mo.get("v").isJsonObject()) {
+                for (var v : mo.getAsJsonObject("v").entrySet()) {
+                    if (!v.getValue().isJsonPrimitive() || !v.getValue().getAsJsonPrimitive().isNumber()) continue;
+                    double d = v.getValue().getAsDouble();
+                    if (Double.isFinite(d)) values.put(v.getKey(), d);
+                }
+            }
+            boolean on = !(mo.has("on") && mo.get("on").isJsonPrimitive() && mo.get("on").getAsJsonPrimitive().isBoolean()
+                    && !mo.get("on").getAsBoolean());
+            out.add(new ShapeMods.Modifier(kind, on, values));
+        }
+        return out;
+    }
+
+    private static ShapeParams.Mirror mirrorFrom(JsonObject o) {
+        if (!o.has("mirror") || !o.get("mirror").isJsonObject()) return ShapeParams.Mirror.NONE;
+        JsonObject m = o.getAsJsonObject("mirror");
+        return new ShapeParams.Mirror(plane(m, "x"), plane(m, "y"), plane(m, "z"));
+    }
+
+    private static String string(JsonObject o, String key) {
+        return o.has(key) && o.get(key).isJsonPrimitive() && o.get(key).getAsJsonPrimitive().isString() ? o.get(key).getAsString() : null;
+    }
+
+    private static int integer(JsonObject o, String key, int fallback) {
+        if (!o.has(key) || !o.get(key).isJsonPrimitive() || !o.get(key).getAsJsonPrimitive().isNumber()) return fallback;
+        double d = o.get(key).getAsDouble();
+        if (!Double.isFinite(d)) return fallback;
+        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, d < 0 ? Math.ceil(d) : Math.floor(d)));
     }
 
     /** Returns null for entries this version cannot read (e.g. a shape type from a newer version). */
@@ -121,14 +202,29 @@ public final class ShapeTemplateStorage {
                             po.get("x").getAsInt(), po.get("y").getAsInt(), po.get("z").getAsInt(),
                             po.has("block") ? po.get("block").getAsString() : "",
                             po.has("repeat") ? po.get("repeat").getAsInt() : 1,
-                            po.has("camo") ? po.get("camo").getAsString() : ""));
+                            po.has("camo") ? po.get("camo").getAsString() : "",
+                            string(po, "group")));
                 }
             }
-            ShapeParams.Mirror mirror = ShapeParams.Mirror.NONE;
-            if (o.has("mirror") && o.get("mirror").isJsonObject()) {
-                JsonObject m = o.getAsJsonObject("mirror");
-                mirror = new ShapeParams.Mirror(plane(m, "x"), plane(m, "y"), plane(m, "z"));
+            List<ShapeParams.Group> groups = new ArrayList<>();
+            if (o.has("groups") && o.get("groups").isJsonArray()) {
+                for (JsonElement e : o.getAsJsonArray("groups")) {
+                    if (groups.size() >= ShapeParams.MAX_GROUPS) break; // the web editor reads the first 8 only
+                    if (!e.isJsonObject()) continue;
+                    JsonObject go = e.getAsJsonObject();
+                    String id = string(go, "id");
+                    String op = string(go, "operation");
+                    groups.add(new ShapeParams.Group(id == null ? "" : id, string(go, "name"),
+                            op == null ? ShapeParams.Operation.UNITE : ShapeParams.Operation.valueOf(op),
+                            integer(go, "x", 0), integer(go, "y", 0), integer(go, "z", 0), integer(go, "repeat", 1),
+                            go.has("hidden") && go.get("hidden").isJsonPrimitive() && go.get("hidden").getAsBoolean(),
+                            mirrorFrom(go), modsFrom(go.get("mods"))));
+                }
             }
+            String centerBlock = string(o, "center_block");
+            if (centerBlock == null) centerBlock = string(o, "centerBlock");
+            String name = string(o, "name");
+            String sculpt = string(o, "sculpt");
             return new ShapeParams(
                     ShapeType.valueOf(o.get("type").getAsString()),
                     o.get("size").getAsInt(),
@@ -138,9 +234,14 @@ public final class ShapeTemplateStorage {
                     ShapeParams.Sizing.valueOf(o.get("sizing").getAsString()),
                     o.has("schematic") ? o.get("schematic").getAsString() : "",
                     parts,
-                    o.has("center_block") ? o.get("center_block").getAsString() : "")
-                    .withHidden(o.has("hidden") && o.get("hidden").isJsonPrimitive() && o.get("hidden").getAsBoolean())
-                    .withMirror(mirror);
+                    centerBlock == null ? "" : centerBlock,
+                    List.of(),
+                    o.has("hidden") && o.get("hidden").isJsonPrimitive() && o.get("hidden").getAsBoolean(),
+                    mirrorFrom(o),
+                    name == null ? "" : name,
+                    modsFrom(o.get("mods")),
+                    groups,
+                    sculpt == null ? "" : sculpt);
         } catch (RuntimeException e) {
             return null;
         }

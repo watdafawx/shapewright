@@ -20,10 +20,15 @@ import java.util.TreeMap;
  *                  (set while placing, not part of a saved design)
  * @param hidden    a hidden shape adds no blocks (its parts still keep their places)
  * @param mirror    planes this shape is mirrored across: its blocks are joined by their reflections
+ * @param name      custom name from the web editor's outliner (at most 40 chars, trimmed), "" for none
+ * @param mods      modifier stack, run in order after the built-in deform sliders (see {@link ShapeMods})
+ * @param groups    part groups (main shape only, at most 8): see {@link Group}
+ * @param sculpt    {@link ShapeType#SCULPT} only: the filled cells as a {@link SculptCodec} code, "" for other types
  */
 public record ShapeParams(ShapeType type, int size, Map<String, Double> values, Orientation orientation,
                           boolean hollow, Sizing sizing, String schematic, List<Part> parts, String centerBlock,
-                          List<ShapeGenerator.Cell> path, boolean hidden, Mirror mirror) {
+                          List<ShapeGenerator.Cell> path, boolean hidden, Mirror mirror, String name,
+                          List<ShapeMods.Modifier> mods, List<Group> groups, String sculpt) {
 
     /** Largest plane value (twice the plane position) a mirror can have. */
     public static final int MAX_MIRROR = 2048;
@@ -122,7 +127,8 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
      * @param repeat copies spread evenly around the main shape's axis (1: just this one)
      * @param camo   item id of a block to apply as the camo of Framed Blocks placed for this part, or "" for none
      */
-    public record Part(ShapeParams shape, Operation operation, int x, int y, int z, String block, int repeat, String camo) {
+    public record Part(ShapeParams shape, Operation operation, int x, int y, int z, String block, int repeat, String camo,
+                       String group) {
         public Part {
             // Parts are flat: drop any nested parts
             if (!shape.parts().isEmpty()) shape = shape.withParts(List.of());
@@ -133,22 +139,124 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
             block = block == null ? "" : block;
             camo = camo == null ? "" : camo;
             repeat = Math.max(1, Math.min(MAX_REPEAT, repeat));
+            group = group == null ? "" : group;
+        }
+
+        public Part(ShapeParams shape, Operation operation, int x, int y, int z, String block, int repeat, String camo) {
+            this(shape, operation, x, y, z, block, repeat, camo, "");
         }
 
         public Part(ShapeParams shape, Operation operation, int x, int y, int z, String block, int repeat) {
-            this(shape, operation, x, y, z, block, repeat, "");
+            this(shape, operation, x, y, z, block, repeat, "", "");
         }
 
         public Part(ShapeParams shape, Operation operation, int x, int y, int z) {
-            this(shape, operation, x, y, z, "", 1, "");
+            this(shape, operation, x, y, z, "", 1, "", "");
         }
 
-        public Part withShape(ShapeParams shape) { return new Part(shape, operation, x, y, z, block, repeat, camo); }
-        public Part withOperation(Operation operation) { return new Part(shape, operation, x, y, z, block, repeat, camo); }
-        public Part withOffset(int x, int y, int z) { return new Part(shape, operation, x, y, z, block, repeat, camo); }
-        public Part withBlock(String block) { return new Part(shape, operation, x, y, z, block, repeat, camo); }
-        public Part withRepeat(int repeat) { return new Part(shape, operation, x, y, z, block, repeat, camo); }
-        public Part withCamo(String camo) { return new Part(shape, operation, x, y, z, block, repeat, camo); }
+        public Part withShape(ShapeParams shape) { return new Part(shape, operation, x, y, z, block, repeat, camo, group); }
+        public Part withOperation(Operation operation) { return new Part(shape, operation, x, y, z, block, repeat, camo, group); }
+        public Part withOffset(int x, int y, int z) { return new Part(shape, operation, x, y, z, block, repeat, camo, group); }
+        public Part withBlock(String block) { return new Part(shape, operation, x, y, z, block, repeat, camo, group); }
+        public Part withRepeat(int repeat) { return new Part(shape, operation, x, y, z, block, repeat, camo, group); }
+        public Part withCamo(String camo) { return new Part(shape, operation, x, y, z, block, repeat, camo, group); }
+        /** The id of the {@link Group} this part belongs to, "" for none. */
+        public Part withGroup(String group) { return new Part(shape, operation, x, y, z, block, repeat, camo, group); }
+    }
+
+    /** Most groups a shape can have. */
+    public static final int MAX_GROUPS = 8;
+    private static final java.util.regex.Pattern GROUP_ID = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{1,16}");
+    /** Longest custom name. */
+    public static final int MAX_NAME = 40;
+
+    /**
+     * Parts combined as one (from the web editor; one level, no nesting). The member parts (those whose
+     * {@link Part#group()} is this id) combine with each other by their own operations into one grid; that grid then
+     * gets the group's modifiers, mirror, offset and repeat, and is combined into the build with the group's operation,
+     * at the place of its first member. A hidden group hides all its members.
+     *
+     * @param id 1..16 chars of A-Za-z0-9_-, unique within the shape
+     */
+    public record Group(String id, String name, Operation operation, int x, int y, int z, int repeat, boolean hidden,
+                        Mirror mirror, List<ShapeMods.Modifier> mods) {
+        public Group {
+            id = id == null ? "" : id;
+            name = normalizeName(name);
+            operation = operation == null ? Operation.UNITE : operation;
+            int limit = MAX_SIZE * 2;
+            x = Math.max(-limit, Math.min(limit, x));
+            y = Math.max(-limit, Math.min(limit, y));
+            z = Math.max(-limit, Math.min(limit, z));
+            repeat = Math.max(1, Math.min(MAX_REPEAT, repeat));
+            mirror = mirror == null ? Mirror.NONE : mirror;
+            mods = ShapeMods.normalize(mods);
+        }
+
+        public Group(String id) {
+            this(id, "", Operation.UNITE, 0, 0, 0, 1, false, Mirror.NONE, List.of());
+        }
+
+        public static boolean validId(String id) {
+            return id != null && GROUP_ID.matcher(id).matches();
+        }
+
+        public Group withName(String name) { return new Group(id, name, operation, x, y, z, repeat, hidden, mirror, mods); }
+        public Group withOperation(Operation operation) { return new Group(id, name, operation, x, y, z, repeat, hidden, mirror, mods); }
+        public Group withOffset(int x, int y, int z) { return new Group(id, name, operation, x, y, z, repeat, hidden, mirror, mods); }
+        public Group withRepeat(int repeat) { return new Group(id, name, operation, x, y, z, repeat, hidden, mirror, mods); }
+        public Group withHidden(boolean hidden) { return new Group(id, name, operation, x, y, z, repeat, hidden, mirror, mods); }
+        public Group withMirror(Mirror mirror) { return new Group(id, name, operation, x, y, z, repeat, hidden, mirror, mods); }
+        public Group withMods(List<ShapeMods.Modifier> mods) { return new Group(id, name, operation, x, y, z, repeat, hidden, mirror, mods); }
+    }
+
+    /**
+     * A custom name as the web editor keeps it: control characters become spaces, trimmed, cut to 40 chars and trimmed
+     * again; "" when nothing is left.
+     */
+    public static String normalizeName(String v) {
+        if (v == null || v.isEmpty()) return "";
+        StringBuilder b = new StringBuilder(v.length());
+        boolean inControl = false;
+        for (int i = 0; i < v.length(); i++) {
+            char c = v.charAt(i);
+            boolean control = c <= 0x1f || c == 0x7f;
+            if (control) {
+                if (!inControl) b.append(' ');
+                inControl = true;
+            } else {
+                b.append(c);
+                inControl = false;
+            }
+        }
+        String s = jsTrim(b.toString());
+        if (s.length() > MAX_NAME) s = jsTrim(s.substring(0, MAX_NAME));
+        return s;
+    }
+
+    /** String.prototype.trim: JavaScript's white space and line terminators. */
+    private static String jsTrim(String s) {
+        int a = 0, b = s.length();
+        while (a < b && jsSpace(s.charAt(a))) a++;
+        while (b > a && jsSpace(s.charAt(b - 1))) b--;
+        return s.substring(a, b);
+    }
+
+    private static boolean jsSpace(char c) {
+        return c == ' ' || (c >= 0x09 && c <= 0x0d) || c == 0xa0 || c == 0xfeff || c == 0x1680 || (c >= 0x2000 && c <= 0x200a)
+                || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000;
+    }
+
+    /** The web's normalizeGroups: the first 8 entries, then invalid or repeated ids dropped. */
+    private static List<Group> normalizeGroups(List<Group> list) {
+        if (list == null || list.isEmpty()) return List.of();
+        List<Group> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Group g : list.subList(0, Math.min(list.size(), MAX_GROUPS))) {
+            if (g == null || !Group.validId(g.id()) || !seen.add(g.id())) continue;
+            out.add(g);
+        }
+        return List.copyOf(out);
     }
 
     public ShapeParams {
@@ -166,6 +274,38 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
         parts = parts == null ? List.of() : List.copyOf(parts.subList(0, Math.min(parts.size(), MAX_PARTS)));
         path = path == null ? List.of() : List.copyOf(path.subList(0, Math.min(path.size(), MAX_PATH_POINTS)));
         mirror = mirror == null ? Mirror.NONE : mirror;
+        name = normalizeName(name);
+        mods = ShapeMods.normalize(mods);
+        sculpt = type == ShapeType.SCULPT ? SculptCodec.normalize(sculpt) : "";
+        groups = type == ShapeType.SCULPT || parts.isEmpty() ? List.of() : normalizeGroups(groups);
+        // A part naming a group that does not exist is ungrouped
+        boolean stray = false;
+        for (Part part : parts) if (!part.group().isEmpty() && !hasGroup(groups, part.group())) { stray = true; break; }
+        if (stray) {
+            List<Part> fixed = new ArrayList<>(parts.size());
+            for (Part part : parts) fixed.add(part.group().isEmpty() || hasGroup(groups, part.group()) ? part : part.withGroup(""));
+            parts = List.copyOf(fixed);
+        }
+    }
+
+    private static boolean hasGroup(List<Group> groups, String id) {
+        for (Group g : groups) if (g.id().equals(id)) return true;
+        return false;
+    }
+
+    /** The group with this id, or null. */
+    public Group group(String id) {
+        if (id == null || id.isEmpty()) return null;
+        for (Group g : groups) if (g.id().equals(id)) return g;
+        return null;
+    }
+
+    /** A shape with parts, a center block and a path, shown, not mirrored, without the web editor's extras. */
+    public ShapeParams(ShapeType type, int size, Map<String, Double> values, Orientation orientation,
+                       boolean hollow, Sizing sizing, String schematic, List<Part> parts, String centerBlock,
+                       List<ShapeGenerator.Cell> path, boolean hidden, Mirror mirror) {
+        this(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror,
+                "", List.of(), List.of(), "");
     }
 
     /** A shape that is shown and not mirrored. */
@@ -176,11 +316,11 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
     }
 
     public ShapeParams withHidden(boolean hidden) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
     }
 
     public ShapeParams withMirror(Mirror mirror) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
     }
 
     /** A shape with parts and a center block, no path. */
@@ -195,7 +335,7 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
     }
 
     public ShapeParams withPath(List<ShapeGenerator.Cell> path) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
     }
 
     /** A single shape without parts. */
@@ -211,7 +351,7 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
     }
 
     public ShapeParams withCenterBlock(String blockId) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, blockId, path, hidden, mirror);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, blockId, path, hidden, mirror, name, mods, groups, sculpt);
     }
 
     public static ShapeParams defaults(ShapeType type) {
@@ -231,37 +371,59 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
     public ShapeParams with(String key, double value) {
         TreeMap<String, Double> copy = new TreeMap<>(values);
         copy.put(key, value);
-        return new ShapeParams(type, size, copy, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
+        return new ShapeParams(type, size, copy, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
     }
 
     public ShapeParams withSize(int size) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
     }
 
     public ShapeParams withOrientation(Orientation orientation) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
     }
 
     public ShapeParams withHollow(boolean hollow) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
     }
 
     public ShapeParams withSizing(Sizing sizing) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
     }
 
     public ShapeParams withSchematic(String schematic) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
     }
 
     public ShapeParams withParts(List<Part> parts) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
     }
 
     /** The same shape as a different type: keeps placement settings and parts, resets the type's parameters. */
     public ShapeParams withType(ShapeType type) {
         ShapeParams d = defaults(type);
-        return new ShapeParams(type, d.size(), Map.of(), d.orientation(), hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
+        return new ShapeParams(type, d.size(), Map.of(), d.orientation(), hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+    }
+
+    /** Parts and groups together (groups only stay while there are parts, and parts only name groups that exist). */
+    public ShapeParams withPartsAndGroups(List<Part> parts, List<Group> groups) {
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+    }
+
+    public ShapeParams withGroups(List<Group> groups) {
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+    }
+
+    public ShapeParams withName(String name) {
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+    }
+
+    public ShapeParams withMods(List<ShapeMods.Modifier> mods) {
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+    }
+
+    /** The cells of a {@link ShapeType#SCULPT} (ignored by other types). */
+    public ShapeParams withSculpt(String sculpt) {
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
     }
 
     public ShapeParams withPart(int index, Part part) {
@@ -283,9 +445,15 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
             ShapeParams s = part.shape();
             scaledParts.add(new Part(s.scaleBy(factor).withMirror(s.mirror().scaled(factor)), part.operation(),
                     (int) Math.round(part.x() * factor), (int) Math.round(part.y() * factor),
-                    (int) Math.round(part.z() * factor), part.block(), part.repeat(), part.camo()));
+                    (int) Math.round(part.z() * factor), part.block(), part.repeat(), part.camo(), part.group()));
         }
-        return scaleBy(factor).withSize(newSize).withParts(scaledParts).withMirror(mirror.scaled(factor));
+        // Group offsets and planes scale like part offsets
+        List<Group> scaledGroups = new ArrayList<>(groups.size());
+        for (Group g : groups) {
+            scaledGroups.add(g.withOffset((int) Math.round(g.x() * factor), (int) Math.round(g.y() * factor),
+                    (int) Math.round(g.z() * factor)).withMirror(g.mirror().scaled(factor)));
+        }
+        return scaleBy(factor).withSize(newSize).withPartsAndGroups(scaledParts, scaledGroups).withMirror(mirror.scaled(factor));
     }
 
     private ShapeParams scaleBy(double factor) {
@@ -295,6 +463,6 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
             if (spec.scales()) scaled.put(spec.key(), spec.clamp(get(spec.key()) * factor));
         }
         int newSize = (int) Math.max(1, Math.round(size * factor));
-        return new ShapeParams(type, newSize, scaled, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror);
+        return new ShapeParams(type, newSize, scaled, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
     }
 }

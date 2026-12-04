@@ -618,7 +618,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         // Searching looks through every tab (with headings); otherwise only the chosen tab shows
         boolean allTabs = searching;
 
-        List<ShapeType> types = Arrays.stream(ShapeType.values()).filter(t -> matches(I18n.get(t.getNameKey()), query)).toList();
+        List<ShapeType> types = Arrays.stream(ShapeType.values()).filter(ShapeType::pickable).filter(t -> matches(I18n.get(t.getNameKey()), query)).toList();
         if ((allTabs || librarySection == LibrarySection.SHAPES)
                 && libraryOpen(sidebarList, "library.shapes", "shapewright.screen.shapes", types.size(), allTabs)) {
             if (editing >= 0) {
@@ -850,7 +850,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         heading.child(Ui.hspace());
         String addText = I18n.get("shapewright.screen.add_part_button");
         ButtonComponent add = Ui.flatBtn(Component.literal(addText),
-                b -> Ui.openMenu(this, root, b, "", List.of(ShapeType.values()), t -> I18n.get(t.getNameKey()), this::addPart, () -> {}));
+                b -> Ui.openMenu(this, root, b, "", Arrays.stream(ShapeType.values()).filter(ShapeType::pickable).toList(), t -> I18n.get(t.getNameKey()), this::addPart, () -> {}));
         add.active(params.parts().size() < ShapeParams.MAX_PARTS);
         heading.child(w(add).sizing(Sizing.fixed(font.width(addText) + 12), Sizing.fixed(CONTROL_H))
                 .tooltip(wrapped(I18n.get("shapewright.screen.add_part"))));
@@ -869,7 +869,8 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             refresh();
         });
         row.child(new ThumbnailComponent(typeIcon(shape.type())).margins(Insets.right(4)));
-        String name = index < 0 ? I18n.get("shapewright.screen.main_shape") + ": " + I18n.get(shape.type().getNameKey())
+        String name = index < 0 ? I18n.get("shapewright.screen.main_shape") + ": "
+                + (shape.name().isEmpty() ? I18n.get(shape.type().getNameKey()) : shape.name())
                 : partLabel(index);
         int room = width - THUMB - 10;
         if (index >= 0) {
@@ -1490,7 +1491,11 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
 
     private String partLabel(int index) {
         ShapeParams.Part part = params.parts().get(index);
-        return (index + 1) + ". " + I18n.get(part.shape().type().getNameKey());
+        // Names and groups come from the web editor; the group shows by its name, else its id
+        String label = (index + 1) + ". " + (part.shape().name().isEmpty() ? I18n.get(part.shape().type().getNameKey()) : part.shape().name());
+        ShapeParams.Group group = params.group(part.group());
+        if (group != null) label += " [" + (group.name().isEmpty() ? group.id() : group.name()) + "]";
+        return label;
     }
 
     /** Adds a part of the chosen shape, half the main shape's size, joined on (Operation changes that). */
