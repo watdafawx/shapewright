@@ -2,6 +2,7 @@
 
 import specsJson from './specs.json';
 import { normalizeMods } from './mods';
+import { SCULPT, normalizeSculpt } from './sculptCode';
 import type { Operation, Orientation, ParamSpec, Part, ShapeParams, ShapeSpec, Sizing } from './types';
 
 export const specs: ShapeSpec[] = specsJson as ShapeSpec[];
@@ -10,6 +11,18 @@ const specByName = new Map<string, ShapeSpec>();
 for (const s of specs) {
   specByName.set(s.name, s);
 }
+
+/** Keys of SCHEMATIC that make no sense for a sculpt. */
+const NOT_SCULPT = new Set(['schematic_blocks', 'blend_terrain', 'blend_margin']);
+/**
+ * SCULPT (web only): a free voxel shape edited face by face. Not in `specs` (the shape picker, catalog and the mod's
+ * table stay as they are); objects become sculpts through "Convert to sculpt". Shares SCHEMATIC's build params.
+ */
+export const SCULPT_SPEC: ShapeSpec = (() => {
+  const base = specByName.get('SCHEMATIC')!;
+  return { ...base, name: SCULPT, ordinal: specs.length, defaultSize: 1, hollowable: false, params: base.params.filter((q) => !NOT_SCULPT.has(q.key)) };
+})();
+specByName.set(SCULPT, SCULPT_SPEC);
 
 export const MAX_SIZE = 256;
 export const MAX_PARTS = 16;
@@ -62,7 +75,7 @@ export function normalize(p: ShapeParams): ShapeParams {
     const v = given[spec.key];
     values[spec.key] = clampParam(spec, v === undefined || v === null || Number.isNaN(v) ? spec.default : v);
   }
-  const resizable = p.type !== 'SCHEMATIC' && p.type !== 'TEXT';
+  const resizable = p.type !== 'SCHEMATIC' && p.type !== 'TEXT' && p.type !== SCULPT;
   let sizing: Sizing = SIZINGS.includes(p.sizing) ? p.sizing : 'SCREEN';
   if (!resizable && sizing === 'CLICKS') sizing = 'SCREEN';
   const parts: Part[] = [];
@@ -74,6 +87,7 @@ export function normalize(p: ShapeParams): ShapeParams {
   const mods = normalizeMods(p.mods);
   return {
     ...(mods.length ? { mods } : {}),
+    ...(p.type === SCULPT ? { sculpt: normalizeSculpt(p.sculpt) } : {}),
     type: p.type,
     size: clampInt(p.size, 1, MAX_SIZE),
     values,

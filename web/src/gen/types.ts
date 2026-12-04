@@ -60,6 +60,8 @@ export interface ShapeParams {
   mods?: Modifier[];
   /** PATH sizing control points, x,y,z triples (max 64 points) */
   path: Int32Array | number[];
+  /** SCULPT only: the filled cells, run-length encoded (see gen/sculptCode.ts); omitted for every other type */
+  sculpt?: string;
 }
 
 /** Which part a cell came from: MAIN for the main shape, else the part index. */

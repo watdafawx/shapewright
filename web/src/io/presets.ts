@@ -1,5 +1,5 @@
 import { gunzipSync, gzipSync, strFromU8, strToU8 } from 'fflate';
-import { normalize, specs } from '../gen/params';
+import { SCULPT_SPEC, normalize, specs } from '../gen/params';
 import { MOD_KINDS, normalizeMods } from '../gen/mods';
 import type { ModKind, Modifier, Orientation, Part, ShapeParams, Sizing } from '../gen/types';
 
@@ -37,7 +37,7 @@ function decodeMods(value: unknown): Modifier[] | undefined {
   return out.length ? out : undefined;
 }
 function decodeShape(value: unknown, part = false): ShapeParams {
-  const o = object(value), spec = specs.find(s => s.name === o.type);
+  const o = object(value), spec = specs.find(s => s.name === o.type) ?? (o.type === SCULPT_SPEC.name ? SCULPT_SPEC : undefined);
   if (!spec) throw new Error(`Unknown shape type: ${String(o.type)}`);
   const supplied = o.values === undefined ? {} : object(o.values), values: Record<string, number> = {};
   for (const p of spec.params) {
@@ -58,12 +58,14 @@ function decodeShape(value: unknown, part = false): ShapeParams {
   return normalize({ type: spec.name, size: Math.trunc(numeric(o.size, spec.defaultSize)), values,
     orientation: choice<Orientation>(o.orientation, ['FLAT', 'UPRIGHT_NS', 'UPRIGHT_EW'], spec.orientation as Orientation),
     hollow: Boolean(o.hollow), sizing,
-    schematic: text(o.schematic), centerBlock: text(o.center_block ?? o.centerBlock), parts, path: new Int32Array(), mods: decodeMods(o.mods) });
+    schematic: text(o.schematic), centerBlock: text(o.center_block ?? o.centerBlock), parts, path: new Int32Array(), mods: decodeMods(o.mods),
+    ...(typeof o.sculpt === 'string' ? { sculpt: o.sculpt } : {}) });
 }
 function encodeShape(p: ShapeParams, part = false): Json {
   const shape: Json = { type: p.type, size: p.size, orientation: p.orientation, hollow: p.hollow, sizing: p.sizing, schematic: p.schematic, values: p.values };
   if (p.centerBlock) shape.center_block = p.centerBlock;
   if (p.mods && p.mods.length) shape.mods = p.mods;
+  if (p.sculpt !== undefined) shape.sculpt = p.sculpt;
   if (!part && p.parts.length) shape.parts = p.parts.slice(0, 16).map(p => {
     const out: Json = { shape: encodeShape(p.shape, true), operation: p.operation, x: p.x, y: p.y, z: p.z };
     if (p.block) out.block = p.block;

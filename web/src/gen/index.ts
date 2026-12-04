@@ -9,6 +9,7 @@ import { applyMods } from './mods';
 import { center, depthAxis, moveAnchor, repeatAround, rotateGrid } from './transform';
 import { toDeg } from './mathx';
 import { MAIN } from './types';
+import { SCULPT, decodeSculpt } from './sculptCode';
 import type { GenOptions, GenResult, ShapeParams } from './types';
 
 export { specs, defaultParams, normalize };
@@ -22,10 +23,18 @@ const NO_CELLS = new Int32Array(0);
 function single(p: ShapeParams, o: GenOptions | undefined): Grid {
   const base = p.type === 'SCHEMATIC'
     ? Grid.fromList((o?.schematics ?? (() => NO_CELLS))(p.schematic))
-    : buildShape(p);
+    : p.type === SCULPT ? decodeSculpt(p.sculpt) : buildShape(p);
   if (base.d.length === 0) return base;
   const classic = modifiersActive(p) ? applyModifiers(base, p) : base;
   return applyMods(classic, p);
+}
+
+/**
+ * One shape as it is placed before its own turn and offset: oriented, anchored, its modifiers applied, its parts ignored.
+ * This is what "Convert to sculpt" bakes.
+ */
+export function bakeShape(params: ShapeParams, o?: GenOptions): Grid {
+  return single(normalize({ ...params, parts: [] }), o);
 }
 
 function turned(g: Grid, p: ShapeParams): Grid {
