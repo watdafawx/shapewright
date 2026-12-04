@@ -26,7 +26,7 @@ export class PartGizmo {
   private modeButtons = new Map<GizmoMode, HTMLButtonElement>();
   private start: { pos: number[]; size: number; rot: number[]; all: number[][] } | null = null;
   /** list operations, set by the app (the Parts panel owns them) */
-  actions: { add(): void; duplicate(i: number): void; remove(i: number): void; duplicateMain(): void } | null = null;
+  actions: { add(): void; duplicate(i: number): void; remove(i: number): void; duplicateMain(): void; removeMain(): void } | null = null;
   /** called when selection changes (card highlight) */
   onSelect: ((index: number) => void) | null = null;
 
@@ -184,6 +184,7 @@ export class PartGizmo {
       return;
     }
     if (i === -1) return;
+    if (i === MAIN_SEL && (k === 'Delete' || k === 'Backspace' || lower === 'x')) { done(); this.actions?.removeMain(); return; }
     if (i !== MAIN_SEL && (k === 'Delete' || k === 'Backspace' || lower === 'x')) { done(); this.actions?.remove(i); this.select(Math.min(i, n - 2)); return; }
     const step = e.shiftKey ? 5 : 1;
     const nudge = (axis: 0 | 1 | 2, d: number): void => {

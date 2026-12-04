@@ -1,6 +1,7 @@
 // Parts panel: up to 16 extra shapes combined with the main shape by UNITE / SUBTRACT / INTERSECT / EXCLUDE.
 
 import { defaultParams } from '../gen';
+import { promoteBlocker, promotePart } from '../gen/promote';
 import type { Operation, Part, ShapeParams } from '../gen/types';
 import { defaultLabelColor } from '../render/mesh';
 import { blockThumb, blockTitle, openBlockPicker } from './blocks';
@@ -48,7 +49,10 @@ export class PartsPanel {
     icon('chevron', 12), h('span', { class: 'dot', title: 'Preview colour of the main shape', style: { background: hex(defaultLabelColor(-1)) } }), this.mainTitle, h('span', { class: 'muted part-meta' }, 'Unite'));
   private mainCard = h('section', { class: 'part main', 'aria-label': 'Main shape' },
     h('div', { class: 'part-head' }, this.mainToggle,
-      h('div', { class: 'part-actions' }, iconButton('copy', 'Copy the main shape into a new part', () => this.duplicateMain()))),
+      h('div', { class: 'part-actions' },
+        iconButton('down', 'Swap with the first part (it becomes the main shape)', () => this.swapMain()),
+        iconButton('copy', 'Copy the main shape into a new part', () => this.duplicateMain()),
+        iconButton('trash', 'Remove the main shape (the first part takes over)', () => this.removeMain(), 'danger'))),
     this.mainBody);
 
   constructor(private ctx: Ctx) {
@@ -79,6 +83,31 @@ export class PartsPanel {
     });
     this.expanded[store.state.params.parts.length - 1] = true;
     this.rebuild();
+  }
+
+  /**
+   * Makes part `k` the main shape. The old main shape becomes a Unite part (kept) or is dropped. The saved format keeps one
+   * main shape, so this swaps which shape plays that role: every other part's offset moves by the opposite amount, and the
+   * build-wide turn and anchor stay with the main slot. Returns false (with a toast) when the part cannot take over.
+   */
+  promote(k: number, keepOld: boolean): boolean {
+    const { store } = this.ctx;
+    if (!store.state.params.parts[k]) return false;
+    const why = promoteBlocker(store.state.params, k);
+    if (why) { toast(`${why} Set it to Unite, repeat 1, turn 0 first.`, 'error'); return false; }
+    if (!keepOld) this.expanded.splice(k, 1);
+    store.update((p) => { p.params = promotePart(p.params, k, keepOld); });
+    this.rebuild();
+    return true;
+  }
+
+  /** swap the main shape with the first part */
+  swapMain(): void { if (this.ctx.store.state.params.parts.length) this.promote(0, true); }
+
+  /** remove the main shape: the first part takes its place */
+  removeMain(): void {
+    if (!this.ctx.store.state.params.parts.length) { toast('Main is the only shape. Add a part first, or pick another shape.', 'info'); return; }
+    this.promote(0, false);
   }
 
   private mark(i: number): void {

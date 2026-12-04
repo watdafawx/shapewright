@@ -121,7 +121,7 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   viewport.extraBar.append(partGizmo.bar);
   partGizmo.onSelect = (i) => parts.setSelected(i);
   parts.onSelect = (i) => partGizmo.select(i, false);
-  partGizmo.actions = { add: () => parts.add(), duplicate: (i) => parts.duplicate(i), remove: (i) => parts.remove(i), duplicateMain: () => parts.duplicateMain() };
+  partGizmo.actions = { add: () => parts.add(), duplicate: (i) => parts.duplicate(i), remove: (i) => parts.remove(i), duplicateMain: () => parts.duplicateMain(), removeMain: () => parts.removeMain() };
   const palette = new PalettePanel(ctx);
   const materials = new MaterialsPanel(ctx);
   const exportPanel = new ExportPanel(ctx, () => viewport.screenshot(`${store.state.name || 'shapewright'}`.replace(/[^\w.-]+/g, '_')));
