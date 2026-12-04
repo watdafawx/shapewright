@@ -532,3 +532,24 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 .props-body { padding: var(--s2) var(--s3) var(--s3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); min-width: 0; }
 .props-body > * { min-width: 0; }
 .props-body[hidden] { display: none; }
+
+/* ==== status bar, view menu, history (nav/undo labels) ==== */
+.statusbar { position: absolute; left: 0; right: 0; bottom: 0; height: 26px; display: none; align-items: center; gap: 10px; padding: 0 var(--s2, 8px); background: var(--surface); border-top: 1px solid var(--line); font-size: 12px; color: var(--fg-dim); overflow: hidden; white-space: nowrap; z-index: 4; }
+#app[data-mode='shapes'] .statusbar { display: flex; }
+#app[data-mode='shapes'] .viewport { bottom: 26px; }
+.statusbar .sb-mode { font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; font-size: 11px; flex: none; }
+.statusbar .sb-hints { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.statusbar .sb-hint { flex: none; }
+.statusbar .sb-sep { opacity: .5; }
+.statusbar kbd, .view-grid kbd { font: 11px var(--mono); padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-2); color: var(--fg); }
+@media (max-width: 700px) { #app[data-mode='shapes'] .statusbar { display: none; } #app[data-mode='shapes'] .viewport { bottom: 0; } }
+.view-menu { display: grid; gap: 6px; padding: 8px; }
+.view-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
+.view-grid .btn { justify-content: flex-start; gap: 6px; }
+.view-nav { display: grid; gap: 4px; }
+.view-nav .btn { justify-content: flex-start; text-align: left; height: auto; padding: 5px 8px; white-space: normal; }
+.view-nav .btn[aria-checked='true'] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.hist-pop { max-height: 360px; overflow: auto; padding: 4px; }
+.hist-list { display: grid; }
+.hist-list .menu-item.redo { opacity: .6; }
+.hist-list .menu-item.current { font-weight: 600; color: var(--accent); cursor: default; }

@@ -167,3 +167,119 @@ describe('materials helpers', () => {
     expect(j.blocks[0]).toMatchObject({ block: 'minecraft:stone', count: 130, stacks: 2, remainder: 2 });
   });
 });
+
+describe('undo labels and history list', () => {
+  const edit = (s: Store, size: number, label?: string, key?: string): void => s.update((p) => { p.params = { ...p.params, size }; }, { key, label });
+
+  it('keeps a label per undo step and reports it for undo and redo', () => {
+    const s = new Store(defaultProject());
+    expect(s.undoLabel).toBeNull();
+    edit(s, 5, 'Resize');
+    edit(s, 6, 'Bigger');
+    expect(s.undoLabel).toBe('Bigger');
+    s.undo();
+    expect(s.undoLabel).toBe('Resize');
+    expect(s.redoLabel).toBe('Bigger');
+    s.redo();
+    expect(s.undoLabel).toBe('Bigger');
+    expect(s.redoLabel).toBeNull();
+  });
+
+  it('defaults the label to Edit and keeps coalescing', () => {
+    const s = new Store(defaultProject());
+    edit(s, 5, undefined, 'size'); edit(s, 6, undefined, 'size'); edit(s, 7, undefined, 'size');
+    expect(s.undoLabels()).toEqual(['Edit']);
+    s.undo();
+    expect(s.state.params.size).toBe(12);
+  });
+
+  it('a coalesced step takes the newest label', () => {
+    const s = new Store(defaultProject());
+    edit(s, 5, 'Size', 'k'); edit(s, 6, 'Size 6', 'k');
+    expect(s.undoLabels()).toEqual(['Size 6']);
+  });
+
+  it('lists labels newest first and jumps with undoSteps / redoSteps', () => {
+    const s = new Store(defaultProject());
+    ['a', 'b', 'c', 'd'].forEach((l, i) => edit(s, 5 + i, l));
+    expect(s.undoLabels()).toEqual(['d', 'c', 'b', 'a']);
+    expect(s.undoLabels(2)).toEqual(['d', 'c']);
+    expect(s.undoSteps(3)).toBe(3);
+    expect(s.state.params.size).toBe(5);
+    expect(s.redoLabels()).toEqual(['b', 'c', 'd']);
+    expect(s.redoSteps(2)).toBe(2);
+    expect(s.state.params.size).toBe(7);
+    expect(s.undoSteps(99)).toBe(3);
+  });
+
+  it('load gets a label and is undoable', () => {
+    const s = new Store(defaultProject());
+    const next = defaultProject(); next.name = 'Other';
+    s.load(next, true, 'Import tower');
+    expect(s.undoLabel).toBe('Import tower');
+    s.undo();
+    expect(s.state.name).toBe('Untitled');
+  });
+});
+
+describe('transactions', () => {
+  const edit = (s: Store, size: number): void => s.update((p) => { p.params = { ...p.params, size }; });
+
+  it('folds many updates into one labelled undo step', () => {
+    const s = new Store(defaultProject());
+    s.beginTransaction('Move Part 1');
+    edit(s, 5); edit(s, 6); edit(s, 7);
+    expect(s.canUndo).toBe(false);
+    expect(s.commitTransaction()).toBe(true);
+    expect(s.undoLabels()).toEqual(['Move Part 1']);
+    s.undo();
+    expect(s.state.params.size).toBe(12);
+  });
+
+  it('does not wall-clock split a long transaction', () => {
+    const s = new Store(defaultProject());
+    s.beginTransaction('Drag');
+    edit(s, 5);
+    const realNow = Date.now;
+    Date.now = () => realNow() + 5000;
+    try { edit(s, 6); } finally { Date.now = realNow; }
+    s.commitTransaction();
+    expect(s.undoLabels()).toEqual(['Drag']);
+  });
+
+  it('cancel restores the start and leaves no undo entry', () => {
+    const s = new Store(defaultProject());
+    s.beginTransaction('Extrude');
+    edit(s, 5); edit(s, 9);
+    expect(s.cancelTransaction()).toBe(true);
+    expect(s.state.params.size).toBe(12);
+    expect(s.canUndo).toBe(false);
+    expect(s.inTransaction).toBe(false);
+  });
+
+  it('an unchanged transaction adds no step; commit without begin is a no-op', () => {
+    const s = new Store(defaultProject());
+    expect(s.commitTransaction()).toBe(false);
+    s.beginTransaction('Nothing');
+    expect(s.commitTransaction()).toBe(false);
+    expect(s.canUndo).toBe(false);
+  });
+
+  it('undo while a transaction is open commits it first', () => {
+    const s = new Store(defaultProject());
+    s.beginTransaction('Move');
+    edit(s, 5);
+    s.undo();
+    expect(s.state.params.size).toBe(12);
+    expect(s.redoLabel).toBe('Move');
+  });
+
+  it('plain updates and setDragging behave as before outside a transaction', () => {
+    const s = new Store(defaultProject());
+    const kinds: string[] = [];
+    s.subscribe((k) => kinds.push(k));
+    s.setDragging(true); edit(s, 5); s.setDragging(false);
+    expect(kinds).toEqual(['edit', 'settle']);
+    expect(s.undoLabels()).toEqual(['Edit']);
+  });
+});
