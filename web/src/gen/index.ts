@@ -145,9 +145,25 @@ function layout(p: ShapeParams, o: GenOptions | undefined, boxesOut?: (Box | nul
       if (glo && ghi) {
         grid = Grid.box(glo, ghi);
         for (const j of members) if (others[j]) combine(grid, others[j]!, p.parts[j].operation, cellOfPart(j));
-        if (g.mods && g.mods.length) grid = applyMods(grid, { ...p, mods: g.mods });
-        grid = reflectPlanes(grid, g.mirror).translate(g.x, g.y, g.z);
-        grid = repeatAround(grid, g.repeat, axis, pivot);
+        const mp = { ...p, mods: g.mods };
+        const transform = (src: Grid): Grid => {
+          let t = g.mods && g.mods.length ? applyMods(src, mp) : src;
+          t = reflectPlanes(t, g.mirror).translate(g.x, g.y, g.z);
+          return repeatAround(t, g.repeat, axis, pivot);
+        };
+        const flattens = (g.mods && g.mods.length > 0) || (g.mirror && Object.keys(g.mirror).length > 0) || g.repeat > 1;
+        const source = grid;
+        grid = transform(source);
+        // the modifier, mirror and repeat steps drop which part a cell came from: transform each member's own cells
+        // the same way and give the result cells back to that member (later members win), so parts keep their blocks
+        if (flattens && source.d.length <= LAYER_LIMIT) {
+          const labels = members.filter((j) => others[j]).map((j) => cellOfPart(j));
+          for (const v of labels) {
+            const layer = layerOf(source, v);
+            if (!layer) continue;
+            paintOver(grid, transform(layer), v);
+          }
+        }
       }
     }
     if (!g.hidden) items.push({ op: g.operation, grid, label: -1, part: members[0] });
@@ -185,6 +201,31 @@ function layout(p: ShapeParams, o: GenOptions | undefined, boxesOut?: (Box | nul
   }
   boxesOut?.push(mainBox);
   return { res, shown, groupBoxes };
+}
+
+/** Largest group grid (voxels) whose members get their blocks back after the group's modifiers, mirror and repeat. */
+const LAYER_LIMIT = 4_000_000;
+
+/** A copy of `g` holding only the cells with value `v` (null when there are none). */
+function layerOf(g: Grid, v: number): Grid | null {
+  const out = Grid.box([g.x0, g.y0, g.z0], [g.x0 + g.sx - 1, g.y0 + g.sy - 1, g.z0 + g.sz - 1]);
+  let any = false;
+  for (let i = 0; i < g.d.length; i++) if (g.d[i] === v) { out.d[i] = CELL_MAIN; any = true; }
+  return any ? out : null;
+}
+
+/** Sets every cell of `into` that `from` also occupies to `v`. */
+function paintOver(into: Grid, from: Grid, v: number): void {
+  const { d, sx, sy, sz } = from;
+  for (let j = 0; j < sy; j++)
+    for (let k = 0; k < sz; k++) {
+      const row = (j * sz + k) * sx;
+      for (let a = 0; a < sx; a++) {
+        if (d[row + a] === 0) continue;
+        const x = from.x0 + a, y = from.y0 + j, z = from.z0 + k;
+        if (into.get(x, y, z) !== 0) into.set(x, y, z, v);
+      }
+    }
 }
 
 /** Combines `other` into `res` by `op`. `label` is the cell value written (-1 keeps the value each cell of `other` has). */

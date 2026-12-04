@@ -64,3 +64,13 @@ describe('groups', () => {
     expect(back.parts[0].group).toBe('g1');
   });
 });
+
+describe('group labels survive the group transforms', () => {
+  const labelsOf = (p: ShapeParams): Set<number> => new Set(generate(p).labels);
+  for (const extra of [{ repeat: 3 }, { mirror: { x: 0 } }, { mods: [{ kind: 'grow' as const, on: true, v: { amount: 1 } }] }]) {
+    it(`keeps the member's own label with ${JSON.stringify(extra)}`, () => {
+      const p = normalize({ ...cube(3), parts: [part(8, 'UNITE', 'g1')], groups: [grp(extra)] });
+      expect(labelsOf(p).has(0)).toBe(true);
+    });
+  }
+});

@@ -40,7 +40,7 @@ export interface Part {
 }
 
 /**
- * Editor-only (the Java mod ignores it). One level, no nesting. A group's member parts combine with each other by
+ * Read by the Java mod since 5.14.0 (older versions ignore it). One level, no nesting. A group's member parts combine with each other by
  * their own operations into one grid; that grid then gets the group's mods, mirror, offset and repeat, and is combined
  * into the build with the group's operation. Members sit where they would without the group, shifted by x,y,z.
  */
@@ -57,7 +57,7 @@ export interface Group {
 
 export type ModKind = 'extrude' | 'mirror' | 'array' | 'radial' | 'hollow' | 'smooth' | 'stretch' | 'taper' | 'twist' | 'bend' | 'shear' | 'wave' | 'grow' | 'noise' | 'decimate';
 
-/** One entry of a shape's modifier stack (web only; the Java mod ignores it). */
+/** One entry of a shape's modifier stack (Java mod reads it since 5.14.0). */
 export interface Modifier {
   kind: ModKind;
   on: boolean;

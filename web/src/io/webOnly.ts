@@ -1,5 +1,5 @@
-// Features the web editor has but the in-game Shapewright mod does not (it ignores them in an EBS1 share code or a
-// design file). Used to warn at export time. Pure.
+// Features the web editor has that Shapewright mod versions before 5.14.0 ignore (in an EBS1 share code or a design
+// file). 5.14.0 and later read them all. Used to warn at export time. Pure.
 
 import type { Modifier, ShapeParams } from '../gen/types';
 
@@ -31,5 +31,5 @@ export function webOnlyFeatures(p: ShapeParams): string[] {
 /** One line for the export panel, or '' when nothing is lost. */
 export function webOnlyWarning(p: ShapeParams): string {
   const f = webOnlyFeatures(p);
-  return f.length ? `The Shapewright mod ignores: ${f.join(', ')} (web only).` : '';
+  return f.length ? `Needs Shapewright 5.14.0 or newer; older versions ignore: ${f.join(', ')}.` : '';
 }

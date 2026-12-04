@@ -59,7 +59,7 @@ describe('webOnlyFeatures', () => {
     p.parts = [{ shape: shape([mod('smooth')]), operation: 'UNITE', x: 0, y: 0, z: 0, block: '', repeat: 1, camo: '', group: 'g1' }];
     p.groups = [{ id: 'g1', operation: 'UNITE', x: 0, y: 0, z: 0, repeat: 1, mods: [mod('array')] }];
     expect(webOnlyFeatures(p)).toEqual(['modifiers', 'groups']);
-    expect(webOnlyWarning(p)).toBe('The Shapewright mod ignores: modifiers, groups (web only).');
+    expect(webOnlyWarning(p)).toBe('Needs Shapewright 5.14.0 or newer; older versions ignore: modifiers, groups.');
   });
   it('an empty mods array is not a feature', () => { expect(webOnlyFeatures(shape([]))).toEqual([]); });
 });

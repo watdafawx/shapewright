@@ -1,5 +1,5 @@
 // Modifier stack (Blender style): an ordered list of modifiers on a shape, each switchable and repeatable. They run on the
-// finished shape after the built-in deform sliders. Web-only: the Java mod ignores them.
+// finished shape after the built-in deform sliders. The Java mod reads them since 5.14.0.
 
 import { Grid } from './grid';
 import { applyModifiers } from './modifiers';
