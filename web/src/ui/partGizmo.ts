@@ -7,13 +7,14 @@ import type { Ctx } from './ctx';
 import type { ShapeParams } from '../gen/types';
 import { clamp, h } from './dom';
 import type { GenFrame } from './client';
-import { LatestWins, MAIN_SEL, boxesUsable, dragReadout, dragTargetKey, geometrySignature, groupHoverName, groupLabel, groupModeBlockReason, groupOfPart, inBox, isTypingTarget, mainTurn, modeBlockReason, moveLabel, movableIds, moveReadout, multiModeBlockReason, overlayItemsMulti, resolveGroupPick, toggleInSet, unionBox, validMulti, worldToStoredDelta, type Box } from './gizmoLogic';
+import { DRIFT_ROUNDS, DriftTracker, LatestWins, MAIN_SEL, boxesUsable, groupBoxAt, dragReadout, dragTargetKey, geometrySignature, groupHoverName, groupLabel, groupModeBlockReason, groupOfPart, inBox, isTypingTarget, mainTurn, modeBlockReason, moveLabel, movableIds, moveReadout, multiModeBlockReason, overlayItemsMulti, resolveGroupPick, toggleInSet, unionBox, validMulti, worldToStoredDelta, type Box } from './gizmoLogic';
 import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
 import { isModifierKey } from './keys';
-import { modalHud, modalKey, modalMoveDelta, modalRotate, modalScale, modalStart, typedValue, type ModalMode, type ModalState, type ScreenAxes } from './modalTransform';
+import { isIdentityTurn } from '../gen/transform';
+import { modalHud, modalKey, modalOwnsKey, modalMoveDelta, modalRotate, modalScale, modalStart, typedValue, type ModalMode, type ModalState, type ScreenAxes } from './modalTransform';
 
 /** what a running drag (mouse or modal) edits and how it began; `ids` is every object it moves (several only for a multi move) */
-interface DragStart { pos: number[]; size: number; rot: number[]; all: number[][]; grp: number[][]; turn: [number, number, number]; sel: number; ids: number[]; key: string; count: number }
+interface DragStart { pos: number[]; size: number; rot: number[]; all: number[][]; grp: number[][]; turn: [number, number, number]; sel: number; ids: number[]; key: string; count: number; /** corner of the dragged box when the drag began (null: no drift correction) */ lo: number[] | null }
 const FALLBACK_AXES: ScreenAxes = [[20, 0], [0, -20], [-14, 14]];
 
 export { MAIN_SEL };
@@ -62,6 +63,11 @@ export class PartGizmo {
   private multiCb: ((ids: number[]) => void) | null = null;
   /** running Blender-style keyboard transform (G / R / S) */
   private modal: { st: ModalState; origin: [number, number]; screen: ScreenAxes } | null = null;
+  /** closed-loop correction while the main shape is turned (see DriftTracker): the last move to re-apply with a new correction */
+  private drift: { tracker: DriftTracker; s: DragStart; world: number[]; axes: number[]; hud: string; rounds: number } | null = null;
+  /** the drag was dropped but the store session stays open until the final frame confirms the part landed where it was dropped */
+  private settling = false;
+  private settleTimer = 0;
   private flashTimer = 0;
   private swallowMenu = false;
   private disposed = false;
@@ -132,6 +138,7 @@ export class PartGizmo {
     this.liveSig = geometrySignature(this.ctx.store.state.params);
     const s = this.start;
     if (s && (kind === 'load' || kind === 'history' || this.keyFor(s.ids) !== s.key)) this.abortDrag(false);
+    else if (this.settling && (kind === 'load' || kind === 'history')) this.endSettle();
     this.refresh();
   }
 
@@ -142,7 +149,7 @@ export class PartGizmo {
   private onFrame = (f: GenFrame): void => {
     this.meshSig = f.sig;
     if (f.revision < this.boxesRev) return;
-    if (f.sig !== this.liveSig && !this.start) return;
+    if (f.sig !== this.liveSig && !this.start && !this.settling) return;
     this.boxes = f.boxes as Box[];
     this.groupBoxes = (f.groupBoxes ?? []) as Box[];
     this.boxesSig = f.sig;
@@ -151,7 +158,36 @@ export class PartGizmo {
     if (!this.active) return;
     if (!this.gizmo.dragging) this.place();
     this.syncOverlay();
+    this.resolveDrift(f.sig);
   };
+
+  /**
+   * A frame for an update of the running (or just dropped) move arrived: where the dragged box really is, against where the move
+   * meant it to be. A gap becomes a stored-offset correction and the move is applied again with it (a few rounds at most);
+   * after the drop the session stays open until the last frame matches, so the final position is exact and the whole drag is one undo step.
+   */
+  private resolveDrift(sig: string): void {
+    const d = this.drift;
+    if (!d || !d.s.lo) return;
+    const b = this.box();
+    if (!b) return;
+    const r = d.tracker.resolve(sig, b.lo, d.s.turn);
+    if (!r) return;
+    const again = r.changed && d.rounds < DRIFT_ROUNDS && (this.start === d.s || this.settling);
+    if (again) { d.rounds++; this.applyMove(d.s, d.world, d.axes, d.hud, true); if (this.settling) this.hideReadout(); return; }
+    if (this.settling && !d.tracker.pending) this.endSettle();
+  }
+
+  /** ends the settling wait: the store session closes (one undo step) */
+  private endSettle(): void {
+    if (!this.settling) return;
+    this.settling = false;
+    if (this.settleTimer) { clearTimeout(this.settleTimer); this.settleTimer = 0; }
+    this.drift = null;
+    this.hideReadout();
+    this.ctx.store.setDragging(false);
+    this.refresh();
+  }
 
   /** the boxes were made for the document as it is now (safe to pick or act on) */
   private valid(): boolean {
@@ -171,6 +207,8 @@ export class PartGizmo {
    * drag (load, undo, redo): the old snapshot would be obsolete.
    */
   private abortDrag(restore: boolean): void {
+    this.endSettle(); // a dropped move still waiting for its last frame is committed as it is
+    this.drift = null;
     const had = this.start !== null;
     this.start = null; // a later move or end finds nothing to apply to
     this.modal = null;
@@ -329,7 +367,18 @@ export class PartGizmo {
     // boxes and mesh labels describe the document they were made for: while that is not the current one, picking is off
     if (p.label !== null) { if (this.meshSig === this.liveSig) this.pickPart(p.label >= 0 ? p.label : MAIN_SEL, cell, add); return; }
     if (!live) return;
-    this.pickPart(this.partAt(p), cell, add);
+    const part = this.partAt(p);
+    // outside every part box but inside a group's box (a repeat / mirror copy of the group): the group
+    const gi = part === -1 ? groupBoxAt(this.ctx.store.state.params, this.groupBoxes, p.x, p.y, p.z) : -1;
+    if (gi >= 0) this.pickGroupBox(gi, add);
+    else this.pickPart(part, cell, add);
+  }
+
+  private pickGroupBox(gi: number, add: boolean): void {
+    if (add) { this.toggleId(groupSel(gi)); return; }
+    const had = this.multi.length > 1;
+    this.select(groupSel(gi));
+    if (had) this.emitMulti();
   }
 
   /** the part (or MAIN_SEL, or -1 for nothing) whose box is the smallest one around the picked cell; needs valid boxes */
@@ -388,7 +437,10 @@ export class PartGizmo {
     const params = this.ctx.store.state.params;
     if (part < 0) return; // main shape (MAIN_SEL) and empty space never join a set
     const gi = groupOfPart(params, part);
-    const id = gi >= 0 ? groupSel(gi) : part;
+    this.toggleId(gi >= 0 ? groupSel(gi) : part);
+  }
+
+  private toggleId(id: number): void {
     const base = this.multi.length > 1 ? this.multi : this.selected >= 0 || isGroupSel(this.selected) ? [this.selected] : [];
     const next = toggleInSet(base, id);
     this.multi = next.length > 1 ? next : [];
@@ -422,10 +474,12 @@ export class PartGizmo {
     const { store } = this.ctx;
     if (phase === 'cancel') {
       this.hideReadout();
+      this.drift = null;
       if (this.start) { this.start = null; store.cancelDrag(); this.refresh(true); }
       return;
     }
     if (phase === 'start') {
+      this.endSettle(); // the previous drop was still waiting for its last frame: commit it before this drag opens its own session
       if (this.snapshot(d.mode)) store.setDragging(true);
       return;
     }
@@ -470,15 +524,32 @@ export class PartGizmo {
     this.start = {
       pos: grp ? [grp.x, grp.y, grp.z] : part ? [part.x, part.y, part.z] : [0, 0, 0], size: shape.size, rot: ROT_KEYS.map((k) => shape.values[k] ?? 0),
       all: params.parts.map((q) => [q.x, q.y, q.z]), grp: (params.groups ?? []).map((g) => [g.x, g.y, g.z]), turn: mainTurn(params),
-      sel: i, ids, key, count: params.parts.length,
+      sel: i, ids, key, count: params.parts.length, lo: null,
     };
+    // a move of parts / groups while the main shape is turned: the build turns about its combined box, so follow where the box lands
+    this.drift = null;
+    const turn = this.start.turn;
+    if (mode === 'move' && !isIdentityTurn(turn[0], turn[1], turn[2]) && !ids.includes(MAIN_SEL)) {
+      const b = this.box();
+      if (b) { this.start.lo = [...b.lo]; this.drift = { tracker: new DriftTracker(), s: this.start, world: [0, 0, 0], axes: [0], hud: '', rounds: 0 }; }
+    }
     return true;
   }
 
   private finishGesture(): void {
     this.hideReadout();
+    const d = this.drift;
     this.start = null;
     this.modal = null;
+    if (d && d.tracker.pending && (d.world.some((v) => v !== 0) || d.tracker.corr.some((v) => v !== 0))) {
+      // keep the session open until the frame of the last update says where the part really landed (the loop corrects it if not)
+      this.settling = true;
+      d.rounds = 0;
+      this.settleTimer = window.setTimeout(() => { this.settleTimer = 0; this.endSettle(); }, 1500);
+      this.refresh();
+      return;
+    }
+    this.drift = null;
     this.ctx.store.setDragging(false);
     this.refresh();
   }
@@ -488,9 +559,11 @@ export class PartGizmo {
    * label). The change is converted into the stored offsets through the main shape's turn, so a part follows the cursor even when
    * the main shape is rotated. The main shape is the origin: moving it shifts every part the other way. Groups shift their members.
    */
-  private applyMove(s: DragStart, world: number[], axes: number[], hud = ''): void {
+  private applyMove(s: DragStart, world: number[], axes: number[], hud = '', fromDrift = false): void {
     const { store } = this.ctx;
+    const d = this.drift && this.drift.s === s && s.lo ? this.drift : null;
     const stored = worldToStoredDelta(world, s.turn);
+    if (d) for (let a = 0; a < 3; a++) stored[a] += d.tracker.corr[a];
     const text = moveReadout(world, axes, s.ids.length);
     this.showReadout(hud ? `${hud} · ${text}` : text);
     const multi = s.ids.length > 1;
@@ -508,6 +581,11 @@ export class PartGizmo {
         else { const q = p.params.parts[id]; if (q) for (let a = 0; a < 3; a++) q[POS_KEYS[a]] = clamp((s.all[id]?.[a] ?? q[POS_KEYS[a]]) + stored[a], -512, 512); }
       }
     }, label ? { key, label } : { key });
+    if (d && s.lo) {
+      d.world = world; d.axes = axes; d.hud = hud;
+      if (!fromDrift) d.rounds = 0;
+      d.tracker.record(geometrySignature(store.state.params), [s.lo[0] + world[0], s.lo[1] + world[1], s.lo[2] + world[2]]);
+    }
   }
 
   private applyRotate(s: DragStart, axis: 0 | 1 | 2, degrees: number, hud = ''): void {
@@ -546,14 +624,14 @@ export class PartGizmo {
 
   /**
    * Capture-phase keys of the modal transform. Not running: plain G / R / S with the pointer over the viewport and something selected
-   * start it (G and R also switch the gizmo mode, like before). Running: every key is taken (so S does not fly, X does not delete, digits
-   * do not change the view) except bare modifier keys.
+   * start it (G and R also switch the gizmo mode, like before). Running: only the keys the modal uses are taken (G R S X Y Z, digits,
+   * . , - Backspace Enter Esc: so S does not fly, X does not delete, digits do not change the view); other keys go on to their handlers.
    */
   private onModalKey = (e: KeyboardEvent): void => {
     if (this.disposed) return;
     const m = this.modal;
     if (m) {
-      if (isModifierKey(e.key)) return;
+      if (isModifierKey(e.key) || !modalOwnsKey(e.key, e.ctrlKey || e.metaKey || e.altKey)) return; // other keys (view presets' letters, F, ...) keep their usual job
       e.preventDefault();
       e.stopImmediatePropagation();
       const r = modalKey(m.st, e.key, e.shiftKey);

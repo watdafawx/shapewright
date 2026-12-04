@@ -52,3 +52,41 @@ describe('promotePart', () => {
     expect(promoteBlocker(p, 0)).toBeNull();
   });
 });
+
+describe('promotePart with groups', () => {
+  function grouped() {
+    const p = build();
+    p.parts.push({ shape: { ...defaultParams('SPHERE'), size: 2 }, operation: 'UNITE', x: 1, y: 1, z: 1, block: '', repeat: 1, camo: '', group: 'g1' });
+    p.parts[0].group = 'g1';
+    p.groups = [{ id: 'g1', operation: 'UNITE', x: 3, y: 0, z: -2, repeat: 1 }, { id: 'g2', operation: 'UNITE', x: 10, y: 0, z: 0, repeat: 1 }];
+    return p;
+  }
+  it('keeps the same cells when a grouped part becomes main', () => {
+    const p = grouped();
+    const q = promotePart(p, 0, true);
+    expect(key(q)).toBe(key(p));
+  });
+  it('the promoted part leaves its group, the old main is ungrouped, group ids stay', () => {
+    const p = grouped();
+    const q = promotePart(p, 0, true);
+    expect(q.parts).toHaveLength(3);
+    expect(q.parts[0].group).toBeUndefined();
+    expect(q.groups!.map((g) => g.id)).toEqual(['g1', 'g2']);
+    // the other member of g1 keeps its group and its own offset
+    expect(q.parts.filter((x) => x.group === 'g1')).toHaveLength(1);
+    // the world position of the old main: minus the new origin (part 0: 7 + group 3 = 10)
+    expect(q.parts[0].x).toBe(-10);
+    expect(q.groups![1].x).toBe(10 - 10);
+  });
+  it('removing main with groups present keeps the build', () => {
+    const p = grouped();
+    const q = promotePart(p, 1, false);
+    expect(q.parts).toHaveLength(2);
+    expect(q.groups).toHaveLength(2);
+  });
+  it('refuses when its group has a mirror', () => {
+    const p = grouped();
+    p.groups![0].mirror = { x: 1 };
+    expect(promoteBlocker(p, 0)).not.toBeNull();
+  });
+});

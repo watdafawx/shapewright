@@ -247,7 +247,6 @@ export class PartsPanel {
   promote(k: number, keepOld: boolean): boolean {
     const { store } = this.ctx;
     if (!store.state.params.parts[k]) return false;
-    if (this.groups.length) { toast('Ungroup or delete the groups first: swapping the main shape would move group offsets, mirrors and modifiers.', 'info'); return false; }
     const why = promoteBlocker(store.state.params, k);
     if (why) { toast(`${why} Set it to Unite, repeat 1, turn 0 first.`, 'error'); return false; }
     store.update((p) => { p.params = promotePart(p.params, k, keepOld); }, { label: keepOld ? `Swap main with part ${k + 1}` : 'Remove main shape' });

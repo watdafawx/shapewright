@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import type { VoxelView } from './index';
+import { TouchTracker, secondFingerCancels } from '../ui/touchMode';
 
 export type GizmoMode = 'move' | 'rotate' | 'scale';
 /** 'cancel': Esc or right-click during a drag; the caller restores the state from before the drag */
@@ -48,6 +49,8 @@ export class Gizmo {
   private locked = false;
   /** swallow the context menu that follows a right-click cancel */
   private swallowMenu = false;
+  /** fingers down on the view: a second one during a drag cancels it so the pinch / pan can proceed */
+  private touches = new TouchTracker();
   private guide: THREE.Line;
   private hover: THREE.Mesh | null = null;
   private disposed = false;
@@ -275,6 +278,7 @@ export class Gizmo {
 
   private onDown = (e: PointerEvent): void => {
     if (this.disposed) return;
+    if (secondFingerCancels(this.touches.down(e))) { if (this.active) this.cancel(); return; }
     if (this.active && e.button === 2) { e.stopImmediatePropagation(); e.preventDefault(); this.swallowMenu = true; this.cancel(); return; }
     if (e.button !== 0 || e.target !== this.view.canvas) return;
     const m = this.hit(e);
@@ -313,8 +317,10 @@ export class Gizmo {
   };
 
   private onUp = (e: PointerEvent): void => {
+    this.touches.up(e);
     const act = this.active;
     if (!act) return;
+    if (e.pointerId !== act.pointerId && e.pointerType === 'touch') return; // another finger lifting is not the end of this drag
     if (e.button === 2) return; // a right-click during the drag cancels it (onDown); its release is not the end
     const d = this.report(act, e);
     this.finishDrag(act);

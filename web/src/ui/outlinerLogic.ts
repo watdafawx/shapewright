@@ -218,24 +218,6 @@ export function pruneSelectionG(sel: readonly number[], partCount: number, group
   return sel.filter((x) => x === MAIN_SEL || (x >= 0 && x < partCount) || (isGroupSel(x) && groupIndexOf(x) < groupCount));
 }
 
-/** What identifies parts and groups across an undo: part type+name, group ids. */
-export interface StructKeys { parts: string[]; groups: string[] }
-export const structKeys = (p: ShapeParams): StructKeys => ({ parts: structureKeys(p.parts), groups: (p.groups ?? []).map((g) => g.id) });
-
-/** Like selectionAfterHistory, for selections that include groups (matched by group id at the same index). */
-export function selectionAfterHistoryG(sel: readonly number[], primary: number, before: StructKeys, after: StructKeys): { sel: number[]; primary: number } {
-  const same = before.parts.length === after.parts.length && before.parts.every((k, i) => k === after.parts[i])
-    && before.groups.length === after.groups.length && before.groups.every((k, i) => k === after.groups[i]);
-  if (same) return { sel: [...sel], primary };
-  const ok = (id: number): boolean => {
-    if (isGroupSel(id)) { const g = groupIndexOf(id); return g < after.groups.length && before.groups[g] === after.groups[g]; }
-    return id < 0 || (id < after.parts.length && before.parts[id] === after.parts[id]);
-  };
-  const kept = sel.filter(ok);
-  if (!kept.length) return { sel: [MAIN_SEL], primary: MAIN_SEL };
-  return { sel: kept, primary: ok(primary) ? primary : kept[kept.length - 1] };
-}
-
 /** Selection ids after the group list changed from `before` to `after`: group selections follow their group by id; vanished ones drop. */
 export function remapGroupSel(sel: readonly number[], before: readonly Group[] | undefined, after: readonly Group[] | undefined): number[] {
   const out: number[] = [];

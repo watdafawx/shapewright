@@ -21,6 +21,7 @@ import { FitSetting } from './fitPanel';
 import { PartsPanel } from './parts';
 import { displayName, reshape, rowOf } from './outlinerLogic';
 import { MAIN_SEL, PartGizmo } from './partGizmo';
+import { ringSpec } from './brushPreview';
 import { isGroupSel } from './groupSel';
 import { SculptEditor } from './sculptEdit';
 import { SchematicRegistry } from './schematics';
@@ -211,13 +212,8 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   partGizmo.actions = { add: () => parts.add(), duplicate: (i) => parts.duplicate(i), remove: (i) => parts.remove(i), duplicateMain: () => parts.duplicateMain(), removeMain: () => parts.removeMain(), toggleHidden: (i) => parts.toggleHidden(i), showAll: () => parts.showAll() };
   ['move', 'rotate', 'scale'].forEach((id, i) => mirrorRail(id, gizmoBtn(i), partGizmo.bar));
   mirrorRail('sculpt', sculptBtn(), sculpt.bar, 'Select a sculpt object to edit it face by face');
-  // brush radius ring: the sculpt amount box is the radius while a brush tool (Fill / Erase) is active
-  viewport.brush.radius = () => {
-    const box = sculpt.bar.querySelector<HTMLInputElement>('#sculpt-amount');
-    if (!box || box.getAttribute('aria-label') !== 'Brush radius' || box.closest('[hidden]')) return null;
-    const v = Math.round(Number(box.value));
-    return Number.isFinite(v) && v >= 1 ? v : 1;
-  };
+  // tool ring: the sculpt amount box means the brush radius for Fill / Erase, the knife width for Knife; Loop cut and the face tools show a line / the face cell
+  viewport.brush.spec = () => { const t = sculpt.toolInfo; return t.editing ? ringSpec(t) : null; };
   {
     const box = sculpt.bar.querySelector('#sculpt-amount');
     const refresh = (): void => viewport.brush.refresh();
@@ -226,6 +222,8 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
     if (box) new MutationObserver(refresh).observe(box, { attributes: true, attributeFilter: ['aria-label'] });
     if (box?.parentElement) new MutationObserver(refresh).observe(box.parentElement, { attributes: true, attributeFilter: ['hidden'] });
     sculpt.bar.addEventListener('click', refresh);
+    // tool switches by key (F / X / N / K) flip aria-pressed on the tool buttons
+    new MutationObserver(refresh).observe(sculpt.bar, { attributes: true, attributeFilter: ['aria-pressed'], subtree: true });
   }
   const palette = new PalettePanel(ctx);
   const materials = new MaterialsPanel(ctx);

@@ -111,3 +111,15 @@ export function modalHud(s: ModalState, axes: readonly number[] = []): string {
   const ax = s.mode === 'scale' ? '' : s.axis >= 0 ? (s.plane ? 'XYZ'.split('').filter((_, a) => a !== s.axis).join('') : 'XYZ'[s.axis]) : axes.length ? `(${axes.map((a) => 'XYZ'[a]).join('')})` : '';
   return `${NAMES[s.mode]}${ax ? ` ${ax}` : ''}${s.text ? `  [${s.text}]` : ''}`;
 }
+
+/**
+ * Whether a key belongs to a running modal transform (the caller swallows only these; every other key, such as the view
+ * presets' letters or F, goes on to its usual handler). The digits always belong to it: they type the value. Keys held with
+ * Ctrl / Meta / Alt are never the modal's (undo, browser shortcuts).
+ */
+export function modalOwnsKey(key: string, ctrlOrMetaOrAlt = false): boolean {
+  if (ctrlOrMetaOrAlt) return false;
+  if (key === 'Enter' || key === 'Escape' || key === 'Backspace' || key === '.' || key === ',' || key === '-') return true;
+  if (/^[0-9]$/.test(key)) return true;
+  return key.length === 1 && 'grsxyz'.includes(key.toLowerCase());
+}

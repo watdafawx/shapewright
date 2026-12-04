@@ -23,3 +23,27 @@ export function touchModeLabel(mode: TouchMode): { text: string; aria: string; t
     ? { text: 'Edit', aria: 'Touch mode: Edit. One finger works the gizmo and sculpt tools. Press to switch to Orbit.', title: 'Touch: one finger edits (gizmo, sculpt). Two fingers still pan and zoom. Tap to orbit with one finger instead.' }
     : { text: 'Orbit', aria: 'Touch mode: Orbit. One finger orbits the view. Press to switch to Edit.', title: 'Touch: one finger orbits. Two fingers pan and zoom. Tap to edit with one finger instead (gizmo, sculpt).' };
 }
+
+/**
+ * Counts the fingers currently down on the view (touch pointers only; a mouse or pen never counts). A second finger landing
+ * during a gizmo or sculpt drag in Edit touch mode means the user wants to pinch or pan: the drag is cancelled and the camera
+ * gets the gesture.
+ */
+export class TouchTracker {
+  private ids = new Set<number>();
+
+  /** a pointer went down; returns how many fingers are down now */
+  down(e: { pointerId: number; pointerType: string }): number {
+    if (e.pointerType === 'touch') this.ids.add(e.pointerId);
+    return this.ids.size;
+  }
+
+  up(e: { pointerId: number }): void { this.ids.delete(e.pointerId); }
+
+  get count(): number { return this.ids.size; }
+
+  clear(): void { this.ids.clear(); }
+}
+
+/** a drag must be cancelled when a second finger is down */
+export const secondFingerCancels = (fingers: number): boolean => fingers >= 2;

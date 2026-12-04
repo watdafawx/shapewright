@@ -286,3 +286,71 @@ export function validMulti(params: Pick<ShapeParams, 'parts' | 'groups'>, ids: r
 export function toggleInSet(current: readonly number[], id: number): number[] {
   return current.includes(id) ? current.filter((v) => v !== id) : [...current, id];
 }
+
+// ------------------------------------------------------------------------------------------------ group-box pick fallback
+
+/**
+ * Index of the visible group whose box (inclusive cells) is the smallest one around the cell, or -1. Copies a group makes
+ * (repeat, mirror) lie outside every member part's own box but inside the group's box, so a click there selects the group.
+ */
+export function groupBoxAt(params: Pick<ShapeParams, 'groups'>, groupBoxes: readonly Box[], x: number, y: number, z: number): number {
+  let best = -1, bestVol = Infinity;
+  groupBoxes.forEach((b, i) => {
+    if (!b || params.groups?.[i]?.hidden || !inBox(b, x, y, z)) return;
+    const vol = (b.hi[0] - b.lo[0] + 1) * (b.hi[1] - b.lo[1] + 1) * (b.hi[2] - b.lo[2] + 1);
+    if (vol < bestVol) { best = i; bestVol = vol; }
+  });
+  return best;
+}
+
+// ------------------------------------------------------------------------------------------------ rotated main: closed-loop drift correction
+
+/** Largest number of correction rounds per pointer step (a non-quarter turn may never settle exactly; it must still stop). */
+export const DRIFT_ROUNDS = 4;
+
+/** Stored-offset change that moves a box found at `actualLo` onto `intendedLo` (both world cell corners), through the main shape's turn. */
+export function driftCorrection(intendedLo: readonly number[], actualLo: readonly number[], turn: readonly [number, number, number]): [number, number, number] {
+  return worldToStoredDelta([intendedLo[0] - actualLo[0], intendedLo[1] - actualLo[1], intendedLo[2] - actualLo[2]], turn);
+}
+
+/**
+ * Closed loop for a drag while the main shape is turned. The generator turns the whole build about the middle of its combined
+ * box, so a part that sticks out past the main shape moves that middle as it is dragged and lands somewhere else than the cursor.
+ * Each update is recorded under the geometry signature of the document it made, with where the dragged box should be. When the
+ * frame for that signature arrives, the gap between intended and actual box corner is turned into a stored offset correction
+ * that every later update adds. Frames lag, so an entry carries the correction that was in force when it was made.
+ */
+export class DriftTracker {
+  /** stored offset added to every update (the sum of the corrections found so far) */
+  corr: [number, number, number] = [0, 0, 0];
+  private entries: { sig: string; lo: number[]; corr: [number, number, number] }[] = [];
+
+  /** an update just made `sig`; the dragged box's corner should be at `intendedLo` */
+  record(sig: string, intendedLo: readonly number[]): void {
+    const last = this.entries[this.entries.length - 1];
+    if (last && last.sig === sig) { last.lo = [...intendedLo]; return; }
+    this.entries.push({ sig, lo: [...intendedLo], corr: [...this.corr] });
+    if (this.entries.length > 16) this.entries.shift();
+  }
+
+  /** updates whose frame has not come back yet */
+  get pending(): number { return this.entries.length; }
+
+  /**
+   * The frame for `sig` arrived with the box corner at `actualLo`. null: not one of ours (or already answered). Otherwise the
+   * correction is updated and `changed` says whether it differs from before; this entry and every older one are dropped.
+   */
+  resolve(sig: string, actualLo: readonly number[], turn: readonly [number, number, number]): { changed: boolean; exact: boolean } | null {
+    const at = this.entries.findIndex((e) => e.sig === sig);
+    if (at < 0) return null;
+    const e = this.entries[at];
+    this.entries.splice(0, at + 1);
+    const fix = driftCorrection(e.lo, actualLo, turn);
+    const next: [number, number, number] = [e.corr[0] + fix[0], e.corr[1] + fix[1], e.corr[2] + fix[2]];
+    const changed = next.some((v, i) => v !== this.corr[i]);
+    this.corr = next;
+    return { changed, exact: fix.every((v) => v === 0) };
+  }
+
+  clear(): void { this.entries = []; this.corr = [0, 0, 0]; }
+}

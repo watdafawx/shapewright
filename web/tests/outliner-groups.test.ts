@@ -4,7 +4,7 @@ import type { Group, Part, ShapeParams } from '../src/gen/types';
 import { groupSel } from '../src/ui/groupSel';
 import {
   MAIN_SEL, buildRows, clipboardPayload, decodeClipboard, decodeClipboardG, dropParts, encodeClipboard, encodeClipboardG, groupsOf, inRowOrder, pastePlan,
-  pruneSelectionG, rangeSelectRows, remapGroupSel, reshape, selectionAfterHistoryG, structKeys,
+  pruneSelectionG, rangeSelectRows, remapGroupSel, reshape,
 } from '../src/ui/outlinerLogic';
 
 const cube = (size: number): ShapeParams => ({ ...defaultParams('BOX'), size });
@@ -61,21 +61,6 @@ describe('selection helpers', () => {
   it('group selections follow their group by id', () => {
     const a = [grp('a'), grp('b'), grp('c')], b = [grp('a'), grp('c')];
     expect(remapGroupSel([groupSel(2), groupSel(1), 4, MAIN_SEL], a, b)).toEqual([groupSel(1), 4, MAIN_SEL]);
-  });
-  it('undo that removes the group drops its selection, others stay', () => {
-    const before = structKeys(p);
-    const after = structKeys(mk([part(1), part(5), part(9)]));
-    expect(selectionAfterHistoryG([groupSel(0), 0], groupSel(0), before, after)).toEqual({ sel: [0], primary: 0 });
-    expect(selectionAfterHistoryG([groupSel(0)], groupSel(0), before, after)).toEqual({ sel: [MAIN_SEL], primary: MAIN_SEL });
-  });
-  it('unchanged structure keeps everything', () => {
-    const k = structKeys(p);
-    expect(selectionAfterHistoryG([groupSel(0), 2], 2, k, k)).toEqual({ sel: [groupSel(0), 2], primary: 2 });
-  });
-  it('a renamed group id counts as a different group', () => {
-    const before = structKeys(p);
-    const after = structKeys(mk([part(1), part(5, 'zz'), part(9, 'zz')], [grp('zz')]));
-    expect(selectionAfterHistoryG([groupSel(0)], groupSel(0), before, after).primary).toBe(MAIN_SEL);
   });
 });
 

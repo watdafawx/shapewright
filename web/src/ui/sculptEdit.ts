@@ -14,10 +14,13 @@ import type { Ctx } from './ctx';
 import { clamp, h, toast } from './dom';
 import { MAIN_SEL, type PartGizmo } from './partGizmo';
 import { isTypingTarget } from './keys';
+import { TouchTracker, secondFingerCancels } from './touchMode';
 import { brushFootprint, layerSliceFaces } from './sculptLayer';
 import type { Hint, StatusBar } from './statusbar';
 
 type Tool = 'select' | 'fill' | 'erase' | 'knife' | 'cut';
+/** the sculpt tools, for the brush ring */
+export type SculptTool = Tool;
 type Modal = 'extrude' | 'inset' | 'bevel';
 const NONE: Faces = new Int32Array(0);
 const AXES = ['X', 'Y', 'Z'] as const;
@@ -54,6 +57,8 @@ export class SculptEditor {
   /** the running Fill / Erase stroke: locked to the plane of the face it started on */
   private stroke: { d: number; layer: number; plane: number; add: boolean; key: string; px: number; py: number; seen: Set<number>; faces: Faces } | null = null;
   private ptr: { x: number; y: number } | null = null;
+  /** fingers down on the view: a second one during a stroke or box select cancels it so the pinch / pan can proceed */
+  private touches = new TouchTracker();
   private overlay: THREE.Mesh;
   private hoverQuad: THREE.Mesh;
   private sliceQuad: THREE.Mesh;
@@ -126,12 +131,20 @@ export class SculptEditor {
     view.onHover = (p) => { prevHover?.(p); if (this.editing) this.setHover(p); };
     window.addEventListener('keydown', (e) => this.key(e), true);
     window.addEventListener('pointermove', (e) => { this.ptr = { x: e.clientX, y: e.clientY }; this.dragMove(e); this.strokeMove(e); this.boxMove(e); });
-    window.addEventListener('pointerup', (e) => { this.strokeEnd(); this.boxEnd(e); });
-    window.addEventListener('pointercancel', () => { this.cancelStroke(); this.boxCancel(); });
+    window.addEventListener('pointerup', (e) => { this.touches.up(e); this.strokeEnd(); this.boxEnd(e); });
+    window.addEventListener('pointercancel', (e) => { this.touches.up(e); this.cancelStroke(); this.boxCancel(); });
     window.addEventListener('blur', () => { this.cancelStroke(); this.boxCancel(); });
-    window.addEventListener('pointerdown', (e) => { this.strokeStart(e); this.boxStart(e); });
+    window.addEventListener('pointerdown', (e) => {
+      if (secondFingerCancels(this.touches.down(e))) { this.cancelStroke(); this.boxCancel(); return; }
+      this.strokeStart(e); this.boxStart(e);
+    });
     window.addEventListener('pointerdown', (e) => this.dragDown(e), true);
     ctx.store.subscribe(() => this.refresh());
+  }
+
+  /** Read-only view of the tool state for the brush ring: the active tool, the amount box and the cut axis (0 x, 1 y, 2 z). */
+  get toolInfo(): { tool: SculptTool; amount: number; axis: number; editing: boolean } {
+    return { tool: this.tool, amount: this.tool === 'fill' || this.tool === 'erase' ? this.brushRadius() : this.amountValue(), axis: this.axis, editing: this.editing };
   }
 
   /** on in Shapes mode only */
