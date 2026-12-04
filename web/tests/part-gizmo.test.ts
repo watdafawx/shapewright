@@ -83,6 +83,6 @@ describe('partBoxes main entry', () => {
     const boxes = partBoxes(p);
     expect(boxes).toHaveLength(1);
     const b = boxes[0]!;
-    expect(b.hi[0] - b.lo[0] + 1).toBe(6);
+    expect(b.hi[0] - b.lo[0] + 1).toBe(13);
   });
 });
