@@ -306,6 +306,7 @@ final class ClientBackend implements BridgeServer.Backend {
             throw new BridgeServer.BridgeException(500, "could not write file: " + e.getMessage());
         }
         Constants.LOG.info("[WebBridge] saved schematic {}", target);
+        SchematicLibrary.refresh();
         return target.toString().replace('\\', '/');
     }
 

@@ -49,6 +49,34 @@ class SchematicLibraryFoldersTest {
     }
 
     @Test
+    void entriesCarryFolderSizeAndPreview() throws IOException {
+        Path a = tmp.resolve("a"), b = tmp.resolve("b");
+        touch(a.resolve("Loose.schem"));
+        touch(a.resolve("Loose.png"));
+        touch(a.resolve("Other.schem"));
+        touch(a.resolve("Stray.jpg")); // in a library folder itself: not anyone's picture
+        Path cabin = touch(a.resolve("JP/Cabin pack/Cabin.litematic"));
+        Path shot = touch(a.resolve("JP/Cabin pack/screenshot.JPG"));
+        touch(a.resolve("JP/Two/A.schem"));
+        touch(a.resolve("JP/Two/one.png"));
+        touch(a.resolve("JP/Two/two.png"));
+        touch(b.resolve("Loose.schem")); // same name as in a: a wins
+
+        List<SchematicLibrary.Entry> e = SchematicLibrary.entriesIn(List.of(a, b));
+        assertEquals(List.of("JP/Cabin pack/Cabin.litematic", "JP/Two/A", "Loose", "Other"), e.stream().map(SchematicLibrary.Entry::name).toList());
+        assertEquals("JP", e.get(0).folder());
+        assertEquals("litematic", e.get(0).ext());
+        assertEquals(cabin, e.get(0).file());
+        assertEquals(1, e.get(0).bytes());
+        assertEquals(shot, e.get(0).preview()); // the folder's only picture
+        assertNull(e.get(1).preview()); // two pictures, neither named after it
+        assertEquals("", e.get(2).folder());
+        assertEquals(a.resolve("Loose.png"), e.get(2).preview());
+        assertEquals(a.resolve("Loose.schem"), e.get(2).file());
+        assertNull(e.get(3).preview());
+    }
+
+    @Test
     void rejectsPathsOutsideTheLibrary() throws IOException {
         Path a = tmp.resolve("a");
         touch(tmp.resolve("Outside.schem"));

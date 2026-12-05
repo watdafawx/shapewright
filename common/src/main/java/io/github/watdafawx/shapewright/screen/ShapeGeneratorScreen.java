@@ -1005,7 +1005,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             list.add(new Row(Section.DESIGN, I18n.get("shapewright.shape.param.file"), "shapewright.screen.schematic.description",
                     this::schematicControl));
             list.add(new Row(Section.DESIGN, I18n.get("shapewright.screen.reload_schematics_row"), "shapewright.screen.reload_schematics.description",
-                    () -> fixedButton(I18n.get("shapewright.screen.reload_schematics"), fieldW, this::rebuild)));
+                    () -> fixedButton(I18n.get("shapewright.screen.reload_schematics"), fieldW, () -> { SchematicLibrary.refresh(); rebuild(); })));
             if (GhostCompat.canImport() && !GhostCompat.ids().isEmpty()) {
                 list.add(new Row(Section.DESIGN, I18n.get("shapewright.screen.ghost_row"), "shapewright.screen.ghost_import.description",
                         () -> choice(I18n.get("shapewright.screen.ghost_import"), GhostCompat.ids().toArray(new String[0]), n -> n, this::importGhost)));

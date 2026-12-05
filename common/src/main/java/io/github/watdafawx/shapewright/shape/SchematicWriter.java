@@ -29,6 +29,7 @@ public final class SchematicWriter {
         CompoundTag root = file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".nbt")
                 ? structure(blocks) : sponge(blocks);
         NbtIo.writeCompressed(root, file);
+        SchematicLibrary.refresh();
     }
 
     private static int dataVersion() {

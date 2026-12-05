@@ -121,29 +121,127 @@ public final class SchematicLibrary {
      * (e.g. {@code houses/cabin}).
      */
     public static List<String> list() {
-        return listIn(FOLDERS);
+        return entries().stream().map(Entry::name).sorted(String.CASE_INSENSITIVE_ORDER).toList();
     }
 
-    /** How deep {@link #list()} looks below each library folder. */
+    /**
+     * One schematic file of the library.
+     *
+     * @param name    the name to pick it by (see {@link #list()})
+     * @param folder  the first folder of its path below the library folder ({@code houses} for
+     *                {@code houses/wood/cabin}), empty for a file directly in a library folder
+     * @param file    the file on disk
+     * @param ext     {@code schem}, {@code nbt} or {@code litematic}
+     * @param bytes   file size
+     * @param preview a picture of the build next to the file (same base name, or the only folder
+     *                picture when the file sits in its own subfolder), or null
+     */
+    public record Entry(String name, String folder, Path file, String ext, long bytes, Path preview) {}
+
+    /** How deep the library looks below each library folder. */
     private static final int MAX_DEPTH = 8;
+    /** A listing is reused this long, so screens that rebuild often do not walk the disk each time. */
+    private static final long LIST_TTL_MS = 5_000;
+    private static final List<String> IMAGES = List.of(".png", ".jpg", ".jpeg");
+
+    private static volatile List<Path> extraFolders = List.of();
+    private static List<Entry> listed;
+    private static long listedAt;
+
+    /**
+     * Extra library folders (client config), searched after {@link #FOLDERS}. Absolute, or relative
+     * to the game directory.
+     */
+    public static synchronized void setExtraFolders(List<Path> folders) {
+        extraFolders = List.copyOf(folders);
+        listed = null;
+    }
+
+    /** {@link #FOLDERS} followed by the extra folders. */
+    public static List<Path> folders() {
+        List<Path> extra = extraFolders;
+        if (extra.isEmpty()) return FOLDERS;
+        List<Path> all = new ArrayList<>(FOLDERS);
+        all.addAll(extra);
+        return all;
+    }
+
+    /** Forget the cached listing (a file was written, or the player asked to reload). */
+    public static synchronized void refresh() {
+        listed = null;
+    }
+
+    /**
+     * Every schematic of the library, a name found in an earlier folder winning; sorted by folder
+     * (files directly in a library folder last), then name. Cached for a few seconds.
+     */
+    public static synchronized List<Entry> entries() {
+        long now = System.currentTimeMillis();
+        if (listed == null || now - listedAt > LIST_TTL_MS) {
+            listed = entriesIn(folders());
+            listedAt = now;
+        }
+        return listed;
+    }
 
     static List<String> listIn(List<Path> folders) {
-        TreeSet<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        return entriesIn(folders).stream().map(Entry::name).sorted(String.CASE_INSENSITIVE_ORDER).toList();
+    }
+
+    static List<Entry> entriesIn(List<Path> folders) {
+        Map<String, Entry> byName = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (Path folder : folders) {
             if (!Files.isDirectory(folder)) continue;
+            Map<Path, List<Path>> images = new HashMap<>();
             try (Stream<Path> files = Files.walk(folder, MAX_DEPTH)) {
                 files.filter(Files::isRegularFile).forEach(f -> {
                     String n = folder.relativize(f).toString().replace('\\', '/');
                     if (!validName(n)) return;
                     String lower = n.toLowerCase(Locale.ROOT);
-                    if (lower.endsWith(SCHEM)) names.add(n.substring(0, n.length() - SCHEM.length()));
-                    else if (lower.endsWith(NBT) || lower.endsWith(LITEMATIC)) names.add(n);
+                    String name, ext;
+                    if (lower.endsWith(SCHEM)) { name = n.substring(0, n.length() - SCHEM.length()); ext = "schem"; }
+                    else if (lower.endsWith(NBT)) { name = n; ext = "nbt"; }
+                    else if (lower.endsWith(LITEMATIC)) { name = n; ext = "litematic"; }
+                    else return;
+                    if (byName.containsKey(name)) return;
+                    int slash = n.indexOf('/');
+                    long bytes;
+                    try { bytes = Files.size(f); } catch (IOException e) { bytes = 0; }
+                    byName.put(name, new Entry(name, slash < 0 ? "" : n.substring(0, slash), f, ext, bytes,
+                            previewOf(f, !f.getParent().equals(folder), images)));
                 });
             } catch (IOException | java.io.UncheckedIOException e) {
                 Constants.LOG.warn("[Shapewright] Cannot list schematics in {}", folder, e);
             }
         }
-        return List.copyOf(names);
+        List<Entry> out = new ArrayList<>(byName.values());
+        out.sort(Comparator.comparing((Entry e) -> e.folder().isEmpty())
+                .thenComparing(Entry::folder, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(Entry::name, String.CASE_INSENSITIVE_ORDER));
+        return List.copyOf(out);
+    }
+
+    /** A picture with the file's base name, else (in a subfolder) the folder's only picture. */
+    private static Path previewOf(Path file, boolean inSubfolder, Map<Path, List<Path>> cache) {
+        Path dir = file.getParent();
+        List<Path> pictures = cache.computeIfAbsent(dir, d -> {
+            try (Stream<Path> s = Files.list(d)) {
+                return s.filter(f -> {
+                    String l = f.getFileName().toString().toLowerCase(Locale.ROOT);
+                    return IMAGES.stream().anyMatch(l::endsWith) && Files.isRegularFile(f);
+                }).sorted().toList();
+            } catch (IOException | java.io.UncheckedIOException e) {
+                return List.of();
+            }
+        });
+        if (pictures.isEmpty()) return null;
+        String base = file.getFileName().toString();
+        base = base.substring(0, base.lastIndexOf('.')).toLowerCase(Locale.ROOT);
+        for (Path pic : pictures) {
+            String l = pic.getFileName().toString().toLowerCase(Locale.ROOT);
+            if (l.substring(0, l.lastIndexOf('.')).equals(base)) return pic;
+        }
+        return inSubfolder && pictures.size() == 1 ? pictures.getFirst() : null;
     }
 
     /**
@@ -222,7 +320,7 @@ public final class SchematicLibrary {
     }
 
     private static Path find(String name) {
-        return findIn(FOLDERS, name);
+        return findIn(folders(), name);
     }
 
     /**

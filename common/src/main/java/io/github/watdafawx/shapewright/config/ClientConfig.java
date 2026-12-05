@@ -51,6 +51,28 @@ public class ClientConfig {
     private String webBridgeToken = "";
     /** Websites allowed to upload (with the token). "lan" = any page served from the local network. */
     private List<String> webBridgeOrigins = new ArrayList<>(List.of("lan"));
+    /** Extra schematic library folders (absolute, or relative to the game directory), searched after the built-in ones. */
+    private List<String> schematicFolders = new ArrayList<>();
+
+    // --- Schematic library ---
+
+    public List<String> getSchematicFolders() {
+        return List.copyOf(schematicFolders);
+    }
+
+    /** Sets the extra library folders and hands them to {@link io.github.watdafawx.shapewright.shape.SchematicLibrary}. */
+    public void setSchematicFolders(List<String> folders) {
+        this.schematicFolders = new ArrayList<>(folders.stream().map(String::strip).filter(s -> !s.isEmpty()).toList());
+        List<Path> paths = new ArrayList<>();
+        for (String f : schematicFolders) {
+            try {
+                paths.add(Path.of(f));
+            } catch (RuntimeException e) {
+                Constants.LOG.warn("[Shapewright] Ignoring schematic folder '{}': {}", f, e.getMessage());
+            }
+        }
+        io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(paths);
+    }
 
     // --- Web bridge ---
 
@@ -154,6 +176,9 @@ public class ClientConfig {
         com.google.gson.JsonArray origins = new com.google.gson.JsonArray();
         for (String o : webBridgeOrigins) origins.add(o);
         obj.add("webBridgeOrigins", origins);
+        com.google.gson.JsonArray folders = new com.google.gson.JsonArray();
+        for (String f : schematicFolders) folders.add(f);
+        obj.add("schematicFolders", folders);
         return GSON.toJson(obj);
     }
 
@@ -172,6 +197,11 @@ public class ClientConfig {
                 List<String> origins = new ArrayList<>();
                 for (var e : obj.getAsJsonArray("webBridgeOrigins")) origins.add(e.getAsString());
                 setWebBridgeOrigins(origins);
+            }
+            if (obj.has("schematicFolders") && obj.get("schematicFolders").isJsonArray()) {
+                List<String> folders = new ArrayList<>();
+                for (var e : obj.getAsJsonArray("schematicFolders")) folders.add(e.getAsString());
+                setSchematicFolders(folders);
             }
         } catch (Exception ignored) {
             // Keep current / default values on parse failure
