@@ -176,15 +176,41 @@ export class SavedTable {
   tracker(p: ShapeParams): SavedTracker { return new SavedTracker(this, p); }
 }
 
+/** A source without blocks: a tracker that only follows where one shape's cells went (see SavedTracker.placement). */
+const NO_BLOCKS: Source = { index: -1, grid: { origin: [0, 0, 0], size: [0, 0, 0], palette: [], voxels: new Uint16Array(0) }, air: new Uint8Array(0) };
+
+/** Where one placed copy of a shape came from: its own cell = m * output cell + t (m a signed permutation, row-major). */
+export interface CellMap { m: number[]; t: number[] }
+
 /** Saved-block bookkeeping for one layout() pass. Labels: -1 main, i part i (same as GenResult.labels). */
 export class SavedTracker {
   private readonly insts = new Map<number, Inst>();
 
-  constructor(private readonly table: SavedTable, p: ShapeParams) {
-    const main = table.source(p);
+  /**
+   * A tracker that follows only shape `label` (-1 main, i part i), with no schematic: for the layout() pass it rides along, the
+   * result is the exact integer map from every output cell back to the shape's own cells (`placements`), the same bookkeeping
+   * the saved blocks of a schematic use. Used by the sculpt editor to edit a sculpt where it stands.
+   */
+  static placement(p: ShapeParams, label: number): SavedTracker {
+    const t = new SavedTracker(null, p);
+    t.insts.set(label, new Inst(NO_BLOCKS));
+    return t;
+  }
+
+  /**
+   * The maps of the copies shape `label` was placed as, in priority order (one for a plain move / quarter turn, more after mirror,
+   * repeat or array); null once something resampled it (a turn that is not a quarter turn, deform modifiers).
+   */
+  placements(label: number): CellMap[] | null {
+    const i = this.insts.get(label);
+    return i && !i.dead ? i.copies.map((c) => ({ m: c.m.map((v) => v || 0), t: c.t.map((v) => v || 0) })) : null;
+  }
+
+  constructor(private readonly table: SavedTable | null, p: ShapeParams) {
+    const main = table?.source(p);
     if (main && !p.hidden) this.insts.set(-1, new Inst(main));
     p.parts.forEach((part, i) => {
-      const s = table.source(part.shape);
+      const s = table?.source(part.shape);
       if (s) this.insts.set(i, new Inst(s));
     });
   }
@@ -340,7 +366,7 @@ export class SavedTracker {
       let cache = c.cache;
       if (!cache) { cache = c.cache = new Int32Array(grid.palette.length).fill(-1); }
       let id = cache[pal];
-      if (id < 0) id = cache[pal] = this.table.id(inst.src, pal, transpose(m));
+      if (id < 0) id = cache[pal] = this.table!.id(inst.src, pal, transpose(m));
       return id;
     }
     return -1;

@@ -11,13 +11,14 @@ import { center, depthAxis, isIdentityTurn, moveAnchor, repeatAround, rotateGrid
 import { fdiv, toDeg } from './mathx';
 import { MAIN } from './types';
 import { SCULPT, decodeSculpt } from './sculptCode';
-import { SavedTable, type SavedTracker } from './savedBlocks';
+import { SavedTable, SavedTracker, type CellMap } from './savedBlocks';
 import type { GenOptions, GenResult, Group, Operation, SavedState, ShapeParams } from './types';
 
 export { specs, defaultParams, normalize };
 export { pathStops } from './pathCurve';
 export type { Stop } from './pathCurve';
 export { MAIN };
+export type { CellMap } from './savedBlocks';
 
 const NO_CELLS = new Int32Array(0);
 
@@ -486,6 +487,27 @@ export function generateWithBoxes(params: ShapeParams, o?: GenOptions): { res: G
   const p = normalize(params);
   if (p.sizing === 'PATH') return { res: generatePath(p, o), boxes: partBoxes(p, o), groupBoxes: groupBoxes(p, o) };
   return generateOneBoxed(p, o);
+}
+
+/**
+ * Where the cells of one shape (label -1 main, i part i) end up in generate()'s output: for every placed copy, the exact integer
+ * map from an output cell q back to the shape's own cell, own = m * q + t (m a signed permutation). It follows the shape through
+ * every step of the layout (its own turn and offset, its group's turn about the group pivot and offset, the main shape's turn
+ * about the middle of the whole build and the anchor), so it holds for any bounds the build has right now: ask again after any
+ * edit that changes them. One copy for a plain move / quarter turn; more after mirror, repeat or array. Null when the shape's
+ * cells were resampled (a turn that is not a quarter turn, deform modifiers), has no cells in the build (hidden) or Path sizing
+ * copies it along a curve. Schematics in the build need `o.schematics` (their size moves the pivots).
+ */
+export function cellMaps(params: ShapeParams, label: number, o?: GenOptions): CellMap[] | null {
+  const p = normalize(params);
+  if (p.sizing === 'PATH') return null;
+  const tr = SavedTracker.placement(p, label);
+  const l = layout(p, o, undefined, tr);
+  const pivot = pivotOf(l.res); // before finish(), which can move the grid in place
+  const shift = [0, 0, 0];
+  finish(l.res, p, shift);
+  tr.finish(p.values.rotate_x, p.values.rotate_y, p.values.rotate_z, pivot, shift);
+  return tr.placements(label);
 }
 
 /**
