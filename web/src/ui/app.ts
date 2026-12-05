@@ -10,7 +10,8 @@ import { RoomsMode } from './rooms';
 import { ConceptMode } from './concept';
 import { DocClient } from './docClient';
 import { ToolsMode } from './tools';
-import { GenClient, type Frame } from './client';
+import { GenClient, type Frame, type GenFrame } from './client';
+import { moveOnlyDelta, splitPlan } from '../gen/dragSplit';
 import { shapeLabel, shapePicker } from './controls';
 import type { Ctx } from './ctx';
 import { ShapeEditor } from './editor';
@@ -47,6 +48,12 @@ const MODES: { id: Mode; label: string; icon: string; hint: string }[] = [
 const THROTTLE_MS = 60;
 /** a full (textured) build slower than this makes slider drags use flat previews */
 const FAST_PREVIEW_ABOVE_MS = 45;
+/** drag preview: flat colours for the halves when a whole build took longer than this */
+const SPLIT_FLAT_ABOVE_MS = 400;
+/** drag preview: while a move only shifts the dragged mesh, ask the worker for fresh boxes at most this often */
+const SPLIT_BOXES_MS = 120;
+/** drag preview: builds that rebuild faster than this keep the plain whole rebuild (the split only adds a round trip there) */
+const SPLIT_ABOVE_MS = 50;
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const isTextField = isTextEntryTarget;
@@ -564,6 +571,41 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   const argsFor = (mode: 'fast' | 'full'): GenArgs => ({
     params: store.state.params, palette: store.state.palette, seed: store.state.seed, mode, progressive: mode === 'full', fit: fit.args(),
   });
+  // ---------------------------------------------------------------------------------------------- drag preview (gen/dragSplit.ts)
+  // While parts are dragged the view shows the rest of the build (built once) plus the dragged parts alone, so a step costs only
+  // the dragged parts; a plain move shifts their mesh on the GPU and asks the worker only now and then (for boxes and the outline).
+  let split: { params: ShapeParams; drag: number[] } | null = null;
+  let splitSent = -1e9;
+  let splitTimer = 0;
+  const sameIds = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+  function submitSplit(drag: number[]): void {
+    if (splitTimer) { clearTimeout(splitTimer); splitTimer = 0; }
+    splitSent = performance.now();
+    client.submit({ ...argsFor(lastFullMs > SPLIT_FLAT_ABOVE_MS ? 'fast' : 'full'), progressive: false, split: drag });
+  }
+  /** a drag step: true when the split preview took it (no whole rebuild needed) */
+  function dragRequest(): boolean {
+    if (!store.dragging || mode !== 'shapes' || fit.args() || (!split && lastFullMs < SPLIT_ABOVE_MS)) return false;
+    const params = store.state.params;
+    const drag = splitPlan(params, partGizmo.dragIds);
+    if (!drag) return false;
+    const d = split && sameIds(split.drag, drag) ? moveOnlyDelta(split.params, params, drag) : null;
+    if (!d) { submitSplit(drag); return true; }
+    viewport.view.setOverlayOffset(d);
+    const wait = SPLIT_BOXES_MS - (performance.now() - splitSent);
+    if (wait <= 0) submitSplit(drag);
+    else if (!splitTimer) splitTimer = window.setTimeout(() => { splitTimer = 0; if (store.dragging) dragRequest(); }, wait);
+    return true;
+  }
+  /** a split frame: the rest (when it came along) becomes the model, the dragged parts the overlay, shifted to where they are now */
+  function showSplit(f: GenFrame, drag: number[]): void {
+    if (f.split!.rest) viewport.view.setMesh(f.split!.rest, { palette: f.split!.restPalette });
+    // a frame that is only a move of what is shown brings boxes; the mesh on screen already shows it
+    const known = split && !f.split!.rest && sameIds(split.drag, drag) && moveOnlyDelta(split.params, f.params, drag);
+    if (!known) { viewport.view.setOverlayMesh(f.mesh); split = { params: f.params, drag }; }
+    viewport.view.setOverlayOffset(moveOnlyDelta(split!.params, store.state.params, drag) ?? [0, 0, 0]);
+  }
+
   function flush(): void {
     timer = 0;
     lastSubmit = performance.now();
@@ -581,8 +623,10 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
 
   client.onBusy = (b) => viewport.setBusy(b);
   client.onError = (m) => toast(`Generation failed: ${m}`, 'error', 6000);
-  client.onFrame = (f: Frame) => {
+  client.onFrame = (f: GenFrame) => {
     if (mode !== 'shapes') return;
+    if (f.split && f.drag) { showSplit(f, f.drag); return; }
+    split = null;
     viewport.show(f);
     if (f.mode === 'full' && f.final && f.stage === 'full') lastFullMs = f.stats.ms.total;
     parts.setCounts(f.stats.labelCounts);
@@ -610,8 +654,10 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   store.subscribe((kind) => {
     syncAll(kind);
     if (kind === 'settle') { request('full', true); return; }
+    if (dragRequest()) return;
     const fast = store.dragging && lastFullMs > FAST_PREVIEW_ABOVE_MS;
-    request(fast ? 'fast' : 'full');
+    // a drag goes out at once: the client keeps only the newest request while one runs, so nothing piles up
+    request(fast ? 'fast' : 'full', store.dragging);
   });
   fit.onChange(() => request('full', true));
   schematics.onChange(() => { /* the editor listens itself */ });

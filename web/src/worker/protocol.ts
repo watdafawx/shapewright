@@ -26,7 +26,15 @@ export interface GenArgs {
   progressive: boolean;
   /** smooth fit with slabs / stairs (omit for plain cubes) */
   fit?: FitArgs;
+  /**
+   * Drag preview (gen/dragSplit.ts): the part indices being dragged. The frame's mesh then holds only those parts; the rest of
+   * the build comes as `split.rest`, built once per drag (null while the worker's copy is still current).
+   */
+  split?: number[];
 }
+
+/** The rest of the build during a split drag frame (see GenArgs.split). */
+export interface SplitRest { rest: MeshData | null; restPalette: string[] | null }
 
 export interface GenStats {
   cells: number;
@@ -74,7 +82,7 @@ export type Req =
 
 export type Res =
   | { t: 'ready' }
-  | { t: 'frame'; id: number; rev: number; stage: GenMode; final: boolean; mode: GenMode; mesh: MeshData; gridPalette: string[] | null; stats: GenStats; boxes: (PartBox | null)[]; groupBoxes: (PartBox | null)[] }
+  | { t: 'frame'; id: number; rev: number; stage: GenMode; final: boolean; mode: GenMode; mesh: MeshData; gridPalette: string[] | null; stats: GenStats; boxes: (PartBox | null)[]; groupBoxes: (PartBox | null)[]; split?: SplitRest }
   | { t: 'result'; id: number; value: unknown }
   | { t: 'error'; id: number; message: string };
 

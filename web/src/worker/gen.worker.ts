@@ -22,7 +22,9 @@ ctx.onmessage = (e) => {
         const out = pipe.run(r.args, (early) => {
           ctx.postMessage({ t: 'frame', id: r.id, rev: r.rev, ...early }, meshTransferables(early.mesh));
         });
-        ctx.postMessage({ t: 'frame', id: r.id, rev: r.rev, ...out }, meshTransferables(out.mesh));
+        const transfer = meshTransferables(out.mesh);
+        if (out.split?.rest) transfer.push(...meshTransferables(out.split.rest));
+        ctx.postMessage({ t: 'frame', id: r.id, rev: r.rev, ...out }, transfer);
         break;
       }
       case 'import':

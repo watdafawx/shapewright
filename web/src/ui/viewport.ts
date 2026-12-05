@@ -247,6 +247,7 @@ export class Viewport {
 
   /** Show a worker frame. */
   show(f: Frame): void {
+    this.view.setOverlayMesh(null);
     this.lastPalette = f.gridPalette;
     this.view.setMesh(f.mesh, { palette: f.gridPalette });
     // "By part" clay on block-grid meshes finds parts by their boxes (only the shape builder's frames have them)

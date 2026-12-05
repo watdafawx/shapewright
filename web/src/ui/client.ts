@@ -4,7 +4,7 @@
 import type { BlockGrid, ShapeParams } from '../gen/types';
 import type { MeshData } from '../render/mesh';
 import type { BlockInfo } from '../palette';
-import type { ExportResult, GenArgs, GenStats, PartBox, Req, Res, SchematicInfo, ThumbCells } from '../worker/protocol';
+import type { ExportResult, GenArgs, GenStats, PartBox, Req, Res, SchematicInfo, SplitRest, ThumbCells } from '../worker/protocol';
 import type { SchematicCounts } from '../palette/fromSchematic';
 import { geometrySignature } from './gizmoLogic';
 
@@ -29,6 +29,12 @@ export interface GenFrame extends Frame {
   boxes: (PartBox | null)[];
   /** placed box of every group (in `groups` order; null when empty or hidden); same evaluation as the mesh */
   groupBoxes: (PartBox | null)[];
+  /** drag preview: `mesh` holds only the dragged parts and this the rest of the build (GenArgs.split) */
+  split?: SplitRest;
+  /** the params this frame was generated for */
+  params: GenArgs['params'];
+  /** the dragged part indices of a split frame (GenArgs.split) */
+  drag?: number[];
 }
 
 /** The slice of Worker the client uses (a fake in tests). */
@@ -40,6 +46,7 @@ export interface WorkerLike {
 }
 
 type Request = { args: GenArgs; revision: number; sig: string };
+type Inflight = { id: number; at: number; revision: number; sig: string; params: GenArgs['params']; drag?: number[] };
 
 type Pending = { resolve: (v: never) => void; reject: (e: Error) => void };
 type Distribute<T> = T extends unknown ? Omit<T, 'id'> : never;
@@ -48,7 +55,7 @@ export class GenClient {
   private worker: WorkerLike;
   private seq = 0;
   private rev = 0;
-  private inflight: { id: number; at: number; revision: number; sig: string } | null = null;
+  private inflight: Inflight | null = null;
   private queued: Request | null = null;
   private frameListeners = new Set<(f: GenFrame) => void>();
   private calls = new Map<number, Pending>();
@@ -103,7 +110,7 @@ export class GenClient {
     const { args, revision, sig } = this.queued;
     this.queued = null;
     const id = ++this.seq;
-    this.inflight = { id, at: performance.now(), revision, sig };
+    this.inflight = { id, at: performance.now(), revision, sig, params: args.params, drag: args.split };
     this.onBusy(true);
     this.worker.postMessage({ t: 'gen', id, rev: revision, args } satisfies Req);
   }
@@ -118,11 +125,12 @@ export class GenClient {
         const now = performance.now();
         if (m.final) { this.inflight = null; }
         // Skip uploading a result that a newer request has already outdated, unless nothing was shown for a while
-        const stale = this.queued !== null && now - this.lastDeliver < 160;
+        // (a frame that carries the rest of a split drag is always shown: it is sent only once per drag)
+        const stale = this.queued !== null && now - this.lastDeliver < 160 && !m.split?.rest;
         if (!stale) {
           this.lastDeliver = now;
           const frame: GenFrame = { stage: m.stage, final: m.final, mode: m.mode, mesh: m.mesh, gridPalette: m.gridPalette, stats: m.stats, roundTrip: now - cur.at,
-            revision: cur.revision, sig: cur.sig, boxes: m.boxes, groupBoxes: m.groupBoxes ?? [] };
+            revision: cur.revision, sig: cur.sig, boxes: m.boxes, groupBoxes: m.groupBoxes ?? [], split: m.split, params: cur.params, drag: cur.drag };
           this.onFrame(frame);
           for (const l of this.frameListeners) l(frame);
         }

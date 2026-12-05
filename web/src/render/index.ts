@@ -144,6 +144,8 @@ export class VoxelView {
   private override: { min: Vec3; max: Vec3 } | null = null;
   private geometry: THREE.BufferGeometry | null = null;
   private mesh: THREE.Mesh | null = null;
+  /** drag preview: the dragged parts' own mesh, drawn with the model's material and shifted by setOverlayOffset (see setOverlayMesh) */
+  private overlay: { mesh: THREE.Mesh; origin: [number, number, number] } | null = null;
   private edges: THREE.LineSegments | null = null;
   private edgeGeometry: THREE.BufferGeometry | null = null;
   private flatMaterial: THREE.MeshBasicMaterial;
@@ -476,18 +478,7 @@ void main() {`)
     this.highlight.visible = false;
 
     if (data.quadCount > 0) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
-      g.setAttribute('color', new THREE.BufferAttribute(data.colors, 4, true));
-      if (data.uvs) g.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
-      g.setAttribute('bid', new THREE.BufferAttribute(data.vertexIds ?? new Uint16Array(data.vertexCount), 1));
-      g.setIndex(new THREE.BufferAttribute(data.indices, 1));
-      const bb = new THREE.Box3(
-        new THREE.Vector3(data.bounds.min[0] - data.origin[0], data.bounds.min[1] - data.origin[1], data.bounds.min[2] - data.origin[2]),
-        new THREE.Vector3(data.bounds.max[0] - data.origin[0], data.bounds.max[1] - data.origin[1], data.bounds.max[2] - data.origin[2]),
-      );
-      g.boundingBox = bb;
-      g.boundingSphere = bb.getBoundingSphere(new THREE.Sphere());
+      const g = geometryOf(data);
       this.geometry = g;
       const textured = !!data.uvs && !!atlas;
       if (textured) {
@@ -512,6 +503,33 @@ void main() {`)
     this.applyHighlight();
     if (this.clay === 'part') this.ensureClayPalette();
     if (data.quadCount > 0 && (this.autoFit === 'always' || (this.autoFit === 'first' && !hadContent))) this.fitToContent();
+    this.invalidate();
+  }
+
+  /**
+   * Drag preview: shows `data` (the dragged parts alone, from a split frame) next to the model, or removes it (null). It uses
+   * the model's current material, is not picked and has no edges; setOverlayOffset shifts it without re-meshing.
+   */
+  setOverlayMesh(data: MeshData | null): void {
+    if (this.overlay) { this.content.remove(this.overlay.mesh); this.overlay.mesh.geometry.dispose(); this.overlay = null; }
+    if (data && data.quadCount > 0) {
+      if (data.uvs && this.atlas && !this.texMaterial.map) { this.texMaterial.map = this.atlas.texture; this.texMaterial.needsUpdate = true; }
+      const mesh = new THREE.Mesh(geometryOf(data), this.clay && !this.clayFailed ? this.clayMaterial : data.uvs && this.atlas ? this.texMaterial : this.flatMaterial);
+      mesh.matrixAutoUpdate = false;
+      mesh.frustumCulled = false;
+      this.overlay = { mesh, origin: [data.origin[0], data.origin[1], data.origin[2]] };
+      this.setOverlayOffset([0, 0, 0]);
+      this.content.add(mesh);
+    }
+    this.invalidate();
+  }
+
+  /** Moves the drag preview mesh by `d` blocks from where it was built. */
+  setOverlayOffset(d: readonly number[]): void {
+    const o = this.overlay;
+    if (!o) return;
+    o.mesh.position.set(o.origin[0] + d[0], o.origin[1] + d[1], o.origin[2] + d[2]);
+    o.mesh.updateMatrix();
     this.invalidate();
   }
 
@@ -1202,4 +1220,21 @@ function disposeObject(o: THREE.Object3D): void {
       x.dispose();
     }
   });
+}
+
+/** GPU geometry of a worker mesh (positions relative to `data.origin`). */
+function geometryOf(data: MeshData): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(data.colors, 4, true));
+  if (data.uvs) g.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
+  g.setAttribute('bid', new THREE.BufferAttribute(data.vertexIds ?? new Uint16Array(data.vertexCount), 1));
+  g.setIndex(new THREE.BufferAttribute(data.indices, 1));
+  const bb = new THREE.Box3(
+    new THREE.Vector3(data.bounds.min[0] - data.origin[0], data.bounds.min[1] - data.origin[1], data.bounds.min[2] - data.origin[2]),
+    new THREE.Vector3(data.bounds.max[0] - data.origin[0], data.bounds.max[1] - data.origin[1], data.bounds.max[2] - data.origin[2]),
+  );
+  g.boundingBox = bb;
+  g.boundingSphere = bb.getBoundingSphere(new THREE.Sphere());
+  return g;
 }

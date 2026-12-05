@@ -3,6 +3,7 @@
 
 import { centeredOffset, defaultParams, generate, generateWithBoxes, groupBoxes as groupBoxesOf, partBoxes } from '../gen';
 import { toSculpt } from '../gen/sculpt';
+import { mergeBoxes, splitParams } from '../gen/dragSplit';
 import type { BlockGrid, GenOptions, GenResult, ShapeParams } from '../gen/types';
 import { applyPalette, overlaySaved, rgbOf, setBlocks, type BlockInfo } from '../palette';
 import { matIsIdentity, transformState } from '../tools/state';
@@ -12,7 +13,7 @@ import { blockName, makePaletteTable, type BlockStyle } from '../render/style';
 import { exportLitematic, exportStructureNbt, importAny } from '../io';
 import { countSchematic, type SchematicCounts } from '../palette/fromSchematic';
 import { blockFamily, fitGenerate } from '../fit';
-import type { ExportResult, GenArgs, GenMode, GenStats, PaletteState, PartBox, SchematicInfo, ThumbCells } from './protocol';
+import type { ExportResult, GenArgs, GenMode, GenStats, PaletteState, PartBox, SchematicInfo, SplitRest, ThumbCells } from './protocol';
 
 const MAX_FLAT_VOLUME = 1 << 28;
 const NO_CELLS = new Int32Array(0);
@@ -22,7 +23,7 @@ export const NEUTRAL_BLOCK = 0x9a9a9a;
 const now = (): number => performance.now();
 const isAirState = (s: string): boolean => /^(minecraft:)?(air|cave_air|void_air)$/.test(s.split('[')[0]);
 
-export interface GenOutput { stage: GenMode; final: boolean; mode: GenMode; mesh: MeshData; gridPalette: string[] | null; stats: GenStats; boxes: (PartBox | null)[]; groupBoxes: (PartBox | null)[] }
+export interface GenOutput { stage: GenMode; final: boolean; mode: GenMode; mesh: MeshData; gridPalette: string[] | null; stats: GenStats; boxes: (PartBox | null)[]; groupBoxes: (PartBox | null)[]; split?: SplitRest }
 
 export class Pipeline {
   private info = new Map<string, BlockInfo>();
@@ -31,6 +32,8 @@ export class Pipeline {
   /** each schematic's own blocks, same coordinates as its cells in `schem` (for shapes set to use their saved blocks) */
   private schemBlocks = new Map<string, BlockGrid>();
   private cache: { key: string; grid: BlockGrid; res: GenResult } | null = null;
+  /** the rest half of the current split drag (key of its args, its boxes); cleared by every whole build */
+  private splitRest: { key: string; boxes: (PartBox | null)[]; groupBoxes: (PartBox | null)[] } | null = null;
   readonly style: BlockStyle = (state) => {
     const b = this.info.get(state.includes('[') ? state.slice(0, state.indexOf('[')) : state);
     if (!b) {
@@ -133,6 +136,8 @@ export class Pipeline {
 
   /** Runs the pipeline. `emit` receives an early flat preview (progressive) before the returned final result. */
   run(a: GenArgs, emit: (o: GenOutput) => void): GenOutput {
+    if (a.split?.length && !a.fit) return this.runSplit(a, a.split);
+    this.splitRest = null;
     const t0 = now();
     const { res, boxes, groupBoxes } = generateWithBoxes(a.params, this.options());
     const gen = now() - t0;
@@ -163,6 +168,35 @@ export class Pipeline {
     const stats = this.stats(mesh, res, { gen, palette, mesh: meshMs, total: now() - t0 }, counts);
     if (a.fit) stats.cells = counts.reduce((n, c) => n + c[1], 0); // the fit adds and drops cells
     return { stage: 'full', final: true, mode: 'full', mesh, gridPalette: grid.palette, stats, boxes, groupBoxes };
+  }
+
+  /**
+   * One drag step of a split preview: the rest of the build (built only when it changed since the last step) and the dragged
+   * parts alone. Boxes come back in whole-build order. Neither half touches the export cache.
+   */
+  private runSplit(a: GenArgs, drag: number[]): GenOutput & { split: SplitRest } {
+    const t0 = now();
+    const { rest, moving } = splitParams(a.params, drag);
+    const restArgs = { ...a, params: rest, split: undefined };
+    const key = this.key(restArgs);
+    let restOut: GenOutput | null = null;
+    if (this.splitRest?.key !== key) {
+      restOut = this.half(restArgs);
+      this.splitRest = { key, boxes: restOut.boxes, groupBoxes: restOut.groupBoxes };
+    }
+    const mov = this.half({ ...a, params: moving, split: undefined });
+    const merged = mergeBoxes(a.params, drag, this.splitRest!.boxes, mov.boxes, this.splitRest!.groupBoxes, mov.groupBoxes);
+    mov.stats.ms.total = now() - t0;
+    return { ...mov, ...merged, split: { rest: restOut?.mesh ?? null, restPalette: restOut?.gridPalette ?? null } };
+  }
+
+  /** a whole build of `a` (no progressive preview) without touching the export cache */
+  private half(a: GenArgs): GenOutput {
+    const keep = this.cache, keepSplit = this.splitRest;
+    const out = this.run({ ...a, progressive: false }, () => {});
+    this.cache = keep;
+    this.splitRest = keepSplit;
+    return out;
   }
 
   /** The textured grid does not fit in memory: show the flat preview instead (export still works). */
