@@ -48,6 +48,13 @@ export interface Part {
    * offset, operation, repeat, group, name, hidden, mirror, size (its scale) and turn (rotate_x/y/z). Omitted when unset.
    */
   instanceOf?: string;
+  /**
+   * Web only. Local X/Y/Z multipliers of a LINKED part (instanceOf set), written by the transform controls independently of the
+   * resolved modifier stack: the instance scales by them through one final Stretch appended after the original's modifiers
+   * (needs a free modifier slot). Omitted when neutral [1,1,1]. Local type declaration: normalization, expansion and
+   * serialization are the parent branch's (see ui/scaleLogic.ts).
+   */
+  instanceScale?: [number, number, number];
 }
 
 /**
@@ -81,6 +88,8 @@ export interface Group {
    * name, operation, offset, repeat, hidden, mirror, rotation and pivot. Omitted when unset.
    */
   instanceOf?: string;
+  /** Web only. Local X/Y/Z multipliers of a LINKED group, same pattern as Part.instanceScale (a final Stretch after the resolved g.mods). Omitted when neutral. */
+  instanceScale?: [number, number, number];
 }
 
 export type ModKind = 'extrude' | 'mirror' | 'array' | 'radial' | 'hollow' | 'smooth' | 'stretch' | 'taper' | 'twist' | 'bend' | 'shear' | 'wave' | 'grow' | 'noise' | 'decimate';

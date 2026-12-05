@@ -1,5 +1,5 @@
 // Blender-style modal transforms (G move, R rotate, S scale): pure state machine and maths, no DOM, no three.
-// Keys: X / Y / Z constrain to an axis (Shift+axis = the plane without it; the same key again clears it), digits, '.', '-'
+// Keys: X / Y / Z constrain to an axis (Shift+axis = the plane without it, or for scale every axis but it; the same key again clears it), digits, '.', '-'
 // (flips the sign) and Backspace type an exact value, Enter commits, Esc cancels. The mouse (distance from where the
 // transform began) drives the value until something is typed. PartGizmo owns the wiring. Tested in tests/modal-transform.test.ts.
 
@@ -32,8 +32,8 @@ export function modalKey(s: ModalState, key: string, shift: boolean): ModalKey {
   if (key === '-') return next({ text: s.text.startsWith('-') ? s.text.slice(1) : `-${s.text}` });
   const axis = key.length === 1 ? 'xyz'.indexOf(key.toLowerCase()) : -1;
   if (axis >= 0) {
-    if (s.mode === 'scale') return null; // scale is uniform: it has no axis
-    const plane = shift && s.mode === 'move';
+    // move: the axis, or (Shift) the plane without it. scale: the axis alone, or (Shift) every axis but it; rotate: the axis it turns about
+    const plane = shift && s.mode !== 'rotate';
     if (s.axis === axis && s.plane === plane) return next({ axis: -1, plane: false });
     return next({ axis: axis as 0 | 1 | 2, plane });
   }
@@ -104,11 +104,23 @@ export function modalScale(mouseDx: number, typed: number | null, viewHeight: nu
   return Math.min(20, Math.max(0.05, f));
 }
 
+/** Axes a scale gesture stretches: the chosen one, or (Shift) every axis but it, or all three (uniform) when none was chosen. */
+export function modalScaleAxes(s: ModalState): number[] {
+  if (s.axis < 0) return [0, 1, 2];
+  return s.plane ? [0, 1, 2].filter((a) => a !== s.axis) : [s.axis];
+}
+
+/** Per-axis relative factors for a scale gesture: `f` on the axes it stretches, 1 on the rest. */
+export function modalScaleFactors(s: ModalState, f: number): [number, number, number] {
+  const ax = modalScaleAxes(s);
+  return [0, 1, 2].map((a) => (ax.includes(a) ? f : 1)) as [number, number, number];
+}
+
 const NAMES: Record<ModalMode, string> = { move: 'Move', rotate: 'Rotate', scale: 'Scale' };
 
 /** First part of the HUD line: mode, axis or plane and what was typed, e.g. `Move X  [-5]`, `Move XZ`, `Rotate Y`, `Scale [2]`. */
 export function modalHud(s: ModalState, axes: readonly number[] = []): string {
-  const ax = s.mode === 'scale' ? '' : s.axis >= 0 ? (s.plane ? 'XYZ'.split('').filter((_, a) => a !== s.axis).join('') : 'XYZ'[s.axis]) : axes.length ? `(${axes.map((a) => 'XYZ'[a]).join('')})` : '';
+  const ax = s.axis >= 0 ? (s.plane ? 'XYZ'.split('').filter((_, a) => a !== s.axis).join('') : 'XYZ'[s.axis]) : axes.length ? `(${axes.map((a) => 'XYZ'[a]).join('')})` : '';
   return `${NAMES[s.mode]}${ax ? ` ${ax}` : ''}${s.text ? `  [${s.text}]` : ''}`;
 }
 
