@@ -27,7 +27,7 @@ import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
 import { instanceIssues, mainAsPart } from '../gen/instances';
 import { createInstance, instanceCount, instanceName, isInstance, makeUnique, originalOf } from './instanceOps';
 import { MAIN_SEL } from './partGizmo';
-import { clamp, copyText, h, icon, iconButton, popover, toast } from './dom';
+import { clamp, h, icon, iconButton, popover, toast } from './dom';
 import {
   MAX_NAME, MAX_PARTS, afterDelete, buildRows, clipboardPayload, countLabel, decodeClipboardG, displayName, dropParts, duplicatePlan, encodeClipboardG,
   groupsOf, inRowOrder, newPartPlacement, normalizeShapeName, partsOf, pastePlan, pruneSelectionG, rangeSelectRows,
@@ -153,7 +153,7 @@ export class PartsPanel {
     this.outliner.addEventListener('drop', (e) => { if (this.dragIds && e.target === this.outliner) { e.preventDefault(); this.finishDrop(); } });
     this.keys = historySnap(this.params);
     ctx.store.subscribe((kind) => this.onStore(kind));
-    window.addEventListener('keydown', (e) => this.clipKey(e));
+    window.addEventListener('copy', (e) => this.onCopy(e));
     window.addEventListener('keydown', (e) => this.groupKey(e));
     window.addEventListener('paste', (e) => this.onPaste(e));
     setLibraryPartAdder((name, size) => this.addSchematicPart(name, size));
@@ -1032,9 +1032,8 @@ export class PartsPanel {
   }
 
   /** Ctrl+C with the list or the viewport focused: the selected parts (a selected group brings its members and itself) go to the clipboard (and to a fallback kept in memory) */
-  private clipKey(e: KeyboardEvent): void {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.defaultPrevented || e.key.toLowerCase() !== 'c') return;
-    if (!this.clipScope(e.target) || window.getSelection()?.toString()) return;
+  private onCopy(e: ClipboardEvent): void {
+    if (!e.clipboardData || e.defaultPrevented || !this.clipScope(document.activeElement) || window.getSelection()?.toString()) return;
     const { parts, groups } = clipboardPayload(this.params, this.sel);
     if (!parts.length) { toast('Select one or more objects to copy.', 'info'); return; }
     e.preventDefault();
@@ -1042,7 +1041,7 @@ export class PartsPanel {
     this.memClip = text;
     this.pasteRound = 0;
     this.lastPasted = '';
-    void copyText(text);
+    e.clipboardData.setData('text/plain', text);
     toast(`Copied ${parts.length} ${parts.length === 1 ? 'part' : 'parts'}${groups.length ? ` and ${groups.length} ${groups.length === 1 ? 'group' : 'groups'}` : ''}. Ctrl+V pastes.`, 'ok', 1800);
   }
 
