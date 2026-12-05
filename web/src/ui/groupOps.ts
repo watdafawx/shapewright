@@ -2,8 +2,14 @@
 // leaves them normalize-safe. No DOM. A part belongs to a group through Part.group (the group id); the group itself carries
 // the shared offset / mods / mirror / repeat / operation (see gen/types.ts). Order in parts[] is the op order: only moveGroupBlock reorders it.
 
-import { MAX_GROUPS, MAX_PARTS, normalizeShapeName } from '../gen/params';
-import type { Group, Operation, Part, ShapeParams } from '../gen/types';
+import { Grid } from '../gen/grid';
+import { groupPivotPoint, groupTurned, type Bounds3 } from '../gen/groupPivot';
+import { newPartId, resolvedPartCount } from '../gen/instances';
+import { MAX_GROUPS, MAX_PARTS, defaultParams, normalizeShapeName } from '../gen/params';
+import { SCULPT, encodeSculpt } from '../gen/sculptCode';
+import { depthAxis, rotationMatrix } from '../gen/transform';
+import { fdiv } from '../gen/mathx';
+import type { BlockGrid, Group, Operation, Part, ShapeParams } from '../gen/types';
 
 export { MAX_GROUPS };
 
@@ -38,10 +44,25 @@ export function groupBlocker(p: ShapeParams, partIndices: readonly number[]): st
 
 const offsetOf = (g: Group | undefined): [number, number, number] => (g ? [g.x, g.y, g.z] : [0, 0, 0]);
 
-/** Moves a part from group `from` to group `to` (undefined = root) without changing where it ends up in the build. */
+/**
+ * Moves the mirror planes of `shape` along with a shift of its position: a plane value is twice the plane position, in the frame
+ * the part sits in (a grouped part's frame is its group's), so a shift of d blocks moves it by 2d.
+ */
+function shiftMirror(shape: ShapeParams, d: readonly number[]): void {
+  const m = shape.mirror;
+  if (!m) return;
+  (['x', 'y', 'z'] as const).forEach((k, a) => { if (m[k] !== undefined) m[k] = (m[k] as number) + 2 * d[a]; });
+}
+
+/**
+ * Moves a part from group `from` to group `to` (undefined = root) without changing where it ends up in the build. Its own mirror
+ * planes move with it (they live in the frame of its group), so the mirrored copy stays where it was too.
+ */
 function rehome(part: Part, from: Group | undefined, to: Group | undefined): void {
   const a = offsetOf(from), b = offsetOf(to);
-  part.x += a[0] - b[0]; part.y += a[1] - b[1]; part.z += a[2] - b[2];
+  const d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  part.x += d[0]; part.y += d[1]; part.z += d[2];
+  shiftMirror(part.shape, d);
   if (to) part.group = to.id; else delete part.group;
 }
 
@@ -70,15 +91,298 @@ export function groupParts(p: ShapeParams, partIndices: readonly number[]): { pa
   return { params: pruneEmptyGroups(out), groupId: g.id, name: g.name ?? '' };
 }
 
-/** Members leave the group in place (the group's offset is added to each); the group's mods, mirror, rotation and repeat are lost. */
-export function ungroup(p: ShapeParams, groupId: string): ShapeParams {
+// ------------------------------------------------------------------------------------------------ ungroup
+//
+// A group builds like this (gen/index.ts layout): its members combine by their own operations into one grid; that grid gets the
+// group's modifiers, mirror, rotation about the pivot, offset and repeat (in this order); then it is combined into the build with the
+// group's operation, at the place of its first member in parts[]. Ungrouping keeps the build when every one of those steps can be moved
+// onto the members (planUngroup): the offset always can; a quarter-turn rotation (the members take the turn together with the group's,
+// positions follow), the mirror and the repeat when the members do not conflict; the group's operation when it is a plain Unite /
+// Subtract of Unite parts (or a single part). What cannot (`lost`) is dropped by ungroup(); bakeGroup() keeps it as one sculpt.
+
+/** Tight inclusive cell bounds of a member's own shape (before its own turn and offset); null = the shape is empty, undefined = unknown. */
+export type MemberBounds = (partIndex: number) => Bounds3 | null | undefined;
+
+/** What ungrouping does: the new params, the effects the members could not take over (empty = the build is unchanged), and where parts went. */
+export interface UngroupPlan {
+  params: ShapeParams;
+  /** short names of the group effects that are dropped: 'modifiers', 'mirror', 'rotation', 'repeat', 'operation', 'offset' */
+  lost: string[];
+  /** order[newIndex] = oldIndex: the members are gathered at the place the group had in parts[] (that is where the group builds) */
+  order: number[];
+}
+
+const quarter = (v: number | undefined): boolean => (v ?? 0) % 90 === 0;
+const AXES = ['x', 'y', 'z'] as const;
+const mirrorAxes = (m: ShapeParams['mirror']): number[] => (m ? [0, 1, 2].filter((a) => typeof m[AXES[a]] === 'number') : []);
+const turnOf = (s: ShapeParams): [number, number, number] => [s.values.rotate_x ?? 0, s.values.rotate_y ?? 0, s.values.rotate_z ?? 0];
+
+function mul3(a: readonly number[], b: readonly number[]): number[] {
+  const o = new Array<number>(9).fill(0);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) o[i * 3 + j] += a[i * 3 + k] * b[k * 3 + j];
+  return o;
+}
+const apply3 = (m: readonly number[], v: readonly number[]): number[] => [0, 1, 2].map((a) => Math.round(m[a * 3] * v[0] + m[a * 3 + 1] * v[1] + m[a * 3 + 2] * v[2]) || 0);
+
+/** Bounds of the box lo..hi once turned by `m` about `c` (exact for quarter turns, where the extreme cells stay extreme). */
+function turnedBox(lo: readonly number[], hi: readonly number[], m: readonly number[], c: readonly number[]): { lo: number[]; hi: number[] } {
+  const l = [Infinity, Infinity, Infinity], h = [-Infinity, -Infinity, -Infinity];
+  for (let corner = 0; corner < 8; corner++) {
+    const d = [((corner & 1) ? hi[0] : lo[0]) - c[0], ((corner & 2) ? hi[1] : lo[1]) - c[1], ((corner & 4) ? hi[2] : lo[2]) - c[2]];
+    const t = apply3(m, d);
+    for (let a = 0; a < 3; a++) { const v = t[a] + c[a]; if (v < l[a]) l[a] = v; if (v > h[a]) h[a] = v; }
+  }
+  return { lo: l, hi: h };
+}
+
+/** The part turn (rotate_x/y/z, quarter turns) whose matrix is `m`, preferring the smallest angles; null when none matches. */
+function eulerOf(m: readonly number[]): [number, number, number] | null {
+  let best: [number, number, number] | null = null, cost = Infinity;
+  for (const rx of [0, 90, -90, 180]) for (const ry of [0, 90, -90, 180]) for (const rz of [0, 90, -90, 180]) {
+    const r = rotationMatrix(rx, ry, rz);
+    const c = Math.abs(rx) + Math.abs(ry) + Math.abs(rz);
+    if (c < cost && r.every((v, i) => Math.abs(v - m[i]) < 1e-9)) { best = [rx, ry, rz]; cost = c; }
+  }
+  return best;
+}
+
+/** Member indices (into parts[]) whose shape bounds planUngroup needs to carry the group's rotation over; none when it needs no bounds. */
+export function ungroupNeedsBounds(p: ShapeParams, groupId: string): number[] {
   const g = p.groups?.find((q) => q.id === groupId);
-  if (!g) return p;
+  if (!g || g.hidden || !groupTurned(g) || !quarter(g.rx) || !quarter(g.ry) || !quarter(g.rz)) return [];
+  const members = membersOf(p, groupId);
+  const live = members.filter((i) => !p.parts[i].shape.hidden);
+  if (!live.length) return [];
+  for (const i of live) {
+    const q = p.parts[i];
+    if (!turnOf(q.shape).every(quarter) || q.repeat > 1 || mirrorAxes(q.shape.mirror).length) return [];
+  }
+  return members;
+}
+
+const LIMIT_POS = 512, LIMIT_MIRROR = 2048;
+
+/**
+ * Dissolves the group, moving everything it did onto its members so the build stays the same (cells and which part each cell belongs
+ * to). `bounds` gives the shape bounds of members (see ungroupNeedsBounds) for a rotated group. Effects that cannot be moved are listed
+ * in `lost` and dropped (the members keep their own settings). Null for an unknown group.
+ */
+export function planUngroup(p: ShapeParams, groupId: string, bounds?: MemberBounds): UngroupPlan | null {
+  const gi = groupIndexById(p, groupId);
+  if (gi < 0) return null;
+  const g = p.groups![gi];
+  const members = membersOf(p, groupId);
   const out = clone(p);
-  for (const q of out.parts) if (q.group === groupId) rehome(q, g, undefined);
+  const lost: string[] = [];
+  const note = (s: string): void => { if (!lost.includes(s)) lost.push(s); };
+  const src = members.map((i) => p.parts[i]);
+  const liveK = src.map((_, k) => k).filter((k) => !src[k].shape.hidden);
+  const off = [g.x, g.y, g.z];
+  // a member's own mirror planes sit in the group's frame: they move with the offset
+  const shifted = (m: ShapeParams['mirror']): ShapeParams['mirror'] => {
+    if (!m) return undefined;
+    const o: { x?: number; y?: number; z?: number } = {};
+    AXES.forEach((k, a) => { if (typeof m[k] === 'number') o[k] = (m[k] as number) + 2 * off[a]; });
+    return o;
+  };
+  const next = src.map((q) => ({
+    pos: [q.x + off[0], q.y + off[1], q.z + off[2]], op: q.operation, repeat: q.repeat,
+    mirror: shifted(q.shape.mirror), turn: null as [number, number, number] | null,
+  }));
+  if (next.some((n) => mirrorAxes(n.mirror).some((a) => Math.abs(n.mirror![AXES[a]]!) > LIMIT_MIRROR))) note('mirror');
+
+  if (!g.hidden && liveK.length) {
+    // 1. the operation: members combine first, then the group meets the build. Exact for one part (any group operation) and for
+    //    Unite parts in a Unite or Subtract group; anything else (a cut inside the group, Intersect of several) combines first.
+    const ops = liveK.map((k) => src[k].operation);
+    if (liveK.length === 1 && (ops[0] === 'UNITE' || ops[0] === 'EXCLUDE')) next[liveK[0]].op = g.operation;
+    else if (liveK.length > 1 && ops.every((o) => o === 'UNITE') && (g.operation === 'UNITE' || g.operation === 'SUBTRACT')) for (const k of liveK) next[k].op = g.operation;
+    else note('operation');
+    if (g.mods?.some((m) => m.on)) note('modifiers');
+
+    // 2. the rotation: quarter turns only (other angles resample, which does not compose); members must not mirror or repeat themselves
+    let rotated = false;
+    if (groupTurned(g)) {
+      rotated = carryRotation(g, members, src, liveK, next, bounds);
+      if (!rotated) note('rotation');
+    }
+    // 3. the mirror (before the rotation in the group's order, so only without one), on axes the members do not mirror themselves
+    const gAxes = mirrorAxes(g.mirror);
+    if (gAxes.length) {
+      const planes = gAxes.map((a) => [a, (g.mirror![AXES[a]] as number) + 2 * off[a]] as const);
+      const clash = liveK.some((k) => mirrorAxes(src[k].shape.mirror).some((a) => gAxes.includes(a)));
+      if (rotated || clash || planes.some(([, v]) => Math.abs(v) > LIMIT_MIRROR)) note('mirror');
+      else for (const k of liveK) { const m = { ...(next[k].mirror ?? {}) }; for (const [a, v] of planes) m[AXES[a]] = v; next[k].mirror = m; }
+    }
+    // 4. the repeat comes after the offset, so a member's repeat count becomes the group's; two repeats do not compose
+    if (g.repeat > 1) {
+      if (liveK.some((k) => src[k].repeat > 1)) note('repeat');
+      else for (const k of liveK) next[k].repeat = g.repeat;
+    }
+    // a member's own repeat turns about the main shape's axis before the group moves it: moving it first changes the ring
+    const axis = depthAxis(p.orientation);
+    if (liveK.some((k) => src[k].repeat > 1) && off.some((v, a) => a !== axis && v !== 0)) note('offset');
+    if (next.some((n) => n.pos.some((v) => Math.abs(v) > LIMIT_POS))) note('offset');
+  } else if (next.some((n) => n.pos.some((v) => Math.abs(v) > LIMIT_POS))) note('offset');
+
+  // gather the members where the group built, then dissolve it
+  const first = members[0] ?? p.parts.length; // no members: every part stays
+  const inGroup = new Set(members);
+  const rest = p.parts.map((_, i) => i).filter((i) => !inGroup.has(i));
+  const order = [...rest.filter((i) => i < first), ...members, ...rest.filter((i) => i > first)];
+  out.parts = order.map((i) => {
+    const k = members.indexOf(i);
+    const q = out.parts[i];
+    if (k < 0) return q;
+    const n = next[k];
+    [q.x, q.y, q.z] = n.pos;
+    q.operation = n.op;
+    q.repeat = n.repeat;
+    if (n.mirror && Object.keys(n.mirror).length) q.shape.mirror = n.mirror; else delete q.shape.mirror;
+    if (n.turn) [q.shape.values.rotate_x, q.shape.values.rotate_y, q.shape.values.rotate_z] = n.turn;
+    if (g.hidden) q.shape.hidden = true;
+    delete q.group;
+    return q;
+  });
   out.groups = (out.groups ?? []).filter((q) => q.id !== groupId);
   if (!out.groups.length) delete out.groups;
+  return { params: out, lost, order };
+}
+
+/**
+ * Turns the members by the group's rotation: each takes the group's turn on top of its own (one part turn, found by matrix) and the
+ * offset that puts it where the turned group had it. Writes into `next`; false (and nothing written) when that cannot be done exactly.
+ * Quarter turns only, so every cell maps to one cell: a cell of the member's own shape `b` goes to
+ *   P + Rg (c + Rp (b - c) + (0, dyp, 0) + t - P) + offset  =  c + Rn (b - c) + (0, dyn, 0) + t'
+ * with c the middle block of the shape's bounds, Rp / Rn the old / new part turn, dy the lift that keeps a turned part's lowest layer
+ * in place, t / t' the old / new position and P the pivot (read from the bounds of the group's live cells).
+ */
+function carryRotation(
+  g: Group, members: number[], src: Part[], liveK: number[],
+  next: { pos: number[]; turn: [number, number, number] | null }[], bounds: MemberBounds | undefined,
+): boolean {
+  if (!bounds || !quarter(g.rx) || !quarter(g.ry) || !quarter(g.rz)) return false;
+  const rg = rotationMatrix(g.rx ?? 0, g.ry ?? 0, g.rz ?? 0);
+  type Frame = { k: number; b: Bounds3; c: number[]; rp: number[]; dyp: number };
+  const frames: Frame[] = [];
+  for (let k = 0; k < src.length; k++) {
+    const q = src[k], live = liveK.includes(k);
+    const b = bounds(members[k]);
+    if (live && (b === undefined || q.repeat > 1 || mirrorAxes(q.shape.mirror).length)) return false;
+    if (!turnOf(q.shape).every(quarter)) { if (live) return false; continue; }
+    if (!b) continue; // empty (or, for a hidden part, unknown): nothing to place
+    const c = [fdiv(b.lo[0] + b.hi[0], 2), fdiv(b.lo[1] + b.hi[1], 2), fdiv(b.lo[2] + b.hi[2], 2)];
+    const rp = rotationMatrix(...turnOf(q.shape));
+    frames.push({ k, b, c, rp, dyp: b.lo[1] - turnedBox(b.lo, b.hi, rp, c).lo[1] });
+  }
+  // the pivot comes from the bounds of the group's live cells (its grid before the group's own turn)
+  let lo: number[] | null = null, hi: number[] | null = null;
+  for (const f of frames) {
+    if (!liveK.includes(f.k)) continue;
+    const q = src[f.k], rb = turnedBox(f.b.lo, f.b.hi, f.rp, f.c);
+    const fl = [rb.lo[0] + q.x, rb.lo[1] + f.dyp + q.y, rb.lo[2] + q.z], fh = [rb.hi[0] + q.x, rb.hi[1] + f.dyp + q.y, rb.hi[2] + q.z];
+    lo = lo ? lo.map((v, a) => Math.min(v, fl[a])) : fl;
+    hi = hi ? hi.map((v, a) => Math.max(v, fh[a])) : fh;
+  }
+  if (!lo || !hi) return true; // the group has no blocks: nothing to turn
+  const pv = groupPivotPoint({ lo, hi }, g.pivot);
+  const done: { k: number; pos: number[]; turn: [number, number, number] }[] = [];
+  for (const f of frames) {
+    const q = src[f.k];
+    const turn = eulerOf(mul3(rg, f.rp));
+    if (!turn) return false;
+    const dyn = f.b.lo[1] - turnedBox(f.b.lo, f.b.hi, rotationMatrix(...turn), f.c).lo[1];
+    const moved = apply3(rg, [f.c[0] + q.x - pv[0], f.c[1] + f.dyp + q.y - pv[1], f.c[2] + q.z - pv[2]]);
+    done.push({ k: f.k, turn, pos: [0, 1, 2].map((a) => pv[a] + moved[a] + [g.x, g.y, g.z][a] - f.c[a] - (a === 1 ? dyn : 0)) });
+  }
+  for (const d of done) { next[d.k].pos = d.pos; next[d.k].turn = d.turn; }
+  return true;
+}
+
+/**
+ * Members leave the group where they are, and take over what the group did (see planUngroup). Effects they cannot take over
+ * (`planUngroup().lost`) are dropped: that is "Discard effects". Unknown group: `p` itself.
+ */
+export function ungroup(p: ShapeParams, groupId: string, bounds?: MemberBounds): ShapeParams {
+  return planUngroup(p, groupId, bounds)?.params ?? p;
+}
+
+/** Plain-words names of the `lost` effects, for the dialog and the undo label. */
+export const LOST_EFFECT_LABEL: Record<string, string> = {
+  modifiers: 'modifiers', mirror: 'mirror', rotation: 'rotation', repeat: 'repeat',
+  operation: 'how its parts combine before the group meets the build (a cut or Intersect inside the group)',
+  offset: 'offset on a repeated part',
+};
+
+// ------------------------------------------------------------------------------------------------ bake
+
+/**
+ * A copy of `p` that builds only group `groupId` exactly as it sits in the build (members, mods, mirror, rotation, offset, repeat),
+ * as a Unite group with a hidden main shape that keeps what the group's repeat reads (its centre and orientation) and no turn or
+ * anchor of its own. Generate it and hand the cells to bakeGroup. Null for an unknown group.
+ */
+export function bakeProbe(p: ShapeParams, groupId: string): ShapeParams | null {
+  const gi = groupIndexById(p, groupId);
+  if (gi < 0) return null;
+  const out = clone(p);
+  const g = out.groups![gi];
+  delete g.instanceOf; // its members are concrete copies already
+  g.operation = 'UNITE';
+  out.parts = membersOf(p, groupId).map((i) => { const q = out.parts[i]; delete q.id; delete q.instanceOf; return q; });
+  out.groups = [g];
+  out.hidden = true;
+  out.sizing = 'SCREEN';
+  out.path = [];
+  delete out.mirror;
+  delete out.name;
+  for (const k of ['rotate_x', 'rotate_y', 'rotate_z', 'anchor', 'anchor_x', 'anchor_y', 'anchor_z']) if (k in out.values) out.values[k] = 0;
   return out;
+}
+
+/** Filled cells (x,y,z triples) of a block grid: every voxel that is not air. */
+export function cellsOfGrid(grid: BlockGrid): Int32Array {
+  const air = grid.palette.map((s) => /^(minecraft:)?(air|cave_air|void_air)$/.test(s.split('[')[0]));
+  const [sx, sy, sz] = grid.size;
+  const out: number[] = [];
+  let i = 0;
+  for (let y = 0; y < sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++, i++) {
+    const v = grid.voxels[i];
+    if (v !== 0 && !air[v]) out.push(grid.origin[0] + x, grid.origin[1] + y, grid.origin[2] + z);
+  }
+  return Int32Array.from(out);
+}
+
+/**
+ * "Bake appearance": the group and its members become ONE sculpt part holding `cells` (the generated cells of bakeProbe), placed where
+ * the group built and combined with the group's operation. Keeps the build exactly; the members' own settings are gone. The sculpt
+ * takes the members' block when they all share one (else the palette decides: `blocksMerged`). An error string when nothing would be
+ * left or the cells do not fit a sculpt.
+ */
+export function bakeGroup(p: ShapeParams, groupId: string, cells: Int32Array): { params: ShapeParams; order: number[]; partIndex: number; blocksMerged: boolean } | { error: string } {
+  const gi = groupIndexById(p, groupId);
+  if (gi < 0) return { error: 'No such group.' };
+  const g = p.groups![gi];
+  const members = membersOf(p, groupId);
+  if (!members.length || cells.length === 0) return { error: 'The group has no blocks to bake.' };
+  let code: string;
+  try { code = encodeSculpt(Grid.fromList(cells)); } catch (e) { return { error: e instanceof RangeError ? e.message : 'Could not bake the group.' }; }
+  const live = members.map((i) => p.parts[i]).filter((q) => !q.shape.hidden);
+  const same = live.length > 0 && live.every((q) => q.block === live[0].block && q.camo === live[0].camo);
+  const shape = defaultParams(SCULPT);
+  shape.sculpt = code;
+  const name = normalizeShapeName(g.name);
+  if (name) shape.name = name;
+  const baked: Part = { shape, operation: g.operation, x: 0, y: 0, z: 0, block: same ? live[0].block : '', repeat: 1, camo: same ? live[0].camo : '' };
+  const inGroup = new Set(members);
+  const first = members[0];
+  const rest = p.parts.map((_, i) => i).filter((i) => !inGroup.has(i));
+  const before = rest.filter((i) => i < first), after = rest.filter((i) => i > first);
+  const out = clone(p);
+  out.parts = [...before.map((i) => out.parts[i]), baked, ...after.map((i) => out.parts[i])];
+  out.groups = (out.groups ?? []).filter((q) => q.id !== groupId);
+  if (!out.groups.length) delete out.groups;
+  // order[new] = old; the baked part stands for the group's first member
+  return { params: out, order: [...before, first, ...after], partIndex: before.length, blocksMerged: !same && live.length > 1 };
 }
 
 /** Removes the group and every member part. */
@@ -91,22 +395,59 @@ export function deleteGroup(p: ShapeParams, groupId: string): ShapeParams {
   return out;
 }
 
-/** Copies the group and its members (as many as the 16-part cap allows) next to it: new id, name "X copy", offset +2 on x. Null at the group cap or when no part fits. */
+/** Offset of a duplicated group from the original, in blocks along +X. */
+export const DUPLICATE_OFFSET = 2;
+
+/**
+ * What duplicating group `groupId` needs: the parts it adds (`need`, an instance group counts the parts of its original), the parts
+ * still free (`free`) and the groups still free. Null for an unknown group.
+ */
+export function duplicateCapacity(p: ShapeParams, groupId: string): { need: number; free: number; groupsFree: number } | null {
+  const g = p.groups?.find((q) => q.id === groupId);
+  if (!g) return null;
+  const src = g.instanceOf !== undefined ? p.groups?.find((q) => q.id === g.instanceOf) ?? g : g;
+  return { need: membersOf(p, src.id).length, free: Math.max(0, MAX_PARTS - resolvedPartCount(p)), groupsFree: Math.max(0, MAX_GROUPS - (p.groups?.length ?? 0)) };
+}
+
+/** Why group `groupId` cannot be duplicated, saying what it needs and what is free, or '' when it can (all of it or nothing is copied). */
+export function duplicateBlocker(p: ShapeParams, groupId: string): string {
+  const c = duplicateCapacity(p, groupId);
+  if (!c) return 'No such group.';
+  if (c.groupsFree < 1) return `Group limit reached (${MAX_GROUPS}).`;
+  if (c.need > c.free) return `Duplicating needs ${c.need} free ${c.need === 1 ? 'part' : 'parts'}, ${c.free} left (limit ${MAX_PARTS}).`;
+  return '';
+}
+
+/**
+ * Copies the group with ALL its members next to it: new id, name "X copy", offset +DUPLICATE_OFFSET on x. Null (and nothing copied)
+ * when the group cap or the part cap would not fit the whole copy (see duplicateBlocker). Copies of parts that others link to get
+ * fresh ids; a copied instance of an original inside the group follows the copy of that original.
+ */
 export function duplicateGroup(p: ShapeParams, groupId: string): { params: ShapeParams; groupId: string; copied: number; total: number } | null {
   const idx = groupIndexById(p, groupId);
-  if (idx < 0 || (p.groups?.length ?? 0) >= MAX_GROUPS) return null;
+  if (idx < 0 || duplicateBlocker(p, groupId)) return null;
   const members = membersOf(p, groupId);
-  const room = Math.max(0, MAX_PARTS - p.parts.length);
-  const take = members.slice(0, room);
-  if (members.length && !take.length) return null;
   const out = clone(p);
   const src = out.groups![idx];
   const id = newGroupId(p.groups);
   const base = groupLabel(src, idx);
-  const copy: Group = { ...clone(src), id, name: normalizeShapeName(`${base} copy`) || `${base} copy`, x: src.x + 2 };
+  const copy: Group = { ...clone(src), id, name: normalizeShapeName(`${base} copy`) || `${base} copy`, x: Math.max(-512, Math.min(512, src.x + DUPLICATE_OFFSET)) };
   out.groups!.push(copy);
-  for (const i of take) out.parts.push({ ...clone(p.parts[i]), group: id });
-  return { params: out, groupId: id, copied: take.length, total: members.length };
+  const fresh = new Map<string, string>(); // old part id -> id of its copy
+  const made: Part[] = [];
+  for (const i of members) {
+    const q: Part = { ...clone(p.parts[i]), group: id };
+    delete q.id;
+    made.push(q);
+    out.parts.push(q);
+  }
+  members.forEach((i, k) => {
+    const old = p.parts[i].id;
+    if (old !== undefined && p.parts[i].instanceOf === undefined && !(src.instanceOf !== undefined)) { const nid = newPartId(out.parts); made[k].id = nid; fresh.set(old, nid); }
+  });
+  for (const q of made) if (q.instanceOf !== undefined) { const to = fresh.get(q.instanceOf); if (to !== undefined) q.instanceOf = to; }
+  if (resolvedPartCount(out) > MAX_PARTS) return null;
+  return { params: out, groupId: id, copied: made.length, total: members.length };
 }
 
 /**
