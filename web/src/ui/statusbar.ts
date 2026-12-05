@@ -21,8 +21,8 @@ export const SCULPT_HINTS: readonly Hint[] = [
 ];
 /** Same hints for the Blender navigation preset (middle mouse orbits, the left button only selects). */
 export const OBJECT_HINTS_BLENDER: readonly Hint[] = [
-  { keys: 'LMB', text: 'select' }, { keys: 'MMB', text: 'orbit' }, { keys: 'Shift+MMB', text: 'pan' }, { keys: 'G', text: 'move' }, { keys: 'R', text: 'rotate' },
-  { keys: 'T', text: 'scale' }, { keys: 'H', text: 'hide' }, { keys: 'M', text: 'modifier handles' }, { keys: 'Tab', text: 'sculpt edit (on a sculpt) / cycle' }, { keys: '[ ]', text: 'cycle' },
+  { keys: 'LMB', text: 'select' }, { keys: 'MMB', text: 'orbit' }, { keys: 'Shift+MMB', text: 'pan' }, { keys: 'G', text: 'grab' }, { keys: 'R', text: 'rotate' },
+  { keys: 'S', text: 'scale (follow mouse, click to place)' }, { keys: 'H', text: 'hide' }, { keys: 'M', text: 'modifier handles' }, { keys: 'Tab', text: 'sculpt edit (on a sculpt) / cycle' }, { keys: '[ ]', text: 'cycle' },
 ];
 export const SCULPT_HINTS_BLENDER: readonly Hint[] = [
   { keys: 'Click', text: 'face' }, { keys: 'Alt+click', text: 'whole flat face' }, { keys: 'Shift+click', text: 'add' }, { keys: 'Drag', text: 'box' }, { keys: 'Ctrl+click', text: 'loop' },

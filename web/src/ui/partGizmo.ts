@@ -940,6 +940,9 @@ export class PartGizmo {
    * start it (G and R also switch the gizmo mode, like before). Running: only the keys the modal uses are taken (G R S X Y Z, digits,
    * . , - Backspace Enter Esc: so S does not fly, X does not delete, digits do not change the view); other keys go on to their handlers.
    */
+  /** the selection ids a running drag or modal transform moves (empty when none runs); the drag preview splits them off */
+  get dragIds(): readonly number[] { return this.start?.ids ?? []; }
+
   private onModalKey = (e: KeyboardEvent): void => {
     if (this.disposed) return;
     const m = this.modal;
@@ -954,7 +957,8 @@ export class PartGizmo {
       else { m.st = r.state; this.updateModal(); }
       return;
     }
-    if (!this.active || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return;
+    // the follow-the-mouse transform belongs to the Blender preset; Classic keeps G / R / T as plain tool switches (key())
+    if (!this.active || this.view.navigation !== 'blender' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return;
     const mode: ModalMode | null = e.key === 'g' || e.key === 'G' ? 'move' : e.key === 'r' || e.key === 'R' ? 'rotate' : e.key === 's' || e.key === 'S' ? 'scale' : null;
     if (!mode || this.selected === -1 || this.start || this.gizmo.dragging || this.modHandles.dragging) return;
     if (!this.view.canvas.offsetParent || isTypingTarget(e.target) || !this.overCanvas()) return;
