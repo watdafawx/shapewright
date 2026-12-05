@@ -114,19 +114,30 @@ public final class SchematicLibrary {
 
     /**
      * Schematic names available locally, sorted: {@code .schem} files without their extension,
-     * {@code .nbt} structure files with it (so both kinds can share a name).
+     * {@code .nbt} structure files with it (so both kinds can share a name). Files in subfolders
+     * are listed by their path below the library folder, with {@code /} between the parts
+     * (e.g. {@code houses/cabin}).
      */
     public static List<String> list() {
+        return listIn(FOLDERS);
+    }
+
+    /** How deep {@link #list()} looks below each library folder. */
+    private static final int MAX_DEPTH = 8;
+
+    static List<String> listIn(List<Path> folders) {
         TreeSet<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        for (Path folder : FOLDERS) {
+        for (Path folder : folders) {
             if (!Files.isDirectory(folder)) continue;
-            try (Stream<Path> files = Files.list(folder)) {
-                files.map(f -> f.getFileName().toString()).forEach(n -> {
+            try (Stream<Path> files = Files.walk(folder, MAX_DEPTH)) {
+                files.filter(Files::isRegularFile).forEach(f -> {
+                    String n = folder.relativize(f).toString().replace('\\', '/');
+                    if (!validName(n)) return;
                     String lower = n.toLowerCase(Locale.ROOT);
                     if (lower.endsWith(SCHEM)) names.add(n.substring(0, n.length() - SCHEM.length()));
                     else if (lower.endsWith(NBT)) names.add(n);
                 });
-            } catch (IOException e) {
+            } catch (IOException | java.io.UncheckedIOException e) {
                 Constants.LOG.warn("[Shapewright] Cannot list schematics in {}", folder, e);
             }
         }
@@ -209,12 +220,28 @@ public final class SchematicLibrary {
     }
 
     private static Path find(String name) {
-        // Names come from the network: accept plain file names only, never paths
-        if (name.isEmpty() || name.contains("/") || name.contains("\\") || name.contains("..")) return null;
+        return findIn(FOLDERS, name);
+    }
+
+    /**
+     * Names come from the network: a relative path below a library folder with {@code /} between
+     * the parts, never absolute, never a backslash, drive or {@code ..} part, never hidden parts.
+     */
+    static boolean validName(String name) {
+        if (name.isEmpty() || name.length() > 255 || name.contains("\\") || name.contains(":")) return false;
+        for (String part : name.split("/", -1)) {
+            if (part.isEmpty() || part.startsWith(".")) return false;
+        }
+        return true;
+    }
+
+    static Path findIn(List<Path> folders, String name) {
+        if (!validName(name)) return null;
         String fileName = name.toLowerCase(Locale.ROOT).endsWith(NBT) ? name : name + SCHEM;
-        for (Path folder : FOLDERS) {
-            Path file = folder.resolve(fileName);
-            if (Files.isRegularFile(file)) return file;
+        for (Path folder : folders) {
+            Path root = folder.toAbsolutePath().normalize();
+            Path file = root.resolve(fileName).normalize();
+            if (file.startsWith(root) && Files.isRegularFile(file)) return file;
         }
         return null;
     }
