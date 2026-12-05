@@ -3,7 +3,7 @@ import { defaultParams, generate, partBoxes, groupBoxes } from '../src/gen';
 import { MAX_MODS, defaultMod } from '../src/gen/mods';
 import { cubeSculpt } from '../src/gen/sculptCode';
 import type { Group, Modifier, Part, ShapeParams } from '../src/gen/types';
-import { MAIN_SEL } from '../src/ui/gizmoLogic';
+import { MAIN_SEL, dragTargetKey } from '../src/ui/gizmoLogic';
 import { groupSel } from '../src/ui/groupSel';
 import {
   applyScale, applyStretchFactors, axisPermutation, boxDims, clearScale, composeFactors, currentFactors, dimsFactor, effectiveRelative, factorValue,
@@ -407,5 +407,34 @@ describe('generated results (real generator)', () => {
     const f = dimsFactor(s0.v, dimsOf(p, 0), 0, 16, true);
     applyScale(p, s0, [f[0] / s0.v[0], f[1] / s0.v[1], f[2] / s0.v[2]], false);
     expect(dimsOf(p, 0)).toEqual([16, 16, 16]);
+  });
+});
+
+describe('drag identity survives a scale (the gizmo aborts a drag whose target key changed)', () => {
+  it('main, part and group keys do not change when their Stretch is written', () => {
+    const p = defaultParams('BOX');
+    p.parts = [part('SCULPT', 1, { shape: sculpt(), group: 'a' }), part('BOX', 4)];
+    p.groups = [grp('a')];
+    for (const id of [MAIN_SEL, 0, 1, groupSel(0)]) {
+      const before = dragTargetKey(p, id);
+      const q = structuredClone(p);
+      expect(applyScale(q, scaleStart(q, id)!, [1, 2, 1], false)).not.toBeNull();
+      expect(dragTargetKey(q, id)).toBe(before);
+    }
+  });
+  it('a linked group keeps its key when instanceScale is written', () => {
+    const p = defaultParams('BOX');
+    p.parts = [part('BOX', 4, { group: 'a', id: 'p1' }), part('BOX', 4, { group: 'b', instanceOf: 'p1' })];
+    p.groups = [grp('a'), grp('b', { instanceOf: 'a' })];
+    const before = dragTargetKey(p, groupSel(1));
+    applyScale(p, scaleStart(p, groupSel(1))!, [2, 1, 1], false);
+    expect(dragTargetKey(p, groupSel(1))).toBe(before);
+  });
+  it('a different object at the index still changes the key', () => {
+    const p = defaultParams('BOX');
+    p.parts = [part('BOX', 4), part('CYLINDER', 4)];
+    const k = dragTargetKey(p, 0);
+    p.parts.reverse();
+    expect(dragTargetKey(p, 0)).not.toBe(k);
   });
 });

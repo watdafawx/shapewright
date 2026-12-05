@@ -193,13 +193,13 @@ const TURN_KEYS = ['rotate_x', 'rotate_y', 'rotate_z'];
  * undo that puts another object at the index changes it. Null when the index has no object.
  */
 export function dragTargetKey(params: ShapeParams, index: number): string | null {
-  const strip = (s: ShapeParams): ShapeParams => ({ ...s, size: 0, parts: [], values: Object.fromEntries(Object.entries(s.values).filter(([k]) => !TURN_KEYS.includes(k))) });
+  const strip = (s: ShapeParams): ShapeParams => ({ ...s, size: 0, parts: [], mods: undefined, values: Object.fromEntries(Object.entries(s.values).filter(([k]) => !TURN_KEYS.includes(k))) });
   if (isGroupSel(index)) {
     const gi = groupIndexOf(index);
     const grp = params.groups?.[gi];
     if (!grp) return null;
     const members = params.parts.map((q, k) => (q.group === grp.id ? k : -1)).filter((k) => k >= 0);
-    return `group${gi}:${params.groups?.length ?? 0}:${JSON.stringify({ ...grp, x: 0, y: 0, z: 0, rx: undefined, ry: undefined, rz: undefined, mods: undefined })}:${members.join(',')}`;
+    return `group${gi}:${params.groups?.length ?? 0}:${JSON.stringify({ ...grp, x: 0, y: 0, z: 0, rx: undefined, ry: undefined, rz: undefined, mods: undefined, instanceScale: undefined })}:${members.join(',')}`;
   }
   if (index === MAIN_SEL) return `main:${params.parts.length}:${geometrySignature(strip(params))}`;
   const part = params.parts[index];
