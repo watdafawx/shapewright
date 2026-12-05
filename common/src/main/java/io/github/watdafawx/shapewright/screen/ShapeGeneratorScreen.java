@@ -1004,6 +1004,11 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         if (type == ShapeType.SCHEMATIC) {
             list.add(new Row(Section.DESIGN, I18n.get("shapewright.shape.param.file"), "shapewright.screen.schematic.description",
                     this::schematicControl));
+            list.add(new Row(Section.DESIGN, I18n.get("shapewright.screen.library_row"), "shapewright.screen.library.description",
+                    () -> fixedButton(I18n.get("shapewright.screen.library_open"), fieldW, () -> {
+                        if (minecraft != null) minecraft.setScreen(new SchematicLibraryScreen(this, current().schematic(),
+                                name -> setCurrent(current().withSchematic(name))));
+                    })));
             list.add(new Row(Section.DESIGN, I18n.get("shapewright.screen.reload_schematics_row"), "shapewright.screen.reload_schematics.description",
                     () -> fixedButton(I18n.get("shapewright.screen.reload_schematics"), fieldW, () -> { SchematicLibrary.refresh(); rebuild(); })));
             if (GhostCompat.canImport() && !GhostCompat.ids().isEmpty()) {

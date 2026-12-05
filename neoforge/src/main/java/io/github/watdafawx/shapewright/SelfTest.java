@@ -113,6 +113,7 @@ public final class SelfTest {
         out.add(ShapeUiShots.scenario());
         out.add(ShapeUiShots.gizmoScenario());
         out.add(surfaceDesignerScenario());
+        out.add(schematicLibraryScenario());
         out.add(equationStudioScenario());
         out.add(shardRingScenario());
         out.add(hugeOutlineScenario());
@@ -128,6 +129,120 @@ public final class SelfTest {
     /** Runs in the player's real world via the command: never destroy anything here. */
     private static void manualSuite(List<Seq> out) {
         out.add(new Seq("manual-ghost-scan").check("client-matches-server", SelfTest::ghostDiff));
+    }
+
+    // ---- SCHEMATIC LIBRARY screen ---------------------------------------------------------------------
+
+    /** A picture of {@code w x h} pixels with a diagonal gradient between two colors, written as PNG or JPG. */
+    private static void writePicture(Path file, int w, int h, int from, int to) throws IOException {
+        boolean jpg = file.getFileName().toString().endsWith(".jpg");
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                float t = (x + y) / (float) (w + h - 2);
+                int rgb = 0;
+                for (int shift = 0; shift <= 16; shift += 8) {
+                    int a = (from >> shift) & 0xFF, b = (to >> shift) & 0xFF;
+                    rgb |= ((int) (a + (b - a) * t) & 0xFF) << shift;
+                }
+                img.setRGB(x, y, rgb);
+            }
+        }
+        javax.imageio.ImageIO.write(img, jpg ? "jpg" : "png", file.toFile());
+    }
+
+    private static void writeLibraryFixtures(Path dir) throws IOException {
+        Map<io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell, net.minecraft.world.level.block.state.BlockState> tower = new LinkedHashMap<>();
+        for (int y = 0; y < 6; y++) tower.put(new io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell(0, y, 0), Blocks.STONE.defaultBlockState());
+        Files.createDirectories(dir.resolve("Alpha"));
+        Files.createDirectories(dir.resolve("Beta"));
+        io.github.watdafawx.shapewright.shape.SchematicWriter.write(dir.resolve("Alpha/Tower.schem"), tower);
+        io.github.watdafawx.shapewright.shape.SchematicWriter.write(dir.resolve("Alpha/Hut.schem"), tower);
+        io.github.watdafawx.shapewright.shape.SchematicWriter.write(dir.resolve("Beta/Barn.nbt"), tower);
+        io.github.watdafawx.shapewright.shape.SchematicWriter.write(dir.resolve("Loose.schem"), tower);
+        writePicture(dir.resolve("Alpha/Tower.png"), 400, 300, 0x2E86DE, 0xF1C40F); // bigger than 128: must be shrunk
+        writePicture(dir.resolve("Alpha/Hut.jpg"), 200, 200, 0xC0392B, 0x27AE60);  // the JPG path
+    }
+
+    /**
+     * The schematic library screen over synthetic schematics with pictures (a PNG and a JPG in one folder, one
+     * folder without pictures, one loose file): the cards and pictures show, a typed search narrows the list, and
+     * a double click returns the clicked card's name and closes the screen, releasing every picture texture.
+     */
+    private static Seq schematicLibraryScenario() {
+        Seq seq = new Seq("schematic-library");
+        Path[] dir = {null};
+        String[] picked = {null};
+        int[] savedScale = {0};
+        io.github.watdafawx.shapewright.screen.SchematicLibraryScreen[] ref = {null};
+        seq.run(() -> {
+            Minecraft mc = Minecraft.getInstance();
+            savedScale[0] = mc.options.guiScale().get();
+            mc.getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE);
+            mc.getToasts().clear();
+            mc.getWindow().setWindowed(1920, 1080);
+            mc.options.guiScale().set(2);
+            mc.resizeDisplay();
+            dir[0] = mc.gameDirectory.toPath().resolve("eb-schematic-library-test");
+            try {
+                writeLibraryFixtures(dir[0]);
+            } catch (IOException e) {
+                fail("schematic-library", "cannot write fixtures: " + e);
+                return;
+            }
+            io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(List.of(dir[0]));
+            ref[0] = new io.github.watdafawx.shapewright.screen.SchematicLibraryScreen(null, "Alpha/Hut", name -> picked[0] = name);
+            mc.setScreen(ref[0]);
+        }).waitUntil(() -> ref[0] != null && ref[0].loadedPreviews() >= 2, 200, "the two preview pictures never loaded")
+          .check("library-open", () -> {
+                List<String> f = new ArrayList<>();
+                // other schematics may sit in the run directory's own folders: look at ours only
+                var names = ref[0].shownNames().stream().filter(n -> n.startsWith("Alpha/") || n.startsWith("Beta/") || n.equals("Loose")).toList();
+                if (!names.equals(List.of("Alpha/Hut","Alpha/Tower", "Beta/Barn.nbt", "Loose"))) f.add("listed " + names);
+                if (!"Alpha/Hut".equals(ref[0].selectedName())) f.add("preselected " + ref[0].selectedName());
+                if (ref[0].loadedPreviews() != 2) f.add("loaded previews " + ref[0].loadedPreviews());
+                return f;
+          })
+          .run(() -> {
+                for (char c : "tow".toCharArray()) ref[0].charTyped(c, 0);
+          })
+          .waitTicks(2)
+          .check("library-search", () -> {
+                var names = ref[0].shownNames();
+                return names.equals(List.of("Alpha/Tower")) ? List.of() : List.of("search 'tow' listed " + names);
+          })
+          .run(() -> {
+                int[] at = ref[0].cardCenter(0);
+                ref[0].mouseClicked(at[0], at[1], 0);
+          })
+          .check("library-selected", () -> "Alpha/Tower".equals(ref[0].selectedName())
+                  ? List.of() : List.of("selected " + ref[0].selectedName()))
+          .run(() -> {
+                int[] at = ref[0].cardCenter(0);
+                ref[0].mouseClicked(at[0], at[1], 0); // second click within the double-click time
+          })
+          .waitTicks(2)
+          .check("library-picked", () -> {
+                List<String> f = new ArrayList<>();
+                if (!"Alpha/Tower".equals(picked[0])) f.add("callback got " + picked[0]);
+                if (Minecraft.getInstance().screen == ref[0]) f.add("screen did not close");
+                if (ref[0].loadedPreviews() != 0) f.add(ref[0].loadedPreviews() + " preview textures not released");
+                return f;
+          })
+          .run(() -> {
+                Minecraft mc = Minecraft.getInstance();
+                mc.options.guiScale().set(savedScale[0]);
+                mc.resizeDisplay();
+                io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(List.of());
+                if (dir[0] != null && Files.exists(dir[0])) {
+                    try (Stream<Path> walk = Files.walk(dir[0])) {
+                        walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+                    } catch (IOException e) {
+                        LOG.error("selftest: couldn't delete the library fixtures", e);
+                    }
+                }
+          });
+        return seq;
     }
 
     // ---- EQUATION STUDIO ------------------------------------------------------------------------------
