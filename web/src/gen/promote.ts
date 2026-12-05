@@ -2,7 +2,7 @@
 // offset by the chosen part's, which leaves the build unchanged. A part inside a group first leaves it (its position gains the
 // group's offset); the other groups move by the opposite of that world position, their members stay put inside them.
 
-import { defaultParams } from './params';
+import { MAIN_LINK, mainAsPart, newPartId } from './instances';
 import type { Group, ShapeParams } from './types';
 
 /** values that turn or anchor the whole build, so they stay with the main slot */
@@ -62,15 +62,18 @@ export function promotePart(old: ShapeParams, k: number, keepOld: boolean): Shap
   // ungrouped parts move by the opposite of the new origin; grouped ones sit inside their group, which moves instead
   next.parts = old.parts.filter((_, j) => j !== k).map((q) => (q.group !== undefined ? { ...q } : { ...q, x: lim(q.x - cx), y: lim(q.y - cy), z: lim(q.z - cz) }));
   if (old.groups?.length) next.groups = old.groups.map((g) => ({ ...JSON.parse(JSON.stringify(g)) as Group, x: lim(g.x - cx), y: lim(g.y - cy), z: lim(g.z - cz) }));
+  const oldMainId = keepOld && next.parts.some(q => q.instanceOf === MAIN_LINK) ? newPartId(old.parts) : undefined;
+  for (const part of next.parts) {
+    if (part.instanceOf === MAIN_LINK) {
+      if (oldMainId) part.instanceOf = oldMainId;
+      else { delete part.instanceOf; delete part.instanceScale; }
+    } else if (chosen.id && part.instanceOf === chosen.id) part.instanceOf = MAIN_LINK;
+  }
   if (keepOld) {
-    const prev = JSON.parse(JSON.stringify({ ...old, path: Array.from(old.path) })) as ShapeParams;
-    prev.path = Int32Array.from(old.path);
-    prev.parts = [];
-    delete prev.groups;
-    const fresh = defaultParams(prev.type).values;
-    for (const key of WHOLE) if (key in prev.values) prev.values[key] = fresh[key] ?? 0;
-    prev.centerBlock = '';
-    next.parts.splice(k, 0, { shape: prev, operation: 'UNITE', x: lim(-cx), y: lim(-cy), z: lim(-cz), block: '', repeat: 1, camo: '' });
+    const prev = mainAsPart(old);
+    if (oldMainId) prev.id = oldMainId;
+    prev.x = lim(-cx); prev.y = lim(-cy); prev.z = lim(-cz);
+    next.parts.splice(k, 0, prev);
   }
   return next;
 }

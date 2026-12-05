@@ -4,7 +4,7 @@
 // list: row 0 is the main shape, row k is part k-1.
 
 import { defaultParams, specs } from '../gen';
-import { LINK_ID } from '../gen/instances';
+import { LINK_ID, MAIN_LINK, instanceScale, mainAsPart } from '../gen/instances';
 import { GROUP_ID, MAX_GROUPS, MAX_NAME, MAX_PARTS, normalize, normalizeGroups, normalizeShapeName } from '../gen/params';
 import type { Group, Operation, Part, ShapeParams } from '../gen/types';
 import { MAIN_SEL } from './gizmoLogic';
@@ -163,7 +163,7 @@ export function decodeClipboard(text: string | null | undefined): Part[] | null 
         // instance links travel too: pasted into the same project an instance stays linked (a pasted copy of an original
         // loses its duplicate id in normalize()); elsewhere the link is repaired there (gen/instances.ts)
         ...(typeof o.id === 'string' && LINK_ID.test(o.id) ? { id: o.id } : {}),
-        ...(typeof o.instanceOf === 'string' && LINK_ID.test(o.instanceOf) ? { instanceOf: o.instanceOf } : {}),
+        ...(typeof o.instanceOf === 'string' && (o.instanceOf === MAIN_LINK || LINK_ID.test(o.instanceOf)) ? { instanceOf: o.instanceOf, instanceScale: instanceScale(o.instanceScale) } : {}),
       });
     }
     return out;
@@ -270,7 +270,7 @@ export function clipboardPayload(p: ShapeParams, sel: readonly number[]): { part
     const m = membersOf(p, g.id);
     if (m.length && m.every((i) => take.has(i))) gids.add(g.id);
   }
-  const parts: Part[] = [];
+  const parts: Part[] = sel.includes(MAIN_SEL) ? [mainAsPart(p)] : [];
   for (const i of [...take].sort((a, b) => a - b)) {
     const q = structuredClone(p.parts[i]);
     const g = q.group === undefined ? undefined : p.groups?.find((x) => x.id === q.group);

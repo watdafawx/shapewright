@@ -4,7 +4,7 @@
 import { blockTitle, paintThumb } from './blocks';
 import { bindBlockHover } from './highlight';
 import { sendToGameButton } from './game';
-import { download, h, icon, safeFileName, toast } from './dom';
+import { copyText, download, h, icon, safeFileName, toast } from './dom';
 import { checkField, fieldRow, helpLine, numField, segField, selectField } from './form';
 import type { ToolsApi } from './toolsApi';
 import { filterEntries, materialsCsv, materialsText, percent, sheetTextOps, stackLabel } from './toolsFormat';
@@ -99,8 +99,9 @@ export class MaterialsView extends Panel {
   private async copy(csv: boolean): Promise<void> {
     const rows = this.shown();
     if (!rows.length) { toast('Nothing to copy', 'info'); return; }
-    try { await navigator.clipboard.writeText(csv ? materialsCsv(rows, blockTitle) : materialsText(rows, blockTitle)); toast(`Copied ${rows.length} rows`, 'ok'); }
-    catch { toast('Copy failed: the browser blocked clipboard access', 'error'); }
+    const copied = await copyText(csv ? materialsCsv(rows, blockTitle) : materialsText(rows, blockTitle));
+    if (copied) toast(`Copied ${rows.length} rows`, 'ok');
+    else toast('Copy failed: the browser blocked clipboard access', 'error');
   }
 
   private save(): void {

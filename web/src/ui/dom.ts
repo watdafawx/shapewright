@@ -206,6 +206,7 @@ export function download(name: string, data: BlobPart, type = 'application/octet
 
 export async function copyText(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through to the legacy path */ }
+  const focused = document.activeElement;
   const ta = h('textarea', { style: { position: 'fixed', opacity: '0' } });
   ta.value = text;
   document.body.appendChild(ta);
@@ -213,6 +214,7 @@ export async function copyText(text: string): Promise<boolean> {
   let ok = false;
   try { ok = document.execCommand('copy'); } catch { ok = false; }
   ta.remove();
+  if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
   return ok;
 }
 

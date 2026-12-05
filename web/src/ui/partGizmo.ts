@@ -887,7 +887,7 @@ export class PartGizmo {
     // Alt+D (Blender's linked duplicate): an instance of the selected part or group. Every other Alt chord is left alone.
     if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat && (e.key.toLowerCase() === 'd' || e.code === 'KeyD') && !this.modal) {
       const i = this.selected;
-      if (i === -1 || i === MAIN_SEL || !this.actions?.instance) return;
+      if (i === -1 || !this.actions?.instance) return;
       e.preventDefault();
       this.abortDrag(true);
       this.actions.instance(i);

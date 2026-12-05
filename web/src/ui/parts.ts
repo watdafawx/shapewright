@@ -24,10 +24,10 @@ import {
   groupDropGap, moveGroupBlock, removeFromGroup, ungroup,
 } from './groupOps';
 import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
-import { instanceIssues } from '../gen/instances';
+import { instanceIssues, mainAsPart } from '../gen/instances';
 import { createInstance, instanceCount, instanceName, isInstance, makeUnique, originalOf } from './instanceOps';
 import { MAIN_SEL } from './partGizmo';
-import { clamp, h, icon, iconButton, popover, toast } from './dom';
+import { clamp, copyText, h, icon, iconButton, popover, toast } from './dom';
 import {
   MAX_NAME, MAX_PARTS, afterDelete, buildRows, clipboardPayload, countLabel, decodeClipboardG, displayName, dropParts, duplicatePlan, encodeClipboardG,
   groupsOf, inRowOrder, newPartPlacement, normalizeShapeName, partsOf, pastePlan, pruneSelectionG, rangeSelectRows,
@@ -243,10 +243,7 @@ export class PartsPanel {
     const { store } = this.ctx;
     if (store.state.params.parts.length >= MAX_PARTS) return;
     store.update((p) => {
-      const copy = JSON.parse(JSON.stringify(p.params)) as ShapeParams;
-      copy.parts = [];
-      delete copy.groups;
-      p.params.parts.push({ shape: copy, operation: 'UNITE', x: 0, y: 0, z: 0, block: '', repeat: 1, camo: '' });
+      p.params.parts.push(mainAsPart(p.params));
     }, { label: 'Duplicate main shape' });
     this.rebuild();
     this.pick(store.state.params.parts.length - 1);
@@ -388,7 +385,7 @@ export class PartsPanel {
 
   /** Alt+D: a linked copy of part `i` (or group groupSel(i)) next to it, selected, as one undo step. An instance's instance links to the same original. */
   instance(i: number): void {
-    if (i === MAIN_SEL || i === -1) { toast('The main shape cannot be instanced: instance a part or a group.', 'info'); return; }
+    if (i === -1) return;
     const before = this.params;
     const orig = originalOf(before, i) ?? i;
     const res = createInstance(before, i, instanceName(this.objectLabel(orig)));
@@ -671,7 +668,7 @@ export class PartsPanel {
       const r = this.rows[k];
       // instances carry a link mark naming their original; originals with instances say how many follow them
       const orig = m.kind === 'main' ? null : originalOf(params, m.id);
-      const follows = m.kind === 'main' ? 0 : instanceCount(params, m.id);
+      const follows = instanceCount(params, m.id);
       r.link.hidden = orig === null && follows === 0;
       r.link.classList.toggle('original', orig === null);
       r.link.title = orig !== null ? `Linked instance of ${this.objectLabel(orig)}` : `${follows} ${follows === 1 ? 'instance follows' : 'instances follow'} this`;
@@ -935,7 +932,7 @@ export class PartsPanel {
     const items: MenuItem[] = [];
     // linked copies: make one, or (on an instance) jump to its original / cut the link
     const linkItems = (): MenuItem[] => {
-      if (multi || idx === MAIN_SEL) return [];
+      if (multi) return [];
       const out: MenuItem[] = [{ label: 'Duplicate as instance (Alt+D)', run: () => this.instance(idx), disabled: grp ? this.groups.length >= MAX_GROUPS : full }];
       if (isInstance(this.params, idx)) {
         out.push({ label: 'Select original', run: () => this.selectOriginal(idx), disabled: originalOf(this.params, idx) === null });
@@ -1039,13 +1036,13 @@ export class PartsPanel {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.defaultPrevented || e.key.toLowerCase() !== 'c') return;
     if (!this.clipScope(e.target) || window.getSelection()?.toString()) return;
     const { parts, groups } = clipboardPayload(this.params, this.sel);
-    if (!parts.length) { toast('Select one or more parts or groups to copy (the main shape stays put).', 'info'); return; }
+    if (!parts.length) { toast('Select one or more objects to copy.', 'info'); return; }
     e.preventDefault();
     const text = encodeClipboardG(parts, groups);
     this.memClip = text;
     this.pasteRound = 0;
     this.lastPasted = '';
-    try { void navigator.clipboard.writeText(text).catch(() => { /* the in-memory copy stays */ }); } catch { /* no clipboard API */ }
+    void copyText(text);
     toast(`Copied ${parts.length} ${parts.length === 1 ? 'part' : 'parts'}${groups.length ? ` and ${groups.length} ${groups.length === 1 ? 'group' : 'groups'}` : ''}. Ctrl+V pastes.`, 'ok', 1800);
   }
 
@@ -1101,7 +1098,7 @@ export class PartsPanel {
     const nPartSel = multi ? partsOf(this.sel).length : 1;
     this.tools.up.hidden = this.tools.down.hidden = main || isGroup;
     this.tools.swap.hidden = this.tools.convert.hidden = isGroup;
-    this.tools.instance.hidden = main;
+    this.tools.instance.disabled = isGroup ? this.groups.length >= MAX_GROUPS : n >= MAX_PARTS;
     this.tools.convert.disabled = !main && !isGroup && !multi && this.parts[this.shown]?.instanceOf !== undefined;
     this.tools.up.disabled = this.shown <= 0;
     this.tools.down.disabled = this.shown >= n - 1;
@@ -1132,7 +1129,7 @@ export class PartsPanel {
     return { el, sync: () => {
       const id = this.shown;
       const orig = id === MAIN_SEL ? null : originalOf(this.params, id);
-      const follows = id === MAIN_SEL ? 0 : instanceCount(this.params, id);
+      const follows = instanceCount(this.params, id);
       const linked = id !== MAIN_SEL && isInstance(this.params, id);
       el.hidden = !linked && follows === 0;
       el.classList.toggle('original', !linked);
@@ -1497,7 +1494,7 @@ export class PartsPanel {
       const n = membersOf(this.params, g.id).length;
       if (linked) {
         const o = originalOf(this.params, this.shown);
-        info.textContent = `${n} ${n === 1 ? 'part' : 'parts'} and the modifiers follow ${o !== null ? this.objectLabel(o) : 'the original'} (edit them there). Name, operation, offset, repeat, hidden, mirror, rotation and pivot are this instance's own.`;
+        info.textContent = `${n} ${n === 1 ? 'part' : 'parts'} and the modifiers follow ${o !== null ? this.objectLabel(o) : 'the original'} (edit them there). Name, operation, offset, repeat, hidden, mirror, rotation, scale and pivot are this instance's own.`;
         return;
       }
       info.textContent = `${n} ${n === 1 ? 'part' : 'parts'} combine with each other first; then the mirror, modifiers, rotation about the pivot, offset and repeat above apply to the result, which joins the build by ${OPS.find((o) => o.v === g.operation)?.label.toLowerCase()}.`;

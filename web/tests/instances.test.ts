@@ -8,7 +8,7 @@ import { resolveGroupPick, groupModeBlockReason } from '../src/ui/gizmoLogic';
 import { moveToGroup } from '../src/ui/groupOps';
 import { groupSel } from '../src/ui/groupSel';
 import { createInstance, instanceBlocker, instanceCount, instanceName, isInstance, makeUnique, originalOf } from '../src/ui/instanceOps';
-import { buildRows, decodeClipboard, encodeClipboard } from '../src/ui/outlinerLogic';
+import { MAIN_SEL, buildRows, clipboardPayload, decodeClipboard, encodeClipboard } from '../src/ui/outlinerLogic';
 import { Store, decodeShare, defaultProject, deserialize, encodeShare, snapshot } from '../src/ui/store';
 
 // minimal localStorage for node (the Store saves through it)
@@ -284,7 +284,49 @@ describe('instanceOps', () => {
     expect(originalOf(n, groupSel(1))).toBe(groupSel(0));
   });
 
-  it('blocks at the caps, on the main shape and on derived parts', () => {
+  it('copies only main geometry and links new instances back to main after a project round trip', () => {
+    const p = mk([part(12)]);
+    p.values.rotate_y = 90;
+    const copied = clipboardPayload(p, [MAIN_SEL]).parts;
+    expect(copied).toHaveLength(1);
+    expect(copied[0].shape.parts).toHaveLength(0);
+    expect(copied[0].shape.values.rotate_y).toBe(0);
+    const result = createInstance(p, MAIN_SEL, 'Linked main');
+    if ('error' in result) throw Error(result.error);
+    const n = decodeShape(encodeShape(normalize(result.params)));
+    expect(originalOf(n, result.id)).toBe(MAIN_SEL);
+    expect(instanceCount(n, MAIN_SEL)).toBe(1);
+    n.hollow = true;
+    expect(normalize(n).parts[result.id].shape.hollow).toBe(true);
+    expect(expandInstances(n).parts[result.id].instanceOf).toBeUndefined();
+  });
+
+  it('keeps local instance scale through source edits, save/load, export and make unique', () => {
+    const p = mk([part(2, { group: 'g1' })], [grp('g1'), grp('g2', { x: 20, instanceOf: 'g1', instanceScale: [2, 1, 1] })]);
+    const n = decodeShape(encodeShape(p));
+    n.groups![0].mods = [{ kind: 'mirror', on: true, v: { x: 1 } }];
+    const updated = normalize(n);
+    const stack = updated.groups![1].mods!;
+    expect(stack.map(m => m.kind)).toEqual(['mirror', 'stretch']);
+    expect(stack[1].v.x).toBe(2);
+    expect(normalize(updated)).toEqual(updated);
+    const exported = expandInstances(updated);
+    expect(exported.groups![1].instanceScale).toBeUndefined();
+    expect(cells(exported)).toBe(cells(updated));
+    expect(normalize(makeUnique(updated, groupSel(1))!).groups![1].mods).toEqual(stack);
+  });
+
+  it('deleting the source preserves differently scaled copies', () => {
+    const p = mk([part(0, { group: 'g1' })], [
+      grp('g1'), grp('g2', { instanceOf: 'g1', instanceScale: [2, 1, 1] }),
+      grp('g3', { instanceOf: 'g1', instanceScale: [1, 3, 1] }),
+    ]);
+    const copies = normalize({ ...p, groups: p.groups!.slice(1), parts: p.parts.filter(q => q.group !== 'g1') });
+    expect(copies.groups!.map(g => g.mods)).toEqual(p.groups!.slice(1).map(g => g.mods));
+    expect(normalize(copies)).toEqual(copies);
+  });
+
+  it('blocks at the caps, with no selection and on derived parts', () => {
     const full = mk(Array.from({ length: 16 }, (_, i) => part(i * 4)));
     expect('error' in createInstance(full, 0, 'x')).toBe(true);
     expect(instanceBlocker(full, -1)).toMatch(/main shape/);

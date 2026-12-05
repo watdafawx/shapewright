@@ -16,7 +16,7 @@
 //    so deleting an original keeps every instance's geometry (the first instance takes over). Nothing here throws.
 //  - Limits: copies never take parts[] past the part cap (the instance then lacks members, see instanceIssues).
 
-import type { Group, Part, ShapeParams } from './types';
+import type { Group, Modifier, Part, ShapeParams } from './types';
 
 /** Part / group id format (same as Group.id). */
 export const LINK_ID = /^[A-Za-z0-9_-]{1,16}$/;
@@ -24,6 +24,32 @@ const TURN_KEYS = ['rotate_x', 'rotate_y', 'rotate_z'] as const;
 const DEFAULT_MAX_PARTS = 16;
 
 const clone = <T>(v: T): T => structuredClone(v);
+
+/** Outside LINK_ID's alphabet so existing user part ids cannot collide. */
+export const MAIN_LINK = '@main';
+
+export function mainAsPart(params: ShapeParams): Part {
+  const shape = clone({ ...params, parts: [], groups: undefined });
+  delete shape.groups;
+  shape.centerBlock = '';
+  // The main slot applies these transforms to the entire assembly, including this copy.
+  for (const k of [...TURN_KEYS, 'anchor', 'anchor_x', 'anchor_y', 'anchor_z']) {
+    if (k in shape.values) shape.values[k] = 0;
+  }
+  return { shape, operation: 'UNITE', x: 0, y: 0, z: 0, block: '', repeat: 1, camo: '' };
+}
+
+export function instanceScale(value: unknown): Part['instanceScale'] {
+  if (!Array.isArray(value) || value.length !== 3 || !value.every(v => typeof v === 'number' && Number.isFinite(v))) return undefined;
+  const scale = value.map(v => Math.min(4, Math.max(0.1, v))) as [number, number, number];
+  return scale.every(v => v === 1) ? undefined : scale;
+}
+
+function scaledMods(mods: Modifier[] | undefined, scale: Part['instanceScale']): Modifier[] | undefined {
+  if (!scale) return mods && clone(mods);
+  const [x, y, z] = scale;
+  return [...clone(mods ?? []), { kind: 'stretch', on: true, v: { x, y, z } }];
+}
 
 /** true when anything in the shape is an instance */
 export function hasInstances(p: Pick<ShapeParams, 'parts' | 'groups'>): boolean {
@@ -52,7 +78,7 @@ export function newPartId(parts: readonly Part[]): string {
  * per broken root, the first item (list order) becomes the original (`giveKey` makes sure it has a key; `wanted` is the
  * missing key, so other links keep working) and the rest point at it.
  */
-function fixLinks<T extends { instanceOf?: string }>(items: T[], keyOf: (t: T) => string | undefined, giveKey: (t: T, wanted: string | undefined) => string): void {
+function fixLinks<T extends { instanceOf?: string; instanceScale?: Part['instanceScale'] }>(items: T[], keyOf: (t: T) => string | undefined, giveKey: (t: T, wanted: string | undefined) => string): void {
   const byKey = new Map<string, number>();
   items.forEach((t, i) => { const k = keyOf(t); if (k !== undefined && !byKey.has(k)) byKey.set(k, i); });
   const broken = new Map<string, number[]>();
@@ -73,6 +99,12 @@ function fixLinks<T extends { instanceOf?: string }>(items: T[], keyOf: (t: T) =
     }
   });
   for (const [root, list] of broken) {
+    // Different local scales are already baked into the stored copies. Promoting a scaled
+    // copy as their source would apply its scale to every sibling a second time.
+    if (items[list[0]].instanceScale) {
+      for (const i of list) { delete items[i].instanceOf; delete items[i].instanceScale; }
+      continue;
+    }
     const first = items[list[0]];
     delete first.instanceOf;
     const key = giveKey(first, root.startsWith('missing:') ? root.slice(8) : undefined);
@@ -89,6 +121,7 @@ function syncPart(inst: Part, src: Part): void {
   if (own.name) shape.name = own.name; else delete shape.name;
   if (own.hidden) shape.hidden = true; else delete shape.hidden;
   if (own.mirror) shape.mirror = clone(own.mirror); else delete shape.mirror;
+  if (inst.instanceScale) shape.mods = scaledMods(shape.mods, inst.instanceScale);
   inst.shape = shape;
   inst.block = src.block;
   inst.camo = src.camo;
@@ -99,6 +132,7 @@ function memberCopy(src: Part, gid: string): Part {
   const c = clone(src);
   delete c.id;
   delete c.instanceOf;
+  delete c.instanceScale;
   c.group = gid;
   return c;
 }
@@ -120,14 +154,15 @@ export function resolveInstances(p: ShapeParams, maxParts = DEFAULT_MAX_PARTS): 
   // 2. part links, among the parts that are not group-instance copies
   for (const q of parts) if (derived(q)) { delete q.id; delete q.instanceOf; }
   const free = parts.filter((q) => !derived(q));
-  fixLinks(free, (q) => q.id, (q, wanted) => {
+  const sources = free.some(q => q.instanceOf === MAIN_LINK) ? [{ ...mainAsPart(p), id: MAIN_LINK }, ...free] : free;
+  fixLinks(sources, (q) => q.id, (q, wanted) => {
     if (q.id === undefined) q.id = wanted !== undefined && LINK_ID.test(wanted) && !parts.some((o) => o.id === wanted) ? wanted : newPartId(parts);
     return q.id;
   });
 
   // 3. part instances take their original's definition
   const byId = new Map<string, Part>();
-  for (const q of free) if (q.id !== undefined && q.instanceOf === undefined && !byId.has(q.id)) byId.set(q.id, q);
+  for (const q of sources) if (q.id !== undefined && q.instanceOf === undefined && !byId.has(q.id)) byId.set(q.id, q);
   for (const q of free) { const src = q.instanceOf === undefined ? undefined : byId.get(q.instanceOf); if (src) syncPart(q, src); }
 
   // 4. group instances: members are regenerated from the original's members (in place where they exist, extra copies
@@ -137,7 +172,8 @@ export function resolveInstances(p: ShapeParams, maxParts = DEFAULT_MAX_PARTS): 
     if (g.instanceOf === undefined) continue;
     const src = groups.find((s) => s.id === g.instanceOf);
     if (!src) continue;
-    if (src.mods?.length) g.mods = clone(src.mods); else delete g.mods;
+    const mods = scaledMods(src.mods, g.instanceScale);
+    if (mods?.length) g.mods = mods; else delete g.mods;
     const want = free.filter((q) => q.group === src.id);
     const have: number[] = [];
     parts.forEach((q, i) => { if (q.group === g.id) have.push(i); });
@@ -187,7 +223,7 @@ export function expandInstances(p: ShapeParams, maxParts = DEFAULT_MAX_PARTS): S
   const r = resolveInstances(p, maxParts);
   return {
     ...r,
-    parts: r.parts.map((q) => { const c = { ...q }; delete c.id; delete c.instanceOf; return c; }),
-    ...(r.groups ? { groups: r.groups.map((g) => { const c = { ...g }; delete c.instanceOf; return c; }) } : {}),
+    parts: r.parts.map((q) => { const c = { ...q }; delete c.id; delete c.instanceOf; delete c.instanceScale; return c; }),
+    ...(r.groups ? { groups: r.groups.map((g) => { const c = { ...g }; delete c.instanceOf; delete c.instanceScale; return c; }) } : {}),
   };
 }

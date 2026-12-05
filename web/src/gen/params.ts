@@ -1,7 +1,7 @@
 // ShapeParams handling: the shape table (specs.json), defaults and the clamping constructor of ShapeParams.java.
 
 import specsJson from './specs.json';
-import { LINK_ID, resolveInstances } from './instances';
+import { LINK_ID, MAIN_LINK, instanceScale, resolveInstances } from './instances';
 import { normalizeMods } from './mods';
 import { SCULPT, normalizeSculpt } from './sculptCode';
 import type { Group, Operation, Orientation, ParamSpec, Part, ShapeParams, ShapeSpec, Sizing } from './types';
@@ -149,7 +149,7 @@ export function normalizeGroups(list: readonly Group[] | undefined): Group[] {
       ...(normalizeTurn(g.ry) ? { ry: normalizeTurn(g.ry) } : {}),
       ...(normalizeTurn(g.rz) ? { rz: normalizeTurn(g.rz) } : {}),
       ...(pivot ? { pivot } : {}),
-      ...(typeof g.instanceOf === 'string' && LINK_ID.test(g.instanceOf) ? { instanceOf: g.instanceOf } : {}),
+      ...(typeof g.instanceOf === 'string' && LINK_ID.test(g.instanceOf) ? { instanceOf: g.instanceOf, ...(g.instanceScale ? { instanceScale: instanceScale(g.instanceScale) } : {}) } : {}),
     });
   }
   return out;
@@ -191,7 +191,7 @@ function normalizePart(part: Part): Part {
     camo: part.camo ?? '',
     ...(typeof part.group === 'string' && part.group ? { group: part.group } : {}),
     ...(typeof part.id === 'string' && LINK_ID.test(part.id) ? { id: part.id } : {}),
-    ...(typeof part.instanceOf === 'string' && LINK_ID.test(part.instanceOf) ? { instanceOf: part.instanceOf } : {}),
+    ...(typeof part.instanceOf === 'string' && (part.instanceOf === MAIN_LINK || LINK_ID.test(part.instanceOf)) ? { instanceOf: part.instanceOf, ...(part.instanceScale ? { instanceScale: instanceScale(part.instanceScale) } : {}) } : {}),
   };
 }
 

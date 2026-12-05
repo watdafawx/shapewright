@@ -1,12 +1,13 @@
 // Modifier stack panel (Blender style): add modifiers from a list, reorder, switch off, remove. They run top to bottom.
 
+import { MAIN_LINK } from '../gen/instances';
 import { MAX_MODS, MOD_DEFS, defaultMod } from '../gen/mods';
 import { skipMessage, skippedForShape, type ModSkip } from '../gen/modsSkipped';
 import type { ModKind, Modifier, ParamSpec, ShapeParams } from '../gen/types';
 import { paramControl, type ParamCtl } from './controls';
 import type { Ctx } from './ctx';
 import type { EditorHost } from './editor';
-import { h, icon, iconButton, popover } from './dom';
+import { h, icon, iconButton, popover, toast } from './dom';
 import { modIconName } from './modIcons';
 import { activeMod, ownerOfMods, sameOwner, type ModOwner } from './modGizmoLogic';
 
@@ -48,7 +49,8 @@ export class ModStack {
 
   constructor(private host: EditorHost, private ctx: Ctx, private skipSource?: SkipSource) {
     const addKind = (kind: ModKind): void => {
-      this.edit((m) => { if (m.length < MAX_MODS) m.push(defaultMod(kind)); }, 'add');
+      if (!this.canAdd()) return;
+      this.edit((m) => { m.push(defaultMod(kind)); }, 'add');
       this.open[(this.host.get().mods?.length ?? 1) - 1] = true;
       this.activate((this.host.get().mods?.length ?? 1) - 1); // the new modifier is the one the viewport shows handles for
     };
@@ -76,6 +78,18 @@ export class ModStack {
   /** which item this stack belongs to, found by the live modifier list it edits (null while it has no modifiers) */
   private owner(): ModOwner | null {
     try { return ownerOfMods(this.ctx.store.state.params, this.host.get().mods); } catch { return null; }
+  }
+
+  private canAdd(): boolean {
+    const owner = this.owner();
+    const p = this.ctx.store.state.params;
+    const source = owner?.kind === 'part' ? p.parts[owner.index]?.id : MAIN_LINK;
+    const reserved = owner?.kind === 'group'
+      ? p.groups?.some(g => g.instanceOf === owner.id && g.instanceScale)
+      : source && p.parts.some(q => q.instanceOf === source && q.instanceScale);
+    if ((this.host.get().mods?.length ?? 0) < MAX_MODS - (reserved ? 1 : 0)) return true;
+    toast(reserved ? 'The last modifier slot is used by a linked copy’s local scale.' : `Modifier limit reached (${MAX_MODS}).`, 'info');
+    return false;
   }
 
   /** makes modifier `i` of this stack the one the viewport shows handles for */
@@ -154,7 +168,9 @@ export class ModStack {
     const actions = h('div', { class: 'part-actions' }, eye,
       iconButton('up', 'Move up', () => { if (i > 0) this.swap(i, i - 1); }),
       iconButton('down', 'Move down', () => { if (i < n - 1) this.swap(i, i + 1); }),
-      iconButton('copy', 'Duplicate modifier', () => this.reindexThen({ inserted: i + 1 }, () => this.edit((m) => { if (m.length < MAX_MODS) m.splice(i + 1, 0, JSON.parse(JSON.stringify(m[i])) as Modifier); }, `dup${i}`))),
+      iconButton('copy', 'Duplicate modifier', () => {
+        if (this.canAdd()) this.reindexThen({ inserted: i + 1 }, () => this.edit((m) => { m.splice(i + 1, 0, structuredClone(m[i])); }, `dup${i}`));
+      }),
       iconButton('trash', 'Remove modifier', () => this.reindexThen({ removed: i }, () => this.edit((m) => { m.splice(i, 1); }, `del${i}`)), 'danger'));
     const ctls: { spec: ParamSpec; ctl: ParamCtl }[] = def.params.map((spec) => {
       const ctl = paramControl(spec, this.ctx, (v) => this.edit((m) => { m[i].v[spec.key] = v; }, `v${i}:${spec.key}`));

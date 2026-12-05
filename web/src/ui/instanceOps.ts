@@ -2,9 +2,10 @@
 // index, or groupSel(i) for group i (see groupSel.ts). The links themselves are resolved by gen/instances.ts inside
 // normalize(), so every function here only sets or clears links and returns NEW params (the input is never touched).
 
-import { isDerivedPart, newPartId, resolvedPartCount } from '../gen/instances';
+import { MAIN_LINK, mainAsPart, isDerivedPart, newPartId, resolvedPartCount } from '../gen/instances';
 import { MAX_GROUPS, MAX_PARTS, normalizeShapeName } from '../gen/params';
 import type { ShapeParams } from '../gen/types';
+import { MAIN_SEL } from './gizmoLogic';
 import { newGroupId } from './groupOps';
 import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
 
@@ -30,6 +31,7 @@ export function originalOf(p: ShapeParams, id: number): number | null {
     return gi < 0 ? null : groupSel(gi);
   }
   const link = id >= 0 ? p.parts[id]?.instanceOf : undefined;
+  if (link === MAIN_LINK) return MAIN_SEL;
   const k = link === undefined ? -1 : p.parts.findIndex((q) => q.id === link && q.instanceOf === undefined);
   return k < 0 ? null : k;
 }
@@ -40,7 +42,7 @@ export function instanceCount(p: ShapeParams, id: number): number {
     const g = p.groups?.[groupIndexOf(id)];
     return !g || g.instanceOf !== undefined ? 0 : (p.groups ?? []).filter((q) => q.instanceOf === g.id).length;
   }
-  const key = id >= 0 ? p.parts[id]?.id : undefined;
+  const key = id === MAIN_SEL ? MAIN_LINK : id >= 0 ? p.parts[id]?.id : undefined;
   return key === undefined ? 0 : p.parts.filter((q) => q.instanceOf === key).length;
 }
 
@@ -52,7 +54,8 @@ export function instanceBlocker(p: ShapeParams, id: number): string {
     if ((p.groups?.length ?? 0) >= MAX_GROUPS) return `Group limit reached (${MAX_GROUPS}).`;
     return '';
   }
-  if (id < 0 || !p.parts[id]) return 'Select a part or a group to instance (the main shape cannot be instanced).';
+  if (id === MAIN_SEL) return p.parts.length >= MAX_PARTS ? `Part limit reached (${MAX_PARTS}).` : '';
+  if (id < 0 || !p.parts[id]) return 'Select the main shape, a part or a group to instance.';
   if (isDerivedPart(p, id)) return 'This part belongs to an instanced group: instance the group instead.';
   if (p.parts.length >= MAX_PARTS) return `Part limit reached (${MAX_PARTS}).`;
   return '';
@@ -81,6 +84,16 @@ export function createInstance(p: ShapeParams, id: number, name: string): { para
     if (need > MAX_PARTS) return { error: `Not enough room: the instance needs ${members} more ${members === 1 ? 'part' : 'parts'}, ${Math.max(0, MAX_PARTS - p.parts.length)} free (limit ${MAX_PARTS}).` };
     return { params: out, id: groupSel(groups.length - 1), label: 'Duplicate group as instance' };
   }
+  if (id === MAIN_SEL || out.parts[id].instanceOf === MAIN_LINK) {
+    const inst = id === MAIN_SEL ? mainAsPart(p) : structuredClone(out.parts[id]);
+    inst.instanceOf = MAIN_LINK;
+    inst.x = clampOff(inst.x + INSTANCE_OFFSET);
+    inst.shape.name = name;
+    const index = id === MAIN_SEL ? 0 : id + 1;
+    out.parts.splice(index, 0, inst);
+    if (resolvedPartCount(out) > MAX_PARTS) return { error: `Part limit reached (${MAX_PARTS}).` };
+    return { params: out, id: index, label: 'Duplicate as instance' };
+  }
   const link = out.parts[id].instanceOf;
   let s = link === undefined ? id : out.parts.findIndex((q) => q.id === link && q.instanceOf === undefined);
   if (s < 0) s = id;
@@ -101,7 +114,8 @@ export function createInstance(p: ShapeParams, id: number, name: string): { para
 export function makeUnique(p: ShapeParams, id: number): ShapeParams | null {
   if (!isInstance(p, id)) return null;
   const out = structuredClone(p);
-  if (isGroupSel(id)) delete out.groups![groupIndexOf(id)].instanceOf;
-  else delete out.parts[id].instanceOf;
+  const object = isGroupSel(id) ? out.groups![groupIndexOf(id)] : out.parts[id];
+  delete object.instanceOf;
+  delete object.instanceScale;
   return out;
 }

@@ -48,6 +48,8 @@ export interface Part {
    * offset, operation, repeat, group, name, hidden, mirror, size (its scale) and turn (rotate_x/y/z). Omitted when unset.
    */
   instanceOf?: string;
+  /** Web project only. Appended to the inherited modifier stack when resolving the link. */
+  instanceScale?: [number, number, number];
 }
 
 /**
@@ -81,6 +83,8 @@ export interface Group {
    * name, operation, offset, repeat, hidden, mirror, rotation and pivot. Omitted when unset.
    */
   instanceOf?: string;
+  /** Web project only. Appended to the inherited modifier stack when resolving the link. */
+  instanceScale?: [number, number, number];
 }
 
 export type ModKind = 'extrude' | 'mirror' | 'array' | 'radial' | 'hollow' | 'smooth' | 'stretch' | 'taper' | 'twist' | 'bend' | 'shear' | 'wave' | 'grow' | 'noise' | 'decimate';
