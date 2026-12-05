@@ -18,8 +18,8 @@ import java.util.*;
 import java.util.stream.Stream;
 
 /**
- * Reads Sponge {@code .schem} files (WorldEdit's format, versions 2 and 3) and vanilla structure
- * {@code .nbt} files (saved by structure blocks) as shapes.
+ * Reads Sponge {@code .schem} files (WorldEdit's format, versions 2 and 3), vanilla structure
+ * {@code .nbt} files (saved by structure blocks) and Litematica {@code .litematic} files as shapes.
  * Only the positions of non-air blocks are used; the player's held block is placed at each.
  * <p>
  * Client and server each read their own folders (relative to the game or server directory), so in
@@ -35,9 +35,11 @@ public final class SchematicLibrary {
             // Where structure blocks save on a server with the default world name
             Path.of("world", "generated", "minecraft", "structures"));
 
-    private static final String SCHEM = ".schem", NBT = ".nbt";
+    private static final String SCHEM = ".schem", NBT = ".nbt", LITEMATIC = ".litematic";
     private static final Set<String> AIR = Set.of("minecraft:air", "minecraft:cave_air", "minecraft:void_air",
-            "minecraft:structure_void");
+            "minecraft:structure_void",
+            // some exported .schem files fill their box with this placeholder
+            "minecraft:__reserved__");
 
     /** A read file: each non-air block's offset and its block state as written in the file. */
     private static final class Loaded {
@@ -114,7 +116,7 @@ public final class SchematicLibrary {
 
     /**
      * Schematic names available locally, sorted: {@code .schem} files without their extension,
-     * {@code .nbt} structure files with it (so both kinds can share a name). Files in subfolders
+     * {@code .nbt} structure and {@code .litematic} files with it (so the kinds can share a name). Files in subfolders
      * are listed by their path below the library folder, with {@code /} between the parts
      * (e.g. {@code houses/cabin}).
      */
@@ -135,7 +137,7 @@ public final class SchematicLibrary {
                     if (!validName(n)) return;
                     String lower = n.toLowerCase(Locale.ROOT);
                     if (lower.endsWith(SCHEM)) names.add(n.substring(0, n.length() - SCHEM.length()));
-                    else if (lower.endsWith(NBT)) names.add(n);
+                    else if (lower.endsWith(NBT) || lower.endsWith(LITEMATIC)) names.add(n);
                 });
             } catch (IOException | java.io.UncheckedIOException e) {
                 Constants.LOG.warn("[Shapewright] Cannot list schematics in {}", folder, e);
@@ -237,7 +239,8 @@ public final class SchematicLibrary {
 
     static Path findIn(List<Path> folders, String name) {
         if (!validName(name)) return null;
-        String fileName = name.toLowerCase(Locale.ROOT).endsWith(NBT) ? name : name + SCHEM;
+        String lower = name.toLowerCase(Locale.ROOT);
+        String fileName = lower.endsWith(NBT) || lower.endsWith(LITEMATIC) ? name : name + SCHEM;
         for (Path folder : folders) {
             Path root = folder.toAbsolutePath().normalize();
             Path file = root.resolve(fileName).normalize();
@@ -246,9 +249,11 @@ public final class SchematicLibrary {
         return null;
     }
 
-    private static Map<Cell, String> read(Path file) throws IOException {
+    static Map<Cell, String> read(Path file) throws IOException {
         CompoundTag root = NbtIo.readCompressed(file, NbtAccounter.create(64L * 1024 * 1024));
-        if (file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(NBT)) return readStructure(root);
+        String lower = file.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (lower.endsWith(NBT)) return readStructure(root);
+        if (lower.endsWith(LITEMATIC)) return readLitematic(root);
         // Version 3 nests everything under "Schematic" and moves blocks into "Blocks"
         if (root.contains("Schematic", Tag.TAG_COMPOUND)) root = root.getCompound("Schematic");
         int width = root.getShort("Width") & 0xFFFF;
@@ -298,14 +303,7 @@ public final class SchematicLibrary {
         // Palette entries are {Name, Properties{...}}; turn them into "name[key=value,...]" strings
         List<String> states = new ArrayList<>();
         for (int i = 0; i < palette.size(); i++) {
-            CompoundTag entry = palette.getCompound(i);
-            String name = entry.getString("Name");
-            if (AIR.contains(name)) { states.add(null); continue; }
-            CompoundTag props = entry.getCompound("Properties");
-            if (props.isEmpty()) { states.add(name); continue; }
-            StringJoiner joined = new StringJoiner(",", name + "[", "]");
-            for (String key : props.getAllKeys()) joined.add(key + "=" + props.getString(key));
-            states.add(joined.toString());
+            states.add(stateOf(palette.getCompound(i)));
         }
         List<Map.Entry<Cell, String>> found = new ArrayList<>();
         ListTag blocks = root.getList("blocks", Tag.TAG_COMPOUND);
@@ -317,10 +315,89 @@ public final class SchematicLibrary {
             ListTag pos = block.getList("pos", Tag.TAG_INT);
             found.add(Map.entry(new Cell(pos.getInt(0) - offsetX, pos.getInt(1), pos.getInt(2) - offsetZ), state));
         }
+        return bottomFirst(found);
+    }
+
+    /** A palette entry {Name, Properties{...}} as "name[key=value,...]"; null for air. */
+    private static String stateOf(CompoundTag entry) {
+        String name = entry.getString("Name");
+        if (AIR.contains(name)) return null;
+        CompoundTag props = entry.getCompound("Properties");
+        if (props.isEmpty()) return name;
+        StringJoiner joined = new StringJoiner(",", name + "[", "]");
+        for (String key : props.getAllKeys()) joined.add(key + "=" + props.getString(key));
+        return joined.toString();
+    }
+
+    private static Map<Cell, String> bottomFirst(List<Map.Entry<Cell, String>> found) {
         found.sort(Comparator.comparing((Map.Entry<Cell, String> e) -> e.getKey().y())
                 .thenComparing(e -> e.getKey().z()).thenComparing(e -> e.getKey().x()));
         Map<Cell, String> cells = new LinkedHashMap<>();
         for (var e : found) cells.put(e.getKey(), e.getValue());
         return cells;
+    }
+
+    /**
+     * Litematica file: named regions, each with a position, a size (negative along an axis when
+     * the region was drawn that way), a palette and its blocks packed into longs, x fastest, then
+     * z, then y. Entries may span two longs.
+     */
+    private static Map<Cell, String> readLitematic(CompoundTag root) {
+        CompoundTag regions = root.getCompound("Regions");
+        record Region(CompoundTag tag, int[] min, int[] size) {}
+        List<Region> list = new ArrayList<>();
+        for (String key : regions.getAllKeys()) {
+            CompoundTag r = regions.getCompound(key);
+            int[] pos = xyz(r.getCompound("Position")), signed = xyz(r.getCompound("Size"));
+            int[] size = new int[3], min = new int[3];
+            for (int a = 0; a < 3; a++) {
+                size[a] = Math.abs(signed[a]);
+                min[a] = pos[a] + Math.min(0, signed[a] + 1);
+            }
+            list.add(new Region(r, min, size));
+        }
+        if (list.isEmpty()) return Map.of();
+        int[] lo = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
+        int[] hi = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+        for (Region r : list) {
+            for (int a = 0; a < 3; a++) {
+                lo[a] = Math.min(lo[a], r.min[a]);
+                hi[a] = Math.max(hi[a], r.min[a] + r.size[a]);
+            }
+        }
+        int offsetX = (hi[0] - lo[0]) / 2, offsetZ = (hi[2] - lo[2]) / 2;
+        List<Map.Entry<Cell, String>> found = new ArrayList<>();
+        for (Region r : list) {
+            ListTag palette = r.tag.getList("BlockStatePalette", Tag.TAG_COMPOUND);
+            if (palette.isEmpty()) continue;
+            List<String> states = new ArrayList<>();
+            for (int i = 0; i < palette.size(); i++) states.add(stateOf(palette.getCompound(i)));
+            int bits = Math.max(2, 32 - Integer.numberOfLeadingZeros(palette.size() - 1));
+            long mask = (1L << bits) - 1;
+            long[] words = r.tag.getLongArray("BlockStates");
+            long count = (long) r.size[0] * r.size[1] * r.size[2];
+            if (words.length < (count * bits + 63) / 64) throw new IllegalArgumentException("truncated litematic region");
+            long i = 0;
+            for (int y = 0; y < r.size[1]; y++) {
+                for (int z = 0; z < r.size[2]; z++) {
+                    for (int x = 0; x < r.size[0]; x++, i++) {
+                        long bit = i * bits;
+                        int word = (int) (bit >>> 6), shift = (int) (bit & 63);
+                        long value = words[word] >>> shift;
+                        if (shift + bits > 64) value |= words[word + 1] << (64 - shift);
+                        int index = (int) (value & mask);
+                        String state = index < states.size() ? states.get(index) : null;
+                        if (state == null) continue;
+                        found.add(Map.entry(new Cell(r.min[0] + x - lo[0] - offsetX, r.min[1] + y - lo[1],
+                                r.min[2] + z - lo[2] - offsetZ), state));
+                    }
+                }
+            }
+        }
+        return bottomFirst(found);
+    }
+
+    private static int[] xyz(CompoundTag t) {
+        return new int[]{t.getInt("x"), t.getInt("y"), t.getInt("z")};
     }
 }
