@@ -123,6 +123,11 @@ export class VoxelView {
   onPick: ((p: PickInfo | null, ev: PointerEvent) => void) | null = null;
   /** draw an outline on the hovered voxel */
   hoverHighlight = true;
+  /**
+   * Replaces the voxel pick (hover, click, the sculpt brush): sculpt source editing shows its own mesh and picks its own cells.
+   * Called instead of the built mesh's ray cast; null = normal.
+   */
+  pickOverride: ((clientX: number, clientY: number) => PickInfo | null) | null = null;
   /** refit the camera when content appears. 'first' = only when the view was empty. */
   autoFit: 'first' | 'always' | 'never' = 'first';
 
@@ -135,6 +140,8 @@ export class VoxelView {
   private stats: ViewStats = { cells: 0, quads: 0, vertices: 0, triangles: 0, buildMs: 0, uploadMs: 0 };
 
   private content = new THREE.Group();
+  /** a box shown instead of the built mesh (see setContentOverride): Fit and the orbit pivot use it */
+  private override: { min: Vec3; max: Vec3 } | null = null;
   private geometry: THREE.BufferGeometry | null = null;
   private mesh: THREE.Mesh | null = null;
   private edges: THREE.LineSegments | null = null;
@@ -342,6 +349,18 @@ export class VoxelView {
   /** The current mesh (bounds, ids, ...), or null. */
   getMesh(): MeshData | null {
     return this.data;
+  }
+
+  /**
+   * Sculpt source editing: hide the built mesh and frame `box` (inclusive cell bounds, hi + 1 taken here) instead, so Fit and the
+   * orbit pivot follow the sculpt that an editor draws itself. null restores the build and frames it again. `refit` false only updates the box.
+   */
+  setContentOverride(box: { lo: readonly number[]; hi: readonly number[] } | null, refit = true): void {
+    const was = this.override !== null;
+    this.override = box ? { min: [box.lo[0], box.lo[1], box.lo[2]], max: [box.hi[0] + 1, box.hi[1] + 1, box.hi[2] + 1] } : null;
+    this.content.visible = !box;
+    if (refit && (box || was)) this.fitToContent();
+    this.invalidate();
   }
 
   /**
@@ -775,8 +794,8 @@ void main() {`)
   private computeFit(dir?: Vec3): { target: THREE.Vector3; dir: THREE.Vector3; dist: number; near: number; far: number; minD: number; maxD: number } {
     const d = this.data;
     const has = !!d && d.quadCount > 0;
-    const min = has ? d!.bounds.min : [0, 0, 0];
-    const max = has ? d!.bounds.max : [8, 8, 8];
+    const min = this.override ? this.override.min : has ? d!.bounds.min : [0, 0, 0];
+    const max = this.override ? this.override.max : has ? d!.bounds.max : [8, 8, 8];
     const center = new THREE.Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
     const radius = Math.max(1, 0.5 * Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]));
     const v = new THREE.Vector3();
@@ -951,6 +970,7 @@ void main() {`)
 
   /** The voxel under a client-space pixel position, or null. Honours the slice. */
   pick(clientX: number, clientY: number): PickInfo | null {
+    if (this.pickOverride) return this.pickOverride(clientX, clientY);
     const d = this.data;
     if (!d || d.quadCount === 0) return null;
     const r = this.canvas.getBoundingClientRect();

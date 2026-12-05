@@ -3,11 +3,14 @@
 // (arrows, PgUp / PgDn, + -), bevel (B), scale (S) and soft move (G) with a proportional falloff, loop cut (K) or paint single
 // cells (F fill, X erase). Esc steps back out.
 // The edits themselves are the pure functions of gen/sculpt.ts; this file maps the view to the sculpt's own cells.
+// Where a sculpt sits in the view is decided by sculptSpace.ts: a plain shift (part / group / anchor offset) is edited in place on the
+// model in the view; a turned, bounds-anchored, Path-sized, repeated or modified one is edited as its source sculpt (shown alone in
+// its own coordinates) with the whole design kept, since its cells in the view are not its own cells.
 
 import * as THREE from 'three';
 import type { Grid } from '../gen/grid';
 import { planeToSum, sumToPlane } from '../gen/mirrorPlane';
-import { allFaces, bevel, brushCells, dirOf, dominantDir, DIRS, exposedOnly, extrude, faceKey, faceKeys, inset, isExposed, knifeBand, knifeCut, knifeLoop, knifeSliceCut, loopCut, mirrorEdit, selectRegion, shiftFaces, type EditResult, type Faces } from '../gen/sculpt';
+import { allFaces, bevel, brushCells, dominantDir, DIRS, exposedOnly, extrude, faceKey, faceKeys, inset, isExposed, knifeBand, knifeCut, knifeLoop, knifeSliceCut, loopCut, mirrorEdit, selectRegion, shiftFaces, type EditResult, type Faces } from '../gen/sculpt';
 import { FALLOFF_KINDS, FALLOFF_LABEL, FALLOFF_MAX, autoScaleAxes, buildField, cleanFalloff, moveFacesSoft, scaleFaces, type AxisMask, type Falloff, type FalloffKind, type Field } from '../gen/sculptProportional';
 import { SCULPT, SCULPT_MAX, decodeSculpt, encodeSculpt } from '../gen/sculptCode';
 import type { ShapeParams } from '../gen/types';
@@ -18,6 +21,7 @@ import { MAIN_SEL, type PartGizmo } from './partGizmo';
 import { isTypingTarget } from './keys';
 import { TouchTracker, secondFingerCancels } from './touchMode';
 import { brushFootprint, layerSliceFaces } from './sculptLayer';
+import { localFace, pickGrid, sculptSpace, sourceBuffers } from './sculptSpace';
 import { NO_AXIS, axisText, blocksFromMouse, clampFactor, factorFromMouse, moveVector, nextAxisState, parseTyped, scaleAxes, typedEdit, wheelRadius, type AxisState, type PropKind } from './sculptScale';
 import type { Hint, StatusBar } from './statusbar';
 
@@ -27,7 +31,7 @@ export type SculptTool = Tool;
 type Modal = 'extrude' | 'inset' | 'bevel' | PropKind;
 const NONE: Faces = new Int32Array(0);
 const AXES = ['X', 'Y', 'Z'] as const;
-const MODAL_LABEL: Record<Modal, string> = { extrude: 'Extrude', inset: 'Inset', bevel: 'Bevel', scale: 'Scale', moveSoft: 'Move soft' };
+const MODAL_LABEL: Record<Modal, string> = { extrude: 'Extrude', inset: 'Inset', bevel: 'Bevel', scale: 'Scale selection', moveSoft: 'Move soft' };
 const FALLOFF_STORE = 'shapewright.sculptFalloff';
 
 /** the state of a running Scale / Move soft modal (the weight field is built once and reused for every mouse position) */
@@ -96,6 +100,11 @@ export class SculptEditor {
   private overlay: THREE.Mesh;
   private hoverQuad: THREE.Mesh;
   private sliceQuad: THREE.Mesh;
+  /** the source sculpt drawn alone while the sculpt is edited in its own coordinates (see sculptSpace.ts) */
+  private sourceMesh: THREE.Mesh;
+  private sourceOn = false;
+  private sourceCode = '';
+  private sourceNote = h('span', { class: 'sculpt-source', hidden: true, role: 'status' }, 'Source sculpt');
 
   private editBtn = h('button', { class: 'btn tb toggle', type: 'button', 'aria-pressed': 'false', title: 'Edit the sculpt face by face (Esc leaves)' }, 'Sculpt');
   private tools = h('span', { class: 'sculpt-tools', hidden: true });
@@ -155,11 +164,12 @@ export class SculptEditor {
         tb('Extrude', 'Extrude the selected faces (E): move the mouse or type a distance, click / Enter to apply, Esc or right click cancels. Negative carves.', () => this.startModal('extrude', true)),
         tb('Inset', 'Inset (I): move the mouse or type how far the selection shrinks, click / Enter to apply, Esc or right click cancels. Enter right away uses the amount box', () => this.startModal('inset', true)),
         tb('Bevel', 'Bevel (B): move the mouse or type the chamfer size, click / Enter to apply, Esc or right click cancels. Enter right away uses the amount box', () => this.startModal('bevel', true)),
-        tb('Scale', 'Scale (S): grow or shrink the selected faces about their centre, move the mouse or type a factor (2 doubles, 0.5 halves), X / Y / Z limit the axis (Shift leaves it out), the mouse wheel sets the falloff radius so the surface round it follows smoothly. Click / Enter applies, Esc or right click cancels', () => this.startProp('scale', true)),
+        tb('Scale selection', 'Scale selection (S): grow or shrink the selected faces about their centre, move the mouse or type a factor (2 doubles, 0.5 halves), X / Y / Z limit the axis (Shift leaves it out), the mouse wheel sets the falloff radius so the surface round it follows smoothly. Click / Enter applies, Esc or right click cancels', () => this.startProp('scale', true)),
         tb('Move soft', 'Move soft (G): move the selected faces along their normal (X / Y / Z pick a world axis) and let the surface within the falloff radius follow smoothly. Move the mouse or type a distance (negative dents), click / Enter applies, Esc or right click cancels', () => this.startProp('moveSoft', true)),
         toolBtn('cut', 'Loop cut', 'Loop cut (K): hover the sculpt to preview the slice (cyan ring), K or click duplicates it across the chosen cut axis')),
       this.axisGroup, this.amountWrap, this.falloffGroup,
       group('Symmetry', ...mirrorBtns),
+      this.sourceNote,
       this.status);
     this.bar.append(this.editBtn, h('span', { class: 'sg-sep', 'aria-hidden': 'true' }), this.tools);
 
@@ -167,6 +177,8 @@ export class SculptEditor {
     this.hoverQuad = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     this.sliceQuad = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x35d0ff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
     for (const m of [this.overlay, this.hoverQuad, this.sliceQuad]) { m.renderOrder = 900; m.visible = false; m.frustumCulled = false; view.scene.add(m); }
+    this.sourceMesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    this.sourceMesh.visible = false; this.sourceMesh.frustumCulled = false; view.scene.add(this.sourceMesh);
     this.radiusBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0xff9a1f, transparent: true, opacity: 0.45, depthWrite: false }));
     this.radiusBox.renderOrder = 901; this.radiusBox.visible = false; this.radiusBox.frustumCulled = false; view.scene.add(this.radiusBox);
 
@@ -219,20 +231,14 @@ export class SculptEditor {
 
   private isSculpt(): boolean { return this.target()?.type === SCULPT; }
 
-  /** where the sculpt's own cells land in the view, or why they cannot be mapped */
+  /** where the sculpt's own cells land in the view (source mode: they are drawn as they are, offset 0), or why there is nothing to edit */
   private offset(): [number, number, number] | string {
-    const p = this.ctx.store.state.params;
-    const turned = (s: ShapeParams): boolean => ['rotate_x', 'rotate_y', 'rotate_z'].some((k) => (s.values[k] ?? 0) % 360 !== 0);
-    if (turned(p)) return 'Sculpt editing needs the main shape unturned (rotate 0).';
-    if (['anchor', 'anchor_x', 'anchor_y', 'anchor_z'].some((k) => Math.round(p.values[k] ?? 0) !== 0)) return 'Sculpt editing needs the main shape\'s anchor at Base center with no offset.';
-    if (p.sizing === 'PATH') return 'Sculpt editing does not work with Path sizing.';
-    if (this.sel === MAIN_SEL) return [0, 0, 0];
-    const part = p.parts[this.sel];
-    if (!part) return 'Nothing selected.';
-    if (part.instanceOf !== undefined) return 'This part is a linked instance: edit its original (Select original), or press Make unique.';
-    if (turned(part.shape)) return 'Sculpt editing needs this part unturned (rotate 0).';
-    return [part.x, part.y, part.z];
+    const sp = sculptSpace(this.ctx.store.state.params, this.sel);
+    return sp.mode === 'none' ? sp.reason : sp.mode === 'world' ? sp.offset : [0, 0, 0];
   }
+
+  /** true when the sculpt is edited as its own source cells (its placement in the view is more than a shift) */
+  private inSource(): boolean { return sculptSpace(this.ctx.store.state.params, this.sel).mode === 'source'; }
 
   private grid(): Grid | null {
     const code = this.target()?.sculpt;
@@ -290,6 +296,8 @@ export class SculptEditor {
       if (!this.active || !this.isSculpt()) return;
       const off = this.offset();
       if (typeof off === 'string') { toast(off, 'info'); return; }
+      const sp = sculptSpace(this.ctx.store.state.params, this.sel);
+      if (sp.mode === 'source') toast(`${sp.reason}, so you edit the source sculpt on its own. The turn, anchor, group and path stay as designed and apply again when you leave.`, 'info');
     } else {
       this.cancelDrag();
       this.cancelStroke();
@@ -419,11 +427,7 @@ export class SculptEditor {
     if (!p) return null;
     const off = this.offset(), g = this.grid();
     if (typeof off === 'string' || !g) return null;
-    const label = this.sel === MAIN_SEL ? -1 : this.sel;
-    if (p.label !== null && p.label !== label) return null;
-    const x = p.x - off[0], y = p.y - off[1], z = p.z - off[2], d = dirOf(p.nx, p.ny, p.nz);
-    if (d < 0 || g.get(x, y, z) === 0) return null;
-    return [x, y, z, d];
+    return localFace(g, off, this.sel === MAIN_SEL ? -1 : this.sel, p);
   }
 
   private pick(p: PickInfo | null, ev: PointerEvent): void {
@@ -564,7 +568,58 @@ export class SculptEditor {
   /** the selection each sculpt state had (by its cell code), so undo and redo restore it */
   private selAt = new Map<string, Faces>();
 
+  /**
+   * Source mode (sculptSpace.ts): the built mesh is hidden and the sculpt's own cells are drawn and picked here, in their own
+   * coordinates. Rebuilt only when the sculpt code changed; back to the build when editing ends or the placement becomes a plain shift.
+   */
+  private syncSource(): void {
+    const sp = this.editing ? sculptSpace(this.ctx.store.state.params, this.sel) : null;
+    const g = sp?.mode === 'source' ? this.grid() : null;
+    this.sourceNote.hidden = !g;
+    if (sp?.mode === 'source') this.sourceNote.title = `${sp.reason}. You edit the source sculpt: its own cells, without the turn, anchor, group or path placement. The design keeps all of it and applies it again when you leave.`;
+    if (!g) {
+      if (!this.sourceOn) return;
+      this.sourceOn = false; this.sourceCode = '';
+      this.sourceMesh.visible = false;
+      this.view.pickOverride = null;
+      this.view.setContentOverride(null);
+      return;
+    }
+    const code = this.target()?.sculpt ?? '';
+    const b = g.tight() ?? { lo: [0, 0, 0], hi: [0, 0, 0] };
+    if (!this.sourceOn) {
+      this.sourceOn = true; this.sourceCode = '';
+      this.view.pickOverride = (x, y) => this.pickSource(x, y);
+      this.view.setContentOverride(b);
+    }
+    if (code === this.sourceCode) return;
+    this.sourceCode = code;
+    const buf = sourceBuffers(g);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(buf.positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(buf.colors, 3));
+    this.sourceMesh.geometry.dispose();
+    this.sourceMesh.geometry = geo;
+    this.sourceMesh.visible = buf.faces > 0;
+    this.view.setContentOverride(b, false);
+  }
+
+  /** the cell and face of the source sculpt under a client position (the view's pick while the source sculpt is shown) */
+  private pickSource(clientX: number, clientY: number): PickInfo | null {
+    const g = this.grid();
+    const r = this.view.canvas.getBoundingClientRect();
+    if (!g || !r.width || !r.height) return null;
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), this.view.camera);
+    const o = ray.ray.origin, d = ray.ray.direction;
+    const hit = pickGrid(g, [o.x, o.y, o.z], [d.x, d.y, d.z]);
+    if (!hit) return null;
+    const label = this.sel === MAIN_SEL ? -1 : this.sel;
+    return { x: hit.x, y: hit.y, z: hit.z, nx: hit.nx, ny: hit.ny, nz: hit.nz, id: label + 2, label, state: null, distance: hit.t };
+  }
+
   private draw(): void {
+    this.syncSource();
     const code = this.target()?.sculpt;
     if (this.editing && code) {
       this.selAt.delete(code);

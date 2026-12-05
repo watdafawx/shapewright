@@ -507,6 +507,9 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); }
 .sculpt-axis { display: inline-flex; gap: 1px; margin: 0 2px; }
 .input.tb-num { width: 46px; height: 24px; padding: 0 4px; font-size: 12px; }
 .sculpt-status { padding: 0 6px; white-space: nowrap; }
+/* sculpt edited as its own source cells (sculptSpace.ts): a small chip so it is clear the view shows the unplaced sculpt */
+.sculpt-source { padding: 1px 7px; border-radius: 10px; font-size: 11px; font-weight: 600; white-space: nowrap; cursor: help; color: #1b1405; background: #ffd54a; }
+.sculpt-source[hidden] { display: none; }
 
 /* objects list + properties (Parts tab) */
 .outliner { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; max-height: 230px; overflow-y: auto; padding: 2px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r); }

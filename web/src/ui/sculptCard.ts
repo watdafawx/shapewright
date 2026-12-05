@@ -14,7 +14,7 @@ export const SCULPT_CARD_ROWS: readonly CardRow[] = [
   { keys: 'A', text: 'All faces / none' },
   { keys: 'E', text: 'Extrude (type a distance, Enter applies, - carves)' },
   { keys: 'I / B', text: 'Inset / Bevel the selection' },
-  { keys: 'S / G', text: 'Scale / Move soft: the surface around follows (X Y Z axis, type a value, wheel = falloff radius)' },
+  { keys: 'S / G', text: 'Scale selection / Move soft: the surface around follows (X Y Z axis, type a value, wheel = falloff radius)' },
 ];
 
 const KEY = 'shapewright.sculptCard';
