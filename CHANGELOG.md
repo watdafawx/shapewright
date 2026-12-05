@@ -2,6 +2,7 @@
 
 New:
 - Web editor only: groups can be rotated (X / Y / Z) about a movable pivot (Center, Base center, Min or Max corner, plus a block offset). The mod ignores both until it is ported.
+- Web editor only: Scale works on every object (sculpt, text and schematic shapes, groups, linked copies) through a Stretch modifier, per axis with the gizmo's axis handles or S then X / Y / Z, with exact Scale / Dimensions boxes and Lock proportions in a new Transform section. Several selected objects now rotate and scale together about one shared pivot. Linked groups and parts keep their own scale as `instanceScale`.
 
 ## 5.14.1
 

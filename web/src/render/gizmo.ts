@@ -12,8 +12,10 @@ export interface GizmoDrag {
   mode: GizmoMode;
   /** 0 x, 1 y, 2 z */
   axis: 0 | 1 | 2;
-  /** move: blocks along the axis; rotate: degrees (-180..180, right-handed about the axis); scale: uniform factor (1 = unchanged), axis is 0 */
+  /** move: blocks along the axis; rotate: degrees (-180..180, right-handed about the axis); scale: factor (1 = unchanged), uniform (axis is 0) or along `axis` */
   value: number;
+  /** scale only: true for the centre cube (all three axes), false for an axis handle */
+  uniform?: boolean;
   /** planar move (a small square at the origin): `axis` is the axis the plane leaves out, `delta` the blocks moved on every axis (0 on the left-out one) */
   plane?: boolean;
   delta?: [number, number, number];
@@ -44,7 +46,7 @@ export class Gizmo {
   private handles: THREE.Mesh[] = [];
   private raycaster = new THREE.Raycaster();
   private center = new THREE.Vector3();
-  private active: { axis: 0 | 1 | 2; mode: GizmoMode; start: number; pointerId: number; plane?: boolean; startPt?: [number, number] } | null = null;
+  private active: { axis: 0 | 1 | 2; mode: GizmoMode; start: number; pointerId: number; plane?: boolean; startPt?: [number, number]; uniform?: boolean } | null = null;
   /** the handles are shown dimmed and cannot be grabbed */
   private locked = false;
   /** swallow the context menu that follows a right-click cancel */
@@ -159,7 +161,16 @@ export class Gizmo {
     const ringGrab = new THREE.Mesh(new THREE.TorusGeometry(1, 0.1, 6, 48), new THREE.MeshBasicMaterial({ visible: false }));
     ringGrab.quaternion.copy(ring.quaternion);
     for (const m of [ring, ringGrab]) { tag(m, 'rotate'); this.groups.rotate.add(m); }
-    // scale is uniform (it edits one size): a single cube in the middle, built once
+    // scale: a stem with a small cube at its end per axis (stretches that axis only), and one cube in the middle (all three axes)
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.8, 8), mat(a));
+    stem.position.copy(dir).multiplyScalar(0.5); stem.quaternion.copy(quat);
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), mat(a));
+    tip.position.copy(dir).multiplyScalar(1.0);
+    const tipGrab = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.36), new THREE.MeshBasicMaterial({ visible: false }));
+    tipGrab.position.copy(dir).multiplyScalar(1.0);
+    const stemGrab = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.8, 6), new THREE.MeshBasicMaterial({ visible: false }));
+    stemGrab.position.copy(dir).multiplyScalar(0.5); stemGrab.quaternion.copy(quat);
+    for (const m of [stem, tip, tipGrab, stemGrab]) { tag(m, 'scale'); this.groups.scale.add(m); }
     if (a === 0) {
       const cube = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.36), new THREE.MeshBasicMaterial({ color: UNIFORM, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95 }));
       const cubeGrab = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), new THREE.MeshBasicMaterial({ visible: false }));
@@ -245,7 +256,7 @@ export class Gizmo {
       return { mode: 'move', axis: act.axis, value: 0, plane: true, delta };
     }
     const v = e ? this.measure(e) : null;
-    return { mode: act.mode, axis: act.mode === 'scale' ? 0 : act.axis, value: v ?? (act.mode === 'scale' ? 1 : 0) };
+    return { mode: act.mode, axis: act.mode === 'scale' && act.uniform ? 0 : act.axis, value: v ?? (act.mode === 'scale' ? 1 : 0), ...(act.mode === 'scale' ? { uniform: !!act.uniform } : {}) };
   }
 
   /** pixel distance from the pointer to the gizmo centre */
@@ -258,10 +269,15 @@ export class Gizmo {
   private measure(e: PointerEvent): number | null {
     const act = this.active;
     if (!act) return null;
-    if (act.mode === 'scale') {
+    if (act.mode === 'scale' && act.uniform) {
       // uniform: grows as the cursor moves away from the gizmo centre on screen
       const d = this.screenDist(e);
       return Math.min(20, Math.max(0.05, Math.exp((d - act.start) / (0.18 * (this.view.canvas.clientHeight || 600)))));
+    }
+    if (act.mode === 'scale') {
+      // one axis: the handle follows the cursor along the axis, the factor is how far it is now against where it was grabbed
+      const s = this.along(this.ray(e), act.axis);
+      return s === null ? null : Math.min(20, Math.max(0.05, s / act.start));
     }
     const ray = this.ray(e);
     if (act.mode === 'rotate') {
@@ -291,9 +307,10 @@ export class Gizmo {
     const startPt = planar ? this.onPlane(ray, axis) : null;
     const start = planar ? (startPt ? 0 : null) : uniform ? this.screenDist(e) : mode === 'rotate' ? this.angle(ray, axis) : this.along(ray, axis);
     if (start === null) return;
+    if (mode === 'scale' && !uniform && Math.abs(start) < 0.05) return; // grabbed at the centre: no distance to scale against
     e.stopImmediatePropagation();
     e.preventDefault();
-    this.active = { axis, mode, start, pointerId: e.pointerId, plane: planar || undefined, startPt: startPt ?? undefined };
+    this.active = { axis, mode, start, pointerId: e.pointerId, plane: planar || undefined, startPt: startPt ?? undefined, uniform: mode === 'scale' ? uniform : undefined };
     if (mode === 'move' && !planar) {
       this.guide.position.copy(this.center);
       this.guide.quaternion.setFromUnitVectors(DIRS[0], DIRS[axis]);
@@ -301,7 +318,7 @@ export class Gizmo {
     }
     this.view.controls.enabled = false;
     try { this.view.canvas.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
-    this.onDrag?.(planar ? { mode, axis, value: 0, plane: true, delta: [0, 0, 0] } : { mode, axis: uniform ? 0 : axis, value: mode === 'scale' ? 1 : 0 }, 'start');
+    this.onDrag?.(planar ? { mode, axis, value: 0, plane: true, delta: [0, 0, 0] } : { mode, axis: uniform ? 0 : axis, value: mode === 'scale' ? 1 : 0, ...(mode === 'scale' ? { uniform } : {}) }, 'start');
   };
 
   private onMove = (e: PointerEvent): void => {
@@ -309,7 +326,7 @@ export class Gizmo {
     if (this.active) {
       if (this.active.plane) { this.onDrag?.(this.report(this.active, e), 'move'); return; }
       const v = this.measure(e);
-      if (v !== null) this.onDrag?.({ mode: this.active.mode, axis: this.active.mode === 'scale' ? 0 : this.active.axis, value: v }, 'move');
+      if (v !== null) this.onDrag?.({ ...this.report(this.active, e), value: v }, 'move');
       return;
     }
     if (e.target !== this.view.canvas || e.buttons !== 0) return;

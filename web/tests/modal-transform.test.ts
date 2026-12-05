@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isModifierKey, isTypingTarget } from '../src/ui/keys';
 import {
-  modalHud, modalKey, modalMoveDelta, modalRotate, modalScale, modalStart, moveAxes, typedValue, type ModalState, type ScreenAxes,
+  modalHud, modalKey, modalMoveDelta, modalRotate, modalScale, modalScaleAxes, modalScaleFactors, modalStart, moveAxes, typedValue, type ModalState, type ScreenAxes,
 } from '../src/ui/modalTransform';
 
 /** a view from the front: x goes right, y goes up (screen y is down), z points at the camera (very short on screen) */
@@ -33,9 +33,21 @@ describe('modalKey', () => {
     s = press(s, 'z');
     expect(s).toMatchObject({ axis: 2, plane: false });
   });
-  it('rotate ignores the plane, scale ignores axes', () => {
+  it('rotate ignores the plane, scale takes an axis (Shift = all but it)', () => {
     expect(press(modalStart('rotate'), 'Z')).toMatchObject({ axis: 2, plane: false });
-    expect(modalKey(modalStart('scale'), 'x', false)).toBeNull();
+    expect(press(modalStart('rotate'), 'Z', 'Z')).toMatchObject({ axis: -1 });
+    const x = modalKey(modalStart('scale'), 'x', false);
+    expect(x).toMatchObject({ kind: 'state', state: { axis: 0, plane: false } });
+    const sy = modalKey(modalStart('scale'), 'y', true);
+    expect(sy).toMatchObject({ kind: 'state', state: { axis: 1, plane: true } });
+  });
+  it('scale axes and factors', () => {
+    const free = modalStart('scale');
+    expect(modalScaleAxes(free)).toEqual([0, 1, 2]);
+    expect(modalScaleFactors(free, 2)).toEqual([2, 2, 2]);
+    const x: ModalState = { ...free, axis: 0 };
+    expect(modalScaleFactors(x, 2)).toEqual([2, 1, 1]);
+    expect(modalScaleFactors({ ...x, plane: true }, 3)).toEqual([1, 3, 3]);
   });
   it('types numbers with minus, point and backspace', () => {
     let s = press(modalStart('move'), '1', '2');

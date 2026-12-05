@@ -29,6 +29,7 @@ import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
 import { instanceIssues, mainAsPart } from '../gen/instances';
 import { createInstance, instanceCount, instanceName, isInstance, makeUnique, originalOf } from './instanceOps';
 import { MAIN_SEL } from './partGizmo';
+import { TransformSection, type TransformApi } from './transformPanel';
 import { clamp, h, icon, iconButton, popover, toast, type Popover } from './dom';
 import {
   MAX_NAME, MAX_PARTS, afterDelete, buildRows, clipboardPayload, countLabel, decodeClipboardG, displayName, dropParts, duplicatePlan, encodeClipboardG,
@@ -125,6 +126,10 @@ export class PartsPanel {
   private mainMirror = mirrorRow(() => this.ctx.store.state.params, (fn, key) => this.ctx.store.update((p) => fn(p.params), { key: `main:${key}` }));
   /** the latest frame's boxes when they match the document (set by the app from the gizmo); null: no frame ready yet */
   boxSource: (() => { boxes: Box[]; groupBoxes: Box[] } | null) | null = null;
+  /** typed scale / dimensions / multi transforms: set by the app (the gizmo does the work) */
+  transformApi: TransformApi | null = null;
+  /** one Transform section per properties body (main, part, group); only the shown one is visible */
+  private transforms: TransformSection[] = [];
   /** target of the Align section ('main', 'part:N' or 'group:ID'): shared by the part and group panels */
   private alignKey = 'main';
   private aligns: { sync(): void }[] = [];
@@ -162,7 +167,16 @@ export class PartsPanel {
   }
 
   /** the main shape's parameter editor lives in the properties when the main shape is shown */
-  mountMain(el: HTMLElement): void { this.mainProps.append(this.mainMirror.el, el); }
+  mountMain(el: HTMLElement): void { this.mainProps.append(this.mainMirror.el, this.makeTransform().el, el); }
+
+  private makeTransform(): TransformSection {
+    const t = new TransformSection(() => this.transformApi);
+    this.transforms.push(t);
+    return t;
+  }
+
+  /** the Transform sections re-read the selection (a frame of boxes arrived, or the app swapped the api) */
+  syncTransform(): void { for (const t of this.transforms) if (!t.el.parentElement?.closest('[hidden]')) t.sync(); }
 
   // ------------------------------------------------------------------------------------------------ helpers
 
@@ -1202,6 +1216,7 @@ export class PartsPanel {
     this.tools.trash.title = isGroup ? 'Delete the group and its parts' : main ? 'Remove the main shape (the first part takes over)' : multi ? `Remove ${nPartSel} selected parts` : 'Remove part';
     if (main) this.mainMirror.sync(); else if (isGroup) this.groupSync(); else this.partSync();
     if (!main) this.syncAlign();
+    this.syncTransform();
     this.onTarget?.();
   }
 
@@ -1334,6 +1349,7 @@ export class PartsPanel {
       shapeRow,
       h('div', { class: 'offsets' }, nx.el, ny.el, nz.el, nr.el),
       h('div', { class: 'row gap' }, center),
+      this.makeTransform().el,
       mirror.el,
       groupRow,
       blockRow,
@@ -1561,6 +1577,7 @@ export class PartsPanel {
       op.el,
       h('div', { class: 'offsets' }, nx.el, ny.el, nz.el, nr.el),
       h('div', { class: 'row gap' }, hiddenBtn, ungroupBtn),
+      this.makeTransform().el,
       this.makeAlign(),
       rotDet, pivDet,
       mirror.el, stack.el, info);

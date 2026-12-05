@@ -212,6 +212,8 @@ export async function startApp(): Promise<{ store: Store; client: GenClient; vie
   partGizmo.onSelect = (i) => { parts.setSelected(i); sculpt.select(isGroupSel(i) ? -1 : i); if (viewport.orbitsSelection) viewport.refocus(); };
   parts.boxSource = () => partGizmo.currentBoxes();
   ctx.client.addFrameListener(() => parts.syncAlign());
+  parts.transformApi = partGizmo;
+  partGizmo.onBoxes = () => parts.syncTransform();
   partGizmo.onMultiChange((ids) => parts.setMulti(ids));
   parts.onMulti = (ids) => partGizmo.setMulti(ids);
   parts.onSelect = (i) => { partGizmo.select(i, false); sculpt.select(isGroupSel(i) ? -1 : i); if (viewport.orbitsSelection) viewport.refocus(); };

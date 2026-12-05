@@ -7,19 +7,21 @@ import type { Ctx } from './ctx';
 import type { ShapeParams } from '../gen/types';
 import { clamp, h } from './dom';
 import type { GenFrame } from './client';
-import { DRIFT_ROUNDS, DriftTracker, LatestWins, MAIN_SEL, boxesUsable, groupBoxAt, dragReadout, dragTargetKey, geometrySignature, groupHoverName, applyGroupStretch, groupLabel, groupModeBlockReason, groupShortName, groupTurnValue, setGroupTurn, stretchStart, type StretchStart, groupOfPart, inBox, isTypingTarget, mainTurn, modeBlockReason, moveLabel, movableIds, moveReadout, multiModeBlockReason, overlayItemsMulti, resolveGroupPick, toggleInSet, unionBox, validMulti, worldToStoredDelta, type Box } from './gizmoLogic';
+import { DRIFT_ROUNDS, DriftTracker, LatestWins, MAIN_SEL, boxesUsable, groupBoxAt, dragReadout, dragTargetKey, geometrySignature, groupHoverName, groupLabel, groupModeBlockReason, groupShortName, groupTurnValue, setGroupTurn, groupOfPart, inBox, isTypingTarget, mainTurn, modeBlockReason, moveLabel, movableIds, moveReadout, multiModeBlockReason, overlayItemsMulti, resolveGroupPick, toggleInSet, unionBox, validMulti, worldToStoredDelta, type Box } from './gizmoLogic';
 import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
 import { isModifierKey } from './keys';
 import { isIdentityTurn } from '../gen/transform';
 import { ModGizmo } from './modGizmo';
 import { ownerOfSelection } from './modGizmoLogic';
 import { isDerivedPart } from '../gen/instances';
-import { modalHud, modalKey, modalOwnsKey, modalMoveDelta, modalRotate, modalScale, modalStart, typedValue, type ModalMode, type ModalState, type ScreenAxes } from './modalTransform';
+import { modalHud, modalKey, modalOwnsKey, modalMoveDelta, modalRotate, modalScale, modalScaleFactors, modalStart, typedValue, type ModalMode, type ModalState, type ScreenAxes } from './modalTransform';
 import * as THREE from 'three';
-import { SNAP_THRESHOLD, shiftBox, snapCandidates, snapReadout, snapTargets, type SnapGuide } from './snapLogic';
+import { SNAP_THRESHOLD, boxOfId, shiftBox, snapCandidates, snapReadout, snapTargets, type SnapGuide } from './snapLogic';
+import { addCorrections, boxCorrections, middleCell, multiScaleBlock, multiStart, rotateMulti, scaleMulti, type MultiStart, type Targets } from './multiTransform';
+import { applyScale, axisPermutation, boxDims, clearScale, composeFactors, currentFactors, dimsFactor, isNeutral, isUniform, relativeFactors, scaleBlockedReason, scaleStart, scaleText, worldToLocalDims, worldToLocalFactors, type Factors, type ScaleResult, type ScaleStart } from './scaleLogic';
 
 /** what a running drag (mouse or modal) edits and how it began; `ids` is every object it moves (several only for a multi move) */
-interface DragStart { pos: number[]; size: number; rot: number[]; all: number[][]; grp: number[][]; turn: [number, number, number]; /** a group's rx/ry/rz when the drag began */ grot: [number, number, number]; /** the Stretch modifier a group scale edits */ stretch: StretchStart | null; sel: number; ids: number[]; key: string; count: number; /** corner of the dragged box when the drag began (null: no drift correction) */ lo: number[] | null; /** box of the dragged object(s) when the drag began (null: no snapping) */ box0: Box; /** boxes this drag may snap to, as they were when it began */ others: Box[] }
+interface DragStart { pos: number[]; size: number; rot: number[]; all: number[][]; grp: number[][]; turn: [number, number, number]; /** a group's rx/ry/rz when the drag began */ grot: [number, number, number]; /** one object's scale (single selection; null for a multi) */ sc: ScaleStart | null; /** several objects' rotate / scale about the shared pivot (null for a single object or a move) */ ms: MultiStart | null; /** offset correction per object found by box checks (multi rotate / scale) */ corr: Map<number, [number, number, number]>; /** the gesture value the corrections belong to */ last: string; sel: number; ids: number[]; key: string; count: number; /** corner of the dragged box when the drag began (null: no drift correction) */ lo: number[] | null; /** box of the dragged object(s) when the drag began (null: no snapping) */ box0: Box; /** boxes this drag may snap to, as they were when it began */ others: Box[] }
 
 const SNAP_KEY = 'shapewright.snapToObjects';
 function loadSnap(): boolean { try { return localStorage.getItem(SNAP_KEY) !== '0'; } catch { return true; } }
@@ -86,6 +88,24 @@ const FALLBACK_AXES: ScreenAxes = [[20, 0], [0, -20], [-14, 14]];
 
 export { MAIN_SEL };
 
+/** What the Transform panel shows and edits for the selection (see PartGizmo.scaleInfo) */
+export interface ScaleInfo {
+  /** movable objects selected (several: only the typed rotate / scale about the shared pivot apply) */
+  count: number;
+  /** the scale the object's Stretch (or a linked object's instanceScale) holds, per its own axes; null for a multi-selection */
+  factors: Factors | null;
+  /** box size in blocks along the world axes (null while the build is pending or for a multi-selection; a group's is the unscaled box times its scale) */
+  dims: [number, number, number] | null;
+  /** the object can take per-axis factors (quarter turns or unturned); false: only uniform factors / locked proportions */
+  perAxis: boolean;
+  /** the stretch target (a linked object writes instanceScale) */
+  linked: boolean;
+  /** why a scale cannot be written now (a full modifier stack), or null */
+  reason: string | null;
+  /** a group (or linked group): its box does not show its own scale, so dimensions are estimated from the unscaled box */
+  isGroup: boolean;
+}
+
 /** Which way the model's rotate_* values turn compared with the right-handed gizmo ring. */
 const ROT_SIGN = [1, 1, 1] as const;
 const ROT_KEYS = ['rotate_x', 'rotate_y', 'rotate_z'] as const;
@@ -143,6 +163,12 @@ export class PartGizmo {
   private modal: { st: ModalState; origin: [number, number]; screen: ScreenAxes } | null = null;
   /** closed-loop correction while the main shape is turned (see DriftTracker): the last move to re-apply with a new correction */
   private drift: { tracker: DriftTracker; s: DragStart; world: number[]; axes: number[]; hud: string; rounds: number } | null = null;
+  /** closed-loop box check of a multi rotate / scale: the objects' target positions, and what to run again with a new correction */
+  private fix: { s: DragStart; targets: Targets; redo: () => void; sig: string; rounds: number; pending: boolean } | null = null;
+  /** a typed (panel) transform is running its async box checks */
+  private typedBusy = false;
+  /** called after every frame of boxes (the Transform panel shows the measured size) */
+  onBoxes: (() => void) | null = null;
   /** the drag was dropped but the store session stays open until the final frame confirms the part landed where it was dropped */
   private settling = false;
   private settleTimer = 0;
@@ -164,7 +190,7 @@ export class PartGizmo {
     this.modHandles = new ModGizmo(view, ctx); // after the gizmo: its pointer handlers run second, so an arrow wins where they overlap
     document.body.append(this.readout);
     this.gizmo.onDrag = (d, phase) => this.drag(d, phase);
-    const modes: [GizmoMode, string, string][] = [['move', 'Move', 'Drag the arrows (or a corner square for two axes) to move the selection. G with the pointer over the view: type or drag a move, X / Y / Z to constrain'], ['rotate', 'Rotate', 'Drag a ring to turn the selected part or group (15° steps, Shift = 5°). R with the pointer over the view: turn by keyboard'], ['scale', 'Scale', 'Drag the cube to resize the selected shape (uniform: one size for all axes). A group scales through a Stretch modifier. S with the pointer over the view: scale by keyboard (T just switches to this mode)']];
+    const modes: [GizmoMode, string, string][] = [['move', 'Move', 'Drag the arrows (or a corner square for two axes) to move the selection. G with the pointer over the view: type or drag a move, X / Y / Z to constrain'], ['rotate', 'Rotate', 'Drag a ring to turn the selected part or group (15° steps, Shift = 5°); several selected objects turn together about the middle of their joint box. R with the pointer over the view: turn by keyboard'], ['scale', 'Scale', 'Drag the cube to scale all three axes, or a coloured handle to stretch one axis (Shift = the other two). Shapes with a size slider scale uniformly through Size; everything else (sculpt, text, schematic, groups, linked copies) through a Stretch. S with the pointer over the view: scale by keyboard, X / Y / Z for one axis (T just switches to this mode)']];
     for (const [m, label, title] of modes) {
       const b = h('button', { class: 'btn tb toggle', type: 'button', title, 'aria-pressed': String(m === 'move'), onClick: () => { if (!this.blocked(m)) this.setMode(m); } }, label);
       this.modeButtons.set(m, b);
@@ -248,6 +274,8 @@ export class PartGizmo {
     if (!this.gizmo.dragging) this.place();
     this.syncOverlay();
     this.resolveDrift(f.sig);
+    this.resolveFix(f.sig);
+    this.onBoxes?.();
   };
 
   /**
@@ -267,12 +295,39 @@ export class PartGizmo {
     if (this.settling && !d.tracker.pending) this.endSettle();
   }
 
+  /**
+   * Multi rotate / scale: the frame of the last write says where each object really is. The gap to where it should be becomes a
+   * stored-offset correction and the gesture is applied again with it (a few rounds at most); after the drop the session stays open
+   * until the last frame matches.
+   */
+  private resolveFix(sig: string): void {
+    const x = this.fix;
+    if (!x || !x.pending || x.sig !== sig) return;
+    x.pending = false;
+    const live = this.start === x.s || this.settling;
+    const fixes = live ? boxCorrections(x.targets, (id) => this.boxOf(id), x.s.turn) : new Map<number, [number, number, number]>();
+    if (fixes.size && x.rounds < DRIFT_ROUNDS) {
+      addCorrections(x.s.corr, fixes);
+      x.rounds++;
+      x.redo();
+      if (this.settling) this.hideReadout();
+      return;
+    }
+    if (this.settling) this.endSettle();
+  }
+
+  private trackFix(s: DragStart, targets: Targets, redo: () => void, again: boolean): void {
+    const prev = this.fix && this.fix.s === s ? this.fix : null;
+    this.fix = { s, targets, redo, sig: geometrySignature(this.ctx.store.state.params), rounds: again ? prev?.rounds ?? 0 : 0, pending: true };
+  }
+
   /** ends the settling wait: the store session closes (one undo step) */
   private endSettle(): void {
     if (!this.settling) return;
     this.settling = false;
     if (this.settleTimer) { clearTimeout(this.settleTimer); this.settleTimer = 0; }
     this.drift = null;
+    this.fix = null;
     this.hideReadout();
     this.ctx.store.setDragging(false);
     this.refresh();
@@ -298,6 +353,7 @@ export class PartGizmo {
   private abortDrag(restore: boolean): void {
     this.endSettle(); // a dropped move still waiting for its last frame is committed as it is
     this.drift = null;
+    this.fix = null;
     this.guides.clear();
     const had = this.start !== null;
     this.start = null; // a later move or end finds nothing to apply to
@@ -420,8 +476,7 @@ export class PartGizmo {
   /** selection outline and cutter ghosts follow the boxes */
   private syncOverlay(): void {
     const items = this.active && this.drawable() ? overlayItemsMulti(this.ctx.store.state.params, this.boxes, this.multi.length > 1 ? this.multi : [this.selected], this.groupBoxes) : [];
-    const sel = this.selected;
-    this.pivotMarker.set(this.active && this.drawable() && this.multi.length <= 1 && isGroupSel(sel) ? (this.groupBoxes[groupIndexOf(sel)] as Box & { pivot?: number[] })?.pivot : null);
+    this.syncPivotMarker();
     this.syncModHandles();
     const key = JSON.stringify(items);
     if (key === this.overlayKey) return;
@@ -451,9 +506,30 @@ export class PartGizmo {
     return this.boxes[id === MAIN_SEL ? this.boxes.length - 1 : id] ?? null;
   }
 
+  /** the pivot cell of several selected objects: the middle cell of their joint box (frozen while a rotate / scale runs) */
+  private sharedPivot(): number[] | null {
+    if (this.start?.ms) return [...this.start.ms.pivot];
+    if (this.multi.length <= 1 || !this.drawable()) return null;
+    const b = unionBox(movableIds(this.ctx.store.state.params, this.multi).map((id) => this.boxOf(id)));
+    return b ? middleCell(b) : null;
+  }
+
+  /** the yellow cross: a selected group's rotation pivot, or the shared pivot of a multi-selection while rotate / scale is shown */
+  private syncPivotMarker(): void {
+    let cell: readonly number[] | null | undefined = null;
+    if (this.active && this.drawable()) {
+      if (this.multi.length > 1) cell = this.shownMode !== 'move' && !this.noGizmo ? this.sharedPivot() : null;
+      else if (isGroupSel(this.selected)) cell = (this.groupBoxes[groupIndexOf(this.selected)] as Box & { pivot?: number[] })?.pivot;
+    }
+    this.pivotMarker.set(cell);
+  }
+
   private place(): void {
     const b = this.box();
+    this.syncPivotMarker();
     if (!this.active || !b || this.noGizmo) { this.gizmo.setCenter(null); return; }
+    // rotating / scaling several objects: the gizmo sits at their shared pivot
+    if (this.multi.length > 1 && this.shownMode !== 'move') { const pv = this.sharedPivot(); if (pv) { this.gizmo.setCenter([pv[0] + 0.5, pv[1] + 0.5, pv[2] + 0.5]); return; } }
     // turning a group: the rings sit at its pivot, the point it turns about
     const pivot = this.shownMode === 'rotate' && this.multi.length <= 1 && isGroupSel(this.selected) ? (b as Box & { pivot?: number[] }).pivot : undefined;
     if (pivot && pivot.length === 3) { this.gizmo.setCenter([pivot[0] + 0.5, pivot[1] + 0.5, pivot[2] + 0.5]); return; }
@@ -585,6 +661,7 @@ export class PartGizmo {
       this.hideReadout();
       this.guides.clear();
       this.drift = null;
+      this.fix = null;
       if (this.start) { this.start = null; store.cancelDrag(); this.refresh(true); }
       this.syncModHandles();
       return;
@@ -607,11 +684,12 @@ export class PartGizmo {
       this.applyMove(s, world, axes, this.snapWorld(s, world, axes));
     } else if (d.mode === 'rotate') {
       const step = this.shift ? 5 : 15;
-      this.applyRotate(s, d.axis, Math.round((d.value * ROT_SIGN[d.axis]) / step) * step);
-    } else if (isGroupSel(s.sel)) {
-      this.applyGroupScale(s, d.value);
+      const deg = Math.round((d.value * ROT_SIGN[d.axis]) / step) * step;
+      if (s.ms) this.applyMultiRotate(s, d.axis, deg); else this.applyRotate(s, d.axis, deg);
     } else {
-      this.applyScale(s, clamp(Math.round(s.size * d.value), 1, 256));
+      // the cube (or the group of axes without the dragged one while Shift is held) scales every axis, a handle only its own
+      const rel = d.uniform === false ? relativeFactors(d.value, d.axis, this.shift) : relativeFactors(d.value, -1);
+      this.applyScaleGesture(s, rel, '', true);
     }
     if (phase === 'end') this.finishGesture();
   }
@@ -636,13 +714,20 @@ export class PartGizmo {
     const key = this.keyFor(ids);
     if (!shape || key === null || (!multi && isGroupSel(i) && !grp)) return false;
     if (this.blocked(mode)) return false; // cannot take this transform: change nothing, record nothing
-    // scaling a group edits its Stretch modifier: with no stretch yet and a full stack there is no room for one
-    const stretch = grp && mode === 'scale' ? stretchStart(grp.mods) : null;
-    if (grp && mode === 'scale' && !stretch) { this.flash('Modifier stack is full: remove one to scale this group'); return false; }
+    // several objects turn / scale about their shared pivot; one object scales through its Size, Stretch or instance scale
+    let ms: MultiStart | null = null;
+    let sc: ScaleStart | null = null;
+    if (multi && mode !== 'move') {
+      ms = this.valid() ? multiStart(params, this.multi, (id) => this.boxOf(id)) : null;
+      if (!ms) { this.flash('Wait for the build to finish, then try again'); return false; }
+    } else if (mode === 'scale') {
+      sc = scaleStart(params, i);
+      if (!sc) return false;
+    }
     this.start = {
       pos: grp ? [grp.x, grp.y, grp.z] : part ? [part.x, part.y, part.z] : [0, 0, 0], size: shape.size, rot: ROT_KEYS.map((k) => shape.values[k] ?? 0),
       all: params.parts.map((q) => [q.x, q.y, q.z]), grp: (params.groups ?? []).map((g) => [g.x, g.y, g.z]), turn: mainTurn(params),
-      grot: [grp?.rx ?? 0, grp?.ry ?? 0, grp?.rz ?? 0], stretch,
+      grot: [grp?.rx ?? 0, grp?.ry ?? 0, grp?.rz ?? 0], sc, ms, corr: new Map(), last: '',
       sel: i, ids, key, count: params.parts.length, lo: null, box0: null, others: [],
     };
     this.snapSetup(this.start, mode, params);
@@ -660,8 +745,19 @@ export class PartGizmo {
     this.hideReadout();
     this.guides.clear();
     const d = this.drift;
+    const s0 = this.start;
     this.start = null;
     this.modal = null;
+    const fx = this.fix && s0 && this.fix.s === s0 && this.fix.pending ? this.fix : null;
+    if (fx) {
+      // multi rotate / scale: keep the session open until the frame of the last write says whether the objects landed (the loop corrects it if not)
+      this.settling = true;
+      fx.rounds = 0;
+      this.settleTimer = window.setTimeout(() => { this.settleTimer = 0; this.endSettle(); }, 1500);
+      this.refresh();
+      return;
+    }
+    this.fix = null;
     if (d && d.tracker.pending && (d.world.some((v) => v !== 0) || d.tracker.corr.some((v) => v !== 0))) {
       // keep the session open until the frame of the last update says where the part really landed (the loop corrects it if not)
       this.settling = true;
@@ -766,25 +862,62 @@ export class PartGizmo {
     store.update((p) => { const q = main ? p.params : p.params.parts[s.sel]?.shape; if (q) q.values[k] = v; }, { key: `${main ? 'main' : `part${s.sel}`}:gizmo:rotate${axis}` });
   }
 
-  /** scaling a group edits its Stretch modifier (made by the drag when the group had none), uniform on all three axes */
-  private applyGroupScale(s: DragStart, factor: number, hud = ''): void {
-    const { store } = this.ctx;
-    const st = s.stretch;
-    const gi = groupIndexOf(s.sel);
-    if (!st) return;
-    const name = groupShortName(store.state.params.groups?.[gi] ?? {}, gi);
-    const shown = Math.round(factor * 100) / 100;
-    const text = dragReadout('scale', 0, 0, { factor: shown });
-    this.showReadout(hud ? `${hud} · ${text}` : text);
-    store.update((p) => { const g = p.params.groups?.[gi]; if (g) applyGroupStretch(g, st, factor); }, { key: `group${gi}:gizmo:scale0`, label: `Scale group ${name}` });
+  /** name used in undo labels: 'main shape', 'part 3', 'group Wing', 'N objects' */
+  private labelName(s: DragStart): string {
+    const { params } = this.ctx.store.state;
+    if (s.ids.length > 1) return `${s.ids.length} objects`;
+    const id = s.ids[0];
+    if (id === MAIN_SEL) return 'main shape';
+    if (isGroupSel(id)) return `group ${groupShortName(params.groups?.[groupIndexOf(id)] ?? {}, groupIndexOf(id))}`;
+    return `part ${id + 1}`;
   }
 
-  private applyScale(s: DragStart, size: number, hud = ''): void {
+  /**
+   * One scale step from the recorded start. `rel`: the factor per WORLD axis against the start (1 = unchanged). A single object writes
+   * its Size (uniform, shapes with a size slider) or its Stretch / instance scale (see ui/scaleLogic.ts); several objects scale about
+   * their shared pivot (ui/multiTransform.ts). `snap`: mouse drags round to 0.05 steps, typed values stay exact.
+   */
+  private applyScaleGesture(s: DragStart, rel: Factors, hud = '', snap = true, again = false): void {
     const { store } = this.ctx;
-    const main = s.sel === MAIN_SEL;
-    const text = dragReadout('scale', 0, size);
+    const show = (text: string): void => this.showReadout(hud ? `${hud} · ${text}` : text);
+    if (s.ms) { this.applyMultiScale(s, rel, hud, snap, again); return; }
+    const sc = s.sc;
+    if (!sc) return;
+    const local = worldToLocalFactors(rel, sc.frame);
+    if (!local) { show('A turned object only scales uniformly: use the cube, or turn it by quarter steps'); return; }
+    const viaSize = sc.sizeOk && isUniform(local);
+    const why = scaleBlockedReason(sc, viaSize ? sc.v : composeFactors(sc.v, local, snap), viaSize);
+    if (why) { show(why); return; }
+    let res: ScaleResult | null = null;
+    const base = s.sel === MAIN_SEL ? 'main' : isGroupSel(s.sel) ? `group${groupIndexOf(s.sel)}` : `part${s.sel}`;
+    store.update((p) => { res = applyScale(p.params, sc, local, snap); }, { key: `${base}:gizmo:scale`, label: `Scale ${this.labelName(s)}` });
+    if (res) show(scaleText(res));
+  }
+
+  private applyMultiRotate(s: DragStart, axis: 0 | 1 | 2, degrees: number, hud = '', again = false): void {
+    const ms = s.ms;
+    if (!ms) return;
+    const sig = `r${axis}:${degrees}`;
+    if (!again && sig !== s.last) s.corr.clear(); // corrections found for another angle do not carry over
+    s.last = sig;
+    let targets: Targets = new Map(), text = '';
+    this.ctx.store.update((p) => { const r = rotateMulti(p.params, ms, axis, degrees, s.corr); targets = r.targets; text = r.text; }, { key: 'multi:gizmo:rotate', label: `Rotate ${this.labelName(s)} ${'XYZ'[axis]}` });
     this.showReadout(hud ? `${hud} · ${text}` : text);
-    store.update((p) => { const q = main ? p.params : p.params.parts[s.sel]?.shape; if (q) q.size = size; }, { key: `${main ? 'main' : `part${s.sel}`}:gizmo:scale0` });
+    this.trackFix(s, targets, () => this.applyMultiRotate(s, axis, degrees, hud, true), again);
+  }
+
+  private applyMultiScale(s: DragStart, rel: Factors, hud = '', snap = true, again = false): void {
+    const ms = s.ms;
+    if (!ms) return;
+    const why = multiScaleBlock(ms, rel);
+    if (why) { this.showReadout(hud ? `${hud} · ${why}` : why); return; }
+    const sig = `s${rel.join(',')}:${snap}`;
+    if (!again && sig !== s.last) s.corr.clear();
+    s.last = sig;
+    let targets: Targets = new Map(), text = '';
+    this.ctx.store.update((p) => { const r = scaleMulti(p.params, ms, rel, snap, s.corr); if (!('reason' in r)) { targets = r.targets; text = r.text; } }, { key: 'multi:gizmo:scale', label: `Scale ${this.labelName(s)}` });
+    this.showReadout(hud ? `${hud} · ${text}` : text);
+    this.trackFix(s, targets, () => this.applyMultiScale(s, rel, hud, snap, true), again);
   }
 
   // ------------------------------------------------------------------------------------------------ modal keyboard transforms
@@ -870,11 +1003,10 @@ export class PartGizmo {
       this.applyMove(s, r.delta, r.axes, snap ? `${hud} · ${snap}` : hud);
     } else if (m.st.mode === 'rotate') {
       const r = modalRotate(m.st, mouse[0], typed, this.shift);
-      this.applyRotate(s, r.axis, r.degrees, modalHud(m.st, [r.axis]));
-    } else if (isGroupSel(s.sel)) {
-      this.applyGroupScale(s, modalScale(mouse[0], typed, this.view.canvas.clientHeight), modalHud(m.st));
+      if (s.ms) this.applyMultiRotate(s, r.axis, r.degrees, modalHud(m.st, [r.axis])); else this.applyRotate(s, r.axis, r.degrees, modalHud(m.st, [r.axis]));
     } else {
-      this.applyScale(s, clamp(Math.round(s.size * modalScale(mouse[0], typed, this.view.canvas.clientHeight)), 1, 256), modalHud(m.st));
+      const f = modalScale(mouse[0], typed, this.view.canvas.clientHeight);
+      this.applyScaleGesture(s, modalScaleFactors(m.st, f), modalHud(m.st), typed === null);
     }
   }
 
@@ -963,6 +1095,181 @@ export class PartGizmo {
     if (i === MAIN_SEL) this.actions?.duplicateMain(); else this.actions?.duplicate(i);
     this.setMode('move');
   }
+
+  // ------------------------------------------------------------------------------------------------ typed transforms (Transform panel)
+
+  /** the selection a typed transform edits: the movable objects, or [] */
+  private typedIds(): number[] {
+    const { params } = this.ctx.store.state;
+    if (this.multi.length > 1) return movableIds(params, this.multi);
+    return this.selected === -1 ? [] : [this.selected];
+  }
+
+  /** Scale readout for the panel (null: nothing selected). */
+  scaleInfo(): ScaleInfo | null {
+    const { params } = this.ctx.store.state;
+    const ids = this.typedIds();
+    if (!ids.length) return null;
+    if (ids.length > 1) return { count: ids.length, factors: null, dims: null, perAxis: true, linked: false, reason: null, isGroup: false };
+    const id = ids[0];
+    const sc = scaleStart(params, id);
+    if (!sc) return null;
+    const b = this.drawable() ? this.boxOf(id) : null;
+    const isGroup = isGroupSel(id);
+    const fc = sc.v;
+    const perm = axisPermutation(sc.frame);
+    // a group's box ignores the group's own scale: its size is the unscaled box times the factors (exact at quarter turns)
+    const dims = b ? (isGroup ? (boxDims(b).map((d, k) => Math.max(1, Math.round(d * fc[perm ? perm.perm.indexOf(k) : k]))) as [number, number, number]) : boxDims(b)) : null;
+    return { count: 1, factors: [...fc] as Factors, dims, perAxis: !!perm, linked: sc.target === 'instance', reason: sc.room ? null : scaleBlockedReason(sc, [2, 2, 2], false), isGroup };
+  }
+
+  /** the panel is editing: stops a running gesture first */
+  private beginTyped(): boolean {
+    if (this.typedBusy || this.disposed) return false;
+    this.abortDrag(true);
+    return true;
+  }
+
+  /**
+   * Sets the selected object's own scale to exactly `factors` (per its own axes, written to its Stretch / a linked object's instance
+   * scale, never to Size). One undo step. Returns why it could not, or null.
+   */
+  setScale(factors: Factors, label = 'Set scale'): string | null {
+    if (!this.beginTyped()) return 'Busy';
+    const { store } = this.ctx;
+    const ids = this.typedIds();
+    if (ids.length !== 1) return 'Select one object';
+    const sc = scaleStart(store.state.params, ids[0]);
+    if (!sc) return 'Nothing to scale';
+    const want = factors.map((v) => Math.min(4, Math.max(0.1, v))) as Factors;
+    const rel = [0, 1, 2].map((a) => want[a] / sc.v[a]) as Factors;
+    const forced: ScaleStart = { ...sc, sizeOk: false }; // the panel's factors are the Stretch: they never go to Size
+    const why = scaleBlockedReason(forced, want, false);
+    if (why) return why;
+    if (isNeutral(rel)) return null;
+    store.update((p) => { applyScale(p.params, forced, rel, false); }, { key: `scale:${ids[0]}`, label });
+    return null;
+  }
+
+  /** Removes the selected objects' own Stretch / instance scale (their size stays). One undo step. */
+  resetScale(): boolean {
+    if (!this.beginTyped()) return false;
+    const ids = this.typedIds();
+    if (!ids.length) return false;
+    const { store } = this.ctx;
+    if (!ids.some((id) => !isNeutral(currentFactors(store.state.params, id)))) return false;
+    store.update((p) => { for (const id of ids) clearScale(p.params, id); }, { label: ids.length > 1 ? `Reset scale of ${ids.length} objects` : 'Reset scale' });
+    return true;
+  }
+
+  /** fresh boxes of `params` from the worker (the draft the typed transform is trying) */
+  private async measure(params: ShapeParams): Promise<{ boxes: Box[]; groups: Box[] }> {
+    const [boxes, groups] = await Promise.all([this.ctx.client.partBoxes(params), this.ctx.client.groupBoxes(params)]);
+    return { boxes: boxes as Box[], groups: groups as Box[] };
+  }
+
+  /**
+   * Resizes the selected object to `target` blocks along WORLD axis `axis` (exact size): measures its box, sets its Stretch from the
+   * ratio, measures again and nudges (a rounded box can be a block off) until it matches or the rounds run out. `lock`: the other
+   * axes keep their ratio. One undo step. Resolves to a message when it stops short (or null when it landed exactly).
+   */
+  async setDimension(axis: 0 | 1 | 2, target: number, lock: boolean): Promise<string | null> {
+    if (!this.beginTyped()) return 'Busy';
+    const { store } = this.ctx;
+    const ids = this.typedIds();
+    if (ids.length !== 1) return 'Select one object';
+    const id = ids[0];
+    const params0 = store.state.params;
+    const sc0 = scaleStart(params0, id);
+    if (!sc0) return 'Nothing to scale';
+    const perm = axisPermutation(sc0.frame);
+    if (!perm && !lock) return 'A turned object can only be resized with Lock proportions on';
+    const localAxis = perm ? perm.perm.indexOf(axis) as 0 | 1 | 2 : axis;
+    this.typedBusy = true;
+    store.beginTransaction(lock ? 'Set size (locked)' : `Set size ${'XYZ'[axis]}`);
+    let msg: string | null = null;
+    try {
+      for (let round = 0; round < 5; round++) {
+        const params = store.state.params;
+        const sc = scaleStart(params, id);
+        if (!sc) { msg = 'Nothing to scale'; break; }
+        const fr: ScaleStart = { ...sc, sizeOk: false };
+        const m = await this.measure(params);
+        if (geometrySignature(store.state.params) !== geometrySignature(params)) { msg = 'The shape changed meanwhile'; break; }
+        const b = boxOfId(m.boxes, m.groups, id);
+        if (!b) { msg = 'No box to measure yet'; break; }
+        let dims = boxDims(b);
+        // a group's box ignores the group's own mods: its size is the unscaled box times the factors
+        if (isGroupSel(id)) dims = [0, 1, 2].map((a) => Math.max(1, Math.round(dims[a] * sc.v[perm ? perm.perm.indexOf(a) : a]))) as [number, number, number];
+        if (dims[axis] === Math.round(target)) break;
+        const ld = perm ? worldToLocalDims(dims, sc.frame)! : dims;
+        const next = dimsFactor(sc.v, ld, localAxis, target, lock);
+        const rel = [0, 1, 2].map((a) => next[a] / sc.v[a]) as Factors;
+        const why = scaleBlockedReason(fr, next, false);
+        if (why) { msg = why; break; }
+        if (isNeutral(rel)) { msg = `Closest size is ${dims[axis]}`; break; }
+        store.update((p) => { applyScale(p.params, fr, rel, false); }, { key: `dims:${id}` });
+        if (isGroupSel(id)) break; // analytic: nothing to re-measure
+      }
+    } finally {
+      this.typedBusy = false;
+      store.commitTransaction();
+    }
+    return msg;
+  }
+
+  /**
+   * Turns the selected objects about world axis `axis` by `degrees` around their shared pivot (the middle of their joint box). The box
+   * check runs on the worker until the objects sit where they should (a few rounds), then everything lands as ONE undo step.
+   */
+  async rotateSelection(axis: 0 | 1 | 2, degrees: number): Promise<string | null> {
+    return this.typedMulti(`Rotate ${'XYZ'[axis]} ${degrees}°`, (d, ms, corr) => rotateMulti(d, ms, axis, degrees, corr));
+  }
+
+  /** Scales the selected objects by the world factors `rel` about their shared pivot; same one-step loop as rotateSelection. */
+  async scaleSelection(rel: Factors): Promise<string | null> {
+    return this.typedMulti('Scale selection', (d, ms, corr) => {
+      const r = scaleMulti(d, ms, rel, false, corr);
+      if ('reason' in r) throw new Error(r.reason);
+      return r;
+    });
+  }
+
+  private async typedMulti(label: string, write: (draft: ShapeParams, ms: MultiStart, corr: Map<number, [number, number, number]>) => { targets: Targets }): Promise<string | null> {
+    if (!this.beginTyped()) return 'Busy';
+    const { store } = this.ctx;
+    const ids = this.typedIds();
+    if (!ids.length) return 'Select one or more objects';
+    const params = store.state.params;
+    const sig = geometrySignature(params);
+    this.typedBusy = true;
+    try {
+      const first = await this.measure(params);
+      if (geometrySignature(store.state.params) !== sig) return 'The shape changed meanwhile';
+      const ms = multiStart(params, ids, (id) => boxOfId(first.boxes, first.groups, id));
+      if (!ms) return 'Wait for the build to finish, then try again';
+      const corr = new Map<number, [number, number, number]>();
+      const turn = mainTurn(params);
+      for (let round = 0; round <= DRIFT_ROUNDS; round++) {
+        const draft = structuredClone(params);
+        const r = write(draft, ms, corr);
+        const m = await this.measure(draft);
+        const fix = boxCorrections(r.targets, (id) => boxOfId(m.boxes, m.groups, id), turn);
+        if (!fix.size) break;
+        addCorrections(corr, fix);
+      }
+      if (geometrySignature(store.state.params) !== sig) return 'The shape changed meanwhile';
+      store.update((p) => { write(p.params, ms, corr); }, { label });
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : 'Cannot transform';
+    } finally {
+      this.typedBusy = false;
+    }
+  }
+
+  /** The shared pivot of the selection as a cell (null for a single object or while the build is pending). */
+  pivotCell(): number[] | null { return this.sharedPivot(); }
 
   /** Centre of the selection's box in view coordinates (null when nothing with a box is selected; the main shape counts). */
   selectionCenter(): [number, number, number] | null {

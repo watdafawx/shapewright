@@ -372,8 +372,8 @@ describe('UI logic around instance groups', () => {
     expect(resolveGroupPick(p, 2, groupSel(1), '0,0,0', '0,0,0').sel).toBe(groupSel(1));
   });
 
-  it('scale is blocked on an instance group only', () => {
-    expect(groupModeBlockReason('scale', true)).toMatch(/Linked instance/);
+  it('scale works on an instance group too (through instanceScale)', () => {
+    expect(groupModeBlockReason('scale', true)).toBeNull();
     expect(groupModeBlockReason('scale')).toBeNull();
     expect(groupModeBlockReason('move', true)).toBeNull();
   });

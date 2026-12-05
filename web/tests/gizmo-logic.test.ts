@@ -10,9 +10,8 @@ const part = (op: Part['operation'], hidden = false): Part => ({
 const box = { lo: [0, 0, 0], hi: [3, 3, 3] };
 
 describe('modeBlockReason', () => {
-  it('blocks scale on shapes without a size', () => {
-    for (const type of ['SCULPT', 'SCHEMATIC', 'TEXT']) expect(modeBlockReason('scale', { type }, false, 1)).toBeTruthy();
-    expect(modeBlockReason('scale', { type: 'BOX' }, false, 1)).toBeNull();
+  it('allows scale on every shape (sculpt, schematic, text scale through a Stretch)', () => {
+    for (const type of ['SCULPT', 'SCHEMATIC', 'TEXT', 'BOX']) expect(modeBlockReason('scale', { type }, false, 1)).toBeNull();
   });
   it('blocks move on the solo main shape only', () => {
     expect(modeBlockReason('move', { type: 'BOX' }, true, 0)).toBeTruthy();

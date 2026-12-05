@@ -111,10 +111,8 @@ describe('multi-selection helpers', () => {
     expect(toggleInSet([0, 2], 0)).toEqual([2]);
     expect(toggleInSet([], 1)).toEqual([1]);
   });
-  it('only moving works on a multi-selection', () => {
-    expect(multiModeBlockReason('move')).toBeNull();
-    expect(multiModeBlockReason('rotate')).toMatch(/single/);
-    expect(multiModeBlockReason('scale')).toMatch(/single/);
+  it('move, rotate and scale all work on a multi-selection (shared pivot)', () => {
+    for (const m of ['move', 'rotate', 'scale'] as const) expect(multiModeBlockReason(m)).toBeNull();
   });
   it('unionBox joins boxes and skips nulls', () => {
     expect(unionBox([{ lo: [0, 0, 0], hi: [2, 2, 2] }, null, { lo: [-1, 1, 5], hi: [1, 4, 6] }])).toEqual({ lo: [-1, 0, 0], hi: [2, 4, 6] });

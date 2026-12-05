@@ -13,13 +13,12 @@ export type Box = { lo: number[]; hi: number[] } | null;
 /** selection value for the main shape (-1 is nothing) */
 export const MAIN_SEL = -2;
 
-/** Shape types that have no size to scale (their extent comes from cells or text). */
-const NO_SCALE = new Set(['SCULPT', 'SCHEMATIC', 'TEXT']);
-
-/** Why `mode` cannot be used on the selected shape, or null when it can. */
+/**
+ * Why `mode` cannot be used on the selected shape, or null when it can. Every shape scales: one with a size slider through Size,
+ * sculpts, text and schematics (no size) through a Stretch modifier (see ui/scaleLogic.ts, which also checks the stack has room).
+ */
 export function modeBlockReason(mode: GizmoMode, shape: Pick<ShapeParams, 'type'> | null, isMain: boolean, partCount: number): string | null {
   if (!shape) return null;
-  if (mode === 'scale' && NO_SCALE.has(shape.type)) return `${shape.type === 'TEXT' ? 'Text' : shape.type === 'SCULPT' ? 'Sculpts' : 'Schematics'} have no size to scale`;
   if (mode === 'move' && isMain && partCount === 0) return 'The main shape is the origin: add a part to move things around it';
   return null;
 }
@@ -30,11 +29,12 @@ export function geometrySignature(params: ShapeParams): string {
 }
 
 /**
- * Why `mode` cannot be used on a selected group, or null when it can (groups move, rotate about their pivot, and scale through a
- * Stretch modifier). An instance group (`instance`) cannot scale: its modifiers follow its original.
+ * Why `mode` cannot be used on a selected group, or null when it can. Groups move, rotate about their pivot and scale through a
+ * Stretch modifier; a linked instance group scales through its own instanceScale (a final Stretch behind the resolved stack), so
+ * it is never blocked by its type: the free modifier slot is checked when the scale starts (ui/scaleLogic.ts). `instance` is kept
+ * for callers that pass it.
  */
-export function groupModeBlockReason(mode: GizmoMode, instance = false): string | null {
-  if (instance && mode === 'scale') return 'Linked instance: its modifiers follow the original. Scale the original group, or press Make unique';
+export function groupModeBlockReason(_mode: GizmoMode, _instance = false): string | null {
   return null;
 }
 
@@ -193,13 +193,13 @@ const TURN_KEYS = ['rotate_x', 'rotate_y', 'rotate_z'];
  * undo that puts another object at the index changes it. Null when the index has no object.
  */
 export function dragTargetKey(params: ShapeParams, index: number): string | null {
-  const strip = (s: ShapeParams): ShapeParams => ({ ...s, size: 0, parts: [], values: Object.fromEntries(Object.entries(s.values).filter(([k]) => !TURN_KEYS.includes(k))) });
+  const strip = (s: ShapeParams): ShapeParams => ({ ...s, size: 0, parts: [], mods: undefined, values: Object.fromEntries(Object.entries(s.values).filter(([k]) => !TURN_KEYS.includes(k))) });
   if (isGroupSel(index)) {
     const gi = groupIndexOf(index);
     const grp = params.groups?.[gi];
     if (!grp) return null;
     const members = params.parts.map((q, k) => (q.group === grp.id ? k : -1)).filter((k) => k >= 0);
-    return `group${gi}:${params.groups?.length ?? 0}:${JSON.stringify({ ...grp, x: 0, y: 0, z: 0, rx: undefined, ry: undefined, rz: undefined, mods: undefined })}:${members.join(',')}`;
+    return `group${gi}:${params.groups?.length ?? 0}:${JSON.stringify({ ...grp, x: 0, y: 0, z: 0, rx: undefined, ry: undefined, rz: undefined, mods: undefined, instanceScale: undefined })}:${members.join(',')}`;
   }
   if (index === MAIN_SEL) return `main:${params.parts.length}:${geometrySignature(strip(params))}`;
   const part = params.parts[index];
@@ -277,9 +277,9 @@ export function storedToWorldDelta(stored: readonly number[], turn: readonly [nu
   return out;
 }
 
-/** Why `mode` cannot be used when several objects are selected (only moving works), or null. */
-export function multiModeBlockReason(mode: GizmoMode): string | null {
-  return mode === 'move' ? null : 'Select a single object to rotate or scale it';
+/** Why `mode` cannot be used when several objects are selected, or null: move, rotate and scale all work (rotate and scale about the shared pivot, ui/multiTransform.ts). */
+export function multiModeBlockReason(_mode: GizmoMode): string | null {
+  return null;
 }
 
 /** Selection ids a multi move acts on: parts and groups, each once; the main shape is dropped and a part whose group is selected rides with the group. */
