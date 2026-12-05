@@ -39,10 +39,16 @@ export function mainAsPart(params: ShapeParams): Part {
   return { shape, operation: 'UNITE', x: 0, y: 0, z: 0, block: '', repeat: 1, camo: '' };
 }
 
-export function instanceScale(value: unknown): Part['instanceScale'] {
+function instanceScale(value: unknown): Part['instanceScale'] {
   if (!Array.isArray(value) || value.length !== 3 || !value.every(v => typeof v === 'number' && Number.isFinite(v))) return undefined;
   const scale = value.map(v => Math.min(4, Math.max(0.1, v))) as [number, number, number];
   return scale.every(v => v === 1) ? undefined : scale;
+}
+
+export function instanceFields(link: unknown, scale: unknown, allowMain = false): Pick<Part, 'instanceOf' | 'instanceScale'> {
+  if (typeof link !== 'string' || !(LINK_ID.test(link) || (allowMain && link === MAIN_LINK))) return {};
+  const factors = instanceScale(scale);
+  return factors ? { instanceOf: link, instanceScale: factors } : { instanceOf: link };
 }
 
 function scaledMods(mods: Modifier[] | undefined, scale: Part['instanceScale']): Modifier[] | undefined {

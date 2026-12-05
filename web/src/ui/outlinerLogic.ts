@@ -4,7 +4,7 @@
 // list: row 0 is the main shape, row k is part k-1.
 
 import { defaultParams, specs } from '../gen';
-import { LINK_ID, MAIN_LINK, instanceScale, mainAsPart } from '../gen/instances';
+import { LINK_ID, instanceFields, mainAsPart } from '../gen/instances';
 import { GROUP_ID, MAX_GROUPS, MAX_NAME, MAX_PARTS, normalize, normalizeGroups, normalizeShapeName } from '../gen/params';
 import type { Group, Operation, Part, ShapeParams } from '../gen/types';
 import { MAIN_SEL } from './gizmoLogic';
@@ -163,7 +163,7 @@ export function decodeClipboard(text: string | null | undefined): Part[] | null 
         // instance links travel too: pasted into the same project an instance stays linked (a pasted copy of an original
         // loses its duplicate id in normalize()); elsewhere the link is repaired there (gen/instances.ts)
         ...(typeof o.id === 'string' && LINK_ID.test(o.id) ? { id: o.id } : {}),
-        ...(typeof o.instanceOf === 'string' && (o.instanceOf === MAIN_LINK || LINK_ID.test(o.instanceOf)) ? { instanceOf: o.instanceOf, instanceScale: instanceScale(o.instanceScale) } : {}),
+        ...instanceFields(o.instanceOf, o.instanceScale, true),
       });
     }
     return out;

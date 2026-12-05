@@ -361,15 +361,14 @@ export class PartsPanel {
     if (isGroupSel(i)) { this.duplicateGroupAt(groupIndexOf(i)); return; }
     const { store } = this.ctx;
     const room = MAX_PARTS - store.state.params.parts.length;
-    if (room <= 0) return;
     const sources = this.sel.length > 1 && this.sel.includes(i) ? partsOf(this.sel) : [i];
+    if (sources.length > room) { toast(`Duplicate needs ${sources.length} part slots, ${room} available.`, 'info'); return; }
     const plan = duplicatePlan(sources, room);
     if (!plan.sources.length) return;
     store.update((p) => {
       for (const k of [...plan.sources].sort((a, b) => b - a)) p.params.parts.splice(k + 1, 0, JSON.parse(JSON.stringify({ ...p.params.parts[k], shape: { ...p.params.parts[k].shape, path: Array.from(p.params.parts[k].shape.path) } })) as Part);
     }, { label: countLabel('Duplicate', plan.sources.length) });
     this.rebuild();
-    if (plan.created.length < sources.length) toast(`Part limit reached: duplicated ${plan.created.length} of ${sources.length}.`, 'info');
     this.setSelection(plan.created, plan.created[plan.created.length - 1], true);
   }
 
@@ -1065,8 +1064,10 @@ export class PartsPanel {
   /** appends the parts one block off the originals (more each time the same copy is pasted), up to the 16-part limit; `groups` come along under new ids */
   pasteParts(incoming: Part[], source = '', groups: Group[] = []): void {
     const { store } = this.ctx;
-    const plan0 = pasteCapacity0(store.state.params.parts.length, incoming.length);
-    if (!plan0) { toast(`Part limit reached (${MAX_PARTS}).`, 'info'); return; }
+    if (!incoming.length) return;
+    const partRoom = MAX_PARTS - this.parts.length, groupRoom = MAX_GROUPS - this.groups.length;
+    if (incoming.length > partRoom) { toast(`Paste needs ${incoming.length} part slots, ${partRoom} available.`, 'info'); return; }
+    if (groups.length > groupRoom) { toast(`Paste needs ${groups.length} group slots, ${groupRoom} available.`, 'info'); return; }
     this.pasteRound = source && source === this.lastPasted ? this.pasteRound + 1 : 0;
     this.lastPasted = source;
     const before = this.params;
@@ -1076,7 +1077,7 @@ export class PartsPanel {
       if (plan.groups.length) p.params.groups = [...(p.params.groups ?? []), ...plan.groups];
     }, { label: groups.length ? `Paste ${countLabel('', plan.fit).trim()} and group` : countLabel('Paste', plan.fit) });
     this.afterGroupEdit(before, plan.created);
-    toast(plan.fit < incoming.length ? `Pasted ${plan.fit} of ${incoming.length} parts (limit ${MAX_PARTS}).` : `Pasted ${plan.fit} ${plan.fit === 1 ? 'part' : 'parts'}.`, plan.fit < incoming.length ? 'info' : 'ok', 1800);
+    toast(`Pasted ${plan.fit} ${plan.fit === 1 ? 'part' : 'parts'}.`, 'ok', 1800);
   }
 
   // ------------------------------------------------------------------------------------------------ properties
@@ -1500,7 +1501,4 @@ export class PartsPanel {
     };
   }
 }
-
-/** how many incoming parts fit (0 = none): a tiny wrapper so pasteParts can refuse before touching the store */
-function pasteCapacity0(existing: number, incoming: number): number { return Math.max(0, Math.min(incoming, MAX_PARTS - existing)); }
 

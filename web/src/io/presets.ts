@@ -1,7 +1,7 @@
 import { Gunzip, gzipSync, strFromU8, strToU8 } from 'fflate';
 import { SCULPT_SPEC, normalize, specs } from '../gen/params';
 import { MOD_KINDS, normalizeMods } from '../gen/mods';
-import { expandInstances, instanceScale } from '../gen/instances';
+import { expandInstances, instanceFields } from '../gen/instances';
 import type { Group, ModKind, Modifier, Orientation, Part, ShapeParams, Sizing } from '../gen/types';
 
 type Json = Record<string, unknown>;
@@ -55,7 +55,7 @@ export function decodeShape(value: unknown, part = false): ShapeParams {
         x: Math.trunc(numeric(p.x, 0)), y: Math.trunc(numeric(p.y, 0)), z: Math.trunc(numeric(p.z, 0)),
         block: text(p.block), repeat: Math.trunc(numeric(p.repeat, 1)), camo: text(p.camo),
         ...(typeof p.group === 'string' ? { group: p.group } : {}),
-        ...(typeof p.id === 'string' ? { id: p.id } : {}), ...(typeof p.instanceOf === 'string' ? { instanceOf: p.instanceOf, instanceScale: instanceScale(p.instanceScale) } : {}) });
+        ...(typeof p.id === 'string' ? { id: p.id } : {}), ...instanceFields(p.instanceOf, p.instanceScale, true) });
     }
   }
   const groups: Group[] = [];
@@ -70,7 +70,7 @@ export function decodeShape(value: unknown, part = false): ShapeParams {
         mods: decodeMods(g.mods),
         ...(typeof g.rx === 'number' ? { rx: g.rx } : {}), ...(typeof g.ry === 'number' ? { ry: g.ry } : {}), ...(typeof g.rz === 'number' ? { rz: g.rz } : {}),
         ...(g.pivot && typeof g.pivot === 'object' ? { pivot: g.pivot as Group['pivot'] } : {}),
-        ...(typeof g.instanceOf === 'string' ? { instanceOf: g.instanceOf, instanceScale: instanceScale(g.instanceScale) } : {}) });
+        ...instanceFields(g.instanceOf, g.instanceScale) });
     }
   }
   return normalize({ type: spec.name, size: Math.trunc(numeric(o.size, spec.defaultSize)), values,
