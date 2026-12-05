@@ -3,9 +3,11 @@
 // (arrows, PgUp / PgDn, + -), bevel (B), scale (S) and soft move (G) with a proportional falloff, loop cut (K) or paint single
 // cells (F fill, X erase). Esc steps back out.
 // The edits themselves are the pure functions of gen/sculpt.ts; this file maps the view to the sculpt's own cells.
-// Where a sculpt sits in the view is decided by sculptSpace.ts: a plain shift (part / group / anchor offset) is edited in place on the
-// model in the view; a turned, bounds-anchored, Path-sized, repeated or modified one is edited as its source sculpt (shown alone in
-// its own coordinates) with the whole design kept, since its cells in the view are not its own cells.
+// Where a sculpt sits in the view is decided by sculptSpace.ts: any whole-cell placement (offsets, quarter turns of the part, its group
+// or the main shape, every anchor) is edited in place on the assembled model, every pick, overlay and brush going through the exact
+// map the generator used (recomputed after each edit, since turn pivots and anchors follow the bounds). Placements that are not such a
+// map (a turn that is not a quarter turn, Path sizing, repeats, modifiers) are edited as the source sculpt, shown alone in its own
+// coordinates and labelled so, with the whole design kept.
 
 import * as THREE from 'three';
 import type { Grid } from '../gen/grid';
@@ -21,8 +23,8 @@ import { MAIN_SEL, type PartGizmo } from './partGizmo';
 import { isTypingTarget } from './keys';
 import { TouchTracker, secondFingerCancels } from './touchMode';
 import { brushFootprint, layerSliceFaces } from './sculptLayer';
-import { localFace, pickGrid, sculptSpace, sourceBuffers } from './sculptSpace';
-import { NO_AXIS, axisText, blocksFromMouse, clampFactor, factorFromMouse, moveVector, nextAxisState, parseTyped, scaleAxes, typedEdit, wheelRadius, type AxisState, type PropKind } from './sculptScale';
+import { SOURCE_PLACE, localAxis, localFace, localPoint, moveLocal, moveView, pickGrid, scaleAxesIn, sculptSpace, sourceBuffers, worldAxis, worldBox, worldFaces, worldPoint, worldVec, type Placement, type SculptSpace } from './sculptSpace';
+import { NO_AXIS, axisText, blocksFromMouse, clampFactor, factorFromMouse, nextAxisState, parseTyped, typedEdit, wheelRadius, type AxisState, type PropKind } from './sculptScale';
 import type { Hint, StatusBar } from './statusbar';
 
 type Tool = 'select' | 'fill' | 'erase' | 'knife' | 'cut';
@@ -138,7 +140,7 @@ export class SculptEditor {
       const b = h('button', { class: 'btn tb toggle sq', type: 'button', 'aria-pressed': 'false', title: `Mirror edits across the ${a} centre plane: every edit also happens on the opposite side of the sculpt's centre`, onClick: () => this.toggleMirror(i) }, a);
       this.mirrorBtns.push(b);
       const n = h('input', { class: 'input num tb-num', type: 'number', step: 0.5, hidden: true, title: `Mirror ${a} plane position (blocks, in the sculpt's own coordinates)`, 'aria-label': `Mirror ${a} plane position` });
-      n.addEventListener('input', () => { if (Number.isFinite(n.valueAsNumber)) { this.planes[i] = planeToSum(n.valueAsNumber); this.syncMirror(); } });
+      n.addEventListener('input', () => { if (Number.isFinite(n.valueAsNumber)) { this.planes[this.ownAxis(i)] = planeToSum(n.valueAsNumber); this.syncMirror(); } });
       this.mirrorInputs.push(n);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x5aa0ff, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false }));
       m.visible = false; m.renderOrder = 800; m.frustumCulled = false; view.scene.add(m);
@@ -231,14 +233,32 @@ export class SculptEditor {
 
   private isSculpt(): boolean { return this.target()?.type === SCULPT; }
 
-  /** where the sculpt's own cells land in the view (source mode: they are drawn as they are, offset 0), or why there is nothing to edit */
-  private offset(): [number, number, number] | string {
-    const sp = sculptSpace(this.ctx.store.state.params, this.sel);
-    return sp.mode === 'none' ? sp.reason : sp.mode === 'world' ? sp.offset : [0, 0, 0];
+  /** the placement of the selected sculpt, kept for the project state it was made for (turned / anchored ones run the generator's layout) */
+  private spaceCache: { params: ShapeParams; sel: number; space: SculptSpace } | null = null;
+
+  /**
+   * Where the sculpt's own cells land in the view (sculptSpace.ts). The map follows the bounds of the build, so it is made again
+   * for every project state: after any edit (an extrude that grows the sculpt moves the turn pivot and the anchor of a turned build).
+   */
+  private space(): SculptSpace {
+    const params = this.ctx.store.state.params, c = this.spaceCache;
+    if (c && c.params === params && c.sel === this.sel) return c.space;
+    const space = sculptSpace(params, this.sel);
+    this.spaceCache = { params, sel: this.sel, space };
+    return space;
   }
 
-  /** true when the sculpt is edited as its own source cells (its placement in the view is more than a shift) */
-  private inSource(): boolean { return sculptSpace(this.ctx.store.state.params, this.sel).mode === 'source'; }
+  /** how the sculpt's own cells map to the view (source mode: they are drawn as they are, the identity), or why there is nothing to edit */
+  private place(): Placement | string {
+    const sp = this.space();
+    return sp.mode === 'none' ? sp.reason : sp.mode === 'world' ? sp.place : SOURCE_PLACE;
+  }
+
+  /** the loop cut / knife axis in the sculpt's own axes (the buttons name the view's X / Y / Z) */
+  private cutAxis(): number {
+    const pl = this.place();
+    return typeof pl === 'string' ? this.axis : localAxis(pl, this.axis);
+  }
 
   private grid(): Grid | null {
     const code = this.target()?.sculpt;
@@ -294,10 +314,10 @@ export class SculptEditor {
     if (on === this.editing) return;
     if (on) {
       if (!this.active || !this.isSculpt()) return;
-      const off = this.offset();
-      if (typeof off === 'string') { toast(off, 'info'); return; }
-      const sp = sculptSpace(this.ctx.store.state.params, this.sel);
-      if (sp.mode === 'source') toast(`${sp.reason}, so you edit the source sculpt on its own. The turn, anchor, group and path stay as designed and apply again when you leave.`, 'info');
+      const pl = this.place();
+      if (typeof pl === 'string') { toast(pl, 'info'); return; }
+      const sp = this.space();
+      if (sp.mode === 'source') toast(`${sp.reason}, so you edit the source sculpt on its own (shown in its own coordinates). The turn, anchor, group and path stay as designed and apply again when you leave.`, 'info');
     } else {
       this.cancelDrag();
       this.cancelStroke();
@@ -338,7 +358,7 @@ export class SculptEditor {
   /** after any change (undo too): drop faces that no longer exist, leave if the object stopped being a sculpt */
   private refresh(): void {
     if (!this.editing) { this.sync(); return; }
-    if (!this.isSculpt() || typeof this.offset() === 'string') { this.setEditing(false); this.sync(); return; }
+    if (!this.isSculpt() || typeof this.place() === 'string') { this.setEditing(false); this.sync(); return; }
     if (!this.drag) {
       const g = this.grid();
       // undo / redo brings back the selection the sculpt had in that state
@@ -372,7 +392,14 @@ export class SculptEditor {
   private planes: (number | null)[] = [null, null, null];
   private mirrorBtns: HTMLButtonElement[] = [];
 
-  private toggleMirror(a: number): void {
+  /** the mirror buttons name the view's X / Y / Z; `planes` is kept in the sculpt's own axes (see localAxis) */
+  private ownAxis(viewAxis: number): number {
+    const pl = this.place();
+    return typeof pl === 'string' ? viewAxis : localAxis(pl, viewAxis);
+  }
+
+  private toggleMirror(viewAxis: number): void {
+    const a = this.ownAxis(viewAxis);
     if (this.planes[a] !== null) this.planes[a] = null;
     else {
       const b = this.grid()?.tight();
@@ -387,28 +414,26 @@ export class SculptEditor {
 
   /** buttons, position boxes and the translucent plane in the view */
   private syncMirror(): void {
-    this.mirrorBtns.forEach((m, i) => m.setAttribute('aria-pressed', String(this.planes[i] !== null)));
+    this.mirrorBtns.forEach((m, i) => m.setAttribute('aria-pressed', String(this.planes[this.ownAxis(i)] !== null)));
     this.mirrorInputs.forEach((n, i) => {
-      const s = this.planes[i];
+      const s = this.planes[this.ownAxis(i)];
       n.hidden = s === null;
       if (s !== null && document.activeElement !== n) n.value = String(sumToPlane(s));
     });
-    const b = this.grid()?.tight(), off = this.offset();
-    this.mirrorPlanes.forEach((m, a) => {
-      const s = this.planes[a];
-      m.visible = this.editing && s !== null && !!b && typeof off !== 'string';
-      if (!m.visible || s === null || !b || typeof off === 'string') return;
-      const [u, v] = [(a + 1) % 3, (a + 2) % 3];
-      const size = [b.hi[u] - b.lo[u] + 3, b.hi[v] - b.lo[v] + 3];
-      if (a === 2) m.scale.set(size[0], size[1], 1); else m.scale.set(size[1], size[0], 1);
-      m.position.set(0, 0, 0);
-      const pos = [0, 0, 0];
-      pos[a] = sumToPlane(s) + off[a];
-      pos[u] = (b.lo[u] + b.hi[u] + 1) / 2 + off[u];
-      pos[v] = (b.lo[v] + b.hi[v] + 1) / 2 + off[v];
+    const b = this.grid()?.tight(), pl = this.place();
+    this.mirrorPlanes.forEach((m, wa) => {
+      const la = this.ownAxis(wa), s = this.planes[la];
+      m.visible = this.editing && s !== null && !!b && typeof pl !== 'string';
+      if (!m.visible || s === null || !b || typeof pl === 'string') return;
+      // the plane in the sculpt's own coordinates: at the mirror position on its axis, centred on the sculpt on the others
+      const centre = [0, 1, 2].map((k) => (k === la ? sumToPlane(s) : (b.lo[k] + b.hi[k] + 1) / 2));
+      const ext = [0, 0, 0]; // size along each view axis: the own axis that lies along it
+      for (let w = 0; w < 3; w++) { const k = localAxis(pl, w); ext[w] = b.hi[k] - b.lo[k] + 3; }
+      if (wa === 2) m.scale.set(ext[0], ext[1], 1); else if (wa === 0) m.scale.set(ext[2], ext[1], 1); else m.scale.set(ext[0], ext[2], 1);
+      const pos = worldPoint(pl, centre);
       m.position.set(pos[0], pos[1], pos[2]);
-      // the plane's normal is the mirror axis
-      m.rotation.set(a === 1 ? -Math.PI / 2 : 0, a === 0 ? Math.PI / 2 : 0, 0);
+      // the plane's normal is the mirror axis in the view
+      m.rotation.set(wa === 1 ? -Math.PI / 2 : 0, wa === 0 ? Math.PI / 2 : 0, 0);
     });
     this.view.invalidate();
   }
@@ -425,9 +450,9 @@ export class SculptEditor {
   /** the picked face in the sculpt's own cells, when it belongs to the selected sculpt */
   private local(p: PickInfo | null): [number, number, number, number] | null {
     if (!p) return null;
-    const off = this.offset(), g = this.grid();
-    if (typeof off === 'string' || !g) return null;
-    return localFace(g, off, this.sel === MAIN_SEL ? -1 : this.sel, p);
+    const pl = this.place(), g = this.grid();
+    if (typeof pl === 'string' || !g) return null;
+    return localFace(g, pl, this.sel === MAIN_SEL ? -1 : this.sel, p);
   }
 
   private pick(p: PickInfo | null, ev: PointerEvent): void {
@@ -437,7 +462,7 @@ export class SculptEditor {
     if (!g) return;
     if (this.tool === 'knife') {
       if (!f) return;
-      const out = this.knifeAcross(f[3]) ? knifeCut(g, knifeLoop(g, f[0], f[1], f[2], f[3], this.amountValue())) : knifeSliceCut(g, f[0], f[1], f[2], this.axis, this.amountValue());
+      const out = this.knifeAcross(f[3]) ? knifeCut(g, knifeLoop(g, f[0], f[1], f[2], f[3], this.amountValue())) : knifeSliceCut(g, f[0], f[1], f[2], this.cutAxis(), this.amountValue());
       if (!out) { toast('That would remove the whole sculpt.', 'info'); return; }
       this.commit(out, exposedOnly(out, this.faces), `knife${++this.seq}`);
       return;
@@ -499,8 +524,8 @@ export class SculptEditor {
     if (!b) return;
     this.boxCancel();
     if (!b.moved) return; // a plain click goes through pick()
-    const g = this.grid(), off = this.offset();
-    if (!g || typeof off === 'string') return;
+    const g = this.grid(), pl = this.place();
+    if (!g || typeof pl === 'string') return;
     const r = this.view.canvas.getBoundingClientRect();
     const x0 = Math.min(b.x, e.clientX), x1 = Math.max(b.x, e.clientX), y0 = Math.min(b.y, e.clientY), y1 = Math.max(b.y, e.clientY);
     const cam = this.view.camera;
@@ -509,9 +534,9 @@ export class SculptEditor {
     const out: number[] = [];
     const all = allFaces(g);
     for (let i = 0; i < all.length; i += 4) {
-      const [dx, dy, dz] = DIRS[all[i + 3]];
-      // face centre in world space
-      const cx = all[i] + off[0] + 0.5 + dx * 0.5, cy = all[i + 1] + off[1] + 0.5 + dy * 0.5, cz = all[i + 2] + off[2] + 0.5 + dz * 0.5;
+      // the face's normal and centre in the view (the sculpt's own cells go through the placement: turned and anchored ones too)
+      const [dx, dy, dz] = worldVec(pl, DIRS[all[i + 3]]);
+      const [cx, cy, cz] = worldPoint(pl, [all[i] + 0.5 + DIRS[all[i + 3]][0] * 0.5, all[i + 1] + 0.5 + DIRS[all[i + 3]][1] * 0.5, all[i + 2] + 0.5 + DIRS[all[i + 3]][2] * 0.5]);
       const vx = eye.x - cx, vy = eye.y - cy, vz = eye.z - cz;
       if (vx * dx + vy * dy + vz * dz <= 0) continue; // faces away
       p.set(cx, cy, cz).project(cam);
@@ -523,8 +548,8 @@ export class SculptEditor {
       let hidden = false;
       for (let s = 1; s <= steps && !hidden; s++) {
         const t = (s * 0.4) / len;
-        const gx = Math.floor(cx + vx * t - off[0]), gy = Math.floor(cy + vy * t - off[1]), gz = Math.floor(cz + vz * t - off[2]);
-        if (g.get(gx, gy, gz) !== 0) hidden = true;
+        const own = localPoint(pl, [cx + vx * t, cy + vy * t, cz + vz * t]);
+        if (g.get(Math.floor(own[0]), Math.floor(own[1]), Math.floor(own[2])) !== 0) hidden = true;
       }
       if (!hidden) out.push(all[i], all[i + 1], all[i + 2], all[i + 3]);
     }
@@ -540,25 +565,25 @@ export class SculptEditor {
   }
 
   /** true when the knife runs across the face's own axis (a top face with Y chosen): it follows the silhouette; otherwise it cuts round the part at that level */
-  private knifeAcross(d: number): boolean { return d >> 1 === this.axis; }
+  private knifeAcross(d: number): boolean { return d >> 1 === this.cutAxis(); }
 
   private knifeLine(g: Grid, f: [number, number, number, number], width = this.amountValue()): Faces {
-    return this.knifeAcross(f[3]) ? knifeLoop(g, f[0], f[1], f[2], f[3], width) : knifeBand(g, f[0], f[1], f[2], this.axis);
+    return this.knifeAcross(f[3]) ? knifeLoop(g, f[0], f[1], f[2], f[3], width) : knifeBand(g, f[0], f[1], f[2], this.cutAxis());
   }
 
   private setHover(p: PickInfo | null): void {
     this.hover = p;
     const f = this.editing && !this.drag && !this.stroke ? this.local(p) : null;
-    const off = this.offset();
-    if (!f || typeof off === 'string') {
+    const pl = this.place();
+    if (!f || typeof pl === 'string') {
       if (this.hoverQuad.visible || this.sliceQuad.visible) { this.hoverQuad.visible = false; this.sliceQuad.visible = false; this.view.invalidate(); }
       return;
     }
     const g = this.grid();
     const shown = this.tool === 'knife' && g ? this.knifeLine(g, f) : Int32Array.of(f[0], f[1], f[2], f[3]);
-    this.fill(this.hoverQuad, shown, off);
+    this.fill(this.hoverQuad, shown, pl);
     // where a loop cut would slice, shown before clicking: only with the Loop cut tool, and only that layer is scanned
-    if (g && this.tool === 'cut') this.fill(this.sliceQuad, layerSliceFaces(g, this.axis, f[this.axis]), off);
+    if (g && this.tool === 'cut') { const ca = this.cutAxis(); this.fill(this.sliceQuad, layerSliceFaces(g, ca, f[ca]), pl); }
     else this.sliceQuad.visible = false;
     this.view.invalidate();
   }
@@ -573,7 +598,7 @@ export class SculptEditor {
    * coordinates. Rebuilt only when the sculpt code changed; back to the build when editing ends or the placement becomes a plain shift.
    */
   private syncSource(): void {
-    const sp = this.editing ? sculptSpace(this.ctx.store.state.params, this.sel) : null;
+    const sp = this.editing ? this.space() : null;
     const g = sp?.mode === 'source' ? this.grid() : null;
     this.sourceNote.hidden = !g;
     if (sp?.mode === 'source') this.sourceNote.title = `${sp.reason}. You edit the source sculpt: its own cells, without the turn, anchor, group or path placement. The design keeps all of it and applies it again when you leave.`;
@@ -627,14 +652,15 @@ export class SculptEditor {
       if (this.selAt.size > 300) this.selAt.delete(this.selAt.keys().next().value as string);
     }
     if (this.mirrorPlanes.length && this.planes.some((p) => p !== null)) this.syncMirror();
-    const off = this.offset();
-    if (!this.editing || !this.faces.length || typeof off === 'string') { this.overlay.visible = false; this.view.invalidate(); return; }
-    this.fill(this.overlay, this.faces, off);
+    const pl = this.place();
+    if (!this.editing || !this.faces.length || typeof pl === 'string') { this.overlay.visible = false; this.view.invalidate(); return; }
+    this.fill(this.overlay, this.faces, pl);
     this.view.invalidate();
   }
 
-  /** one quad per face, just outside the block */
-  private fill(mesh: THREE.Mesh, faces: Faces, off: [number, number, number]): void {
+  /** one quad per face of the sculpt, just outside the block it is on in the view (the faces go through the placement) */
+  private fill(mesh: THREE.Mesh, own: Faces, pl: Placement): void {
+    const faces = worldFaces(pl, own);
     const n = faces.length / 4;
     const pos = new Float32Array(n * 18);
     const e = 0.01;
@@ -642,7 +668,7 @@ export class SculptEditor {
     const c = [0, 0, 0];
     for (let i = 0; i < faces.length; i += 4) {
       const d = faces[i + 3], a = d >> 1, ua = (a + 1) % 3, va = (a + 2) % 3;
-      c[0] = faces[i] + off[0]; c[1] = faces[i + 1] + off[1]; c[2] = faces[i + 2] + off[2];
+      c[0] = faces[i]; c[1] = faces[i + 1]; c[2] = faces[i + 2];
       const plane = (d & 1) === 0 ? c[a] + 1 + e : c[a] - e;
       const corner = (du: number, dv: number): void => {
         const p = [0, 0, 0];
@@ -687,10 +713,11 @@ export class SculptEditor {
 
   /** duplicates the slice through the hovered cell across the chosen axis */
   private cutAt(g: Grid, f: [number, number, number, number]): void {
-    const out = loopCut(g, this.axis, f[this.axis]);
+    const ca = this.cutAxis();
+    const out = loopCut(g, ca, f[ca]);
     if (!out) { this.tooBig(); return; }
     this.sliceQuad.visible = false;
-    this.commit(out, exposedOnly(out, shiftFaces(this.faces, this.axis, f[this.axis])), `cut${++this.seq}`);
+    this.commit(out, exposedOnly(out, shiftFaces(this.faces, ca, f[ca])), `cut${++this.seq}`);
   }
 
   private selectAll(): void {
@@ -704,12 +731,15 @@ export class SculptEditor {
   // ---------------------------------------------------------------------------------------------- modal edits (extrude / inset / bevel)
 
   /** screen direction (px) of one block along the selection's dominant normal, taken at the middle of those faces */
-  private extrudeDir(off: [number, number, number]): [number, number] {
-    const f = this.faces, dd = dominantDir(f), v = DIRS[dd];
+  private extrudeDir(pl: Placement): [number, number] {
+    const f = this.faces, dd = dominantDir(f), own = DIRS[dd];
     let n = 0;
-    const c = new THREE.Vector3();
-    for (let i = 0; i < f.length; i += 4) if (f[i + 3] === dd) { c.x += f[i]; c.y += f[i + 1]; c.z += f[i + 2]; n++; }
-    c.multiplyScalar(1 / Math.max(1, n)).add(new THREE.Vector3(off[0] + 0.5 + v[0] * 0.5, off[1] + 0.5 + v[1] * 0.5, off[2] + 0.5 + v[2] * 0.5));
+    const sum = [0, 0, 0];
+    for (let i = 0; i < f.length; i += 4) if (f[i + 3] === dd) { sum[0] += f[i]; sum[1] += f[i + 1]; sum[2] += f[i + 2]; n++; }
+    // the middle of those faces and their normal, in the view
+    const mid = worldPoint(pl, [sum[0] / Math.max(1, n) + 0.5 + own[0] * 0.5, sum[1] / Math.max(1, n) + 0.5 + own[1] * 0.5, sum[2] / Math.max(1, n) + 0.5 + own[2] * 0.5]);
+    const v = worldVec(pl, own);
+    const c = new THREE.Vector3(mid[0], mid[1], mid[2]);
     const r = this.view.canvas.getBoundingClientRect();
     const toPx = (p: THREE.Vector3): [number, number] => { const q = p.clone().project(this.view.camera); return [(q.x + 1) / 2 * r.width, (1 - q.y) / 2 * r.height]; };
     const a = toPx(c), b = toPx(c.clone().add(new THREE.Vector3(v[0], v[1], v[2])));
@@ -721,9 +751,9 @@ export class SculptEditor {
   private startModal(kind: 'extrude' | 'inset' | 'bevel', fromButton = false): void {
     const g = this.need();
     if (!g || this.drag) return;
-    const off = this.offset();
-    if (typeof off === 'string') return;
-    const dir = kind === 'extrude' ? this.extrudeDir(off) : [MODAL_PX, 0] as [number, number];
+    const pl = this.place();
+    if (typeof pl === 'string') return;
+    const dir = kind === 'extrude' ? this.extrudeDir(pl) : [MODAL_PX, 0] as [number, number];
     const baseCode = this.target()?.sculpt ?? '';
     this.drag = {
       kind, base: g, baseCode, faces: this.faces, x: fromButton ? NaN : this.ptr?.x ?? NaN, y: fromButton ? NaN : this.ptr?.y ?? NaN, dir, n: 0, typed: '', moved: false, prop: null,
@@ -797,15 +827,16 @@ export class SculptEditor {
   }
 
   /** the middle of a selection's bounding box in the view (the sculpt's cell centre sits half a block in) */
-  private centerWorld(f: Field, off: [number, number, number]): THREE.Vector3 {
-    return new THREE.Vector3(f.center[0] + off[0] + 0.5, f.center[1] + off[1] + 0.5, f.center[2] + off[2] + 0.5);
+  private centerWorld(f: Field, pl: Placement): THREE.Vector3 {
+    const c = worldPoint(pl, [f.center[0] + 0.5, f.center[1] + 0.5, f.center[2] + 0.5]);
+    return new THREE.Vector3(c[0], c[1], c[2]);
   }
 
   /** screen direction (px) of one block of move along the default (normal) or chosen axis; a vertical default when it points at the camera */
   private moveDirPx(p: PropState): [number, number] {
-    const off = this.offset();
-    if (!p.field || typeof off === 'string') return [0, -24];
-    const c = this.centerWorld(p.field, off), v = moveVector(p.axis, p.normal, 1);
+    const pl = this.place();
+    if (!p.field || typeof pl === 'string') return [0, -24];
+    const c = this.centerWorld(p.field, pl), v = moveView(pl, p.axis, p.normal, 1);
     const a = this.screenPx(c), b = this.screenPx(c.clone().add(new THREE.Vector3(v[0], v[1], v[2])));
     const dir: [number, number] = [b[0] - a[0], b[1] - a[1]];
     return Math.hypot(dir[0], dir[1]) < 6 ? [0, -24] : dir;
@@ -818,11 +849,11 @@ export class SculptEditor {
   private startProp(kind: PropKind, fromButton = false): void {
     const g = this.need();
     if (!g || this.drag) return;
-    const off = this.offset();
-    if (typeof off === 'string') return;
+    const pl = this.place();
+    if (typeof pl === 'string') return;
     const field = buildField(g, this.faces, this.falloff);
     if (!field) { toast('Select faces first (click, Alt-click a flat region, A for all).', 'info'); return; }
-    const p: PropState = { field, axis: NO_AXIS, value: kind === 'scale' ? 1 : 0, pivot: this.screenPx(this.centerWorld(field, off)), dirPx: [0, -24], auto: autoScaleAxes(this.faces), normal: dominantDir(this.faces), note: '' };
+    const p: PropState = { field, axis: NO_AXIS, value: kind === 'scale' ? 1 : 0, pivot: this.screenPx(this.centerWorld(field, pl)), dirPx: [0, -24], auto: autoScaleAxes(this.faces), normal: dominantDir(this.faces), note: '' };
     p.dirPx = this.moveDirPx(p);
     this.drag = {
       kind, base: g, baseCode: this.target()?.sculpt ?? '', faces: this.faces, x: fromButton ? NaN : this.ptr?.x ?? NaN, y: fromButton ? NaN : this.ptr?.y ?? NaN,
@@ -862,9 +893,12 @@ export class SculptEditor {
       this.commit(d.base, d.faces, d.key, d.base);
       return;
     }
+    // X / Y / Z name the view's axes: in a turned placement they are other axes of the sculpt's own cells
+    const pl = this.place();
+    const own = typeof pl === 'string' ? SOURCE_PLACE : pl;
     const r: EditResult | null = d.kind === 'scale'
-      ? scaleFaces(d.base, d.faces, clampFactor(value), { axes: scaleAxes(p.axis, p.auto), falloff: this.falloff, field: p.field })
-      : moveFacesSoft(d.base, d.faces, moveVector(p.axis, p.normal, value), this.falloff, p.field);
+      ? scaleFaces(d.base, d.faces, clampFactor(value), { axes: scaleAxesIn(own, p.axis, p.auto), falloff: this.falloff, field: p.field })
+      : moveFacesSoft(d.base, d.faces, moveLocal(own, p.axis, p.normal, value), this.falloff, p.field);
     if (!r || r.grid.isEmpty()) { p.note = 'too big or nothing to do'; this.sync(); return; }
     p.value = value;
     this.commit(r.grid, r.faces, d.key, d.base);
@@ -915,13 +949,14 @@ export class SculptEditor {
 
   /** the faint box round the selection that shows how far the falloff reaches; null (or radius 0) hides it */
   private showRadius(field: Field | null): void {
-    const m = this.radiusBox, off = this.offset();
-    if (!field || this.falloff.radius <= 0 || typeof off === 'string') {
+    const m = this.radiusBox, pl = this.place();
+    if (!field || this.falloff.radius <= 0 || typeof pl === 'string') {
       if (m.visible) { m.visible = false; this.view.invalidate(); }
       return;
     }
     const r = this.falloff.radius;
-    const lo = [0, 1, 2].map((a) => field.selLo[a] + off[a] - r), hi = [0, 1, 2].map((a) => field.selHi[a] + off[a] + 1 + r);
+    const box = worldBox(pl, [0, 1, 2].map((a) => field.selLo[a] - r), [0, 1, 2].map((a) => field.selHi[a] + 1 + r));
+    const lo = box.lo, hi = box.hi;
     m.position.set((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
     m.scale.set(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
     m.visible = true;
@@ -943,11 +978,13 @@ export class SculptEditor {
   private strokeStart(e: PointerEvent): void {
     if (!this.editing || this.drag || e.button !== 0 || e.target !== this.view.canvas || (this.tool !== 'fill' && this.tool !== 'erase')) return;
     const f = this.local(this.view.pick(e.clientX, e.clientY));
-    const off = this.offset();
-    if (!f || typeof off === 'string') return;
+    const pl = this.place();
+    if (!f || typeof pl === 'string') return;
     const a = f[3] >> 1, sign = DIRS[f[3]][a];
-    // the stroke stays on the plane of the face it started on, so a mesh that has not caught up yet cannot stack layers
-    this.stroke = { d: f[3], layer: f[a], plane: off[a] + f[a] + (sign > 0 ? 1 : 0), add: this.tool === 'fill', key: `stroke${++this.seq}`, px: e.clientX, py: e.clientY, seen: new Set(), faces: this.faces };
+    // the stroke stays on the plane of the face it started on, so a mesh that has not caught up yet cannot stack layers.
+    // `plane` is that plane's coordinate along axis `a` of the sculpt's own cells: the view's plane is found again for every move,
+    // since a growing sculpt moves the turn pivot and the anchor of a turned build
+    this.stroke = { d: f[3], layer: f[a], plane: f[a] + (sign > 0 ? 1 : 0), add: this.tool === 'fill', key: `stroke${++this.seq}`, px: e.clientX, py: e.clientY, seen: new Set(), faces: this.faces };
     this.ctx.store.setDragging(true); // the whole stroke is one undo step, however long it pauses
     this.updateHints();
     this.paint(e.clientX, e.clientY, e.clientX, e.clientY);
@@ -982,16 +1019,19 @@ export class SculptEditor {
 
   /** paints the cells under the pointer path (x0,y0) -> (x1,y1) in one edit */
   private paint(x0: number, y0: number, x1: number, y1: number): void {
-    const s = this.stroke, g = this.grid(), off = this.offset();
-    if (!s || !g || typeof off === 'string') return;
+    const s = this.stroke, g = this.grid(), pl = this.place();
+    if (!s || !g || typeof pl === 'string') return;
     const a = s.d >> 1, u = (a + 1) % 3, v = (a + 2) % 3;
     const steps = Math.max(1, Math.min(200, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 3)));
     const cells: number[] = [];
+    const wa = worldAxis(pl, a), viewPlane = worldPoint(pl, [0, 1, 2].map((k) => (k === a ? s.plane : 0)))[wa];
     for (let i = 0; i <= steps; i++) {
-      const hit = this.rayAtPlane(x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps, a, s.plane);
+      // the pointer's ray meets the stroke's plane (a view plane); that point is read in the sculpt's own cells
+      const hit = this.rayAtPlane(x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps, wa, viewPlane);
       if (!hit) continue;
+      const own = localPoint(pl, [hit.x, hit.y, hit.z]);
       const c = [0, 0, 0];
-      c[a] = s.layer; c[u] = Math.floor([hit.x, hit.y, hit.z][u] - off[u]); c[v] = Math.floor([hit.x, hit.y, hit.z][v] - off[v]);
+      c[a] = s.layer; c[u] = Math.floor(own[u]); c[v] = Math.floor(own[v]);
       const k = faceKey(c[0], c[1], c[2], s.d);
       if (s.seen.has(k)) continue;
       s.seen.add(k);
