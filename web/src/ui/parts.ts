@@ -22,7 +22,7 @@ import { isTypingTarget, mainTurn, worldToStoredDelta, type Box } from './gizmoL
 import { ALIGN_MODES, ALIGN_WAITING, alignAll, alignBlockReason, alignButtonTitle, alignDelta, alignLabel, alignTargets, boxOfId, type AlignMode } from './snapLogic';
 import {
   MAX_GROUPS, OP_BADGE, deleteGroup, duplicateGroup, groupBlocker, groupIndexById, groupLabel, groupParts, membersOf, moveToGroup, pruneEmptyGroups,
-  groupDropGap, moveGroupBlock, removeFromGroup, LOST_EFFECT_LABEL, bakeGroup, bakeProbe, cellsOfGrid, duplicateBlocker, duplicateCapacity,
+  groupDropGap, moveGroupBlock, removeFromGroup, LOST_EFFECT_LABEL, bakeGroup, bakeProbe, cellBlocksOfGrid, cellsOfGrid, duplicateBlocker, duplicateCapacity,
   planUngroup, ungroupNeedsBounds, type MemberBounds,
 } from './groupOps';
 import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
@@ -479,9 +479,10 @@ export class PartsPanel {
       const probe = bakeProbe(cur, id);
       if (!probe) return null;
       const { palette, seed } = this.ctx.store.state;
-      const res = bakeGroup(cur, id, cellsOfGrid(await this.ctx.client.grid({ params: probe, palette, seed })));
+      const grid = await this.ctx.client.grid({ params: probe, palette, seed });
+      const res = bakeGroup(cur, id, cellsOfGrid(grid), cellBlocksOfGrid(grid));
       if ('error' in res) return res;
-      return { params: res.params, order: res.order, lost: [], moved: [res.partIndex], merged: res.blocksMerged };
+      return { params: res.params, order: res.order, lost: [], moved: res.partIndices, merged: res.blocksMerged };
     }
     const plan = planUngroup(cur, id, await this.ungroupBounds(cur, id));
     if (!plan) return null;

@@ -6,7 +6,7 @@ import { bakeShape, defaultParams, generate, normalize } from '../src/gen';
 import { MAX_PARTS } from '../src/gen/params';
 import type { Group, Operation, Part, ShapeParams } from '../src/gen/types';
 import {
-  bakeGroup, bakeProbe, cellsOfGrid, duplicateBlocker, duplicateCapacity, duplicateGroup, membersOf, moveToGroup, planUngroup, removeFromGroup,
+  bakeGroup, bakeProbe, cellBlocksOfGrid, cellsOfGrid, duplicateBlocker, duplicateCapacity, duplicateGroup, membersOf, moveToGroup, planUngroup, removeFromGroup,
   ungroup, ungroupNeedsBounds, type MemberBounds,
 } from '../src/ui/groupOps';
 
@@ -273,6 +273,20 @@ describe('bake appearance', () => {
     const far = bakeGroup(mk(L(), [grp('g1')]), 'g1', Int32Array.from([0, 0, 0, 300, 0, 0]));
     expect('error' in far && far.error).toMatch(/Too large/);
     expect(bakeGroup(empty, 'zzz', new Int32Array(3))).toEqual({ error: 'No such group.' });
+  });
+  it('keeps member blocks: a Unite group of two blocks bakes into one sculpt per block', () => {
+    const p = mk([inGroup(part(shape('BOX', 2), 0, 0, 0, { block: 'minecraft:stone' })), inGroup(part(shape('BOX', 2), 6, 0, 0, { block: 'minecraft:oak_planks' }))], [grp('g1')]);
+    const res = bakeGroup(p, 'g1', Int32Array.from([0, 0, 0, 6, 0, 0, 7, 0, 0]), ['minecraft:stone', 'minecraft:oak_planks', 'minecraft:oak_planks']);
+    if ('error' in res) throw new Error(res.error);
+    expect(res.params.parts.map((q) => q.block)).toEqual(['minecraft:stone', 'minecraft:oak_planks']);
+    expect(res.partIndices).toEqual([0, 1]);
+    expect(res.blocksMerged).toBe(false);
+    const sub = mk(p.parts, [grp('g1', { operation: 'SUBTRACT' })]);
+    const one = bakeGroup(sub, 'g1', Int32Array.from([0, 0, 0, 6, 0, 0]), ['minecraft:stone', 'minecraft:oak_planks']);
+    expect('error' in one ? one : one.params.parts).toHaveLength(1);
+  });
+  it('cellBlocksOfGrid lists the block of each filled cell', () => {
+    expect(cellBlocksOfGrid({ origin: [0, 0, 0], size: [3, 1, 1], palette: ['minecraft:air', 'minecraft:stone', 'minecraft:oak_planks'], voxels: Uint16Array.from([2, 0, 1]) })).toEqual(['minecraft:oak_planks', 'minecraft:stone']);
   });
   it('cellsOfGrid skips air', () => {
     const cells = cellsOfGrid({ origin: [1, 2, 3], size: [2, 1, 1], palette: ['minecraft:air', 'minecraft:stone', 'minecraft:cave_air'], voxels: Uint16Array.from([1, 2]) });

@@ -352,37 +352,73 @@ export function cellsOfGrid(grid: BlockGrid): Int32Array {
   return Int32Array.from(out);
 }
 
+/** Blockstate of every filled cell of a block grid, in the order cellsOfGrid lists them. */
+export function cellBlocksOfGrid(grid: BlockGrid): string[] {
+  const air = grid.palette.map((s) => /^(minecraft:)?(air|cave_air|void_air)$/.test(s.split('[')[0]));
+  const out: string[] = [];
+  for (let i = 0; i < grid.voxels.length; i++) { const v = grid.voxels[i]; if (v !== 0 && !air[v]) out.push(grid.palette[v]); }
+  return out;
+}
+
+/** Splits baked cells by member block: one cell list per explicit member block (no camo), plus '' for the rest. Null when it cannot split. */
+function splitByBlock(live: readonly Part[], cells: Int32Array, blocks: readonly string[] | undefined, room: number): Map<string, number[]> | null {
+  if (!blocks || blocks.length * 3 !== cells.length) return null;
+  const keys = [...new Set(live.filter((q) => q.block && !q.camo).map((q) => q.block))];
+  if (!keys.length) return null;
+  const base = (s: string) => s.split('[')[0].replace(/^minecraft:/, '');
+  const out = new Map<string, number[]>();
+  for (let c = 0; c < blocks.length; c++) {
+    const b = blocks[c];
+    const key = keys.find((k) => k === b) ?? keys.find((k) => base(k) === base(b)) ?? '';
+    let list = out.get(key);
+    if (!list) out.set(key, (list = []));
+    list.push(cells[3 * c], cells[3 * c + 1], cells[3 * c + 2]);
+  }
+  return out.size > 1 && out.size <= room ? out : null;
+}
+
 /**
  * "Bake appearance": the group and its members become ONE sculpt part holding `cells` (the generated cells of bakeProbe), placed where
  * the group built and combined with the group's operation. Keeps the build exactly; the members' own settings are gone. The sculpt
- * takes the members' block when they all share one (else the palette decides: `blocksMerged`). An error string when nothing would be
- * left or the cells do not fit a sculpt.
+ * takes the members' block when they all share one. A Unite group whose members use different blocks bakes into one sculpt per
+ * block when `blocks` (each cell's blockstate, see cellBlocksOfGrid) is given and the pieces fit in the member slots; otherwise the
+ * palette decides (`blocksMerged`). An error string when nothing would be left or the cells do not fit a sculpt.
  */
-export function bakeGroup(p: ShapeParams, groupId: string, cells: Int32Array): { params: ShapeParams; order: number[]; partIndex: number; blocksMerged: boolean } | { error: string } {
+export function bakeGroup(p: ShapeParams, groupId: string, cells: Int32Array, blocks?: readonly string[]):
+  { params: ShapeParams; order: number[]; partIndex: number; partIndices: number[]; blocksMerged: boolean } | { error: string } {
   const gi = groupIndexById(p, groupId);
   if (gi < 0) return { error: 'No such group.' };
   const g = p.groups![gi];
   const members = membersOf(p, groupId);
   if (!members.length || cells.length === 0) return { error: 'The group has no blocks to bake.' };
-  let code: string;
-  try { code = encodeSculpt(Grid.fromList(cells)); } catch (e) { return { error: e instanceof RangeError ? e.message : 'Could not bake the group.' }; }
   const live = members.map((i) => p.parts[i]).filter((q) => !q.shape.hidden);
   const same = live.length > 0 && live.every((q) => q.block === live[0].block && q.camo === live[0].camo);
-  const shape = defaultParams(SCULPT);
-  shape.sculpt = code;
+  const split = !same && g.operation === 'UNITE' ? splitByBlock(live, cells, blocks, members.length) : null;
+  const pieces: { cells: Int32Array; block: string; camo: string }[] = split
+    ? [...split].map(([block, list]) => ({ cells: Int32Array.from(list), block, camo: '' }))
+    : [{ cells, block: same ? live[0].block : '', camo: same ? live[0].camo : '' }];
   const name = normalizeShapeName(g.name);
-  if (name) shape.name = name;
-  const baked: Part = { shape, operation: g.operation, x: 0, y: 0, z: 0, block: same ? live[0].block : '', repeat: 1, camo: same ? live[0].camo : '' };
+  const baked: Part[] = [];
+  for (const piece of pieces) {
+    let code: string;
+    try { code = encodeSculpt(Grid.fromList(piece.cells)); } catch (e) { return { error: e instanceof RangeError ? e.message : 'Could not bake the group.' }; }
+    const shape = defaultParams(SCULPT);
+    shape.sculpt = code;
+    const label = name && pieces.length > 1 && piece.block ? normalizeShapeName(`${name} ${piece.block.split('[')[0].replace(/^minecraft:/, '')}`) : name;
+    if (label) shape.name = label;
+    baked.push({ shape, operation: g.operation, x: 0, y: 0, z: 0, block: piece.block, repeat: 1, camo: piece.camo });
+  }
   const inGroup = new Set(members);
   const first = members[0];
   const rest = p.parts.map((_, i) => i).filter((i) => !inGroup.has(i));
   const before = rest.filter((i) => i < first), after = rest.filter((i) => i > first);
   const out = clone(p);
-  out.parts = [...before.map((i) => out.parts[i]), baked, ...after.map((i) => out.parts[i])];
+  out.parts = [...before.map((i) => out.parts[i]), ...baked, ...after.map((i) => out.parts[i])];
   out.groups = (out.groups ?? []).filter((q) => q.id !== groupId);
   if (!out.groups.length) delete out.groups;
-  // order[new] = old; the baked part stands for the group's first member
-  return { params: out, order: [...before, first, ...after], partIndex: before.length, blocksMerged: !same && live.length > 1 };
+  // order[new] = old; the baked parts stand for the group's first members
+  const partIndices = baked.map((_, k) => before.length + k);
+  return { params: out, order: [...before, ...members.slice(0, baked.length), ...after], partIndex: before.length, partIndices, blocksMerged: !same && live.length > 1 && !split };
 }
 
 /** Removes the group and every member part. */
