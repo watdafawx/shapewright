@@ -11,7 +11,8 @@ import { defaultLabelColor } from '../render/mesh';
 import { blockThumb, blockTitle, openBlockPicker } from './blocks';
 import { bindBlockHover } from './highlight';
 import { segmentedControl, selectControl, shapeLabel, shapePicker, sliderControl, type ParamCtl } from './controls';
-import { PIVOT_ANCHORS } from '../gen/groupPivot';
+import { PIVOT_ANCHORS, type Bounds3 } from '../gen/groupPivot';
+import { parseSculpt } from '../gen/sculptCode';
 import { specOf } from '../gen/params';
 import type { Ctx } from './ctx';
 import { ShapeEditor, type EditorHost } from './editor';
@@ -21,13 +22,14 @@ import { isTypingTarget, mainTurn, worldToStoredDelta, type Box } from './gizmoL
 import { ALIGN_MODES, ALIGN_WAITING, alignAll, alignBlockReason, alignButtonTitle, alignDelta, alignLabel, alignTargets, boxOfId, type AlignMode } from './snapLogic';
 import {
   MAX_GROUPS, OP_BADGE, deleteGroup, duplicateGroup, groupBlocker, groupIndexById, groupLabel, groupParts, membersOf, moveToGroup, pruneEmptyGroups,
-  groupDropGap, moveGroupBlock, removeFromGroup, ungroup,
+  groupDropGap, moveGroupBlock, removeFromGroup, LOST_EFFECT_LABEL, bakeGroup, bakeProbe, cellsOfGrid, duplicateBlocker, duplicateCapacity,
+  planUngroup, ungroupNeedsBounds, type MemberBounds,
 } from './groupOps';
 import { groupIndexOf, groupSel, isGroupSel } from './groupSel';
 import { instanceIssues } from '../gen/instances';
 import { createInstance, instanceCount, instanceName, isInstance, makeUnique, originalOf } from './instanceOps';
 import { MAIN_SEL } from './partGizmo';
-import { clamp, h, icon, iconButton, popover, toast } from './dom';
+import { clamp, h, icon, iconButton, popover, toast, type Popover } from './dom';
 import {
   MAX_NAME, MAX_PARTS, afterDelete, buildRows, clipboardPayload, countLabel, decodeClipboardG, displayName, dropParts, duplicatePlan, encodeClipboardG,
   groupsOf, inRowOrder, newPartPlacement, normalizeShapeName, partsOf, pastePlan, pruneSelectionG, rangeSelectRows,
@@ -66,7 +68,7 @@ function mirrorRow(get: () => ShapeParams, edit: (fn: (s: ShapeParams) => void, 
 }
 
 interface Row { el: HTMLElement; name: HTMLElement; meta: HTMLElement; eye: HTMLButtonElement; chev?: HTMLButtonElement; link: HTMLElement }
-interface MenuItem { label: string; run: () => void; disabled?: boolean; danger?: boolean }
+interface MenuItem { label: string; run: () => void; disabled?: boolean; danger?: boolean; title?: string }
 /** where a drag would land: the parts[] gap, and the group the parts join (undefined = root) */
 interface Drop { gap: number; group: string | undefined }
 
@@ -442,28 +444,112 @@ export class PartsPanel {
   ungroupSelected(): void {
     const ids = this.groupIdsOfSelection();
     if (!ids.length) { toast('Select a group, or a part inside one, to ungroup.', 'info'); return; }
-    this.ungroupIds(ids);
+    void this.ungroupIds(ids);
   }
 
-  private ungroupIds(ids: string[]): void {
-    const before = this.params;
-    let next = before;
-    const lost: string[] = [];
-    const names: string[] = [];
-    for (const id of ids) {
-      const gi = groupIndexById(next, id);
-      const g = next.groups?.[gi];
-      if (!g) continue;
-      names.push(groupLabel(g, groupIndexById(before, id)));
-      if (g.mods?.length || g.mirror || g.repeat > 1) lost.push(names[names.length - 1]);
-      next = ungroup(next, id);
+  /** Bounds (tight cells of the shape before its own turn) of the members of group `id` that planUngroup needs to carry a rotation; asked of the worker. */
+  private async ungroupBounds(p: ShapeParams, id: string): Promise<MemberBounds | undefined> {
+    const need = ungroupNeedsBounds(p, id);
+    if (!need.length) return undefined;
+    const got = new Map<number, Bounds3 | null | undefined>();
+    await Promise.all(need.map(async (i) => {
+      try {
+        const c = parseSculpt((await this.ctx.client.toSculpt({ ...p.parts[i].shape, parts: [] })).sculpt);
+        got.set(i, c ? { lo: [c.x0, c.y0, c.z0], hi: [c.x0 + c.sx - 1, c.y0 + c.sy - 1, c.z0 + c.sz - 1] } : undefined);
+      } catch (e) { got.set(i, /no blocks/.test((e as Error).message) ? null : undefined); }
+    }));
+    return (i) => got.get(i);
+  }
+
+  /** Ungroups (or, with `bake`, bakes) group `id` of `cur`: the new params, where the parts went (order[new] = old), what was lost, the new indices of the members */
+  private async ungroupStep(cur: ShapeParams, id: string, bake: boolean):
+    Promise<{ params: ShapeParams; order: number[]; lost: string[]; moved: number[]; merged: boolean } | { error: string } | null> {
+    const members = membersOf(cur, id);
+    if (bake) {
+      const probe = bakeProbe(cur, id);
+      if (!probe) return null;
+      const { palette, seed } = this.ctx.store.state;
+      const res = bakeGroup(cur, id, cellsOfGrid(await this.ctx.client.grid({ params: probe, palette, seed })));
+      if ('error' in res) return res;
+      return { params: res.params, order: res.order, lost: [], moved: [res.partIndex], merged: res.blocksMerged };
     }
-    if (next === before) return;
-    const members = ids.flatMap((id) => membersOf(before, id));
-    const label = `Ungroup ${names.length === 1 ? names[0] : `${names.length} groups`}${lost.length ? ' (its modifiers, mirror and repeat are lost)' : ''}`;
-    this.ctx.store.update((p) => { p.params = next; }, { label });
-    if (lost.length) toast(`Ungrouped: the group modifiers, mirror and repeat of ${lost.join(', ')} are gone (Undo brings them back).`, 'info', 3200);
-    this.afterGroupEdit(before, members.sort((a, b) => a - b));
+    const plan = planUngroup(cur, id, await this.ungroupBounds(cur, id));
+    if (!plan) return null;
+    return { params: plan.params, order: plan.order, lost: plan.lost, moved: plan.order.flatMap((o, j) => (members.includes(o) ? [j] : [])), merged: false };
+  }
+
+  /** Runs ungroupStep over `ids` in turn; groups in `bakeIds` are baked. Selection indices follow the parts through every reorder. */
+  private async ungroupRun(before: ShapeParams, ids: string[], bakeIds: ReadonlySet<string>):
+    Promise<{ params: ShapeParams; sel: number[]; lost: { id: string; name: string; effects: string[] }[]; names: string[]; merged: boolean } | { error: string }> {
+    let cur = before;
+    let sel: number[] = [];
+    const lost: { id: string; name: string; effects: string[] }[] = [];
+    const names: string[] = [];
+    let merged = false;
+    for (const id of ids) {
+      const gi = groupIndexById(cur, id);
+      const g = cur.groups?.[gi];
+      if (!g) continue;
+      const name = groupLabel(g, groupIndexById(before, id));
+      const step = await this.ungroupStep(cur, id, bakeIds.has(id));
+      if (!step) continue;
+      if ('error' in step) return { error: `${name}: ${step.error}` };
+      names.push(name);
+      if (step.lost.length) lost.push({ id, name, effects: step.lost });
+      if (step.merged) merged = true;
+      sel = [...new Set([...sel.flatMap((o) => { const j = step.order.indexOf(o); return j < 0 ? [] : [j]; }), ...step.moved])];
+      cur = step.params;
+    }
+    return { params: cur, sel, lost, names, merged };
+  }
+
+  /** Asks what to do with the effects ungrouping cannot move onto the parts: bake the look into one sculpt, or drop them. Null = cancelled. */
+  private askLost(items: { name: string; effects: string[] }[]): Promise<'bake' | 'discard' | null> {
+    return new Promise((resolve) => {
+      let done = false;
+      let pop: Popover | null = null;
+      const finish = (v: 'bake' | 'discard' | null): void => { if (done) return; done = true; resolve(v); pop?.close(); };
+      const btn = (label: string, title: string, v: 'bake' | 'discard' | null, cls = 'btn'): HTMLButtonElement =>
+        h('button', { class: cls, type: 'button', title, onClick: () => finish(v) }, label);
+      const body = h('div', { class: 'col', style: { padding: '10px', gap: '8px' } },
+        h('div', null, 'Ungrouping cannot keep everything. These effects cannot move onto the parts:'),
+        h('ul', { style: { margin: '0', paddingLeft: '18px' } },
+          ...items.map((it) => h('li', null, `${it.name}: ${it.effects.map((e) => LOST_EFFECT_LABEL[e] ?? e).join(', ')}`))),
+        h('div', { class: 'row gap' },
+          btn('Bake appearance', 'Keep how it looks: the group becomes one sculpt part (a free-edit block shape; its parts are merged)', 'bake', 'btn primary'),
+          btn('Discard effects', 'Dissolve the group into its parts; the effects above are dropped and the build changes', 'discard'),
+          btn('Cancel', 'Leave the group as it is', null)));
+      pop = popover(this.el, body, { width: 340, onClose: () => finish(null) });
+    });
+  }
+
+  private async ungroupIds(ids: string[]): Promise<void> {
+    const before = this.params;
+    const snap = JSON.stringify(before);
+    const stale = (): boolean => JSON.stringify(this.params) !== snap;
+    try {
+      let res = await this.ungroupRun(before, ids, new Set());
+      if ('error' in res) { toast(res.error, 'error', 4000); return; }
+      let mode: 'bake' | 'discard' | null = null;
+      if (res.lost.length) {
+        mode = await this.askLost(res.lost);
+        if (!mode) return;
+        if (mode === 'bake') {
+          res = await this.ungroupRun(before, ids, new Set(res.lost.map((l) => l.id)));
+          if ('error' in res) { toast(`${res.error} Use Discard effects, or cancel.`, 'error', 5000); return; }
+        }
+      }
+      if (stale()) { toast('The build changed while ungrouping. Ungroup again.', 'info'); return; }
+      if (res.params === before) return;
+      const { params: next, names } = res;
+      const who = names.length === 1 ? names[0] : `${names.length} groups`;
+      const lostText = res.lost.map((l) => `${l.name} (${l.effects.join(', ')})`).join('; ');
+      const label = `Ungroup ${who}${mode === 'bake' ? ' (baked appearance)' : mode === 'discard' ? ` (dropped ${[...new Set(res.lost.flatMap((l) => l.effects))].join(', ')})` : ''}`;
+      this.ctx.store.update((p) => { p.params = next; }, { label });
+      if (mode === 'discard') toast(`Ungrouped: dropped ${lostText}. Undo brings it back.`, 'info', 4200);
+      else if (mode === 'bake') toast(res.merged ? 'Baked into a sculpt. The parts had different blocks, so it uses the palette. Undo brings the group back.' : 'Baked into a sculpt. Undo brings the group back.', 'info', 3600);
+      this.afterGroupEdit(before, [...res.sel].sort((x, y) => x - y));
+    } catch (e) { toast(`Could not ungroup: ${(e as Error).message}`, 'error', 4000); }
   }
 
   /** deletes group `gi` with its member parts */
@@ -482,9 +568,8 @@ export class PartsPanel {
     if (!g) return;
     const before = this.params;
     const res = duplicateGroup(before, g.id);
-    if (!res) { toast(this.groups.length >= MAX_GROUPS ? `Group limit reached (${MAX_GROUPS}).` : `Part limit reached (${MAX_PARTS}).`, 'info'); return; }
+    if (!res) { toast(duplicateBlocker(before, g.id) || 'Could not duplicate the group.', 'info', 4000); return; }
     this.ctx.store.update((p) => { p.params = res.params; }, { label: `Duplicate group ${groupLabel(g, gi)}` });
-    if (res.copied < res.total) toast(`Part limit reached: copied ${res.copied} of ${res.total} parts.`, 'info');
     this.afterGroupEdit(before, [groupSel(groupIndexById(this.params, res.groupId))]);
   }
 
@@ -945,12 +1030,16 @@ export class PartsPanel {
     };
     if (grp) {
       const gi = groupIndexOf(idx);
+      const dupWhy = duplicateBlocker(this.params, grp.id);
+      const dupNeed = duplicateCapacity(this.params, grp.id);
+      const dupTitle = dupNeed ? `Adds ${dupNeed.need} ${dupNeed.need === 1 ? 'part' : 'parts'} (${dupNeed.free} free)` : '';
+      const dupLabel = dupNeed ? `Duplicate (+${dupNeed.need} ${dupNeed.need === 1 ? 'part' : 'parts'}${dupWhy ? `, ${dupNeed.free} free` : ''})` : 'Duplicate';
       items.push(
         { label: 'Rename', run: () => this.startRename(idx), disabled: multi },
-        { label: 'Duplicate', run: () => this.duplicateGroupAt(gi), disabled: this.groups.length >= MAX_GROUPS || full },
+        { label: dupLabel, run: () => this.duplicateGroupAt(gi), disabled: !!dupWhy, title: dupWhy || dupTitle },
         ...linkItems(),
         { label: hidden ? (multi ? 'Show selected' : 'Show') : (multi ? 'Hide selected' : 'Hide'), run: () => this.toggleHidden(idx) },
-        { label: 'Ungroup', run: () => this.ungroupIds([grp.id]) },
+        { label: 'Ungroup', run: () => void this.ungroupIds([grp.id]) },
         { label: 'Delete group', run: () => this.deleteGroupAt(gi), danger: true },
       );
     } else {
@@ -970,7 +1059,7 @@ export class PartsPanel {
         const inGroup = pids.filter((k) => this.parts[k]?.group !== undefined);
         items.push({ label: pids.length > 1 ? `Group ${pids.length} parts` : 'Group selected', run: () => { if (!this.sel.includes(idx)) this.pick(idx); this.groupSelected(); }, disabled: this.groups.length >= MAX_GROUPS });
         if (inGroup.length) {
-          items.push({ label: 'Ungroup', run: () => this.ungroupIds([...new Set(inGroup.map((k) => this.parts[k].group!))]) });
+          items.push({ label: 'Ungroup', run: () => void this.ungroupIds([...new Set(inGroup.map((k) => this.parts[k].group!))]) });
           items.push({ label: 'Remove from group', run: () => this.leaveGroup(pids) });
         }
         this.groups.forEach((g, gi) => {
@@ -1108,7 +1197,10 @@ export class PartsPanel {
     this.tools.swap.disabled = main && n === 0;
     this.tools.swap.title = main ? 'Swap with the first part (it becomes the main shape)' : 'Swap with the main shape';
     this.tools.swap.setAttribute('aria-label', this.tools.swap.title);
-    this.tools.copy.title = isGroup ? 'Duplicate the group and its parts' : multi && !main ? `Duplicate ${nPartSel} selected parts` : 'Duplicate';
+    const dupGroupId = isGroup ? this.groupOfId(this.shown)?.id : undefined;
+    const dupWhy = dupGroupId ? duplicateBlocker(this.params, dupGroupId) : '';
+    const dupNeed = dupGroupId ? duplicateCapacity(this.params, dupGroupId) : null;
+    this.tools.copy.title = isGroup ? (dupWhy || `Duplicate the group: adds ${dupNeed?.need ?? 0} ${dupNeed?.need === 1 ? 'part' : 'parts'} (${dupNeed?.free ?? 0} free)`) : multi && !main ? `Duplicate ${nPartSel} selected parts` : 'Duplicate';
     this.tools.convert.title = multi ? `Convert ${nSel} selected objects to sculpts` : 'Convert to sculpt: bake the shape and its modifiers into blocks you can edit face by face';
     this.tools.trash.title = isGroup ? 'Delete the group and its parts' : main ? 'Remove the main shape (the first part takes over)' : multi ? `Remove ${nPartSel} selected parts` : 'Remove part';
     if (main) this.mainMirror.sync(); else if (isGroup) this.groupSync(); else this.partSync();
@@ -1463,7 +1555,7 @@ export class PartsPanel {
     const pivDet = h('details', { class: 'group', open: true, title: 'The point the group rotates about' }, h('summary', null, icon('chevron', 12), 'Pivot'),
       h('div', { class: 'group-body' }, anchorSel.el, h('div', { class: 'offsets' }, pvx.el, pvy.el, pvz.el), h('div', { class: 'row gap' }, pivReset)));
 
-    const ungroupBtn = h('button', { class: 'btn', type: 'button', title: 'Dissolve the group: members stay where they are, the group modifiers, mirror, rotation and repeat are dropped (Ctrl+Shift+G)', onClick: () => { const g = grp(); if (g) this.ungroupIds([g.id]); } }, icon('folder', 14), 'Ungroup');
+    const ungroupBtn = h('button', { class: 'btn', type: 'button', title: 'Dissolve the group: members keep their place, orientation and offset. If the group has modifiers or effects the parts cannot take over, you choose to bake the appearance into a sculpt or discard them (Ctrl+Shift+G)', onClick: () => { const g = grp(); if (g) void this.ungroupIds([g.id]); } }, icon('folder', 14), 'Ungroup');
     const info = h('p', { class: 'muted small' });
 
     const banner = this.linkBanner();

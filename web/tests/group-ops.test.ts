@@ -80,12 +80,13 @@ describe('delete / duplicate', () => {
     expect(membersOf(r.params, r.groupId)).toEqual([2, 3]);
     expect(r.params.groups![0].x).toBe(0);
   });
-  it('duplicateGroup respects the 16 part cap', () => {
+  it('duplicateGroup is all or nothing at the 16 part cap', () => {
     const parts = Array.from({ length: 14 }, (_, i) => part(i * 4, 'g1'));
     const p = mk(parts, [grp('g1')]);
-    const r = duplicateGroup(p, 'g1')!;
-    expect(r.copied).toBe(2);
-    expect(r.total).toBe(14);
+    expect(duplicateGroup(p, 'g1')).toBeNull();
+    const eight = mk(Array.from({ length: 8 }, (_, i) => part(i * 4, 'g1')), [grp('g1')]);
+    const r = duplicateGroup(eight, 'g1')!;
+    expect(r.copied).toBe(8);
     expect(r.params.parts).toHaveLength(16);
     const full = mk(Array.from({ length: 16 }, (_, i) => part(i * 4, 'g1')), [grp('g1')]);
     expect(duplicateGroup(full, 'g1')).toBeNull();
