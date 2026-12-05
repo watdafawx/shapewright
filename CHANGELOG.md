@@ -1,8 +1,21 @@
-## Unreleased
+## 5.14.27
 
 New:
-- Web editor only: groups can be rotated (X / Y / Z) about a movable pivot (Center, Base center, Min or Max corner, plus a block offset). The mod ignores both until it is ported.
-- Web editor only: Scale works on every object (sculpt, text and schematic shapes, groups, linked copies) through a Stretch modifier, per axis with the gizmo's axis handles or S then X / Y / Z, with exact Scale / Dimensions boxes and Lock proportions in a new Transform section. Several selected objects now rotate and scale together about one shared pivot. Linked groups and parts keep their own scale as `instanceScale`.
+- **Schematic library screen**: the Shape Generator's Schematic type has a **Library...** button that opens a picker like the web editor's: cards with a preview picture, search, a folder filter with counts, small / medium / large thumbnails and Reload. Double-click or **Use** picks one. A PNG or JPG next to a schematic (same name, or the only picture in its folder) is its preview.
+- The schematic library loads **subfolders** (up to 8 deep). Files in a subfolder are named by their path, e.g. `houses/wood/Cabin`.
+- **Litematica `.litematic`** files load like `.schem` and `.nbt` (every region).
+- New client setting `schematicFolders` in `config/shapewright-client.json`: extra folders to read schematics from, e.g. `["D:/Minecraft Schematics"]`.
+
+Fixed:
+- `.schem` files that fill their box with `minecraft:__reserved__` no longer place those placeholder cells.
+
+Web editor only (no effect in game):
+- Dragging big builds keeps up with the mouse: only the dragged parts are rebuilt while you drag.
+- With the Classic navigation preset, G / R / T only switch the gizmo tool; the follow-the-mouse G / R / S transform is for the Blender preset.
+- Baking a group keeps each member's own blocks.
+- Sculpts that are rotated or anchored can be edited in place.
+- Groups can be rotated (X / Y / Z) about a movable pivot (Center, Base center, Min or Max corner, plus a block offset). The mod ignores both until it is ported.
+- Scale works on every object (sculpt, text and schematic shapes, groups, linked copies) through a Stretch modifier, per axis with the gizmo's axis handles or S then X / Y / Z, with exact Scale / Dimensions boxes and Lock proportions in a new Transform section. Several selected objects now rotate and scale together about one shared pivot. Linked groups and parts keep their own scale as `instanceScale`.
 
 ## 5.14.1
 
