@@ -23,7 +23,7 @@ import java.util.Map;
 public final class ShapeParamsCodec {
 
     /** Bumped whenever the layout changes; the NeoForge payload channel uses it as its version. */
-    public static final String WIRE_VERSION = "2";
+    public static final String WIRE_VERSION = "3";
 
     private static final int MAX_VALUES = 128;
     private static final int MAX_STRING = 256;

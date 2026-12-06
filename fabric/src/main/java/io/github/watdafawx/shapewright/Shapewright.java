@@ -70,6 +70,12 @@ public class Shapewright implements ModInitializer {
         PayloadTypeRegistry.playS2C().register(SyncModifiersS2CPacket.TYPE, SyncModifiersS2CPacket.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(SyncServerConfigS2CPacket.TYPE, SyncServerConfigS2CPacket.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(SyncAE2CountS2CPacket.TYPE, SyncAE2CountS2CPacket.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(
+                io.github.watdafawx.shapewright.network.RequestAE2CraftC2SPacket.TYPE,
+                io.github.watdafawx.shapewright.network.RequestAE2CraftC2SPacket.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                io.github.watdafawx.shapewright.network.AE2CraftResultS2CPacket.TYPE,
+                io.github.watdafawx.shapewright.network.AE2CraftResultS2CPacket.STREAM_CODEC);
 
         // Register server-side handlers
         ServerPlayNetworking.registerGlobalReceiver(PlaceBuildModePacket.TYPE, (payload, context) ->
@@ -88,6 +94,8 @@ public class Shapewright implements ModInitializer {
                 context.server().execute(() -> PacketHandler.handleUpdateServerConfig(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(QueryAE2CountC2SPacket.TYPE, (payload, context) ->
                 context.server().execute(() -> PacketHandler.handleQueryAE2Count(payload, context.player())));
+        ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.RequestAE2CraftC2SPacket.TYPE, (payload, context) ->
+                context.server().execute(() -> PacketHandler.handleRequestAE2Craft(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(BuildModeHintC2SPacket.TYPE, (payload, context) ->
                 context.server().execute(() -> PacketHandler.handleBuildModeHint(context.player())));
 

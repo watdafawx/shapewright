@@ -139,6 +139,16 @@ public class Shapewright {
                     SyncAE2CountS2CPacket.STREAM_CODEC,
                     (payload, context) -> context.enqueueWork(() ->
                             PacketHandler.handleSyncAE2Count(payload)));
+            registrar.playToServer(
+                    io.github.watdafawx.shapewright.network.RequestAE2CraftC2SPacket.TYPE,
+                    io.github.watdafawx.shapewright.network.RequestAE2CraftC2SPacket.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            PacketHandler.handleRequestAE2Craft(payload, (ServerPlayer) context.player())));
+            registrar.playToClient(
+                    io.github.watdafawx.shapewright.network.AE2CraftResultS2CPacket.TYPE,
+                    io.github.watdafawx.shapewright.network.AE2CraftResultS2CPacket.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            PacketHandler.handleAE2CraftResult(payload)));
         });
 
         // Load + send modifiers and config on player join

@@ -68,6 +68,8 @@ public class ShapewrightClient implements ClientModInitializer {
         // Register client-side handler for AE2 count sync
         ClientPlayNetworking.registerGlobalReceiver(SyncAE2CountS2CPacket.TYPE, (payload, context) ->
                 context.client().execute(() -> PacketHandler.handleSyncAE2Count(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.AE2CraftResultS2CPacket.TYPE, (payload, context) ->
+                context.client().execute(() -> PacketHandler.handleAE2CraftResult(payload)));
         ClientPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.UndoHistoryS2CPacket.TYPE, (payload, context) ->
                 context.client().execute(() -> PacketHandler.handleUndoHistoryList(payload)));
 

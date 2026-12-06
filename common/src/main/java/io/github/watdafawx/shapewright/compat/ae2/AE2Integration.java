@@ -1,5 +1,7 @@
 package io.github.watdafawx.shapewright.compat.ae2;
 
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -7,8 +9,14 @@ import io.github.watdafawx.shapewright.Constants;
 import io.github.watdafawx.shapewright.platform.Services;
 import org.jetbrains.annotations.Nullable;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
@@ -59,6 +67,72 @@ public class AE2Integration {
     // -------------------------------------------------------------------------
     // Public API — all safe to call even when AE2 is absent
     // -------------------------------------------------------------------------
+
+    /** Snapshot of one item on the player's ME network: stored count, whether a pattern exists, and amount already crafting. */
+    public record NetworkInfo(int count, boolean craftable, int crafting) {
+        public static final NetworkInfo EMPTY = new NetworkInfo(0, false, 0);
+    }
+
+    /** One auto-craft request from the Materials screen. */
+    public record CraftRequest(Item item, int count) {}
+
+    /** Result of submitting one auto-craft job to AE2. */
+    public enum CraftOutcome {
+        STARTED,
+        MISSING_INGREDIENTS,
+        NO_CPU,
+        CPU_TOO_SMALL,
+        NOT_CRAFTABLE,
+        NO_NETWORK,
+        FAILED;
+
+        public static CraftOutcome byOrdinal(int ord) {
+            CraftOutcome[] vals = values();
+            return ord >= 0 && ord < vals.length ? vals[ord] : FAILED;
+        }
+    }
+
+    public record CraftResult(Item item, int count, CraftOutcome outcome) {}
+
+    /**
+     * Queries stored count, craftability, and in-progress crafting amount for {@code item}
+     * in a single grid lookup.
+     */
+    public static NetworkInfo queryNetworkInfo(Player player, Item item) {
+        if (!available || bridge == null) return NetworkInfo.EMPTY;
+        try {
+            return bridge.queryItemInfo(player, item);
+        } catch (Exception e) {
+            Constants.LOG.warn("[AE2] queryNetworkInfo failed", e);
+            return NetworkInfo.EMPTY;
+        }
+    }
+
+    /**
+     * Submits one or more AE2 auto-craft jobs sequentially for {@code player}, placing crafted
+     * items into the ME network's digital storage. Runs calculation off the server thread and
+     * submits jobs + invokes {@code onDone} on the server thread.
+     */
+    public static void requestCrafts(ServerPlayer player, List<CraftRequest> requests, Consumer<List<CraftResult>> onDone) {
+        if (requests.isEmpty()) {
+            onDone.accept(List.of());
+            return;
+        }
+        if (!available || bridge == null) {
+            List<CraftResult> out = new ArrayList<>(requests.size());
+            for (CraftRequest r : requests) out.add(new CraftResult(r.item(), r.count(), CraftOutcome.NO_NETWORK));
+            onDone.accept(out);
+            return;
+        }
+        try {
+            bridge.requestCrafts(player, requests, onDone);
+        } catch (Exception e) {
+            Constants.LOG.warn("[AE2] requestCrafts failed", e);
+            List<CraftResult> out = new ArrayList<>(requests.size());
+            for (CraftRequest r : requests) out.add(new CraftResult(r.item(), r.count(), CraftOutcome.FAILED));
+            onDone.accept(out);
+        }
+    }
 
     /**
      * Counts how many of {@code item} are present on the ME network accessible
@@ -173,13 +247,19 @@ public class AE2Integration {
     /** Re-send a query after this long if the answer never came. */
     private static final long QUERY_TIMEOUT_MS = 5000;
 
-    private record CachedCount(int count, long time) {}
+    private record CachedCount(int count, boolean craftable, int crafting, long time) {}
     private static final Map<Item, CachedCount> cachedCounts = new HashMap<>();
     private static final Map<Item, Long> pendingQueries = new HashMap<>();
 
     /** Called on the client when SyncAE2CountS2CPacket arrives. */
     public static void setCachedCount(Item item, int count) {
-        cachedCounts.put(item, new CachedCount(count, System.currentTimeMillis()));
+        CachedCount prev = cachedCounts.get(item);
+        setCachedInfo(item, count, prev != null && prev.craftable(), prev != null ? prev.crafting() : 0);
+    }
+
+    /** Called on the client when SyncAE2CountS2CPacket arrives with full craftability info. */
+    public static void setCachedInfo(Item item, int count, boolean craftable, int crafting) {
+        cachedCounts.put(item, new CachedCount(count, craftable, Math.max(0, crafting), System.currentTimeMillis()));
         pendingQueries.remove(item);
     }
 
@@ -187,6 +267,18 @@ public class AE2Integration {
     public static int getCachedCount(Item item) {
         CachedCount cached = cachedCounts.get(item);
         return cached == null ? -1 : cached.count();
+    }
+
+    /** Returns whether the last server sync reported an autocrafting pattern for {@code item}. */
+    public static boolean isCachedCraftable(Item item) {
+        CachedCount cached = cachedCounts.get(item);
+        return cached != null && cached.craftable();
+    }
+
+    /** Returns how many of {@code item} the last server sync reported as currently crafting on AE2. */
+    public static int getCachedCrafting(Item item) {
+        CachedCount cached = cachedCounts.get(item);
+        return cached == null ? 0 : cached.crafting();
     }
 
     /**
@@ -422,7 +514,109 @@ public class AE2Integration {
             return new appeng.me.helpers.PlayerSource(player);
         }
 
-        // ---- counting (clamped to int range) --------------------------------
+        // ---- counting & craftability (clamped to int range) -----------------
+
+        NetworkInfo queryItemInfo(Player player, Item item) {
+            appeng.api.networking.IGrid grid = findGrid(player);
+            if (grid == null) return NetworkInfo.EMPTY;
+
+            appeng.api.storage.MEStorage storage = getStorage(grid);
+            appeng.api.stacks.AEItemKey key = appeng.api.stacks.AEItemKey.of(item);
+            long available = storage.extract(key, Long.MAX_VALUE,
+                    appeng.api.config.Actionable.SIMULATE, playerSource(player));
+            int count = (int) Math.min(available,
+                    io.github.watdafawx.shapewright.config.ServerConfig.INSTANCE.getMaxBlocksPlaced(player));
+
+            appeng.api.networking.crafting.ICraftingService crafting = grid.getCraftingService();
+            boolean craftable = crafting.isCraftable(key);
+            int inFlight = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, crafting.getRequestedAmount(key)));
+            return new NetworkInfo(count, craftable, inFlight);
+        }
+
+        void requestCrafts(ServerPlayer player, List<CraftRequest> requests, Consumer<List<CraftResult>> onDone) {
+            MinecraftServer server = player.getServer();
+            if (server == null) {
+                List<CraftResult> out = new ArrayList<>(requests.size());
+                for (CraftRequest r : requests) out.add(new CraftResult(r.item(), r.count(), CraftOutcome.FAILED));
+                onDone.accept(out);
+                return;
+            }
+            List<CraftResult> results = new ArrayList<>(requests.size());
+            stepCraft(server, player, requests, 0, results, onDone);
+        }
+
+        private void stepCraft(
+                MinecraftServer server,
+                ServerPlayer player,
+                List<CraftRequest> requests,
+                int index,
+                List<CraftResult> results,
+                Consumer<List<CraftResult>> onDone) {
+            if (index >= requests.size() || player.hasDisconnected()) {
+                onDone.accept(results);
+                return;
+            }
+            CraftRequest req = requests.get(index);
+            appeng.api.networking.IGrid grid = findGrid(player);
+            if (grid == null) {
+                for (int i = index; i < requests.size(); i++) {
+                    CraftRequest r = requests.get(i);
+                    results.add(new CraftResult(r.item(), r.count(), CraftOutcome.NO_NETWORK));
+                }
+                onDone.accept(results);
+                return;
+            }
+            appeng.api.networking.crafting.ICraftingService crafting = grid.getCraftingService();
+            appeng.api.stacks.AEItemKey key = appeng.api.stacks.AEItemKey.of(req.item());
+            if (!crafting.isCraftable(key)) {
+                results.add(new CraftResult(req.item(), req.count(), CraftOutcome.NOT_CRAFTABLE));
+                stepCraft(server, player, requests, index + 1, results, onDone);
+                return;
+            }
+
+            appeng.api.networking.security.IActionSource src = playerSource(player);
+            appeng.api.networking.crafting.ICraftingSimulationRequester simReq = () -> src;
+            Future<appeng.api.networking.crafting.ICraftingPlan> planFuture = crafting.beginCraftingCalculation(
+                    player.level(), simReq, key, req.count(),
+                    appeng.api.networking.crafting.CalculationStrategy.REPORT_MISSING_ITEMS);
+
+            CompletableFuture.runAsync(() -> {
+                appeng.api.networking.crafting.ICraftingPlan plan = null;
+                try {
+                    plan = planFuture.get(15, TimeUnit.SECONDS);
+                } catch (Exception e) {
+                    planFuture.cancel(true);
+                    Constants.LOG.debug("[AE2] Crafting calculation failed for {}", req.item(), e);
+                }
+                final appeng.api.networking.crafting.ICraftingPlan finalPlan = plan;
+                server.execute(() -> {
+                    if (player.hasDisconnected()) return;
+                    CraftOutcome outcome = submitCalculatedPlan(player, src, finalPlan);
+                    results.add(new CraftResult(req.item(), req.count(), outcome));
+                    stepCraft(server, player, requests, index + 1, results, onDone);
+                });
+            });
+        }
+
+        private CraftOutcome submitCalculatedPlan(
+                ServerPlayer player,
+                appeng.api.networking.security.IActionSource src,
+                @Nullable appeng.api.networking.crafting.ICraftingPlan plan) {
+            if (plan == null) return CraftOutcome.FAILED;
+            if (plan.simulation()) return CraftOutcome.MISSING_INGREDIENTS;
+            appeng.api.networking.IGrid grid = findGrid(player);
+            if (grid == null) return CraftOutcome.NO_NETWORK;
+            appeng.api.networking.crafting.ICraftingSubmitResult res =
+                    grid.getCraftingService().submitJob(plan, null, null, false, src);
+            if (res.successful()) return CraftOutcome.STARTED;
+            appeng.api.networking.crafting.CraftingSubmitErrorCode err = res.errorCode();
+            if (err == null) return CraftOutcome.FAILED;
+            return switch (err) {
+                case NO_CPU_FOUND, NO_SUITABLE_CPU_FOUND, CPU_BUSY, CPU_OFFLINE -> CraftOutcome.NO_CPU;
+                case CPU_TOO_SMALL -> CraftOutcome.CPU_TOO_SMALL;
+                case MISSING_INGREDIENT, INCOMPLETE_PLAN -> CraftOutcome.MISSING_INGREDIENTS;
+            };
+        }
 
         int countItems(Player player, Item item) {
             appeng.api.networking.IGrid grid = findGrid(player);

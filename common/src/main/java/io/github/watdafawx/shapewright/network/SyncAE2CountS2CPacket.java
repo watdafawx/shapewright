@@ -10,9 +10,13 @@ import io.github.watdafawx.shapewright.Constants;
 
 /**
  * S2C packet: server responds with how many of {@code item} the player has
- * on their AE2 ME network. Received by {@link io.github.watdafawx.shapewright.utilities.ItemUsageTracker}.
+ * on their AE2 ME network, whether an autocrafting pattern exists, and how many are currently crafting.
  */
-public record SyncAE2CountS2CPacket(Item item, int count) implements CustomPacketPayload {
+public record SyncAE2CountS2CPacket(Item item, int count, boolean craftable, int crafting) implements CustomPacketPayload {
+
+    public SyncAE2CountS2CPacket(Item item, int count) {
+        this(item, count, false, 0);
+    }
 
     public static final Type<SyncAE2CountS2CPacket> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "sync_ae2_count"));
@@ -21,11 +25,15 @@ public record SyncAE2CountS2CPacket(Item item, int count) implements CustomPacke
             (buf, p) -> {
                 buf.writeResourceLocation(BuiltInRegistries.ITEM.getKey(p.item));
                 buf.writeVarInt(p.count);
+                buf.writeBoolean(p.craftable);
+                buf.writeVarInt(p.crafting);
             },
             buf -> {
                 Item item = BuiltInRegistries.ITEM.get(buf.readResourceLocation());
                 int count = buf.readVarInt();
-                return new SyncAE2CountS2CPacket(item, count);
+                boolean craftable = buf.readBoolean();
+                int crafting = buf.readVarInt();
+                return new SyncAE2CountS2CPacket(item, count, craftable, crafting);
             }
     );
 

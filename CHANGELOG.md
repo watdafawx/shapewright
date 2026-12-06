@@ -1,3 +1,11 @@
+## 5.15.0
+
+New:
+- **AE2 autocraft requests in Materials screen**: when you have a linked AE2 wireless terminal, missing blocks with an autocrafting pattern now show a per-row **Craft** button (or **Crafting** when AE2 is already making enough), plus a **Craft missing (N)** button to queue all craftable missing materials at once into your ME network's crafting CPUs.
+
+Changed:
+- Network protocol bumped to version 3 (client and server must both update to 5.15.0).
+
 ## 5.14.30
 
 New:

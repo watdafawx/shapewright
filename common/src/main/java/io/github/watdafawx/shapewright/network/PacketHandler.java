@@ -133,19 +133,35 @@ public class PacketHandler {
 
     /**
      * Called on the server when a {@link QueryAE2CountC2SPacket} is received.
-     * Queries the AE2 network and sends the count back to the client.
+     * Queries the AE2 network and sends count + craftability back to the client.
      */
     public static void handleQueryAE2Count(QueryAE2CountC2SPacket packet, ServerPlayer player) {
-        int count = AE2Integration.countOnNetwork(player, packet.item());
-        sendToClient(player, new SyncAE2CountS2CPacket(packet.item(), count));
+        AE2Integration.NetworkInfo info = AE2Integration.queryNetworkInfo(player, packet.item());
+        sendToClient(player, new SyncAE2CountS2CPacket(packet.item(), info.count(), info.craftable(), info.crafting()));
     }
 
     /**
      * Called on the client when a {@link SyncAE2CountS2CPacket} is received.
-     * Stores the count for the HUD preview.
+     * Stores count, craftability and in-flight crafting amount for HUD & Materials screen.
      */
     public static void handleSyncAE2Count(SyncAE2CountS2CPacket packet) {
-        AE2Integration.setCachedCount(packet.item(), packet.count());
+        AE2Integration.setCachedInfo(packet.item(), packet.count(), packet.craftable(), packet.crafting());
+    }
+
+    /** Called on the server when the Materials screen requests AE2 autocrafting for missing items. */
+    public static void handleRequestAE2Craft(RequestAE2CraftC2SPacket packet, ServerPlayer player) {
+        AE2Integration.requestCrafts(player, packet.requests(), results -> {
+            if (player.hasDisconnected()) return;
+            Services.NETWORK.sendPayloadToClient(player, new AE2CraftResultS2CPacket(results));
+            for (AE2Integration.CraftResult r : results) {
+                pushAE2Count(player, r.item());
+            }
+        });
+    }
+
+    /** Called on the client when the server reports the outcome of AE2 craft requests. */
+    public static void handleAE2CraftResult(AE2CraftResultS2CPacket packet) {
+        io.github.watdafawx.shapewright.screen.MaterialsScreen.receiveCraftResults(packet);
     }
 
     /** Called after the client selects a non-disabled build mode. */
@@ -452,10 +468,11 @@ public class PacketHandler {
         networkDebit.keySet().forEach(item -> pushAE2Count(player, item));
     }
 
-    /** Sends the player's current network count for {@code item}, so the preview does not show a stale number. */
+    /** Sends the player's current network count + crafting state for {@code item}, so UI does not show stale numbers. */
     private static void pushAE2Count(ServerPlayer player, Item item) {
         if (item == net.minecraft.world.item.Items.AIR || !AE2Integration.hasLinkedTerminal(player)) return;
-        sendToClient(player, new SyncAE2CountS2CPacket(item, AE2Integration.countOnNetwork(player, item)));
+        AE2Integration.NetworkInfo info = AE2Integration.queryNetworkInfo(player, item);
+        sendToClient(player, new SyncAE2CountS2CPacket(item, info.count(), info.craftable(), info.crafting()));
     }
 
     /**
