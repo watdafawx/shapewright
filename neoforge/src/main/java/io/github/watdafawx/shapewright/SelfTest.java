@@ -193,14 +193,14 @@ public final class SelfTest {
             io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(List.of(dir[0]));
             ref[0] = new io.github.watdafawx.shapewright.screen.SchematicLibraryScreen(null, "Alpha/Hut", name -> picked[0] = name);
             mc.setScreen(ref[0]);
-        }).waitUntil(() -> ref[0] != null && ref[0].loadedPreviews() >= 2, 200, "the two preview pictures never loaded")
+        }).waitUntil(() -> ref[0] != null && ref[0].loadedPreviews() >= 4, 200, "the four preview pictures never loaded")
           .check("library-open", () -> {
                 List<String> f = new ArrayList<>();
                 // other schematics may sit in the run directory's own folders: look at ours only
                 var names = ref[0].shownNames().stream().filter(n -> n.startsWith("Alpha/") || n.startsWith("Beta/") || n.equals("Loose")).toList();
                 if (!names.equals(List.of("Alpha/Hut","Alpha/Tower", "Beta/Barn.nbt", "Loose"))) f.add("listed " + names);
                 if (!"Alpha/Hut".equals(ref[0].selectedName())) f.add("preselected " + ref[0].selectedName());
-                if (ref[0].loadedPreviews() != 2) f.add("loaded previews " + ref[0].loadedPreviews());
+                if (ref[0].loadedPreviews() < 4) f.add("loaded previews " + ref[0].loadedPreviews());
                 return f;
           })
           .run(() -> {

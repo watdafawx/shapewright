@@ -31,6 +31,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingDeque;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -78,6 +79,8 @@ final class SchematicThumbs {
     private static final AtomicInteger SERIAL = new AtomicInteger();
     private static final AtomicInteger WORKER_ID = new AtomicInteger();
     private static final int WORKERS = Math.max(2, Math.min(6, Runtime.getRuntime().availableProcessors() / 2));
+    /** Limit concurrent NBT schematic parses so big files never spike heap. */
+    private static final Semaphore ISO_SLOTS = new Semaphore(2);
 
     /** LIFO queue so newly visible cards after scrolling decode before scrolled-past ones. */
     private static final class LifoQueue extends LinkedBlockingDeque<Runnable> {
@@ -288,9 +291,29 @@ final class SchematicThumbs {
         }
     }
 
-    /** The picture shrunk to at most {@link #MAX_SIDE} on its longest side. PNG by NativeImage, anything else (or a PNG it cannot read) by subsampled ImageIO. */
+    static boolean isSchematicFile(Path file) {
+        String l = file.getFileName().toString().toLowerCase(Locale.ROOT);
+        return l.endsWith(".schem") || l.endsWith(".litematic") || l.endsWith(".nbt");
+    }
+
+    /** The picture shrunk to at most {@link #MAX_SIDE} on its longest side, or an isometric render of a schematic file. */
     static NativeImage decode(Path file) throws IOException {
         if (Files.size(file) > MAX_FILE_BYTES) throw new IOException("picture too large");
+        if (isSchematicFile(file)) {
+            try {
+                ISO_SLOTS.acquire();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("interrupted", e);
+            }
+            try {
+                BufferedImage iso = SchematicIsoRenderer.render(file, MAX_SIDE, MAX_SIDE);
+                if (iso == null) throw new IOException("empty schematic");
+                return toNativeImage(iso);
+            } finally {
+                ISO_SLOTS.release();
+            }
+        }
         if (file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".png")) {
             NativeImage source = null;
             try (InputStream in = Files.newInputStream(file)) {

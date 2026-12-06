@@ -1,3 +1,8 @@
+## 5.14.30
+
+New:
+- **Automatic isometric thumbnails**: schematics without a preview image on disk (`.schem`, `.litematic`, `.nbt`) are now rendered automatically on a background thread as shaded 128×128 isometric block previews and saved to `config/shapewright/thumb-cache/` so each schematic only renders once. Large builds are automatically downsampled into a bounded grid so huge files stay fast and light on memory.
+
 ## 5.14.29
 
 Fixed:

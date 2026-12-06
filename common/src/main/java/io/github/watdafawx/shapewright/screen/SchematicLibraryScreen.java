@@ -16,6 +16,7 @@ import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -421,7 +422,8 @@ public class SchematicLibraryScreen extends Screen {
 
         int tx = x + (w - size) / 2, ty = y + 4;
         g.fill(tx, ty, tx + size, ty + size, 0xFF0D1016);
-        SchematicThumbs.Thumb thumb = entry.preview() == null ? null : thumbs.get(entry.preview());
+        Path thumbSource = entry.preview() != null ? entry.preview() : entry.file();
+        SchematicThumbs.Thumb thumb = thumbSource == null ? null : thumbs.get(thumbSource);
         if (thumb != null && thumb.state == SchematicThumbs.State.READY) {
             double scale = Math.min(size / (double) thumb.width, size / (double) thumb.height);
             int dw = Math.max(1, (int) Math.round(thumb.width * scale)), dh = Math.max(1, (int) Math.round(thumb.height * scale));
