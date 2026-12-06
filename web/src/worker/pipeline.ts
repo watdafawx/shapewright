@@ -10,7 +10,7 @@ import { matIsIdentity, transformState } from '../tools/state';
 import { defaultBlockStyle, guessBlockColor } from '../render/style';
 import { buildGridMesh, buildMesh, defaultLabelColor, type MeshData } from '../render/mesh';
 import { blockName, makePaletteTable, type BlockStyle } from '../render/style';
-import { exportLitematic, exportStructureNbt, importAny } from '../io';
+import { exportLitematic, exportSpongeSchem, exportStructureNbt, importAny } from '../io';
 import { countSchematic, type SchematicCounts } from '../palette/fromSchematic';
 import { blockFamily, fitGenerate } from '../fit';
 import type { ExportResult, GenArgs, GenMode, GenStats, PaletteState, PartBox, SchematicInfo, SplitRest, ThumbCells } from './protocol';
@@ -237,7 +237,7 @@ export class Pipeline {
 
   // ------------------------------------------------------------------------------------------ side requests
 
-  export(format: 'nbt' | 'litematic', name: string, a: Omit<GenArgs, 'mode' | 'progressive'>): ExportResult {
+  export(format: 'nbt' | 'litematic' | 'schem', name: string, a: Omit<GenArgs, 'mode' | 'progressive'>): ExportResult {
     const key = this.key(a);
     let grid: BlockGrid;
     if (this.cache && this.cache.key === key) grid = this.cache.grid;
@@ -245,7 +245,7 @@ export class Pipeline {
     let blocks = 0;
     const air = grid.palette.map(isAirState);
     for (let i = 0; i < grid.voxels.length; i++) if (!air[grid.voxels[i]]) blocks++;
-    const bytes = format === 'nbt' ? exportStructureNbt(grid) : exportLitematic(grid, name);
+    const bytes = format === 'nbt' ? exportStructureNbt(grid) : format === 'schem' ? exportSpongeSchem(grid) : exportLitematic(grid, name);
     return { bytes, blocks, size: [grid.size[0], grid.size[1], grid.size[2]] };
   }
 

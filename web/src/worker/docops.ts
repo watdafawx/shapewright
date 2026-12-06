@@ -5,7 +5,7 @@ import { buildConcept } from '../concept/build';
 import { generateAny, hashDesigned, mutate, variants as designVariants, type DesignerConfig } from '../designers';
 import { smoothGrid } from '../fit';
 import type { BlockGrid } from '../gen/types';
-import { exportLitematic, exportStructureNbt, importAny } from '../io';
+import { exportLitematic, exportSpongeSchem, exportStructureNbt, importAny } from '../io';
 import { blocks, createPalette, getBlock, rgbOf } from '../palette';
 import { buildGridMesh, meshTransferables, type MeshData } from '../render/mesh';
 import { makePaletteTable, type BlockStyle } from '../render/style';
@@ -255,7 +255,9 @@ export function runJob(job: DocJob): { value: JobResult; transfer: ArrayBuffer[]
       return { value: r, transfer: transferOf(r) };
     }
     case 'export': {
-      const bytes = job.format === 'nbt' ? exportStructureNbt(job.grid) : exportLitematic(job.grid, job.name);
+      const bytes = job.format === 'nbt' ? exportStructureNbt(job.grid)
+        : job.format === 'schem' ? exportSpongeSchem(job.grid)
+        : exportLitematic(job.grid, job.name);
       const value: ExportJobResult = { bytes, blocks: tools.solidCount(job.grid), size: [job.grid.size[0], job.grid.size[1], job.grid.size[2]] };
       return { value, transfer: [bytes.buffer as ArrayBuffer] };
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compound, exportLitematic, exportStructureNbt, importAny, int, list, readNbt, string, TagType, writeNbt } from '../src/io';
+import { compound, exportLitematic, exportSpongeSchem, exportStructureNbt, importAny, int, list, readNbt, string, TagType, writeNbt } from '../src/io';
 import type { BlockGrid } from '../src/gen/types';
 import type { Compound, NbtTag } from '../src/io/nbt';
 
@@ -102,4 +102,12 @@ it('exports one million occupied voxels without per-block tag objects', () => {
   expect(importAny(structure, 'million.nbt').voxels).toEqual(source.voxels);
   // A generous regression guard; recorded timings above remain useful on busy CI hosts.
   expect(structureMs).toBeLessThan(5000); expect(litematicMs).toBeLessThan(5000);
+});
+
+it('round-trips Sponge .schem with block properties', () => {
+  const source = grid();
+  const bytes = exportSpongeSchem(source);
+  const back = importAny(bytes, 'roundtrip.schem');
+  expect(back.size).toEqual(source.size);
+  expect(states(back)).toEqual(states(source));
 });

@@ -79,6 +79,11 @@ public final class ShapeTemplateStorage {
         if (!p.name().isEmpty()) o.addProperty("name", p.name());
         if (p.hidden()) o.addProperty("hidden", true);
         if (!p.mirror().isEmpty()) o.add("mirror", mirrorJson(p.mirror()));
+        if (!p.substitutions().isEmpty()) {
+            JsonObject subs = new JsonObject();
+            p.substitutions().forEach(subs::addProperty);
+            o.add("substitutions", subs);
+        }
         JsonObject values = new JsonObject();
         p.values().forEach(values::addProperty);
         o.add("values", values);
@@ -225,6 +230,12 @@ public final class ShapeTemplateStorage {
             if (centerBlock == null) centerBlock = string(o, "centerBlock");
             String name = string(o, "name");
             String sculpt = string(o, "sculpt");
+            Map<String, String> subs = new java.util.LinkedHashMap<>();
+            if (o.has("substitutions") && o.get("substitutions").isJsonObject()) {
+                for (var e : o.getAsJsonObject("substitutions").entrySet()) {
+                    if (e.getValue().isJsonPrimitive()) subs.put(e.getKey(), e.getValue().getAsString());
+                }
+            }
             return new ShapeParams(
                     ShapeType.valueOf(o.get("type").getAsString()),
                     o.get("size").getAsInt(),
@@ -241,7 +252,8 @@ public final class ShapeTemplateStorage {
                     name == null ? "" : name,
                     modsFrom(o.get("mods")),
                     groups,
-                    sculpt == null ? "" : sculpt);
+                    sculpt == null ? "" : sculpt,
+                    subs);
         } catch (RuntimeException e) {
             return null;
         }

@@ -488,15 +488,37 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         FlowLayout actions = Containers.horizontalFlow(Sizing.content(), Sizing.content());
         actions.gap(2);
         ButtonComponent materials = textButton("shapewright.screen.materials", "shapewright.screen.materials.description",
-                () -> { if (minecraft != null) minecraft.setScreen(new MaterialsScreen(this, preview.requiredItems(params))); });
+                () -> {
+                    if (minecraft == null) return;
+                    MaterialsScreen.Substitutor sub = ShapeMaterials.of(params.withSubstitutions(Map.of())).isEmpty()
+                            ? null
+                            : new MaterialsScreen.Substitutor() {
+                                @Override
+                                public Map<String, String> substitutions() {
+                                    return params.substitutions();
+                                }
+                                @Override
+                                public void setSubstitutions(Map<String, String> subs) {
+                                    params = params.withSubstitutions(subs);
+                                    refresh();
+                                }
+                                @Override
+                                public Map<Item, Integer> recomputeRequired() {
+                                    return preview.requiredItems(params);
+                                }
+                            };
+                    minecraft.setScreen(new MaterialsScreen(this, preview.requiredItems(params), sub));
+                });
         actions.child(w(materials).verticalSizing(Sizing.fixed(CONTROL_H)));
         String exportText = I18n.get("shapewright.screen.export") + "  ▼";
         ButtonComponent export = Ui.flatBtn(Component.literal(exportText), b -> Ui.openMenu(this, root, b, "",
-                GhostCompat.isAvailable() ? List.of(".schem", ".nbt", GHOST) : List.of(".schem", ".nbt"),
+                GhostCompat.isAvailable() ? List.of(".schem", ".litematic", ".nbt", GHOST) : List.of(".schem", ".litematic", ".nbt"),
                 ext -> I18n.get(ext.equals(".schem") ? "shapewright.screen.export_schem"
+                        : ext.equals(".litematic") ? "shapewright.screen.export_litematic"
                         : ext.equals(GHOST) ? "shapewright.screen.export_ghost" : "shapewright.screen.export_nbt"), this::export, () -> {}));
         w(export).sizing(Sizing.fixed(font.width(exportText) + 14), Sizing.fixed(CONTROL_H));
         w(export).tooltip(wrapped(I18n.get("shapewright.screen.export_schem.description") + "\n"
+                + I18n.get("shapewright.screen.export_litematic.description") + "\n"
                 + I18n.get("shapewright.screen.export_nbt.description")));
         actions.child(w(export));
         tools.child(actions);

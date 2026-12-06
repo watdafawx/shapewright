@@ -1,3 +1,12 @@
+## 5.16.0
+
+New:
+- **In-game block substitution**: in the **Materials** screen for any schematic using its saved blocks, click **Swap** on a row to replace that block with another (pick **None** to restore, or **Reset swaps** to clear all). Shared blockstate properties (`facing`, `half`, `type`, `axis`, `waterlogged`, etc.) are preserved across preview, Materials list, Export, and server builds.
+- **3-way schematic format conversion (`.schem` ↔ `.litematic` ↔ `.nbt`)**: the Shape Generator's **Export ▼** menu now writes Litematica `.litematic` in addition to `.schem` and `.nbt`, and the web editor now exports Sponge `.schem` in addition to `.nbt` and `.litematic`.
+
+Changed:
+- Network protocol bumped to version 4 (client and server must both update to 5.16.0).
+
 ## 5.15.0
 
 New:

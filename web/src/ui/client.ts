@@ -185,7 +185,7 @@ export class GenClient {
   toSculpt(params: ShapeParams): Promise<ShapeParams> {
     return this.call({ t: 'toSculpt', params });
   }
-  export(format: 'nbt' | 'litematic', name: string, args: Omit<GenArgs, 'mode' | 'progressive'>): Promise<ExportResult> {
+  export(format: 'nbt' | 'litematic' | 'schem', name: string, args: Omit<GenArgs, 'mode' | 'progressive'>): Promise<ExportResult> {
     return this.call({ t: 'export', format, name, args });
   }
   /** The block grid of a build, to use as a document in Tools mode. */

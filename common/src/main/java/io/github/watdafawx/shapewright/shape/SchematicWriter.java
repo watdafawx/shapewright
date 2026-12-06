@@ -15,19 +15,28 @@ import java.nio.file.Path;
 import java.util.*;
 
 /**
- * Saves blocks as a schematic: Sponge {@code .schem} (version 2, read by WorldEdit, Litematica's
- * importer and this mod) or a vanilla structure {@code .nbt} (structure blocks, Create's schematicannon).
+ * Saves blocks as a schematic: Sponge {@code .schem} (version 2, WorldEdit / this mod),
+ * Litematica {@code .litematic} (version 6), or a vanilla structure {@code .nbt}
+ * (structure blocks, Create's schematicannon).
  */
 public final class SchematicWriter {
 
     private SchematicWriter() {}
 
-    /** Writes .nbt when the file name ends with it, .schem otherwise. */
+    /** Writes {@code .nbt}, {@code .litematic}, or {@code .schem} based on the file extension. */
     public static void write(Path file, Map<Cell, BlockState> blocks) throws IOException {
         if (blocks.isEmpty()) throw new IOException("Nothing to save");
         Files.createDirectories(file.getParent());
-        CompoundTag root = file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".nbt")
-                ? structure(blocks) : sponge(blocks);
+        String fn = file.getFileName().toString();
+        String lower = fn.toLowerCase(Locale.ROOT);
+        CompoundTag root;
+        if (lower.endsWith(".nbt")) {
+            root = structure(blocks);
+        } else if (lower.endsWith(".litematic")) {
+            root = litematic(blocks, fn.substring(0, fn.length() - ".litematic".length()));
+        } else {
+            root = sponge(blocks);
+        }
         NbtIo.writeCompressed(root, file);
         SchematicLibrary.refresh();
     }
@@ -108,6 +117,81 @@ public final class SchematicWriter {
         root.put("entities", new ListTag());
         root.putInt("DataVersion", dataVersion());
         return root;
+    }
+
+    private static CompoundTag litematic(Map<Cell, BlockState> blocks, String name) {
+        int[] b = bounds(blocks);
+        int width = b[3] - b[0] + 1, height = b[4] - b[1] + 1, length = b[5] - b[2] + 1;
+        List<BlockState> palette = new ArrayList<>();
+        Map<BlockState, Integer> index = new HashMap<>();
+        palette.add(net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+        index.put(palette.getFirst(), 0);
+        for (BlockState state : blocks.values()) {
+            index.computeIfAbsent(state, s -> { palette.add(s); return palette.size() - 1; });
+        }
+
+        int bits = Math.max(2, 32 - Integer.numberOfLeadingZeros(Math.max(1, palette.size() - 1)));
+        long volume = (long) width * height * length;
+        long[] words = new long[(int) ((volume * bits + 63) / 64)];
+        long i = 0;
+        for (int y = 0; y < height; y++) {
+            for (int z = 0; z < length; z++) {
+                for (int x = 0; x < width; x++, i++) {
+                    BlockState state = blocks.get(new Cell(x + b[0], y + b[1], z + b[2]));
+                    if (state == null) continue;
+                    long v = index.getOrDefault(state, 0);
+                    if (v == 0) continue;
+                    long bit = i * bits;
+                    int w = (int) (bit >>> 6), s = (int) (bit & 63);
+                    words[w] |= v << s;
+                    if (s + bits > 64) words[w + 1] |= v >>> (64 - s);
+                }
+            }
+        }
+
+        ListTag paletteTag = new ListTag();
+        for (BlockState state : palette) paletteTag.add(stateTag(state));
+
+        CompoundTag region = new CompoundTag();
+        region.put("Position", xyz(0, 0, 0));
+        region.put("Size", xyz(width, height, length));
+        region.put("BlockStatePalette", paletteTag);
+        region.putLongArray("BlockStates", words);
+        region.put("Entities", new ListTag());
+        region.put("TileEntities", new ListTag());
+        region.put("PendingBlockTicks", new ListTag());
+        region.put("PendingFluidTicks", new ListTag());
+
+        CompoundTag regions = new CompoundTag();
+        regions.put("Main", region);
+
+        long now = System.currentTimeMillis();
+        CompoundTag meta = new CompoundTag();
+        meta.putString("Name", name.isEmpty() ? "Shapewright" : name);
+        meta.putString("Author", "Shapewright");
+        meta.putString("Description", "");
+        meta.putInt("RegionCount", 1);
+        meta.putInt("TotalBlocks", blocks.size());
+        meta.putInt("TotalVolume", (int) Math.min(Integer.MAX_VALUE, volume));
+        meta.put("EnclosingSize", xyz(width, height, length));
+        meta.putLong("TimeCreated", now);
+        meta.putLong("TimeModified", now);
+
+        CompoundTag root = new CompoundTag();
+        root.putInt("Version", 6);
+        root.putInt("SubVersion", 1);
+        root.putInt("MinecraftDataVersion", dataVersion());
+        root.put("Metadata", meta);
+        root.put("Regions", regions);
+        return root;
+    }
+
+    private static CompoundTag xyz(int x, int y, int z) {
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("x", x);
+        tag.putInt("y", y);
+        tag.putInt("z", z);
+        return tag;
     }
 
     private static CompoundTag stateTag(BlockState state) {

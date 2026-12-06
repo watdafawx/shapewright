@@ -5,7 +5,9 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import io.github.watdafawx.shapewright.compat.ae2.AE2Integration;
@@ -25,33 +27,56 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * What a build needs: each block, how many, how many the player carries, how many their AE2 network
- * holds (with a linked wireless terminal), what is still missing, and buttons to request AE2
- * autocrafting for missing items.
+ * holds (with a linked wireless terminal), what is still missing, per-block substitution (Swap),
+ * and buttons to request AE2 autocrafting for missing items.
  */
 public class MaterialsScreen extends Screen {
 
     private static final int ROW_H = 20;
-    private static final int CRAFT_BTN_W = 48, CRAFT_BTN_H = 14;
+    private static final int CRAFT_BTN_W = 46, SWAP_BTN_W = 36, BTN_H = 14, BTN_GAP = 4;
+
+    /** Hook into the parent screen for live schematic block substitution. */
+    public interface Substitutor {
+        Map<String, String> substitutions();
+        void setSubstitutions(Map<String, String> substitutions);
+        Map<Item, Integer> recomputeRequired();
+    }
 
     private final Screen parent;
-    private final List<Map.Entry<Item, Integer>> rows;
-    private final int total;
+    private final @Nullable Substitutor substitutor;
+    private List<Map.Entry<Item, Integer>> rows;
+    private int total;
     private final Set<Item> pendingCrafts = new HashSet<>();
     private int panelW, panelH, scroll = 0;
     private @Nullable Button craftAllButton;
+    private @Nullable Button resetSwapsButton;
     private @Nullable String statusText;
     private int statusColor = 0x88DD88;
 
     /** @param required block item → count; blocks without a known item are passed as null keys and skipped */
     public MaterialsScreen(Screen parent, Map<Item, Integer> required) {
+        this(parent, required, null);
+    }
+
+    /** @param substitutor optional hook enabling per-row block substitution when viewing a schematic's blocks */
+    public MaterialsScreen(Screen parent, Map<Item, Integer> required, @Nullable Substitutor substitutor) {
         super(Component.translatable("shapewright.screen.materials"));
         this.parent = parent;
+        this.substitutor = substitutor;
+        setRows(required);
+    }
+
+    private void setRows(Map<Item, Integer> required) {
         this.rows = new ArrayList<>(required.entrySet());
         this.rows.sort(Map.Entry.<Item, Integer>comparingByValue().reversed());
         this.total = required.values().stream().mapToInt(Integer::intValue).sum();
+        this.scroll = Math.max(0, Math.min(this.scroll, Math.max(0, rows.size() - visibleRows())));
     }
 
     /** Called on the client when {@link AE2CraftResultS2CPacket} arrives. */
@@ -70,29 +95,109 @@ public class MaterialsScreen extends Screen {
         return minecraft != null && minecraft.player != null && AE2Integration.hasLinkedTerminal(minecraft.player);
     }
 
+    private boolean canSwap() {
+        return substitutor != null;
+    }
+
     @Override
     protected void init() {
         boolean ae2 = hasAe2(), creative = isCreative();
-        panelW = Math.min(width - 16, ae2 && !creative ? 560 : 520);
+        boolean showCraft = ae2 && !creative;
+        boolean showSwap = canSwap();
+        int maxW = showCraft && showSwap ? 610 : (showCraft || showSwap ? 560 : 520);
+        panelW = Math.min(width - 16, maxW);
         panelH = Math.min(height - 16, 400);
         int by = panelY() + panelH - 20;
+        int rightX = panelX() + panelW - 6;
+
+        rightX -= 70;
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
-                .bounds(panelX() + panelW - 76, by, 70, 16).build());
-        if (ae2 && !creative) {
+                .bounds(rightX, by, 70, 16).build());
+
+        if (showCraft) {
+            rightX -= 4 + 114;
             craftAllButton = addRenderableWidget(Button.builder(
                             Component.translatable("shapewright.screen.materials_craft_all_empty"),
                             b -> requestAllMissing())
-                    .bounds(panelX() + panelW - 76 - 4 - 118, by, 118, 16).build());
+                    .bounds(rightX, by, 114, 16).build());
             craftAllButton.active = false;
-            // Query every row once so "Craft missing (N)" includes scrolled-off items too
-            for (var e : rows) {
-                if (AE2Integration.shouldQueryCount(e.getKey())) {
-                    PacketHandler.sendToServer(new QueryAE2CountC2SPacket(e.getKey()));
-                }
-            }
+            queryAllRows();
         } else {
             craftAllButton = null;
         }
+
+        if (showSwap) {
+            rightX -= 4 + 92;
+            resetSwapsButton = addRenderableWidget(Button.builder(
+                            Component.translatable("shapewright.screen.materials_reset_swaps_empty"),
+                            b -> resetSubstitutions())
+                    .bounds(rightX, by, 92, 16).build());
+            updateResetSwapsButton();
+        } else {
+            resetSwapsButton = null;
+        }
+    }
+
+    private void queryAllRows() {
+        if (!hasAe2()) return;
+        for (var e : rows) {
+            if (AE2Integration.shouldQueryCount(e.getKey())) {
+                PacketHandler.sendToServer(new QueryAE2CountC2SPacket(e.getKey()));
+            }
+        }
+    }
+
+    private void updateResetSwapsButton() {
+        if (resetSwapsButton == null || substitutor == null) return;
+        int n = substitutor.substitutions().size();
+        resetSwapsButton.active = n > 0;
+        resetSwapsButton.setMessage(n > 0
+                ? Component.translatable("shapewright.screen.materials_reset_swaps", n)
+                : Component.translatable("shapewright.screen.materials_reset_swaps_empty"));
+    }
+
+    private void resetSubstitutions() {
+        if (substitutor == null) return;
+        substitutor.setSubstitutions(Map.of());
+        setRows(substitutor.recomputeRequired());
+        queryAllRows();
+        updateResetSwapsButton();
+        statusText = I18n.get("shapewright.screen.materials_swaps_cleared");
+        statusColor = 0xAACCFF;
+    }
+
+    private void openSwapPicker(Item item) {
+        if (substitutor == null || minecraft == null || !(item instanceof BlockItem bi)) return;
+        String fromId = BuiltInRegistries.BLOCK.getKey(bi.getBlock()).toString();
+        String itemName = new ItemStack(item).getHoverName().getString();
+        minecraft.setScreen(new BlockPickerScreen(
+                this,
+                Component.translatable("shapewright.screen.materials_swap_title", itemName),
+                picked -> applySwap(fromId, picked)));
+    }
+
+    private void applySwap(String fromId, @Nullable Item picked) {
+        if (substitutor == null) return;
+        TreeMap<String, String> next = new TreeMap<>(substitutor.substitutions());
+        if (picked == null) {
+            // "None" removes any substitution producing or starting from this block
+            next.remove(fromId);
+            next.entrySet().removeIf(e -> e.getValue().equals(fromId));
+        } else if (picked instanceof BlockItem targetBi) {
+            String toId = BuiltInRegistries.BLOCK.getKey(targetBi.getBlock()).toString();
+            // Chain any existing substitutions that already pointed at fromId -> toId
+            for (var e : new ArrayList<>(next.entrySet())) {
+                if (e.getValue().equals(fromId)) {
+                    if (e.getKey().equals(toId)) next.remove(e.getKey());
+                    else next.put(e.getKey(), toId);
+                }
+            }
+            if (!fromId.equals(toId)) next.put(fromId, toId);
+        }
+        substitutor.setSubstitutions(next);
+        setRows(substitutor.recomputeRequired());
+        queryAllRows();
+        updateResetSwapsButton();
     }
 
     private List<CraftRequest> craftableMissing() {
@@ -180,15 +285,24 @@ public class MaterialsScreen extends Screen {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (super.mouseClicked(mouseX, mouseY, button)) return true;
-        if (button != 0 || !hasAe2() || isCreative() || minecraft == null || minecraft.player == null) return false;
+        if (button != 0 || minecraft == null || minecraft.player == null) return false;
+        boolean showCraft = hasAe2() && !isCreative();
+        boolean showSwap = canSwap();
+        int cSwap = swapColX(showCraft);
         int cCraft = craftColX();
         for (int r = 0; r < visibleRows(); r++) {
             int i = r + scroll;
             if (i >= rows.size()) break;
             int y = listTop() + r * ROW_H;
             int by = y + 1;
-            if (mouseX >= cCraft && mouseX < cCraft + CRAFT_BTN_W && mouseY >= by && mouseY < by + CRAFT_BTN_H) {
-                Item item = rows.get(i).getKey();
+            if (mouseY < by || mouseY >= by + BTN_H) continue;
+            Item item = rows.get(i).getKey();
+            if (showSwap && item instanceof BlockItem
+                    && mouseX >= cSwap && mouseX < cSwap + SWAP_BTN_W) {
+                openSwapPicker(item);
+                return true;
+            }
+            if (showCraft && mouseX >= cCraft && mouseX < cCraft + CRAFT_BTN_W) {
                 if (pendingCrafts.contains(item) || !AE2Integration.isCachedCraftable(item)) return false;
                 int needed = rows.get(i).getValue();
                 int have = InventoryHelper.findTotalItemsInInventory(minecraft.player, item);
@@ -214,6 +328,7 @@ public class MaterialsScreen extends Screen {
         boolean creative = isCreative();
         boolean ae2 = hasAe2();
         boolean showCraft = ae2 && !creative;
+        boolean showSwap = canSwap();
         if (craftAllButton != null) {
             int count = craftableMissing().size();
             craftAllButton.active = count > 0 && pendingCrafts.isEmpty();
@@ -221,6 +336,7 @@ public class MaterialsScreen extends Screen {
                     ? Component.translatable("shapewright.screen.materials_craft_all", count)
                     : Component.translatable("shapewright.screen.materials_craft_all_empty"));
         }
+        updateResetSwapsButton();
 
         super.render(g, mouseX, mouseY, partialTick);
         int px = panelX(), py = panelY();
@@ -235,18 +351,22 @@ public class MaterialsScreen extends Screen {
             g.drawString(font, shown, px + panelW - 6 - font.width(shown), py + 19, statusColor);
         }
 
-        // Columns: block | needed | carried | AE2 | missing [| craft]
+        // Columns: block | needed | carried | AE2 | missing [| swap] [| craft]
         int cCraft = craftColX();
-        int cMiss = showCraft ? cCraft - 62 : px + panelW - 70;
-        int cNet = cMiss - 60, cHave = cNet - 60, cNeed = cHave - 60;
+        int cSwap = swapColX(showCraft);
+        int rightDataEdge = showSwap ? cSwap - 6 : (showCraft ? cCraft - 6 : px + panelW - 6);
+        int cMiss = rightDataEdge - 58;
+        int cNet = cMiss - 58, cHave = cNet - 58, cNeed = cHave - 58;
         int hy = py + 34;
         g.drawString(font, I18n.get("shapewright.screen.materials_block"), px + 6, hy, 0xCCCCCC);
         g.drawString(font, I18n.get("shapewright.screen.materials_needed"), cNeed, hy, 0xCCCCCC);
         g.drawString(font, I18n.get("shapewright.screen.materials_have"), cHave, hy, 0xCCCCCC);
         if (ae2) g.drawString(font, "AE2", cNet, hy, 0xCCCCCC);
         g.drawString(font, I18n.get("shapewright.screen.materials_missing"), cMiss, hy, 0xCCCCCC);
+        if (showSwap) g.drawString(font, I18n.get("shapewright.screen.materials_swap"), cSwap, hy, 0xCCCCCC);
         if (showCraft) g.drawString(font, I18n.get("shapewright.screen.materials_craft"), cCraft, hy, 0xCCCCCC);
 
+        Map<String, String> activeSubs = substitutor == null ? Map.of() : substitutor.substitutions();
         ItemStack hovered = null;
         Component hoveredTip = null;
         for (int r = 0; r < visibleRows(); r++) {
@@ -278,16 +398,32 @@ public class MaterialsScreen extends Screen {
             if (ae2) g.drawString(font, amount(net), cNet, y + 4, 0xAACCFF);
             g.drawString(font, missing == 0 ? "✔" : amount(missing), cMiss, y + 4, missing == 0 ? 0x88DD88 : 0xFF7777);
 
+            int by = y + 1;
+            if (showSwap && item instanceof BlockItem bi) {
+                String blockId = BuiltInRegistries.BLOCK.getKey(bi.getBlock()).toString();
+                boolean isSwapped = activeSubs.containsValue(blockId);
+                boolean overSwap = mouseX >= cSwap && mouseX < cSwap + SWAP_BTN_W && mouseY >= by && mouseY < by + BTN_H;
+                g.fill(cSwap, by, cSwap + SWAP_BTN_W, by + BTN_H, overSwap ? Ui.BG_BTN_HOVER : Ui.BG_BTN);
+                g.renderOutline(cSwap, by, SWAP_BTN_W, BTN_H, overSwap ? Ui.BORDER_HOVER : isSwapped ? Ui.ACCENT : Ui.BORDER);
+                String label = I18n.get("shapewright.screen.materials_swap");
+                g.drawString(font, label, cSwap + (SWAP_BTN_W - font.width(label)) / 2, by + 3,
+                        overSwap ? 0xFFFFFF : isSwapped ? Ui.ACCENT : 0xCCCCCC, false);
+                if (overSwap) {
+                    hoveredTip = Component.translatable(isSwapped
+                            ? "shapewright.screen.materials_swap_tip_active"
+                            : "shapewright.screen.materials_swap_tip");
+                }
+            }
+
             if (showCraft) {
-                int by = y + 1;
-                boolean overBtn = mouseX >= cCraft && mouseX < cCraft + CRAFT_BTN_W && mouseY >= by && mouseY < by + CRAFT_BTN_H;
+                boolean overBtn = mouseX >= cCraft && mouseX < cCraft + CRAFT_BTN_W && mouseY >= by && mouseY < by + BTN_H;
                 if (pendingCrafts.contains(item)) {
                     g.drawString(font, "...", cCraft + 16, y + 4, 0xAACCFF);
                 } else if (missing > 0 && craftable) {
                     int toCraft = missing - crafting;
                     if (toCraft > 0) {
-                        g.fill(cCraft, by, cCraft + CRAFT_BTN_W, by + CRAFT_BTN_H, overBtn ? Ui.BG_BTN_HOVER : Ui.BG_BTN);
-                        g.renderOutline(cCraft, by, CRAFT_BTN_W, CRAFT_BTN_H, overBtn ? Ui.BORDER_HOVER : Ui.BORDER);
+                        g.fill(cCraft, by, cCraft + CRAFT_BTN_W, by + BTN_H, overBtn ? Ui.BG_BTN_HOVER : Ui.BG_BTN);
+                        g.renderOutline(cCraft, by, CRAFT_BTN_W, BTN_H, overBtn ? Ui.BORDER_HOVER : Ui.BORDER);
                         String label = I18n.get("shapewright.screen.materials_craft");
                         g.drawString(font, label, cCraft + (CRAFT_BTN_W - font.width(label)) / 2, by + 3, overBtn ? 0xFFFFFF : 0xAACCFF, false);
                         if (overBtn) {
@@ -327,6 +463,9 @@ public class MaterialsScreen extends Screen {
     private int listTop() { return panelY() + 48; }
     private int visibleRows() { return Math.max(1, (panelH - 48 - 24) / ROW_H); }
     private int craftColX() { return panelX() + panelW - CRAFT_BTN_W - 6; }
+    private int swapColX(boolean showCraft) {
+        return showCraft ? craftColX() - BTN_GAP - SWAP_BTN_W : panelX() + panelW - SWAP_BTN_W - 6;
+    }
 
     @Override
     public void onClose() {

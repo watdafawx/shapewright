@@ -108,7 +108,8 @@ export class ExportPanel {
       h('h3', { class: 'sub' }, 'Schematic for Minecraft'),
       h('div', { class: 'btn-grid' },
         btn('Structure .nbt', 'download', () => this.exportBlocks('nbt'), true),
-        btn('Litematic', 'download', () => this.exportBlocks('litematic'))),
+        btn('Litematic', 'download', () => this.exportBlocks('litematic')),
+        btn('Sponge .schem', 'download', () => this.exportBlocks('schem'))),
       sendToGameButton(async () => {
         const s = store.state;
         const r = await ctx.client.export('nbt', s.name || 'Shapewright', { params: s.params, palette: s.palette, seed: s.seed, fit: ctx.fit.args() });
@@ -134,7 +135,7 @@ export class ExportPanel {
 
   private fileBase(): string { return safeFileName(this.ctx.store.state.name || this.ctx.store.state.params.type.toLowerCase()); }
 
-  private async exportBlocks(format: 'nbt' | 'litematic'): Promise<void> {
+  private async exportBlocks(format: 'nbt' | 'litematic' | 'schem'): Promise<void> {
     const { store, client } = this.ctx;
     const s = store.state;
     const t0 = performance.now();
@@ -142,7 +143,8 @@ export class ExportPanel {
     if (r.blocks === 0) { toast('Nothing to export: the shape is empty', 'info'); return; }
     download(`${this.fileBase()}.${format}`, r.bytes as Uint8Array<ArrayBuffer>);
     this.info.textContent = `Last export: ${r.blocks.toLocaleString()} blocks, ${r.size.join(' × ')}, ${(r.bytes.length / 1024).toFixed(0)} KB in ${Math.round(performance.now() - t0)} ms.`;
-    toast(`${format === 'nbt' ? 'Structure' : 'Litematic'} saved (${r.blocks.toLocaleString()} blocks)`, 'ok');
+    const label = format === 'nbt' ? 'Structure' : format === 'schem' ? 'Sponge .schem' : 'Litematic';
+    toast(`${label} saved (${r.blocks.toLocaleString()} blocks)`, 'ok');
   }
 
   sync(): void {

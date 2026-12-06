@@ -23,7 +23,7 @@ import java.util.Map;
 public final class ShapeParamsCodec {
 
     /** Bumped whenever the layout changes; the NeoForge payload channel uses it as its version. */
-    public static final String WIRE_VERSION = "3";
+    public static final String WIRE_VERSION = "4";
 
     private static final int MAX_VALUES = 128;
     private static final int MAX_STRING = 256;
@@ -73,6 +73,11 @@ public final class ShapeParamsCodec {
             writeMirror(buf, g.mirror());
             writeMods(buf, g.mods());
         }
+        buf.writeVarInt(p.substitutions().size());
+        for (var e : p.substitutions().entrySet()) {
+            buf.writeUtf(e.getKey(), MAX_STRING);
+            buf.writeUtf(e.getValue(), MAX_STRING);
+        }
     }
 
     /** Sculpt characters a packet with these params carries (main shape and parts). */
@@ -110,7 +115,13 @@ public final class ShapeParamsCodec {
             ShapeParams.Mirror mirror = readMirror(buf);
             groups.add(new ShapeParams.Group(id, name, op, x, y, z, repeat, hidden, mirror, readMods(buf)));
         }
-        return shape.withPartsAndGroups(parts, groups).withPath(path);
+        int subCount = buf.readVarInt();
+        if (subCount < 0 || subCount > ShapeParams.MAX_SUBSTITUTIONS) throw new IllegalArgumentException("Too many substitutions: " + subCount);
+        Map<String, String> subs = subCount == 0 ? Map.of() : new HashMap<>(subCount);
+        for (int i = 0; i < subCount; i++) {
+            subs.put(buf.readUtf(MAX_STRING), buf.readUtf(MAX_STRING));
+        }
+        return shape.withPartsAndGroups(parts, groups).withPath(path).withSubstitutions(subs);
     }
 
     private static void writeMirror(FriendlyByteBuf buf, ShapeParams.Mirror m) {

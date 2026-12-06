@@ -134,6 +134,43 @@ export function exportLitematic(grid: BlockGrid, name: string): Uint8Array {
   w.u8(0); w.u8(0); w.u8(0); return w.finish(true);
 }
 
+/** Exports a Sponge v2 {@code .schem} (WorldEdit / Shapewright / Litematica importer). */
+export function exportSpongeSchem(grid: BlockGrid): Uint8Array {
+  validate(grid);
+  const [sx, sy, sz] = grid.size;
+  if (sx > 65535 || sy > 65535 || sz > 65535) throw new Error('Schematic dimensions exceed Sponge .schem 16-bit limit');
+  // Varint-encode palette indices in y, z, x order (same as BlockGrid.voxels)
+  const dataBytes: number[] = [];
+  for (let i = 0; i < grid.voxels.length; i++) {
+    let v = grid.voxels[i];
+    while ((v & ~0x7f) !== 0) { dataBytes.push((v & 0x7f) | 0x80); v >>>= 7; }
+    dataBytes.push(v);
+  }
+  const palette: Compound = Object.create(null);
+  for (let i = 0; i < grid.palette.length; i++) palette[grid.palette[i]] = int(i);
+  const w = new NbtWriter(dataBytes.length + grid.palette.length * 48 + 1024);
+  w.header(TagType.Compound, '');
+  w.tag('Version', int(2));
+  w.tag('DataVersion', int(DATA_VERSION));
+  w.tag('Width', { type: TagType.Short, value: sx });
+  w.tag('Height', { type: TagType.Short, value: sy });
+  w.tag('Length', { type: TagType.Short, value: sz });
+  w.tag('Offset', { type: TagType.IntArray, value: new Int32Array([0, 0, 0]) });
+  w.tag('PaletteMax', int(grid.palette.length));
+  w.tag('Palette', compound(palette));
+  w.header(TagType.ByteArray, 'BlockData');
+  w.i32(dataBytes.length);
+  for (let i = 0; i < dataBytes.length; i++) w.u8(dataBytes[i]);
+  w.tag('BlockEntities', list(TagType.Compound, []));
+  w.tag('Metadata', compound({
+    WEOffsetX: int(grid.origin[0]),
+    WEOffsetY: int(grid.origin[1]),
+    WEOffsetZ: int(grid.origin[2]),
+  }));
+  w.u8(0);
+  return w.finish(true);
+}
+
 /** Consume vanilla blocks into packed x,y,z,state tuples; no per-voxel objects. */
 function readBlocks(name: string, type: TagType, n: number, r: NbtReader): NbtTag | undefined {
   if (name !== 'blocks' || type !== TagType.Compound) return undefined;

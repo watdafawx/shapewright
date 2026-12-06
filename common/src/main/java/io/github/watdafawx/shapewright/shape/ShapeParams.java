@@ -24,14 +24,18 @@ import java.util.TreeMap;
  * @param mods      modifier stack, run in order after the built-in deform sliders (see {@link ShapeMods})
  * @param groups    part groups (main shape only, at most 8): see {@link Group}
  * @param sculpt    {@link ShapeType#SCULPT} only: the filled cells as a {@link SculptCodec} code, "" for other types
+ * @param substitutions schematic block-id remapping (original block id -> replacement block id)
  */
 public record ShapeParams(ShapeType type, int size, Map<String, Double> values, Orientation orientation,
                           boolean hollow, Sizing sizing, String schematic, List<Part> parts, String centerBlock,
                           List<ShapeGenerator.Cell> path, boolean hidden, Mirror mirror, String name,
-                          List<ShapeMods.Modifier> mods, List<Group> groups, String sculpt) {
+                          List<ShapeMods.Modifier> mods, List<Group> groups, String sculpt,
+                          Map<String, String> substitutions) {
 
     /** Largest plane value (twice the plane position) a mirror can have. */
     public static final int MAX_MIRROR = 2048;
+    /** Maximum number of block substitutions carried on one design. */
+    public static final int MAX_SUBSTITUTIONS = 128;
 
     /**
      * Mirror planes per axis, null for none. Each value is twice the plane position: a cell coordinate
@@ -286,6 +290,28 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
             for (Part part : parts) fixed.add(part.group().isEmpty() || hasGroup(groups, part.group()) ? part : part.withGroup(""));
             parts = List.copyOf(fixed);
         }
+        substitutions = normalizeSubstitutions(substitutions);
+    }
+
+    private static Map<String, String> normalizeSubstitutions(Map<String, String> map) {
+        if (map == null || map.isEmpty()) return Map.of();
+        TreeMap<String, String> clean = new TreeMap<>();
+        for (var e : map.entrySet()) {
+            if (clean.size() >= MAX_SUBSTITUTIONS) break;
+            String k = e.getKey() == null ? "" : e.getKey().trim();
+            String v = e.getValue() == null ? "" : e.getValue().trim();
+            if (!k.isEmpty() && !v.isEmpty() && !k.equals(v)) clean.put(k, v);
+        }
+        return clean.isEmpty() ? Map.of() : Collections.unmodifiableMap(clean);
+    }
+
+    /** Backwards-compatible 16-arg constructor without block substitutions. */
+    public ShapeParams(ShapeType type, int size, Map<String, Double> values, Orientation orientation,
+                       boolean hollow, Sizing sizing, String schematic, List<Part> parts, String centerBlock,
+                       List<ShapeGenerator.Cell> path, boolean hidden, Mirror mirror, String name,
+                       List<ShapeMods.Modifier> mods, List<Group> groups, String sculpt) {
+        this(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror,
+                name, mods, groups, sculpt, Map.of());
     }
 
     private static boolean hasGroup(List<Group> groups, String id) {
@@ -316,11 +342,11 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
     }
 
     public ShapeParams withHidden(boolean hidden) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 
     public ShapeParams withMirror(Mirror mirror) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 
     /** A shape with parts and a center block, no path. */
@@ -335,7 +361,7 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
     }
 
     public ShapeParams withPath(List<ShapeGenerator.Cell> path) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 
     /** A single shape without parts. */
@@ -351,7 +377,7 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
     }
 
     public ShapeParams withCenterBlock(String blockId) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, blockId, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, blockId, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 
     public static ShapeParams defaults(ShapeType type) {
@@ -371,59 +397,71 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
     public ShapeParams with(String key, double value) {
         TreeMap<String, Double> copy = new TreeMap<>(values);
         copy.put(key, value);
-        return new ShapeParams(type, size, copy, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, size, copy, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 
     public ShapeParams withSize(int size) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 
     public ShapeParams withOrientation(Orientation orientation) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 
     public ShapeParams withHollow(boolean hollow) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 
     public ShapeParams withSizing(Sizing sizing) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 
     public ShapeParams withSchematic(String schematic) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 
     public ShapeParams withParts(List<Part> parts) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 
     /** The same shape as a different type: keeps placement settings and parts, resets the type's parameters. */
     public ShapeParams withType(ShapeType type) {
         ShapeParams d = defaults(type);
-        return new ShapeParams(type, d.size(), Map.of(), d.orientation(), hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, d.size(), Map.of(), d.orientation(), hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 
     /** Parts and groups together (groups only stay while there are parts, and parts only name groups that exist). */
     public ShapeParams withPartsAndGroups(List<Part> parts, List<Group> groups) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 
     public ShapeParams withGroups(List<Group> groups) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 
     public ShapeParams withName(String name) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 
     public ShapeParams withMods(List<ShapeMods.Modifier> mods) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 
     /** The cells of a {@link ShapeType#SCULPT} (ignored by other types). */
     public ShapeParams withSculpt(String sculpt) {
-        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
+    }
+
+    public ShapeParams withSubstitutions(Map<String, String> substitutions) {
+        return new ShapeParams(type, size, values, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
+    }
+
+    /** Sets or removes one block substitution ({@code to == null || to.isEmpty() || to.equals(from)} removes it). */
+    public ShapeParams withSubstitution(String from, String to) {
+        TreeMap<String, String> copy = new TreeMap<>(substitutions);
+        if (to == null || to.isEmpty() || to.equals(from)) copy.remove(from);
+        else copy.put(from, to);
+        return withSubstitutions(copy);
     }
 
     public ShapeParams withPart(int index, Part part) {
@@ -463,6 +501,6 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
             if (spec.scales()) scaled.put(spec.key(), spec.clamp(get(spec.key()) * factor));
         }
         int newSize = (int) Math.max(1, Math.round(size * factor));
-        return new ShapeParams(type, newSize, scaled, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt);
+        return new ShapeParams(type, newSize, scaled, orientation, hollow, sizing, schematic, parts, centerBlock, path, hidden, mirror, name, mods, groups, sculpt, substitutions);
     }
 }

@@ -57,7 +57,7 @@ export type DocJob =
   | { k: 'op'; op: DocOp; grid: BlockGrid | null; view: boolean }
   | { k: 'view'; grid: BlockGrid }
   | { k: 'import'; bytes: Uint8Array; fileName: string; view: boolean }
-  | { k: 'export'; format: 'nbt' | 'litematic'; name: string; grid: BlockGrid }
+  | { k: 'export'; format: 'nbt' | 'litematic' | 'schem'; name: string; grid: BlockGrid }
   | { k: 'materials'; grid: BlockGrid; byState: boolean }
   | { k: 'sheet'; grid: BlockGrid; args: SheetArgs }
   | { k: 'layerMaterials'; grid: BlockGrid; axis: Axis }

@@ -76,7 +76,7 @@ export type Req =
   | { t: 'boxes'; id: number; params: ShapeParams }
   | { t: 'groupBoxes'; id: number; params: ShapeParams }
   | { t: 'toSculpt'; id: number; params: ShapeParams }
-  | { t: 'export'; id: number; format: 'nbt' | 'litematic'; name: string; args: Omit<GenArgs, 'mode' | 'progressive'> }
+  | { t: 'export'; id: number; format: 'nbt' | 'litematic' | 'schem'; name: string; args: Omit<GenArgs, 'mode' | 'progressive'> }
   | { t: 'grid'; id: number; args: Omit<GenArgs, 'mode' | 'progressive'> }
   | { t: 'thumbs'; id: number; types: string[] };
 
