@@ -1,3 +1,8 @@
+## 5.14.29
+
+Fixed:
+- Duplicate formats of the same build (e.g. `.litematic` / `.nbt` alongside `.schem`, or `Litematica_*` alongside `WorldEdit_*`) now share the sibling format's preview / pre-rendered `thumbs/<id>.png` in the schematic library.
+
 ## 5.14.28
 
 Changed:

@@ -148,6 +148,8 @@ public final class SchematicLibrary {
     private static final java.util.regex.Pattern COVER_NAME =
             java.util.regex.Pattern.compile("^(cover|preview|thumb|thumbnail|main|banner)", java.util.regex.Pattern.CASE_INSENSITIVE);
     private static final java.util.regex.Pattern NON_ALNUM = java.util.regex.Pattern.compile("[^a-z0-9]+");
+    private static final java.util.regex.Pattern FORMAT_WORDS =
+            java.util.regex.Pattern.compile("litematica|worldedit|schematic|schem|litematic", java.util.regex.Pattern.CASE_INSENSITIVE);
 
     private static volatile List<Path> extraFolders = List.of();
     private static List<Entry> listed;
@@ -226,10 +228,39 @@ public final class SchematicLibrary {
             }
         }
         List<Entry> out = new ArrayList<>(byName.values());
+        // Duplicate formats of the same build (e.g. Bloodmoon.schem + Bloodmoon.litematic, or
+        // WorldEdit_* + Litematica_*) share a preview/rendered thumb when only one format has one.
+        Map<String, Path> siblingPreviews = new HashMap<>();
+        for (Entry e : out) {
+            if (e.preview() != null && "schem".equals(e.ext())) siblingPreviews.putIfAbsent(dupeKey(e), e.preview());
+        }
+        for (Entry e : out) {
+            if (e.preview() != null) siblingPreviews.putIfAbsent(dupeKey(e), e.preview());
+        }
+        if (!siblingPreviews.isEmpty()) {
+            for (int i = 0; i < out.size(); i++) {
+                Entry e = out.get(i);
+                if (e.preview() == null) {
+                    Path shared = siblingPreviews.get(dupeKey(e));
+                    if (shared != null) {
+                        out.set(i, new Entry(e.name(), e.folder(), e.file(), e.ext(), e.bytes(), shared));
+                    }
+                }
+            }
+        }
         out.sort(Comparator.comparing((Entry e) -> e.folder().isEmpty())
                 .thenComparing(Entry::folder, String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(Entry::name, String.CASE_INSENSITIVE_ORDER));
         return List.copyOf(out);
+    }
+
+    /** Same-build key across formats, matching {@code web/scripts/schematicIndexLib.mjs#dupeKey}. */
+    private static String dupeKey(Entry e) {
+        String name = e.name();
+        int slash = name.lastIndexOf('/');
+        String dir = slash < 0 ? "" : name.substring(0, slash).toLowerCase(Locale.ROOT);
+        String leaf = stripExt(e.file().getFileName().toString());
+        return dir + "/" + squash(FORMAT_WORDS.matcher(leaf).replaceAll(" "));
     }
 
     /** Pre-rendered {@code thumbs/<id>.png} files at a library root, keyed by id (lowercase). */

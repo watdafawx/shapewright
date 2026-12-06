@@ -114,6 +114,27 @@ class SchematicLibraryFoldersTest {
     }
 
     @Test
+    void duplicateFormatsShareSiblingRenderedThumb() throws IOException {
+        Path root = tmp.resolve("dupes");
+        // Same base name (.schem + .litematic)
+        touch(root.resolve("Benjimin/Bloodmoon/Bloodmoon Abode.schem"));
+        touch(root.resolve("Benjimin/Bloodmoon/Bloodmoon Abode.litematic"));
+        Path bloodmoonThumb = touch(root.resolve("thumbs/" + SchematicLibrary.makeWebId("Benjimin/Bloodmoon/Bloodmoon Abode.schem") + ".png"));
+
+        // Format-prefixed names (WorldEdit_* + Litematica_*)
+        touch(root.resolve("DiddiHD/Pack/WorldEdit_1000Block.schem"));
+        touch(root.resolve("DiddiHD/Pack/Litematica_1000Block.litematic"));
+        Path blockThumb = touch(root.resolve("thumbs/" + SchematicLibrary.makeWebId("DiddiHD/Pack/WorldEdit_1000Block.schem") + ".png"));
+
+        List<SchematicLibrary.Entry> entries = SchematicLibrary.entriesIn(List.of(root));
+        assertEquals(4, entries.size());
+        for (SchematicLibrary.Entry e : entries) {
+            if (e.folder().equals("Benjimin")) assertEquals(bloodmoonThumb, e.preview(), e.name());
+            else assertEquals(blockThumb, e.preview(), e.name());
+        }
+    }
+
+    @Test
     void rejectsPathsOutsideTheLibrary() throws IOException {
         Path a = tmp.resolve("a");
         touch(tmp.resolve("Outside.schem"));
