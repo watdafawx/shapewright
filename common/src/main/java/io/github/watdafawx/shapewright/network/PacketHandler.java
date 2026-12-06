@@ -142,7 +142,7 @@ public class PacketHandler {
 
     /**
      * Called on the client when a {@link SyncAE2CountS2CPacket} is received.
-     * Stores count, craftability and in-flight crafting amount for HUD & Materials screen.
+     * Stores count, craftability and in-flight crafting amount for the HUD and Materials screen.
      */
     public static void handleSyncAE2Count(SyncAE2CountS2CPacket packet) {
         AE2Integration.setCachedInfo(packet.item(), packet.count(), packet.craftable(), packet.crafting());
