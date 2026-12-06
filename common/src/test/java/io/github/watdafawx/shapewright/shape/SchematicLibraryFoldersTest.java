@@ -58,7 +58,7 @@ class SchematicLibraryFoldersTest {
         Path cabin = touch(a.resolve("JP/Cabin pack/Cabin.litematic"));
         Path shot = touch(a.resolve("JP/Cabin pack/screenshot.JPG"));
         touch(a.resolve("JP/Two/A.schem"));
-        touch(a.resolve("JP/Two/one.png"));
+        Path one = touch(a.resolve("JP/Two/one.png"));
         touch(a.resolve("JP/Two/two.png"));
         touch(b.resolve("Loose.schem")); // same name as in a: a wins
 
@@ -69,11 +69,48 @@ class SchematicLibraryFoldersTest {
         assertEquals(cabin, e.get(0).file());
         assertEquals(1, e.get(0).bytes());
         assertEquals(shot, e.get(0).preview()); // the folder's only picture
-        assertNull(e.get(1).preview()); // two pictures, neither named after it
+        assertEquals(one, e.get(1).preview()); // multi-image subfolder picks first sorted picture
         assertEquals("", e.get(2).folder());
         assertEquals(a.resolve("Loose.png"), e.get(2).preview());
         assertEquals(a.resolve("Loose.schem"), e.get(2).file());
         assertNull(e.get(3).preview());
+    }
+
+    @Test
+    void matchesWebPreviewPriorityAndThumbsFallback() throws IOException {
+        Path root = tmp.resolve("lib");
+        // 1. Cover/preview/thumb beats alphabetically earlier pictures in a subfolder
+        touch(root.resolve("Creator/CoverBuild/house.schem"));
+        touch(root.resolve("Creator/CoverBuild/01_back.png"));
+        Path cover = touch(root.resolve("Creator/CoverBuild/cover.jpg"));
+
+        // 2. Squashed base-name match beats cover
+        touch(root.resolve("Creator/NamedBuild/Bloodmoon Abode.schem"));
+        touch(root.resolve("Creator/NamedBuild/cover.png"));
+        Path named = touch(root.resolve("Creator/NamedBuild/bloodmoon_abode.jpg"));
+
+        // 3. Natural numeric sort: 2.png comes before 10.png
+        touch(root.resolve("Creator/NumBuild/tower.schem"));
+        touch(root.resolve("Creator/NumBuild/10.png"));
+        Path two = touch(root.resolve("Creator/NumBuild/2.png"));
+
+        // 4. Rendered thumbs/<id>.png fallback when no sibling picture exists; thumbs/ is not walked as schematics
+        touch(root.resolve("Creator/NoPic/keep.schem"));
+        String id = SchematicLibrary.makeWebId("Creator/NoPic/keep.schem");
+        Path rendered = touch(root.resolve("thumbs/" + id + ".png"));
+        touch(root.resolve("thumbs/ignored.schem"));
+
+        List<SchematicLibrary.Entry> entries = SchematicLibrary.entriesIn(List.of(root));
+        assertEquals(List.of(
+                "Creator/CoverBuild/house",
+                "Creator/NamedBuild/Bloodmoon Abode",
+                "Creator/NoPic/keep",
+                "Creator/NumBuild/tower"),
+                entries.stream().map(SchematicLibrary.Entry::name).toList());
+        assertEquals(cover, entries.get(0).preview());
+        assertEquals(named, entries.get(1).preview());
+        assertEquals(rendered, entries.get(2).preview());
+        assertEquals(two, entries.get(3).preview());
     }
 
     @Test

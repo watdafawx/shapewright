@@ -143,6 +143,11 @@ public final class SchematicLibrary {
     /** A listing is reused this long, so screens that rebuild often do not walk the disk each time. */
     private static final long LIST_TTL_MS = 5_000;
     private static final List<String> IMAGES = List.of(".png", ".jpg", ".jpeg");
+    /** Folder at a library root holding pre-rendered thumbnails (never walked as schematics). */
+    private static final String THUMBS_DIR = "thumbs";
+    private static final java.util.regex.Pattern COVER_NAME =
+            java.util.regex.Pattern.compile("^(cover|preview|thumb|thumbnail|main|banner)", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern NON_ALNUM = java.util.regex.Pattern.compile("[^a-z0-9]+");
 
     private static volatile List<Path> extraFolders = List.of();
     private static List<Entry> listed;
@@ -193,11 +198,14 @@ public final class SchematicLibrary {
         for (Path folder : folders) {
             if (!Files.isDirectory(folder)) continue;
             Map<Path, List<Path>> images = new HashMap<>();
+            Path thumbsRoot = folder.resolve(THUMBS_DIR);
+            Map<String, Path> renderedThumbs = listRenderedThumbs(thumbsRoot);
             try (Stream<Path> files = Files.walk(folder, MAX_DEPTH)) {
                 files.filter(Files::isRegularFile).forEach(f -> {
                     String n = folder.relativize(f).toString().replace('\\', '/');
                     if (!validName(n)) return;
                     String lower = n.toLowerCase(Locale.ROOT);
+                    if (lower.startsWith(THUMBS_DIR + "/")) return;
                     String name, ext;
                     if (lower.endsWith(SCHEM)) { name = n.substring(0, n.length() - SCHEM.length()); ext = "schem"; }
                     else if (lower.endsWith(NBT)) { name = n; ext = "nbt"; }
@@ -207,8 +215,11 @@ public final class SchematicLibrary {
                     int slash = n.indexOf('/');
                     long bytes;
                     try { bytes = Files.size(f); } catch (IOException e) { bytes = 0; }
-                    byName.put(name, new Entry(name, slash < 0 ? "" : n.substring(0, slash), f, ext, bytes,
-                            previewOf(f, !f.getParent().equals(folder), images)));
+                    Path preview = previewOf(f, !f.getParent().equals(folder), images);
+                    if (preview == null && !renderedThumbs.isEmpty()) {
+                        preview = renderedThumbs.get(makeWebId(n));
+                    }
+                    byName.put(name, new Entry(name, slash < 0 ? "" : n.substring(0, slash), f, ext, bytes, preview));
                 });
             } catch (IOException | java.io.UncheckedIOException e) {
                 Constants.LOG.warn("[Shapewright] Cannot list schematics in {}", folder, e);
@@ -221,7 +232,44 @@ public final class SchematicLibrary {
         return List.copyOf(out);
     }
 
-    /** A picture with the file's base name, else (in a subfolder) the folder's only picture. */
+    /** Pre-rendered {@code thumbs/<id>.png} files at a library root, keyed by id (lowercase). */
+    private static Map<String, Path> listRenderedThumbs(Path thumbsRoot) {
+        if (!Files.isDirectory(thumbsRoot)) return Map.of();
+        Map<String, Path> out = new HashMap<>();
+        try (Stream<Path> s = Files.list(thumbsRoot)) {
+            s.filter(Files::isRegularFile).forEach(p -> {
+                String fn = p.getFileName().toString();
+                String lower = fn.toLowerCase(Locale.ROOT);
+                if (lower.endsWith(".png")) out.put(lower.substring(0, lower.length() - 4), p);
+            });
+        } catch (IOException | java.io.UncheckedIOException ignored) {}
+        return out;
+    }
+
+    /**
+     * Matches {@code web/scripts/schematicIndexLib.mjs#makeId(rel)} so pre-rendered
+     * {@code thumbs/<id>.png} files are found identically on web and mod sides.
+     */
+    static String makeWebId(String rel) {
+        int hsh = 5381;
+        for (int i = 0; i < rel.length(); i++) hsh = (hsh * 33) ^ rel.charAt(i);
+        String lower = rel.toLowerCase(Locale.ROOT);
+        int dot = lower.lastIndexOf('.');
+        int slash = lower.lastIndexOf('/');
+        String noExt = dot > slash ? lower.substring(0, dot) : lower;
+        String slug = NON_ALNUM.matcher(noExt).replaceAll("-");
+        int start = 0, end = slug.length();
+        while (start < end && slug.charAt(start) == '-') start++;
+        while (end > start && slug.charAt(end - 1) == '-') end--;
+        slug = slug.substring(start, Math.min(end, start + 60));
+        return slug + "-" + Integer.toUnsignedString(hsh, 36);
+    }
+
+    /**
+     * Best preview picture next to {@code file}, matching the web editor's {@code pickPreview}:
+     * squashed base-name match first; in a subfolder, falls back to cover/preview/thumb/main/banner
+     * and then the first natural-sorted picture in the folder.
+     */
     private static Path previewOf(Path file, boolean inSubfolder, Map<Path, List<Path>> cache) {
         Path dir = file.getParent();
         List<Path> pictures = cache.computeIfAbsent(dir, d -> {
@@ -229,19 +277,62 @@ public final class SchematicLibrary {
                 return s.filter(f -> {
                     String l = f.getFileName().toString().toLowerCase(Locale.ROOT);
                     return IMAGES.stream().anyMatch(l::endsWith) && Files.isRegularFile(f);
-                }).sorted().toList();
+                }).sorted((a, b) -> compareNatural(a.getFileName().toString(), b.getFileName().toString())).toList();
             } catch (IOException | java.io.UncheckedIOException e) {
                 return List.of();
             }
         });
         if (pictures.isEmpty()) return null;
-        String base = file.getFileName().toString();
-        base = base.substring(0, base.lastIndexOf('.')).toLowerCase(Locale.ROOT);
-        for (Path pic : pictures) {
-            String l = pic.getFileName().toString().toLowerCase(Locale.ROOT);
-            if (l.substring(0, l.lastIndexOf('.')).equals(base)) return pic;
+        String fileName = file.getFileName().toString();
+        String want = squash(stripExt(fileName));
+        if (!want.isEmpty()) {
+            for (Path pic : pictures) {
+                if (squash(stripExt(pic.getFileName().toString())).equals(want)) return pic;
+            }
         }
-        return inSubfolder && pictures.size() == 1 ? pictures.getFirst() : null;
+        if (!inSubfolder) return null;
+        for (Path pic : pictures) {
+            if (COVER_NAME.matcher(pic.getFileName().toString()).find()) return pic;
+        }
+        return pictures.getFirst();
+    }
+
+    private static String stripExt(String name) {
+        int dot = name.lastIndexOf('.');
+        return dot >= 0 ? name.substring(0, dot) : name;
+    }
+
+    private static String squash(String s) {
+        return NON_ALNUM.matcher(s.toLowerCase(Locale.ROOT)).replaceAll("");
+    }
+
+    /** Case-insensitive natural filename comparator (matches JS {@code localeCompare(..., { numeric: true })}). */
+    private static int compareNatural(String a, String b) {
+        int ia = 0, ib = 0, la = a.length(), lb = b.length();
+        while (ia < la && ib < lb) {
+            char ca = a.charAt(ia), cb = b.charAt(ib);
+            if (Character.isDigit(ca) && Character.isDigit(cb)) {
+                int sa = ia, sb = ib;
+                while (ia < la && Character.isDigit(a.charAt(ia))) ia++;
+                while (ib < lb && Character.isDigit(b.charAt(ib))) ib++;
+                // Skip leading zeros for numeric magnitude comparison
+                int za = sa, zb = sb;
+                while (za < ia - 1 && a.charAt(za) == '0') za++;
+                while (zb < ib - 1 && b.charAt(zb) == '0') zb++;
+                int lenCmp = Integer.compare(ia - za, ib - zb);
+                if (lenCmp != 0) return lenCmp;
+                for (int k = 0; k < ia - za; k++) {
+                    int d = Character.compare(a.charAt(za + k), b.charAt(zb + k));
+                    if (d != 0) return d;
+                }
+            } else {
+                int c = Character.compare(Character.toLowerCase(ca), Character.toLowerCase(cb));
+                if (c != 0) return c;
+                ia++;
+                ib++;
+            }
+        }
+        return Integer.compare(la - ia, lb - ib);
     }
 
     /**

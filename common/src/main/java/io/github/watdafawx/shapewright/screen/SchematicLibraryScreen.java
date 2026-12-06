@@ -35,7 +35,7 @@ public class SchematicLibraryScreen extends Screen {
 
     private final Screen parent;
     private final Consumer<String> onPick;
-    private final SchematicThumbs thumbs = new SchematicThumbs();
+    private SchematicThumbs thumbs = new SchematicThumbs();
 
     private List<Entry> all = List.of();
     private List<FolderCount> folders = List.of();
@@ -157,6 +157,7 @@ public class SchematicLibraryScreen extends Screen {
             folder = SchematicLibraryFilter.ALL;
         }
         thumbs.close();
+        thumbs = new SchematicThumbs();
         int keep = scroll;
         applyFilter();
         scroll = Math.min(keep, maxScroll());

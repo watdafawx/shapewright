@@ -1,3 +1,12 @@
+## 5.14.28
+
+Changed:
+- **Faster schematic library thumbnails with caching**: shrunk thumbnails are now cached in RAM across screen opens and on disk in `config/shapewright/thumb-cache` (auto-invalidated when a preview image changes). Cold decode uses subsampled JPEG reading, strided PNG downscaling, and a newest-first multi-threaded queue so visible cards load first when scrolling.
+- **Web-parity preview matching**: the in-game library now matches the web editor's preview picker (squashed base-name match, `cover`/`preview`/`thumb`/`main`/`banner` priority, first natural-sorted picture in multi-image folders, and `<library>/thumbs/<id>.png` fallback).
+
+Fixed:
+- Clicking **Reload** in the schematic library no longer stops thumbnails from loading until the screen is reopened.
+
 ## 5.14.27
 
 New:
