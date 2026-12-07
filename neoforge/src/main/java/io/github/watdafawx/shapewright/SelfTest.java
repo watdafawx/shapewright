@@ -108,6 +108,7 @@ public final class SelfTest {
         out.add(scrollGestureScenario());
         out.add(pointedToolsScenario());
         out.add(previewLooksScenario());
+        out.add(turnedSchematicScenario());
         if (io.github.watdafawx.shapewright.compat.FramedCompat.isAvailable()) {
             out.add(framedCamoScenario());
             out.add(framedSlopeScenario());
@@ -1030,6 +1031,122 @@ public final class SelfTest {
                     io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(List.of());
                     ShapeClientState.setActive(ShapeParams.defaults(ShapeType.FLOOR).withSize(2).with("length", 2));
                 });
+    }
+
+    /**
+     * A turned schematic keeps its saved blocks. Oracle: vanilla's own structure rotation applied to the unturned
+     * preview must give the turned one, and the server world must hold what the turned preview showed.
+     */
+    private static Seq turnedSchematicScenario() {
+        Path[] folder = {null};
+        Map<BlockPos, net.minecraft.world.level.block.state.BlockState> expected = new java.util.HashMap<>();
+        BlockSet[] shown = {null};
+        return new Seq("turned-schematic")
+                .onServerRun(p -> {
+                    clearPlayer(p);
+                    p.setGameMode(GameType.CREATIVE);
+                    p.getInventory().setItem(0, new ItemStack(Items.STONE, 64));
+                    p.teleportTo(p.serverLevel(), 160.5, -60, 80.5, 0, 9);
+                })
+                .waitTicks(20)
+                .run(() -> {
+                    Minecraft mc = Minecraft.getInstance();
+                    folder[0] = mc.gameDirectory.toPath().resolve("eb-preview-looks");
+                    writeLookFixture(folder[0].resolve("EbLooks.schem"));
+                    io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(List.of(folder[0]));
+                    mc.player.setYRot(0);
+                    mc.player.setXRot(9);
+                    holdStone();
+                    BuildModes.CLIENT.setBuildMode(BuildModeEnum.SHAPE);
+                    ShapeClientState.setActive(ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic("EbLooks"));
+                })
+                .waitTicks(40)
+                .run(BuildPipelineClient::togglePreviewLock)
+                .waitTicks(10)
+                .run(() -> {
+                    expected.clear();
+                    var turned = new java.util.HashMap<BlockPos, net.minecraft.world.level.block.state.BlockState>();
+                    for (var e : BuildPipelineClient.getAnchorBlocks().entrySet()) {
+                        var rotation = net.minecraft.world.level.block.Rotation.COUNTERCLOCKWISE_90;
+                        turned.put(net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.transform(
+                                e.getKey(), net.minecraft.world.level.block.Mirror.NONE, rotation, BlockPos.ZERO),
+                                e.getValue().blockState.rotate(rotation));
+                    }
+                    expected.putAll(fromCorner(turned));
+                    BuildPipelineClient.rotateAnchor(1);
+                })
+                .waitTicks(30)
+                .screenshotStep("turned-schematic")
+                .check("turned-keeps-saved-blocks", () -> {
+                    BlockSet blocks = BuildPipelineClient.getAnchorBlocks();
+                    if (blocks == null) return List.of("no anchor");
+                    shown[0] = blocks;
+                    var now = new java.util.HashMap<BlockPos, net.minecraft.world.level.block.state.BlockState>();
+                    for (var e : blocks.entrySet()) now.put(e.getKey(), e.getValue().blockState);
+                    var actual = fromCorner(now);
+                    if (expected.size() < 100) return List.of("fixture too small: " + expected.size());
+                    if (actual.size() != expected.size()) return List.of("count " + expected.size() + " -> " + actual.size());
+                    List<String> f = new ArrayList<>();
+                    for (var e : expected.entrySet()) {
+                        if (f.size() < 5 && !e.getValue().equals(actual.get(e.getKey()))) {
+                            f.add("at " + e.getKey() + " expected " + e.getValue() + " got " + actual.get(e.getKey()));
+                        }
+                    }
+                    return f;
+                })
+                .run(BuildPipelineClient::buildAnchor)
+                .waitTicks(100)
+                .check("turned-built-as-shown", () -> onServer(p -> {
+                    List<String> f = new ArrayList<>();
+                    var facing = net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING;
+                    for (var e : shown[0].entrySet()) {
+                        var want = e.getValue().blockState;
+                        var got = p.serverLevel().getBlockState(e.getKey());
+                        boolean wrong = want.getBlock() != got.getBlock()
+                                || want.hasProperty(facing) && want.getValue(facing) != got.getValue(facing);
+                        if (wrong && f.size() < 5) f.add("at " + e.getKey() + " shown " + want + " built " + got);
+                    }
+                    return f;
+                }))
+                // In survival with only planks, everything else must show as missing
+                .run(() -> BuildModes.CLIENT.setBuildMode(BuildModeEnum.DISABLED))
+                .onServerRun(p -> {
+                    clearPlayer(p);
+                    p.setGameMode(GameType.SURVIVAL);
+                    p.getInventory().setItem(0, new ItemStack(Items.OAK_PLANKS, 64));
+                    p.teleportTo(p.serverLevel(), 200.5, -60, 80.5, 0, 9);
+                })
+                .waitTicks(20)
+                .run(() -> {
+                    Minecraft mc = Minecraft.getInstance();
+                    mc.player.setYRot(0);
+                    mc.player.setXRot(9);
+                    holdStone();
+                    BuildModes.CLIENT.setBuildMode(BuildModeEnum.SHAPE);
+                    ShapeClientState.setActive(ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic("EbLooks")
+                            .with(ShapeType.ROTATE_Y, 90));
+                })
+                .waitTicks(40)
+                .screenshotStep("turned-missing-blocks")
+                .onServerRun(p -> p.setGameMode(GameType.CREATIVE))
+                .run(() -> {
+                    BuildModes.CLIENT.setBuildMode(BuildModeEnum.DISABLED);
+                    io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(List.of());
+                    ShapeClientState.setActive(ShapeParams.defaults(ShapeType.FLOOR).withSize(2).with("length", 2));
+                });
+    }
+
+    /** The same blocks with their lowest corner at the origin. */
+    private static <T> Map<BlockPos, T> fromCorner(Map<BlockPos, T> blocks) {
+        int x = Integer.MAX_VALUE, y = Integer.MAX_VALUE, z = Integer.MAX_VALUE;
+        for (BlockPos p : blocks.keySet()) {
+            x = Math.min(x, p.getX());
+            y = Math.min(y, p.getY());
+            z = Math.min(z, p.getZ());
+        }
+        Map<BlockPos, T> out = new java.util.HashMap<>();
+        for (var e : blocks.entrySet()) out.put(e.getKey().offset(-x, -y, -z), e.getValue());
+        return out;
     }
 
     private static void holdStone() {

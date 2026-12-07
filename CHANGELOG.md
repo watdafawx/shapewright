@@ -1,3 +1,10 @@
+## 5.16.5
+
+Update the server too: it decides what gets built.
+
+- A **turned schematic keeps its saved blocks**, with stairs, logs, doors and other facings turned to match, instead of switching to the held block. Missing blocks show red. Angles between quarter turns use the nearest facing.
+- Saved blocks also follow a moved **anchor point**, which left them out of place before.
+
 ## 5.16.4
 
 The world preview and the anchored controls now work like Create's schematics. Client only: servers on 5.16.2 or 5.16.3 keep working.

@@ -8,6 +8,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
 
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -15,8 +16,7 @@ import java.util.Map;
  * The blocks schematics were saved with, placed where they end up in the finished shape (offsets
  * relative to the anchor, like {@link ShapeGenerator}'s cells), with any {@link ShapeParams#substitutions()}
  * applied while preserving matching blockstate properties. Only schematics set to use their saved
- * blocks count, and only when not turned by the free rotation angles (a turned block would face the wrong
- * way); those build with the held block (or the palette) instead.
+ * blocks count. Turned shapes keep them, with facings turned to match (see {@link StateTurns}).
  */
 public final class ShapeMaterials {
 
@@ -25,16 +25,32 @@ public final class ShapeMaterials {
     private ShapeMaterials() {}
 
     public static Map<Cell, BlockState> of(ShapeParams p) {
-        if (rotated(p)) return Map.of();
         Map<Cell, BlockState> out = new HashMap<>();
         if (usesSavedBlocks(p)) out.putAll(SchematicLibrary.states(p.schematic()));
         for (ShapeParams.Part part : p.parts()) {
             ShapeParams s = part.shape();
-            if (!usesSavedBlocks(s) || rotated(s)) continue;
-            SchematicLibrary.states(s.schematic()).forEach((c, state) ->
-                    out.put(new Cell(c.x() + part.x(), c.y() + part.y(), c.z() + part.z()), state));
+            if (!usesSavedBlocks(s)) continue;
+            Map<Cell, BlockState> states = SchematicLibrary.states(s.schematic());
+            // Each part turns on its own before it is placed at its offset
+            if (rotated(s)) states = turned(ShapeGenerator.single(s, SchematicLibrary::cells), states, s, null);
+            states.forEach((c, state) -> out.put(new Cell(c.x() + part.x(), c.y() + part.y(), c.z() + part.z()), state));
         }
-        return applySubstitutions(out, p.substitutions());
+        if (out.isEmpty()) return out;
+        // Then the whole combination is turned and anchored, taking the blocks with it
+        Map<Cell, BlockState> placed = rotated(p) || anchored(p)
+                ? turned(ShapeGenerator.assemble(p, SchematicLibrary::cells).keySet(), out, p, p) : out;
+        return applySubstitutions(placed, p.substitutions());
+    }
+
+    private static Map<Cell, BlockState> turned(Collection<Cell> cells, Map<Cell, BlockState> states, ShapeParams turn,
+                                                ShapeParams anchor) {
+        double rx = turn.get(ShapeType.ROTATE_X), ry = turn.get(ShapeType.ROTATE_Y), rz = turn.get(ShapeType.ROTATE_Z);
+        return ShapeGenerator.follow(cells, StateTurns.apply(states, rx, ry, rz), rx, ry, rz, anchor);
+    }
+
+    private static boolean anchored(ShapeParams p) {
+        return p.getInt(ShapeType.ANCHOR) != 0 || p.getInt(ShapeType.ANCHOR_X) != 0
+                || p.getInt(ShapeType.ANCHOR_Y) != 0 || p.getInt(ShapeType.ANCHOR_Z) != 0;
     }
 
     /**

@@ -49,6 +49,13 @@ public final class ShapeGenerator {
      * the part that put it there (a part that joins on owns the blocks it covers, so it can have its own block).
      */
     public static LinkedHashMap<Cell, Integer> generateLabeled(ShapeParams p, int maxAxis, Function<String, List<Cell>> schematics) {
+        // The main shape's rotation turns the whole combination
+        Map<Cell, Integer> result = assemble(p, schematics);
+        return clip(moveAnchor(rotateLabeled(result, p.get(ShapeType.ROTATE_X), p.get(ShapeType.ROTATE_Y), p.get(ShapeType.ROTATE_Z)), p), maxAxis);
+    }
+
+    /** The shape and its parts combined, before the whole is turned and anchored. */
+    static Map<Cell, Integer> assemble(ShapeParams p, Function<String, List<Cell>> schematics) {
         Collection<Cell> main = single(p, schematics);
         Map<Cell, Integer> result = new HashMap<>();
         // A hidden shape adds no blocks; a mirrored one is joined by its reflections
@@ -79,8 +86,34 @@ public final class ShapeGenerator {
                 }
             }
         }
-        // The main shape's rotation turns the whole combination
-        return clip(moveAnchor(rotateLabeled(result, p.get(ShapeType.ROTATE_X), p.get(ShapeType.ROTATE_Y), p.get(ShapeType.ROTATE_Z)), p), maxAxis);
+        return result;
+    }
+
+    /**
+     * Where values attached to some of the cells end up when the cells are turned, and anchored like
+     * {@code anchor} unless that is null.
+     *
+     * @param cells  every cell that is turned together; they decide the pivot and the resting height
+     * @param values what some of those cells carry
+     */
+    static <T> Map<Cell, T> follow(Collection<Cell> cells, Map<Cell, T> values, double rx, double ry, double rz,
+                                   ShapeParams anchor) {
+        List<Cell> source = new ArrayList<>(cells);
+        Map<Cell, Integer> index = new HashMap<>(source.size() * 2);
+        for (int i = 0; i < source.size(); i++) index.put(source.get(i), i);
+        Map<Cell, Integer> placed = rotateLabeled(index, rx, ry, rz);
+        if (anchor != null) placed = moveAnchor(placed, anchor);
+        Map<Cell, T> out = new HashMap<>(values.size() * 2);
+        placed.forEach((cell, i) -> {
+            T value = values.get(source.get(i));
+            if (value != null) out.put(cell, value);
+        });
+        return out;
+    }
+
+    /** Which way a direction (as a unit step) points after the turn. */
+    static double[] turnedStep(double rx, double ry, double rz, int x, int y, int z) {
+        return transform(rotationMatrix(rx, ry, rz), x, y, z, false);
     }
 
     /**
