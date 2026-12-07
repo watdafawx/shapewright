@@ -1,7 +1,11 @@
 package io.github.watdafawx.shapewright.screen;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
@@ -30,6 +34,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
 import java.util.*;
+import java.util.function.Consumer;
 
 /**
  * The Shape Generator's preview: generates the design's cells (cached), draws them as rotatable 3D
@@ -305,40 +310,11 @@ public final class ShapePreview {
         pose.mulPose(Axis.YP.rotationDegrees(yaw));
         pose.translate(-facesCenter[0], -facesCenter[1], -facesCenter[2]);
         Matrix4f matrix = pose.last().pose();
-        // Two passes, one buffer each: asking the buffer source for a second render type ends the first
-        // builder ("Not building!"), so flat faces are drawn and flushed before the textured ones.
-        boolean anyFlat = false, anyTextured = false;
-        for (TextureAtlasSprite sprite : faceSprites) { if (sprite == null) anyFlat = true; else anyTextured = true; }
-        if (anyFlat) {
-            VertexConsumer buffer = g.bufferSource().getBuffer(RenderType.debugQuads());
-            for (int i = 0; i < faces.length; i++) {
-                if (faceSprites[i] != null) continue;
-                float[] f = faces[i];
-                int color = (int) f[12];
-                for (int v = 0; v < 4; v++) buffer.addVertex(matrix, f[v * 3], f[v * 3 + 1], f[v * 3 + 2]).setColor(color);
-            }
-            g.flush();
-        }
-        if (anyTextured) {
-            VertexConsumer textured = g.bufferSource().getBuffer(RenderType.text(TextureAtlas.LOCATION_BLOCKS));
-            for (int i = 0; i < faces.length; i++) {
-                TextureAtlasSprite sprite = faceSprites[i];
-                if (sprite == null) continue;
-                float[] f = faces[i];
-                int color = (int) f[12];
-                // The block's own texture. Drawn from both sides so the winding under the flipped screen axes cannot hide it.
-                for (int pass = 0; pass < 2; pass++) {
-                    for (int k = 0; k < 4; k++) {
-                        int v = pass == 0 ? k : 3 - k;
-                        float u = sprite.getU0() + (sprite.getU1() - sprite.getU0()) * f[13 + v * 2];
-                        float t = sprite.getV0() + (sprite.getV1() - sprite.getV0()) * f[14 + v * 2];
-                        textured.addVertex(matrix, f[v * 3], f[v * 3 + 1], f[v * 3 + 2]).setColor(color).setUv(u, t)
-                                .setLight(net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
-                    }
-                }
-            }
-        }
         g.flush();
+        if (meshFaces != faces) uploadMeshes(faces, faceSprites);
+        Matrix4f modelView = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(matrix);
+        draw(flatMesh, RenderType.debugQuads(), modelView);
+        draw(texturedMesh, RenderType.text(TextureAtlas.LOCATION_BLOCKS), modelView);
         if (gizmo && io.github.watdafawx.shapewright.config.ClientConfig.INSTANCE.shouldShowGizmo()) {
             // Always on top, like Blender's gizmo: clear depth so the shape cannot hide it
             RenderSystem.clear(256, Minecraft.ON_OSX);
@@ -349,6 +325,67 @@ public final class ShapePreview {
         g.disableScissor();
         // Menus and tooltips drawn later must not hide behind the cubes
         RenderSystem.clear(256, Minecraft.ON_OSX);
+    }
+
+    // The faces are uploaded to the GPU once and redrawn from there: sending tens of thousands of quads
+    // again every frame made big schematics stutter. One pair is shared by all previews, so none leak.
+    private static @Nullable VertexBuffer flatMesh, texturedMesh;
+    /** The face list the buffers were uploaded from (compared by identity: a rebuild makes a new one). */
+    private static float[][] meshFaces;
+
+    private static void uploadMeshes(float[][] faces, TextureAtlasSprite[] sprites) {
+        flatMesh = upload(flatMesh, RenderType.debugQuads(), buffer -> {
+            for (int i = 0; i < faces.length; i++) {
+                if (sprites[i] != null) continue;
+                float[] f = faces[i];
+                int color = (int) f[12];
+                for (int v = 0; v < 4; v++) buffer.addVertex(f[v * 3], f[v * 3 + 1], f[v * 3 + 2]).setColor(color);
+            }
+        });
+        texturedMesh = upload(texturedMesh, RenderType.text(TextureAtlas.LOCATION_BLOCKS), buffer -> {
+            for (int i = 0; i < faces.length; i++) {
+                TextureAtlasSprite sprite = sprites[i];
+                if (sprite == null) continue;
+                float[] f = faces[i];
+                int color = (int) f[12];
+                // The block's own texture. Drawn from both sides so the winding under the flipped screen axes cannot hide it.
+                for (int pass = 0; pass < 2; pass++) {
+                    for (int k = 0; k < 4; k++) {
+                        int v = pass == 0 ? k : 3 - k;
+                        float u = sprite.getU0() + (sprite.getU1() - sprite.getU0()) * f[13 + v * 2];
+                        float t = sprite.getV0() + (sprite.getV1() - sprite.getV0()) * f[14 + v * 2];
+                        buffer.addVertex(f[v * 3], f[v * 3 + 1], f[v * 3 + 2]).setColor(color).setUv(u, t)
+                                .setLight(net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
+                    }
+                }
+            }
+        });
+        meshFaces = faces;
+    }
+
+    /** Replaces {@code old} with a buffer holding what {@code fill} adds, or null when it adds nothing. */
+    private static @Nullable VertexBuffer upload(@Nullable VertexBuffer old, RenderType type, Consumer<VertexConsumer> fill) {
+        if (old != null) old.close();
+        try (ByteBufferBuilder bytes = new ByteBufferBuilder(1 << 16)) {
+            BufferBuilder builder = new BufferBuilder(bytes, type.mode(), type.format());
+            fill.accept(builder);
+            MeshData mesh = builder.build();
+            if (mesh == null) return null;
+            VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
+            buffer.bind();
+            buffer.upload(mesh);
+            VertexBuffer.unbind();
+            return buffer;
+        }
+    }
+
+    private static void draw(@Nullable VertexBuffer buffer, RenderType type, Matrix4f modelView) {
+        if (buffer == null) return;
+        type.setupRenderState();
+        buffer.bind();
+        buffer.drawWithShader(modelView, RenderSystem.getProjectionMatrix(), RenderSystem.getShader());
+        VertexBuffer.unbind();
+        type.clearRenderState();
     }
 
     private static final int X_COLOR = 0xFFE5484D, Y_COLOR = 0xFF46C256, Z_COLOR = 0xFF4A86F0, ORIGIN_COLOR = 0xFFFFD23F;

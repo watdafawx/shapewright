@@ -12,9 +12,13 @@ import io.github.watdafawx.shapewright.Constants;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
 
 import java.io.IOException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 
 /**
@@ -140,7 +144,7 @@ public final class SchematicLibrary {
 
     /** How deep the library looks below each library folder. */
     private static final int MAX_DEPTH = 8;
-    /** A listing is reused this long, so screens that rebuild often do not walk the disk each time. */
+    /** After this long the listing is walked again, in the background so screens never wait for it. */
     private static final long LIST_TTL_MS = 5_000;
     private static final List<String> IMAGES = List.of(".png", ".jpg", ".jpeg");
     /** Folder at a library root holding pre-rendered thumbnails (never walked as schematics). */
@@ -154,6 +158,9 @@ public final class SchematicLibrary {
     private static volatile List<Path> extraFolders = List.of();
     private static List<Entry> listed;
     private static long listedAt;
+    private static boolean rescanning;
+    /** Counts {@link #refresh()}es, so a background walk started before one is thrown away. */
+    private static int generation;
 
     /**
      * Extra library folders (client config), searched after {@link #FOLDERS}. Absolute, or relative
@@ -161,7 +168,7 @@ public final class SchematicLibrary {
      */
     public static synchronized void setExtraFolders(List<Path> folders) {
         extraFolders = List.copyOf(folders);
-        listed = null;
+        refresh();
     }
 
     /** {@link #FOLDERS} followed by the extra folders. */
@@ -176,19 +183,34 @@ public final class SchematicLibrary {
     /** Forget the cached listing (a file was written, or the player asked to reload). */
     public static synchronized void refresh() {
         listed = null;
+        generation++;
     }
 
     /**
      * Every schematic of the library, a name found in an earlier folder winning; sorted by folder
-     * (files directly in a library folder last), then name. Cached for a few seconds.
+     * (files directly in a library folder last), then name. Cached: only the first call (and the
+     * first after {@link #refresh()}) waits for the disk; an old listing is returned as it is while
+     * a new one is read in the background.
      */
     public static synchronized List<Entry> entries() {
-        long now = System.currentTimeMillis();
-        if (listed == null || now - listedAt > LIST_TTL_MS) {
+        if (listed == null) {
             listed = entriesIn(folders());
-            listedAt = now;
+            listedAt = System.currentTimeMillis();
+        } else if (!rescanning && System.currentTimeMillis() - listedAt > LIST_TTL_MS) {
+            rescanning = true;
+            int started = generation;
+            List<Path> folders = folders();
+            CompletableFuture.supplyAsync(() -> entriesIn(folders))
+                    .whenComplete((result, error) -> rescanned(started, result, error));
         }
         return listed;
+    }
+
+    private static synchronized void rescanned(int started, List<Entry> result, Throwable error) {
+        rescanning = false;
+        listedAt = System.currentTimeMillis();
+        if (error != null) Constants.LOG.warn("[Shapewright] Cannot list schematics", error);
+        else if (started == generation) listed = result;
     }
 
     static List<String> listIn(List<Path> folders) {
@@ -199,33 +221,31 @@ public final class SchematicLibrary {
         Map<String, Entry> byName = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (Path folder : folders) {
             if (!Files.isDirectory(folder)) continue;
-            Map<Path, List<Path>> images = new HashMap<>();
             Path thumbsRoot = folder.resolve(THUMBS_DIR);
             Map<String, Path> renderedThumbs = listRenderedThumbs(thumbsRoot);
-            try (Stream<Path> files = Files.walk(folder, MAX_DEPTH)) {
-                files.filter(Files::isRegularFile).forEach(f -> {
-                    String n = folder.relativize(f).toString().replace('\\', '/');
-                    if (!validName(n)) return;
-                    String lower = n.toLowerCase(Locale.ROOT);
-                    if (lower.startsWith(THUMBS_DIR + "/")) return;
-                    String name, ext;
-                    if (lower.endsWith(SCHEM)) { name = n.substring(0, n.length() - SCHEM.length()); ext = "schem"; }
-                    else if (lower.endsWith(NBT)) { name = n; ext = "nbt"; }
-                    else if (lower.endsWith(LITEMATIC)) { name = n; ext = "litematic"; }
-                    else return;
-                    if (byName.containsKey(name)) return;
-                    int slash = n.indexOf('/');
-                    long bytes;
-                    try { bytes = Files.size(f); } catch (IOException e) { bytes = 0; }
-                    Path preview = previewOf(f, !f.getParent().equals(folder), images);
-                    if (preview == null && !renderedThumbs.isEmpty()) {
-                        preview = renderedThumbs.get(makeWebId(n));
-                    }
-                    byName.put(name, new Entry(name, slash < 0 ? "" : n.substring(0, slash), f, ext, bytes, preview));
-                });
-            } catch (IOException | java.io.UncheckedIOException e) {
-                Constants.LOG.warn("[Shapewright] Cannot list schematics in {}", folder, e);
-            }
+            Map<Path, Long> found = new LinkedHashMap<>(); // file -> size
+            Map<Path, List<Path>> images = new HashMap<>(); // folder -> its pictures
+            walk(folder, found, images);
+            images.values().forEach(pictures -> pictures.sort(
+                    (a, b) -> compareNatural(a.getFileName().toString(), b.getFileName().toString())));
+            found.forEach((f, bytes) -> {
+                String n = folder.relativize(f).toString().replace('\\', '/');
+                if (!validName(n)) return;
+                String lower = n.toLowerCase(Locale.ROOT);
+                if (lower.startsWith(THUMBS_DIR + "/")) return;
+                String name, ext;
+                if (lower.endsWith(SCHEM)) { name = n.substring(0, n.length() - SCHEM.length()); ext = "schem"; }
+                else if (lower.endsWith(NBT)) { name = n; ext = "nbt"; }
+                else if (lower.endsWith(LITEMATIC)) { name = n; ext = "litematic"; }
+                else return;
+                if (byName.containsKey(name)) return;
+                int slash = n.indexOf('/');
+                Path preview = previewOf(f, !f.getParent().equals(folder), images.getOrDefault(f.getParent(), List.of()));
+                if (preview == null && !renderedThumbs.isEmpty()) {
+                    preview = renderedThumbs.get(makeWebId(n));
+                }
+                byName.put(name, new Entry(name, slash < 0 ? "" : n.substring(0, slash), f, ext, bytes, preview));
+            });
         }
         List<Entry> out = new ArrayList<>(byName.values());
         // Duplicate formats of the same build (e.g. Bloodmoon.schem + Bloodmoon.litematic, or
@@ -254,6 +274,37 @@ public final class SchematicLibrary {
         return List.copyOf(out);
     }
 
+    /**
+     * Collects the schematic files and pictures below a library folder. One walk using the attributes
+     * the directory listing already gives, instead of asking the disk again about every file.
+     */
+    private static void walk(Path folder, Map<Path, Long> schematics, Map<Path, List<Path>> images) {
+        try {
+            Files.walkFileTree(folder, Set.of(), MAX_DEPTH, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                    if (attrs.isSymbolicLink()) attrs = Files.readAttributes(file, BasicFileAttributes.class);
+                    if (!attrs.isRegularFile()) return FileVisitResult.CONTINUE;
+                    String l = file.getFileName().toString().toLowerCase(Locale.ROOT);
+                    if (IMAGES.stream().anyMatch(l::endsWith)) {
+                        images.computeIfAbsent(file.getParent(), d -> new ArrayList<>()).add(file);
+                    } else if (l.endsWith(SCHEM) || l.endsWith(NBT) || l.endsWith(LITEMATIC)) {
+                        schematics.put(file, attrs.size());
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path file, IOException e) {
+                    Constants.LOG.warn("[Shapewright] Cannot list {}: {}", file, e.toString());
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
+            Constants.LOG.warn("[Shapewright] Cannot list schematics in {}", folder, e);
+        }
+    }
+
     /** Same-build key across formats, matching {@code web/scripts/schematicIndexLib.mjs#dupeKey}. */
     private static String dupeKey(Entry e) {
         String name = e.name();
@@ -268,7 +319,7 @@ public final class SchematicLibrary {
         if (!Files.isDirectory(thumbsRoot)) return Map.of();
         Map<String, Path> out = new HashMap<>();
         try (Stream<Path> s = Files.list(thumbsRoot)) {
-            s.filter(Files::isRegularFile).forEach(p -> {
+            s.forEach(p -> {
                 String fn = p.getFileName().toString();
                 String lower = fn.toLowerCase(Locale.ROOT);
                 if (lower.endsWith(".png")) out.put(lower.substring(0, lower.length() - 4), p);
@@ -301,18 +352,7 @@ public final class SchematicLibrary {
      * squashed base-name match first; in a subfolder, falls back to cover/preview/thumb/main/banner
      * and then the first natural-sorted picture in the folder.
      */
-    private static Path previewOf(Path file, boolean inSubfolder, Map<Path, List<Path>> cache) {
-        Path dir = file.getParent();
-        List<Path> pictures = cache.computeIfAbsent(dir, d -> {
-            try (Stream<Path> s = Files.list(d)) {
-                return s.filter(f -> {
-                    String l = f.getFileName().toString().toLowerCase(Locale.ROOT);
-                    return IMAGES.stream().anyMatch(l::endsWith) && Files.isRegularFile(f);
-                }).sorted((a, b) -> compareNatural(a.getFileName().toString(), b.getFileName().toString())).toList();
-            } catch (IOException | java.io.UncheckedIOException e) {
-                return List.of();
-            }
-        });
+    private static Path previewOf(Path file, boolean inSubfolder, List<Path> pictures) {
         if (pictures.isEmpty()) return null;
         String fileName = file.getFileName().toString();
         String want = squash(stripExt(fileName));
@@ -399,7 +439,8 @@ public final class SchematicLibrary {
                 BlockState state = parsed.computeIfAbsent(e.getValue(), SchematicLibrary::parse);
                 if (state != null) states.put(e.getKey(), state);
             }
-            loaded.states = Map.copyOf(states);
+            // Not Map.copyOf: its probing table is quadratic on neighbouring Cell hashes (seconds for big builds)
+            loaded.states = Collections.unmodifiableMap(states);
         }
         return loaded.states;
     }

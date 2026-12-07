@@ -1,3 +1,9 @@
+## 5.16.1
+
+Fixed:
+- A dropdown with many long entries (the Shape Generator's schematic **File** list with a large library) covered the whole screen. It is now a scrolling list under the button that opens at the current choice; shortened names show in full on hover.
+- The Shape Generator is much faster with big schematics and large libraries: opening one no longer freezes for a second or more, the schematic folders are re-read in the background instead of stalling the screen, and the 3D preview no longer drops the frame rate.
+
 ## 5.16.0
 
 New:

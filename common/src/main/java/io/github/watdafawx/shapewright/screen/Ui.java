@@ -142,6 +142,8 @@ public final class Ui {
 
     /** Height of one entry in a dropdown menu, for placing the menu before it is laid out. */
     private static final int MENU_ENTRY_H = 12;
+    /** Rows a scrolling menu shows at once. */
+    private static final int SCROLL_ENTRIES = 16;
 
     /**
      * A button showing the current choice with a ▼; clicking opens a menu of every option (current one
@@ -179,8 +181,8 @@ public final class Ui {
     }
 
     /**
-     * A menu too tall for the screen: the entries run in several columns side by side so none is cut off.
-     * Closes on any click outside it.
+     * A menu too tall for the screen: the entries run in several columns side by side so none is cut off,
+     * or in one scrolling list when the columns would not fit across. Closes on any click outside it.
      */
     private static <T> void openColumnMenu(net.minecraft.client.gui.screens.Screen screen, FlowLayout root,
             net.minecraft.client.gui.components.AbstractWidget b, String current, java.util.List<T> options,
@@ -190,11 +192,24 @@ public final class Ui {
         int columns = (options.size() + perColumn - 1) / perColumn;
         int entryW = 0;
         for (T option : options) entryW = Math.max(entryW, font.width(name.apply(option)) + 12);
-        int menuW = columns * entryW + 6;
-        int menuH = Math.min(options.size(), perColumn) * MENU_ENTRY_H + 6;
+        // Columns that would run off the side (long or very many entries) become one scrolling list instead
+        boolean scrolling = columns * entryW + 6 > screen.width - 8;
+        if (scrolling) {
+            columns = 1;
+            perColumn = options.size();
+            entryW = Math.min(entryW, Math.max(160, screen.width / 2));
+        }
+        int menuW = columns * entryW + (scrolling ? 12 : 6);
+        int menuH = scrolling
+                ? Math.min(SCROLL_ENTRIES * MENU_ENTRY_H, screen.height - 14) + 6
+                : Math.min(options.size(), perColumn) * MENU_ENTRY_H + 6;
         int x = Math.max(4, Math.min(b.getX(), screen.width - menuW - 4));
-        int y = Math.max(4, Math.min(b.getY(), screen.height - menuH - 4));
+        // A scrolling list hangs under the button like a dropdown (above it when there is no room below)
+        int below = b.getY() + b.getHeight();
+        int wantedY = !scrolling ? b.getY() : below + menuH <= screen.height - 4 ? below : b.getY() - menuH;
+        int y = Math.max(4, Math.min(wantedY, screen.height - menuH - 4));
 
+        io.wispforest.owo.ui.core.Component selected = null;
         FlowLayout menu = io.wispforest.owo.ui.container.Containers.horizontalFlow(Sizing.content(), Sizing.content());
         menu.surface(Surface.flat(0xF5151922).and(Surface.outline(BORDER_HOVER)));
         menu.padding(Insets.of(2));
@@ -212,22 +227,41 @@ public final class Ui {
             for (int i = c * perColumn; i < Math.min(options.size(), (c + 1) * perColumn); i++) {
                 T option = options.get(i);
                 String text = name.apply(option);
-                var entry = flatBtn(Component.literal(text.equals(current) ? "» " + text : text), btn -> {
+                String mark = text.equals(current) ? "» " : "";
+                // Too long: keep the end, which is the file name of a schematic path
+                int room = entryW - 8 - font.width(mark);
+                boolean cut = font.width(text) > room;
+                String shown = cut ? "…" + font.plainSubstrByWidth(text, room - font.width("…"), true) : text;
+                var entry = flatBtn(Component.literal(mark + shown), btn -> {
                     pick.accept(option);
                     root.removeChild(backdrop);
                     root.removeChild(menu);
                     after.run();
                 });
                 w(entry).sizing(Sizing.fixed(entryW), Sizing.fixed(MENU_ENTRY_H));
+                if (cut) w(entry).tooltip(Component.literal(text));
+                if (text.equals(current)) selected = w(entry);
                 column.child(w(entry));
             }
-            menu.child(column);
+            if (scrolling) {
+                var scroll = io.wispforest.owo.ui.container.Containers.verticalScroll(
+                        Sizing.fixed(menuW - 4), Sizing.fixed(menuH - 4), column);
+                scroll.scrollStep(MENU_ENTRY_H * 3);
+                menu.child(scroll);
+            } else {
+                menu.child(column);
+            }
         }
         root.child(backdrop);
         backdrop.zIndex(299);
         root.child(menu);
         menu.zIndex(300);
         ignoreTextClicks(menu);
+        // After mounting, so the list opens showing the current choice
+        if (scrolling && selected != null
+                && menu.children().getFirst() instanceof io.wispforest.owo.ui.container.ScrollContainer<?> scroll) {
+            scroll.scrollTo(selected);
+        }
     }
 
     /** owo turns vanilla widgets into UI components at runtime; this gives them that type for the compiler. */
