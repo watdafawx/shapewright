@@ -51,7 +51,7 @@ public class ClientConfig {
     private String webBridgeToken = "";
     /** Websites allowed to upload (with the token). "lan" = any page served from the local network. */
     private List<String> webBridgeOrigins = new ArrayList<>(List.of("lan"));
-    /** Extra schematic library folders (absolute, or relative to the game directory), searched after the built-in ones. */
+    /** Extra schematic library folders (absolute, or relative to the game directory), on top of the built-in ones. */
     private List<String> schematicFolders = new ArrayList<>();
 
     // --- Schematic library ---

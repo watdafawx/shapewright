@@ -1670,7 +1670,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             minecraft.player.displayClientMessage(Component.translatable(sent ? "shapewright.message.ghost_sent" : "shapewright.message.ghost_failed", name), false);
             return;
         }
-        java.nio.file.Path file = SchematicLibrary.FOLDERS.getFirst().resolve(name + extension);
+        java.nio.file.Path file = SchematicLibrary.EXPORT_FOLDER.resolve(name + extension);
         try {
             SchematicWriter.write(file, blocks);
             minecraft.player.displayClientMessage(Component.translatable("shapewright.message.exported", file.toString()), false);

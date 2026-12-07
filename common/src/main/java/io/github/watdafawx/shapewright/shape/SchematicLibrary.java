@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -33,10 +34,13 @@ import java.util.stream.Stream;
  */
 public final class SchematicLibrary {
 
-    /** Searched in order; a name found in an earlier folder wins. */
+    /** Where the export menu saves: the game's own folder, which Create and Litematica read too. */
+    public static final Path EXPORT_FOLDER = Path.of("schematics");
+
+    /** A name found in several folders means the file changed last; the earlier folder on a tie. */
     public static final List<Path> FOLDERS = List.of(
             Path.of("config", Constants.MOD_ID, "schematics"),
-            Path.of("schematics"),
+            EXPORT_FOLDER,
             Path.of("config", "worldedit", "schematics"),
             // Where structure blocks save on a server with the default world name
             Path.of("world", "generated", "minecraft", "structures"));
@@ -187,6 +191,8 @@ public final class SchematicLibrary {
     /** After this long the listing is walked again, in the background so screens never wait for it. */
     private static final long LIST_TTL_MS = 5_000;
     private static final List<String> IMAGES = List.of(".png", ".jpg", ".jpeg");
+    /** Create's server-side copy of an upload, {@code schematics/uploaded/<player>/<name>.nbt}. */
+    private static final java.util.regex.Pattern CREATE_UPLOAD = java.util.regex.Pattern.compile("uploaded/[^/]+/[^/]+\\.nbt");
     /** Folder at a library root holding pre-rendered thumbnails (never walked as schematics). */
     private static final String THUMBS_DIR = "thumbs";
     private static final java.util.regex.Pattern COVER_NAME =
@@ -203,7 +209,7 @@ public final class SchematicLibrary {
     private static int generation;
 
     /**
-     * Extra library folders (client config), searched after {@link #FOLDERS}. Absolute, or relative
+     * Extra library folders (client config), after {@link #FOLDERS}. Absolute, or relative
      * to the game directory.
      */
     public static synchronized void setExtraFolders(List<Path> folders) {
@@ -232,7 +238,8 @@ public final class SchematicLibrary {
     }
 
     /**
-     * Every schematic of the library, a name found in an earlier folder winning; sorted by folder
+     * Every schematic of the library, a name found in several folders once (the file changed last);
+     * Create's upload copies are left out. Sorted by folder
      * (files directly in a library folder last), then name. Cached: only the first call (and the
      * first after {@link #refresh()}) waits for the disk; an old listing is returned as it is while
      * a new one is read in the background.
@@ -264,32 +271,38 @@ public final class SchematicLibrary {
 
     static List<Entry> entriesIn(List<Path> folders) {
         Map<String, Entry> byName = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        Map<String, FileTime> changed = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (Path folder : folders) {
             if (!Files.isDirectory(folder)) continue;
             Path thumbsRoot = folder.resolve(THUMBS_DIR);
             Map<String, Path> renderedThumbs = listRenderedThumbs(thumbsRoot);
-            Map<Path, Long> found = new LinkedHashMap<>(); // file -> size
+            Map<Path, BasicFileAttributes> found = new LinkedHashMap<>();
+            boolean createFolder = String.valueOf(folder.getFileName()).equalsIgnoreCase("schematics");
             Map<Path, List<Path>> images = new HashMap<>(); // folder -> its pictures
             walk(folder, found, images);
             images.values().forEach(pictures -> pictures.sort(
                     (a, b) -> compareNatural(a.getFileName().toString(), b.getFileName().toString())));
-            found.forEach((f, bytes) -> {
+            found.forEach((f, attrs) -> {
                 String n = folder.relativize(f).toString().replace('\\', '/');
                 if (!validName(n)) return;
                 String lower = n.toLowerCase(Locale.ROOT);
                 if (lower.startsWith(THUMBS_DIR + "/")) return;
+                // The original is already listed; the copy stays loadable by its full name
+                if (createFolder && CREATE_UPLOAD.matcher(lower).matches()) return;
                 String name, ext;
                 if (lower.endsWith(SCHEM)) { name = n.substring(0, n.length() - SCHEM.length()); ext = "schem"; }
                 else if (lower.endsWith(NBT)) { name = n; ext = "nbt"; }
                 else if (lower.endsWith(LITEMATIC)) { name = n; ext = "litematic"; }
                 else return;
-                if (byName.containsKey(name)) return;
+                FileTime other = changed.get(name);
+                if (other != null && attrs.lastModifiedTime().compareTo(other) <= 0) return;
+                changed.put(name, attrs.lastModifiedTime());
                 int slash = n.indexOf('/');
                 Path preview = previewOf(f, !f.getParent().equals(folder), images.getOrDefault(f.getParent(), List.of()));
                 if (preview == null && !renderedThumbs.isEmpty()) {
                     preview = renderedThumbs.get(makeWebId(n));
                 }
-                byName.put(name, new Entry(name, slash < 0 ? "" : n.substring(0, slash), f, ext, bytes, preview));
+                byName.put(name, new Entry(name, slash < 0 ? "" : n.substring(0, slash), f, ext, attrs.size(), preview));
             });
         }
         List<Entry> out = new ArrayList<>(byName.values());
@@ -323,7 +336,7 @@ public final class SchematicLibrary {
      * Collects the schematic files and pictures below a library folder. One walk using the attributes
      * the directory listing already gives, instead of asking the disk again about every file.
      */
-    private static void walk(Path folder, Map<Path, Long> schematics, Map<Path, List<Path>> images) {
+    private static void walk(Path folder, Map<Path, BasicFileAttributes> schematics, Map<Path, List<Path>> images) {
         try {
             Files.walkFileTree(folder, Set.of(), MAX_DEPTH, new SimpleFileVisitor<>() {
                 @Override
@@ -334,7 +347,7 @@ public final class SchematicLibrary {
                     if (IMAGES.stream().anyMatch(l::endsWith)) {
                         images.computeIfAbsent(file.getParent(), d -> new ArrayList<>()).add(file);
                     } else if (l.endsWith(SCHEM) || l.endsWith(NBT) || l.endsWith(LITEMATIC)) {
-                        schematics.put(file, attrs.size());
+                        schematics.put(file, attrs);
                     }
                     return FileVisitResult.CONTINUE;
                 }
@@ -597,12 +610,22 @@ public final class SchematicLibrary {
         if (!validName(name)) return null;
         String lower = name.toLowerCase(Locale.ROOT);
         String fileName = lower.endsWith(NBT) || lower.endsWith(LITEMATIC) ? name : name + SCHEM;
+        Path newest = null;
+        FileTime changed = null;
         for (Path folder : folders) {
             Path root = folder.toAbsolutePath().normalize();
             Path file = root.resolve(fileName).normalize();
-            if (file.startsWith(root) && Files.isRegularFile(file)) return file;
+            if (!file.startsWith(root)) continue;
+            try {
+                BasicFileAttributes attrs = Files.readAttributes(file, BasicFileAttributes.class);
+                if (!attrs.isRegularFile() || changed != null && attrs.lastModifiedTime().compareTo(changed) <= 0) continue;
+                newest = file;
+                changed = attrs.lastModifiedTime();
+            } catch (IOException e) {
+                // not in this folder
+            }
         }
-        return null;
+        return newest;
     }
 
     /** Every non-air block of a file, however many there are. */

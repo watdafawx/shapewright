@@ -1,3 +1,9 @@
+## 5.16.3
+
+- **Export** now saves to the game's `schematics` folder, so Create's schematic table and Litematica see the file without moving it. Files exported earlier stay in `config/shapewright/schematics` and still load.
+- A name that is in several schematic folders now means the file changed last, so a re-export replaces what the Shape Generator shows.
+- Create's upload copies (`schematics/uploaded/<player>/`) are no longer listed as extra schematics.
+
 ## 5.16.2
 
 New:

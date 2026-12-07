@@ -11,6 +11,7 @@ import net.minecraft.nbt.NbtIo;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,7 +61,8 @@ class SchematicLibraryFoldersTest {
         touch(a.resolve("JP/Two/A.schem"));
         Path one = touch(a.resolve("JP/Two/one.png"));
         touch(a.resolve("JP/Two/two.png"));
-        touch(b.resolve("Loose.schem")); // same name as in a: a wins
+        Path copy = touch(b.resolve("Loose.schem")); // same name and age as in a: a wins
+        Files.setLastModifiedTime(copy, Files.getLastModifiedTime(a.resolve("Loose.schem")));
 
         List<SchematicLibrary.Entry> e = SchematicLibrary.entriesIn(List.of(a, b));
         assertEquals(List.of("JP/Cabin pack/Cabin.litematic", "JP/Two/A", "Loose", "Other"), e.stream().map(SchematicLibrary.Entry::name).toList());
@@ -132,6 +134,32 @@ class SchematicLibraryFoldersTest {
             if (e.folder().equals("Benjimin")) assertEquals(bloodmoonThumb, e.preview(), e.name());
             else assertEquals(blockThumb, e.preview(), e.name());
         }
+    }
+
+    @Test
+    void sameNameMeansTheNewestFile() throws IOException {
+        Path a = tmp.resolve("a"), b = tmp.resolve("b");
+        Path oldA = touch(a.resolve("Tower.schem")), newB = touch(b.resolve("Tower.schem"));
+        Path newA = touch(a.resolve("Hut.schem")), oldB = touch(b.resolve("Hut.schem"));
+        for (Path old : List.of(oldA, oldB)) Files.setLastModifiedTime(old, FileTime.fromMillis(1_000_000));
+        List<Path> folders = List.of(a, b);
+
+        List<SchematicLibrary.Entry> e = SchematicLibrary.entriesIn(folders);
+        assertEquals(List.of(newA, newB), e.stream().map(SchematicLibrary.Entry::file).toList());
+        assertEquals(newA.toAbsolutePath().normalize(), SchematicLibrary.findIn(folders, "Hut"));
+        assertEquals(newB.toAbsolutePath().normalize(), SchematicLibrary.findIn(folders, "Tower"));
+    }
+
+    @Test
+    void createUploadCopiesAreNotListed() throws IOException {
+        Path root = tmp.resolve("schematics");
+        touch(root.resolve("Torus.nbt"));
+        touch(root.resolve("uploaded/Dev/Torus.nbt"));
+        touch(root.resolve("uploaded/Mine.schem")); // not Create's layout: the player's own folder
+        List<Path> folders = List.of(root);
+
+        assertEquals(List.of("Torus.nbt", "uploaded/Mine"), SchematicLibrary.listIn(folders));
+        assertNotNull(SchematicLibrary.findIn(folders, "uploaded/Dev/Torus.nbt")); // saved designs keep working
     }
 
     @Test
