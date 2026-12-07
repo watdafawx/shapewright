@@ -84,7 +84,7 @@ public final class ShapeMaterials {
         return b == Blocks.AIR ? null : b;
     }
 
-    private static boolean usesSavedBlocks(ShapeParams p) {
+    public static boolean usesSavedBlocks(ShapeParams p) {
         return p.type() == ShapeType.SCHEMATIC && p.getInt(USE_SAVED_BLOCKS) == 1;
     }
 

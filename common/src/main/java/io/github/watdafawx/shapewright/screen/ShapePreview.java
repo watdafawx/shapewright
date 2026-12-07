@@ -24,6 +24,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
+import io.github.watdafawx.shapewright.Constants;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.palette.BlockColorCache;
 import io.github.watdafawx.shapewright.palette.BlockPalette;
@@ -34,6 +35,10 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 /**
@@ -58,26 +63,53 @@ public final class ShapePreview {
     public int highlight = Integer.MIN_VALUE;
     /** Screen pixels per block in the last drawn 3D view and slice, for dragging parts. */
     public float lastScale = 1;
-    public int lastSliceScale = 1;
+    public float lastSliceScale = 1;
     /** Cell the gizmo sits at (the edited part's offset), or null for the anchor. */
     public int[] gizmoAt;
     /** Gizmo handle under the mouse and being dragged: 0 x, 1 y, 2 z, 3 the middle (across the ground), -1 none. */
     public int gizmoHover = -1, gizmoActive = -1;
     private float lastCx, lastCy;
 
-    /** Where the modifiers' origin is in cell coordinates, or null (no modifier, parts or a tilt). */
-    private double[] origin;
+    /** Above this many blocks the preview draws bigger cubes, each standing for several blocks. */
+    private static final int DETAIL_CELLS = 80_000;
 
-    // ---- cells cache ----
-    private ShapeParams cellsParams;
-    private List<Cell> cells = List.of();
-    private Set<Cell> axle = Set.of();
-    private Map<Cell, BlockState> materials = Map.of();
-    /** Which shape each cell comes from ({@link ShapeGenerator#MAIN} or a part index). */
-    private Map<Cell, Integer> labels = Map.of();
+    /**
+     * Everything worked out from a design, off the render thread when it reads schematics.
+     *
+     * @param cells   the blocks that would be built (none when the schematic is too big to build)
+     * @param drawn   the blocks to draw: {@code cells}, or a too-big schematic's coarse voxels
+     * @param unit    blocks along one side of a {@code drawn} cell (1 unless coarse)
+     * @param lod     {@code drawn} cells along one side of a drawn cube
+     * @param voxels  for each drawn cube (all layers) the cell that gives it its block
+     * @param min     lowest block of the shape along x, y and z
+     * @param max     highest block of the shape along x, y and z
+     * @param origin  where the modifiers' origin is in cell coordinates, or null (no modifier, parts or a tilt)
+     * @param tooBig  block count of a schematic too big to build, else 0
+     */
+    private record Model(ShapeParams params, int maxAxis, List<Cell> cells, List<Cell> drawn, int unit, int lod,
+                         Map<Cell, Cell> voxels, Set<Cell> axle, Map<Cell, BlockState> materials,
+                         Map<Cell, Integer> labels, int[] min, int[] max, double[] origin, long tooBig) {
+        boolean matches(ShapeParams p, int axis) {
+            return axis == maxAxis && (p == params || p.equals(params));
+        }
+    }
 
-    // ---- 3D faces cache ----
-    private ShapeParams facesParams;
+    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "Shapewright preview");
+        thread.setDaemon(true);
+        return thread;
+    });
+    /** The last schematic shape worked out, so opening a screen again shows it at once. */
+    private static Model recent;
+    private static List<Long> recentVersions;
+
+    private Model model;
+    private CompletableFuture<Model> pending;
+    private ShapeParams pendingParams;
+    private int pendingAxis;
+
+    // ---- 3D faces cache ----    // ---- 3D faces cache ----
+    private Model facesModel;
     private Object facesPalette;
     private int facesLayer = Integer.MIN_VALUE;
     private int facesHighlight = Integer.MIN_VALUE;
@@ -94,52 +126,147 @@ public final class ShapePreview {
     // Cells and their blocks
     // =========================================================================
 
-    /** Bounding box and size text of the cells, worked out once per generated shape instead of every frame. */
-    private final int[] statMin = new int[3], statMax = new int[3];
+    private Model modelText;
     private String statText;
 
-    private void computeStats() {
-        Arrays.fill(statMin, Integer.MAX_VALUE);
-        Arrays.fill(statMax, Integer.MIN_VALUE);
-        for (Cell c : cells) {
-            int[] v = {c.x(), c.y(), c.z()};
-            for (int a = 0; a < 3; a++) { statMin[a] = Math.min(statMin[a], v[a]); statMax[a] = Math.max(statMax[a], v[a]); }
-        }
-        statText = null;
+    private static int maxAxis() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.player != null ? ServerConfig.INSTANCE.getMaxBlocksPerAxis(mc.player) : 1000;
     }
 
-    public List<Cell> cells(ShapeParams params) {
-        if (params != cellsParams && !params.equals(cellsParams)) {
-            Minecraft mc = Minecraft.getInstance();
-            int maxAxis = mc.player != null ? ServerConfig.INSTANCE.getMaxBlocksPerAxis(mc.player) : 1000;
+    private static List<Long> versions(ShapeParams params) {
+        return SchematicLibrary.namesIn(params).stream().map(SchematicLibrary::version).toList();
+    }
+
+    /** The design's model, worked out now if it is not ready. */
+    private Model model(ShapeParams params) {
+        int axis = maxAxis();
+        if (model != null && model.matches(params, axis)) return model;
+        if (pending != null && axis == pendingAxis && params.equals(pendingParams)) {
+            finish();
+        } else {
+            pending = null; // whatever is being worked out is for an older design
+            model = reuse(params, axis);
+            if (model == null) model = build(params, axis);
+        }
+        return model;
+    }
+
+    /**
+     * What there is to show for the design without waiting: its model, or while a schematic is read
+     * in the background the previous one, or null.
+     */
+    private @Nullable Model shown(ShapeParams params) {
+        if (pending != null && pending.isDone()) finish();
+        int axis = maxAxis();
+        if (model != null && model.matches(params, axis)) return model;
+        if (SchematicLibrary.namesIn(params).isEmpty()) return model(params);
+        if (pending == null) {
+            Model ready = reuse(params, axis);
+            if (ready != null) return model = ready;
+            pendingParams = params;
+            pendingAxis = axis;
+            pending = CompletableFuture.supplyAsync(() -> build(params, axis), WORKER);
+        }
+        return model;
+    }
+
+    private void finish() {
+        try {
+            model = pending.join();
+        } catch (CompletionException e) {
+            Constants.LOG.warn("[Shapewright] Cannot preview the shape", e);
+            model = new Model(pendingParams, pendingAxis, List.of(), List.of(), 1, 1, Map.of(), Set.of(), Map.of(), Map.of(),
+                    new int[3], new int[3], null, 0);
+        }
+        pending = null;
+    }
+
+    private static synchronized @Nullable Model reuse(ShapeParams params, int axis) {
+        return recent != null && recent.matches(params, axis) && versions(params).equals(recentVersions) ? recent : null;
+    }
+
+    private static Model build(ShapeParams params, int maxAxis) {
+        List<Long> versions = versions(params);
+        SchematicLibrary.Oversize big = params.type() == ShapeType.SCHEMATIC && !params.schematic().isEmpty()
+                ? SchematicLibrary.oversize(params.schematic()) : null;
+        List<Cell> cells = List.of(), drawn;
+        Set<Cell> axle = Set.of();
+        Map<Cell, BlockState> materials;
+        Map<Cell, Integer> labels = Map.of();
+        double[] origin = null;
+        int[] min = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
+        int[] max = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+        int unit = 1;
+        if (big != null) {
+            unit = big.step();
+            drawn = List.copyOf(big.voxels().keySet());
+            materials = ShapeMaterials.usesSavedBlocks(params)
+                    ? ShapeMaterials.applySubstitutions(SchematicLibrary.parseStates(big.voxels()), params.substitutions())
+                    : Map.of();
+            min = new int[]{-(big.width() / 2), 0, -(big.length() / 2)};
+            max = new int[]{min[0] + big.width() - 1, big.height() - 1, min[2] + big.length() - 1};
+        } else {
             labels = ShapeGenerator.generateLabeled(params, maxAxis, SchematicLibrary::cells);
             List<Cell> generated = new ArrayList<>(labels.keySet());
-            axle = params.centerBlock().isEmpty() ? Set.of()
-                    : new HashSet<>(ShapeGenerator.centerAxis(params.orientation(), generated));
+            if (!params.centerBlock().isEmpty()) axle = new HashSet<>(ShapeGenerator.centerAxis(params.orientation(), generated));
             materials = ShapeMaterials.of(params);
             Set<Cell> all = new LinkedHashSet<>(generated);
             all.addAll(axle);
-            cells = List.copyOf(all);
-            cellsParams = params;
+            cells = drawn = List.copyOf(all);
             origin = ShapeGenerator.modifierOrigin(params, SchematicLibrary::cells);
-            computeStats();
+            for (Cell c : cells) {
+                int[] v = {c.x(), c.y(), c.z()};
+                for (int a = 0; a < 3; a++) { min[a] = Math.min(min[a], v[a]); max[a] = Math.max(max[a], v[a]); }
+            }
         }
-        return cells;
+        int lod = 1;
+        Map<Cell, Cell> voxels = shrink(drawn, lod);
+        while (voxels.size() > DETAIL_CELLS) voxels = shrink(drawn, ++lod);
+        Model built = new Model(params, maxAxis, cells, drawn, unit, lod, voxels, axle, materials, labels, min, max,
+                origin, big == null ? 0 : big.blocks());
+        // Not the very big ones: keeping those after the screen closes would hold hundreds of MB
+        if (!SchematicLibrary.namesIn(params).isEmpty() && cells.size() <= 500_000) {
+            synchronized (ShapePreview.class) {
+                recent = built;
+                recentVersions = versions;
+            }
+        }
+        return built;
+    }
+
+    /** Groups cells into cubes of {@code lod} a side; the last (highest) cell of a cube stands for it. */
+    private static Map<Cell, Cell> shrink(List<Cell> cells, int lod) {
+        Map<Cell, Cell> out = new HashMap<>();
+        for (Cell c : cells) {
+            out.put(lod == 1 ? c : new Cell(Math.floorDiv(c.x(), lod), Math.floorDiv(c.y(), lod), Math.floorDiv(c.z(), lod)), c);
+        }
+        return out;
+    }
+
+    /** Whether the design is a schematic too big to build (it can only be looked at). */
+    public boolean tooBig(ShapeParams params) {
+        return model(params).tooBig() > 0;
+    }
+
+    /** The blocks that would be built. Empty for a schematic too big to build. */
+    public List<Cell> cells(ShapeParams params) {
+        return model(params).cells();
     }
 
     /** The block a cell gets on its own (middle block, saved schematic block, palette), or null for the held block. */
-    public @Nullable Item cellItem(ShapeParams params, Cell c, int minY, int maxY) {
-        cells(params);
-        if (axle.contains(c)) {
+    private @Nullable Item cellItem(Model m, Cell c, int minY, int maxY) {
+        ShapeParams params = m.params();
+        if (m.axle().contains(c)) {
             ResourceLocation id = ResourceLocation.tryParse(params.centerBlock());
             return id == null ? null : BuiltInRegistries.ITEM.get(id);
         }
-        Integer label = labels.get(c);
+        Integer label = m.labels().get(c);
         if (label != null && label >= 0 && label < params.parts().size() && !params.parts().get(label).block().isEmpty()) {
             ResourceLocation id = ResourceLocation.tryParse(params.parts().get(label).block());
             if (id != null) return BuiltInRegistries.ITEM.get(id);
         }
-        BlockState saved = materials.get(c);
+        BlockState saved = m.materials().get(c);
         if (saved != null) {
             Item item = saved.getBlock().asItem();
             return item == Items.AIR ? null : item;
@@ -154,12 +281,12 @@ public final class ShapePreview {
 
     /** Blocks the build needs, per item: saved schematic blocks, the middle block, palette, else the held block. */
     public Map<Item, Integer> requiredItems(ShapeParams params) {
-        List<Cell> all = cells(params);
-        int[] y = yRange(all);
+        Model m = model(params);
+        int[] y = yRange(m.cells());
         Item held = heldBlock();
         Map<Item, Integer> out = new HashMap<>();
-        for (Cell c : all) {
-            Item item = cellItem(params, c, y[0], y[1]);
+        for (Cell c : m.cells()) {
+            Item item = cellItem(m, c, y[0], y[1]);
             if (item == null) item = held;
             if (item != null) out.merge(item, 1, Integer::sum);
         }
@@ -168,20 +295,24 @@ public final class ShapePreview {
 
     /** Exactly what would be built, as block states (saved states keep their facing); empty with nothing to build with. */
     public Map<Cell, BlockState> blocksToExport(ShapeParams params) {
-        List<Cell> all = cells(params);
-        int[] y = yRange(all);
+        Model m = model(params);
+        int[] y = yRange(m.cells());
         Item held = heldBlock();
         Map<Cell, BlockState> blocks = new HashMap<>();
-        for (Cell c : all) {
-            BlockState saved = materials.get(c);
-            Integer label = labels.get(c);
-            boolean partBlock = label != null && label >= 0 && label < params.parts().size() && !params.parts().get(label).block().isEmpty();
-            if (saved != null && !axle.contains(c) && !partBlock) { blocks.put(c, saved); continue; }
-            Item item = cellItem(params, c, y[0], y[1]);
+        for (Cell c : m.cells()) {
+            BlockState saved = m.materials().get(c);
+            if (saved != null && !m.axle().contains(c) && !hasPartBlock(m, c)) { blocks.put(c, saved); continue; }
+            Item item = cellItem(m, c, y[0], y[1]);
             if (item == null) item = held;
             if (item instanceof BlockItem blockItem) blocks.put(c, blockItem.getBlock().defaultBlockState());
         }
         return blocks;
+    }
+
+    private static boolean hasPartBlock(Model m, Cell c) {
+        Integer label = m.labels().get(c);
+        List<ShapeParams.Part> parts = m.params().parts();
+        return label != null && label >= 0 && label < parts.size() && !parts.get(label).block().isEmpty();
     }
 
     private static @Nullable Item heldBlock() {
@@ -221,17 +352,22 @@ public final class ShapePreview {
 
     /** Number of layers the layer buttons step through: height in 3D and top view, else the view's depth. */
     public int depth(ShapeParams params) {
-        List<Cell> all = cells(params);
-        if (all.isEmpty()) return 0;
+        return depth(shown(params));
+    }
+
+    private int depth(@Nullable Model m) {
+        if (m == null || m.drawn().isEmpty()) return 0;
         int axis = switch (view) { case FRONT -> 2; case SIDE -> 0; default -> 1; };
-        return statMax[axis] - statMin[axis] + 1;
+        return m.max()[axis] - m.min()[axis] + 1;
     }
 
     public void stepLayer(ShapeParams params, int dir) {
         int depth = depth(params);
         if (depth <= 0) return;
-        // -1 (all) → 0 → … → depth-1 → -1
-        layer = layer + dir < -1 ? depth - 1 : layer + dir >= depth ? -1 : layer + dir;
+        // -1 (all) → 0 → … → depth-1 → -1; coarse pictures move a whole cube at a time
+        int step = model.unit() * model.lod();
+        if (layer < 0) layer = dir > 0 ? 0 : depth - 1;
+        else layer = layer + dir * step < 0 || layer + dir * step >= depth ? -1 : layer + dir * step;
     }
 
     public void nextView() {
@@ -242,19 +378,23 @@ public final class ShapePreview {
 
     public String layerText(ShapeParams params) {
         int depth = depth(params);
-        if (layer >= depth) layer = -1;
+        if (depth > 0 && layer >= depth) layer = -1;
         return layer < 0 ? I18n.get("shapewright.screen.all_layers")
                 : I18n.get(view == View.THREE_D ? "shapewright.screen.up_to_layer" : "shapewright.screen.layer", layer + 1, depth);
     }
 
-    /** "N blocks · W × H × D". */
+    /** "N blocks · W × H × D", or that the schematic is still loading. */
     public String sizeText(ShapeParams params) {
-        List<Cell> all = cells(params);
-        if (all.isEmpty()) return I18n.get("shapewright.screen.nothing_to_build");
-        if (statText == null) {
-            statText = I18n.get("shapewright.screen.block_count", all.size()) + "  ·  "
-                    + (statMax[0] - statMin[0] + 1) + " × " + (statMax[1] - statMin[1] + 1) + " × " + (statMax[2] - statMin[2] + 1)
-                    + " " + I18n.get("shapewright.screen.dimensions");
+        Model m = shown(params);
+        if (pending != null && m != null) return I18n.get("shapewright.screen.loading"); // without a shape the middle says so
+        if (m == null || m.drawn().isEmpty()) return I18n.get("shapewright.screen.nothing_to_build");
+        if (modelText != m) {
+            int[] min = m.min(), max = m.max();
+            statText = I18n.get("shapewright.screen.block_count", m.tooBig() > 0 ? m.tooBig() : m.cells().size()) + "  ·  "
+                    + (max[0] - min[0] + 1) + " × " + (max[1] - min[1] + 1) + " × " + (max[2] - min[2] + 1)
+                    + " " + I18n.get("shapewright.screen.dimensions")
+                    + (m.tooBig() > 0 ? "  ·  " + I18n.get("shapewright.screen.too_big_to_build") : "");
+            modelText = m;
         }
         return statText;
     }
@@ -279,22 +419,22 @@ public final class ShapePreview {
 
     /** Draws the preview filling the given box. */
     public void render(GuiGraphics g, Font font, int x, int y, int w, int h, ShapeParams params) {
-        List<Cell> all = cells(params);
+        Model m = shown(params);
         g.fill(x, y, x + w, y + h, 0xFF1A1A1A);
-        if (all.isEmpty()) {
-            g.drawCenteredString(font, I18n.get("shapewright.screen.nothing_to_build"), x + w / 2, y + h / 2 - 4, 0x888888);
+        if (m == null || m.drawn().isEmpty()) {
+            g.drawCenteredString(font, I18n.get(pending != null ? "shapewright.screen.loading" : "shapewright.screen.nothing_to_build"),
+                    x + w / 2, y + h / 2 - 4, 0x888888);
             return;
         }
-        int[] min = statMin, max = statMax;
-        int depth = depth(params);
+        int depth = depth(m);
         if (layer >= depth) layer = -1;
-        if (view == View.THREE_D) render3D(g, x, y, w, h, params, all, min[1]);
-        else renderSlice(g, x, y, w, h, params, all, min, max, depth);
+        if (view == View.THREE_D) render3D(g, x, y, w, h, m);
+        else renderSlice(g, x, y, w, h, m, depth);
     }
 
     /** Solid cubes with a light per face direction, depth-tested, rotatable by dragging. */
-    private void render3D(GuiGraphics g, int x, int y, int w, int h, ShapeParams params, List<Cell> all, int minY) {
-        updateFaces(params, all, minY);
+    private void render3D(GuiGraphics g, int x, int y, int w, int h, Model m) {
+        updateFaces(m);
         float scale = zoom * 0.46f * Math.min(w, h) / facesRadius;
         lastScale = scale;
         lastCx = x + w / 2f;
@@ -428,6 +568,7 @@ public final class ShapePreview {
         boolean mid = gizmoHover == 3 || gizmoActive == 3;
         float r = t * (mid ? 4f : 3f);
         box(buffer, m, new float[]{c[0] - r, c[1] - r, c[2] - r}, new float[]{c[0] + r, c[1] + r, c[2] + r}, withAlpha(0xFFFFFF, mid ? 0xEE : 0xB0));
+        double[] origin = model == null ? null : model.origin();
         if (origin != null) {
             float ox = (float) origin[0] + 0.5f, oy = (float) origin[1] + 0.5f, oz = (float) origin[2] + 0.5f;
             float arm = Math.max(1.2f, len * 0.4f);
@@ -510,33 +651,37 @@ public final class ShapePreview {
     private Object cachedPaletteKey;
     private long paletteKeyTime;
 
-    /** Rebuilds the visible-face list when the shape or the shown layers change. */
-    private void updateFaces(ShapeParams params, List<Cell> all, int minY) {
-        // Resolving the palette scans the inventory: look again a few times a second, not every frame
+    /** What the colors depend on besides the shape. Resolving the palette scans the inventory: look again a few times a second, not every frame. */
+    private Object paletteKey() {
         long now = System.currentTimeMillis();
         if (cachedPaletteKey == null || now - paletteKeyTime > 250 || overridePalette != null) {
             cachedPaletteKey = List.of(paletteBlocks(), overridePalette != null ? overridePalette : PaletteClientState.getPalette(),
                     BlockColorCache.colors().size());
             paletteKeyTime = now;
         }
-        Object paletteKey = cachedPaletteKey;
-        if ((params == facesParams || params.equals(facesParams)) && layer == facesLayer && highlight == facesHighlight && paletteKey.equals(facesPalette)) return;
-        facesParams = params;
+        return cachedPaletteKey;
+    }
+
+    /** Rebuilds the visible-face list when the shape or the shown layers change. */
+    private void updateFaces(Model m) {
+        Object paletteKey = paletteKey();
+        if (m == facesModel && layer == facesLayer && highlight == facesHighlight && paletteKey.equals(facesPalette)) return;
+        facesModel = m;
         facesLayer = layer;
         facesHighlight = highlight;
         facesPalette = paletteKey;
-        int maxY = Integer.MIN_VALUE;
-        for (Cell c : all) maxY = Math.max(maxY, c.y());
+        int minY = m.min()[1], maxY = m.max()[1];
+        int size = m.unit() * m.lod(); // blocks along one side of a cube
 
-        Set<Cell> shown = new HashSet<>();
-        for (Cell c : all) if (layer < 0 || c.y() - minY <= layer) shown.add(c);
-
-        float[] lo = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE};
-        float[] hi = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
-        for (Cell c : all) {
-            float[] v = {c.x(), c.y(), c.z()};
-            for (int a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], v[a]); hi[a] = Math.max(hi[a], v[a] + 1); }
+        Map<Cell, Cell> shown = m.voxels();
+        if (layer >= 0) {
+            List<Cell> below = new ArrayList<>();
+            for (Cell c : m.drawn()) if (c.y() * m.unit() - minY <= layer) below.add(c);
+            shown = shrink(below, m.lod());
         }
+
+        float[] lo = {m.min()[0], m.min()[1], m.min()[2]};
+        float[] hi = {m.max()[0] + 1, m.max()[1] + 1, m.max()[2] + 1};
         facesCenter = new float[]{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
         facesExtent = new float[]{hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]};
         facesRadius = Math.max(1, (float) Math.sqrt(sq(hi[0] - lo[0]) + sq(hi[1] - lo[1]) + sq(hi[2] - lo[2])) / 2);
@@ -554,18 +699,19 @@ public final class ShapePreview {
         // Local texture coordinates (0 or 1) of each face corner: top/bottom use x,z; sides use the horizontal axis and 1 - y
         List<float[]> out = new ArrayList<>();
         List<TextureAtlasSprite> sprites = new ArrayList<>();
-        for (Cell c : shown) {
-            BlockState state = cellState(params, c, minY, maxY);
+        for (var entry : shown.entrySet()) {
+            Cell at = entry.getKey(), c = entry.getValue(); // where the cube is, and the block it takes after
+            BlockState state = cellState(m, c, minY, maxY);
             FaceTex[] tex = state != null ? texturesFor(state) : null;
-            boolean topLayer = layer >= 0 && c.y() - minY == layer;
-            float checker = ((c.x() + c.y() + c.z()) & 1) == 1 ? 0.88f : 1f; // alternating shades make blocks countable
+            boolean topLayer = layer >= 0 && c.y() * m.unit() - minY > layer - size;
+            float checker = ((at.x() + at.y() + at.z()) & 1) == 1 ? 0.88f : 1f; // alternating shades make blocks countable
             for (int d = 0; d < 6; d++) {
-                if (shown.contains(new Cell(c.x() + dirs[d][0], c.y() + dirs[d][1], c.z() + dirs[d][2]))) continue;
+                if (shown.containsKey(new Cell(at.x() + dirs[d][0], at.y() + dirs[d][1], at.z() + dirs[d][2]))) continue;
                 float[] f = new float[21];
                 for (int v = 0; v < 4; v++) {
-                    f[v * 3] = c.x() + corners[d][v][0];
-                    f[v * 3 + 1] = c.y() + corners[d][v][1];
-                    f[v * 3 + 2] = c.z() + corners[d][v][2];
+                    f[v * 3] = (at.x() + corners[d][v][0]) * size;
+                    f[v * 3 + 1] = (at.y() + corners[d][v][1]) * size;
+                    f[v * 3 + 2] = (at.z() + corners[d][v][2]) * size;
                     float[] k = corners[d][v];
                     f[13 + v * 2] = d < 2 || d >= 4 ? k[0] : k[2];
                     f[14 + v * 2] = d < 2 ? k[2] : 1 - k[1];
@@ -575,12 +721,12 @@ public final class ShapePreview {
                 if (ft != null && ft.sprite() != null) {
                     // Real texture: tint (grass, leaves) and the edited-part highlight multiply it, no checker shading
                     int base = ft.tint();
-                    Integer label = labels.get(c);
+                    Integer label = m.labels().get(c);
                     if (label != null && label == highlight) base = mix(base, 0x3FA9FF, 0.55f);
                     f[12] = shade(base, light[d] * dim);
                     sprites.add(ft.sprite());
                 } else {
-                    f[12] = shade(cellColor(params, c, minY, maxY), light[d] * checker * dim);
+                    f[12] = shade(cellColor(m, c, minY, maxY), light[d] * checker * dim);
                     sprites.add(null);
                 }
                 out.add(f);
@@ -590,9 +736,25 @@ public final class ShapePreview {
         faceSprites = sprites.toArray(new TextureAtlasSprite[0]);
     }
 
+    /** The slice's rectangles (x, y, width, height from the box corner, then color), worked out only when it changes. */
+    private int[] slice = new int[0];
+    private Object sliceKey;
+
     /** Slice (or projection when all layers) through the chosen plane. */
-    private void renderSlice(GuiGraphics g, int x, int y, int w, int h, ShapeParams params, List<Cell> all,
-                             int[] min, int[] max, int depth) {
+    private void renderSlice(GuiGraphics g, int x, int y, int w, int h, Model m, int depth) {
+        Object key = Arrays.asList(System.identityHashCode(m), view, layer, highlight, paletteKey(), w, h);
+        if (!key.equals(sliceKey)) {
+            slice = slice(w, h, m, depth);
+            sliceKey = key;
+        }
+        g.drawManaged(() -> {
+            for (int i = 0; i < slice.length; i += 5) {
+                g.fill(x + slice[i], y + slice[i + 1], x + slice[i] + slice[i + 2], y + slice[i + 1] + slice[i + 3], slice[i + 4]);
+            }
+        });
+    }
+
+    private int[] slice(int w, int h, Model m, int depth) {
         // Axes of the view: (horizontal, vertical-on-screen, depth)
         int[] axes = switch (view) {
             case FRONT -> new int[]{0, 1, 2};
@@ -600,44 +762,64 @@ public final class ShapePreview {
             default -> new int[]{0, 2, 1};
         };
         boolean flipVertical = view != View.TOP; // y up on screen
-        int spanU = max[axes[0]] - min[axes[0]] + 1, spanV = max[axes[1]] - min[axes[1]] + 1;
+        int[] min = m.min(), max = m.max();
+        int blocksU = max[axes[0]] - min[axes[0]] + 1, blocksV = max[axes[1]] - min[axes[1]] + 1;
+        // Blocks per grid square: more than one for coarse pictures and builds wider than the box in pixels
+        int square = Math.max(m.unit(), Math.max(up(blocksU, Math.max(1, w - 4)), up(blocksV, Math.max(1, h - 4))));
+        int spanU = up(blocksU, square), spanV = up(blocksV, square);
         int scale = Math.max(1, Math.min((w - 4) / spanU, (h - 4) / spanV));
-        lastSliceScale = scale;
-        int ox = x + (w - spanU * scale) / 2, oy = y + (h - spanV * scale) / 2;
+        lastSliceScale = (float) scale / square;
+        int ox = (w - spanU * scale) / 2, oy = (h - spanV * scale) / 2;
 
         // Nearest-to-viewer depth per column (projection), or the chosen slice
-        int[][] top = new int[spanU][spanV];
-        Cell[][] topCell = new Cell[spanU][spanV];
-        for (int[] col : top) Arrays.fill(col, Integer.MIN_VALUE);
-        for (Cell c : all) {
-            int[] v = {c.x(), c.y(), c.z()};
+        int[] top = new int[spanU * spanV];
+        Cell[] topCell = new Cell[spanU * spanV];
+        Arrays.fill(top, Integer.MIN_VALUE);
+        for (Cell c : m.drawn()) {
+            int[] v = {c.x() * m.unit(), c.y() * m.unit(), c.z() * m.unit()};
             int d = v[axes[2]] - min[axes[2]];
-            int u = v[axes[0]] - min[axes[0]], wv = v[axes[1]] - min[axes[1]];
+            int u = Math.floorDiv(v[axes[0]] - min[axes[0]], square), wv = Math.floorDiv(v[axes[1]] - min[axes[1]], square);
+            int i = Math.max(0, Math.min(spanU - 1, u)) * spanV + Math.max(0, Math.min(spanV - 1, wv));
             if (layer >= 0) {
-                if (d == layer) { top[u][wv] = d; topCell[u][wv] = c; }
-                else if (d == layer - 1 && top[u][wv] == Integer.MIN_VALUE) top[u][wv] = -2; // ghost of the layer below
-            } else if (d > top[u][wv]) {
-                top[u][wv] = d;
-                topCell[u][wv] = c;
+                if (d <= layer && d > layer - m.unit()) { top[i] = d; topCell[i] = c; }
+                else if (d <= layer - m.unit() && d > layer - 2 * m.unit() && topCell[i] == null) top[i] = -2; // ghost of the layer below
+            } else if (d > top[i]) {
+                top[i] = d;
+                topCell[i] = c;
             }
         }
+        boolean fine = scale > 3; // big enough for gaps and checker shading; otherwise equal neighbours join up
+        List<int[]> rects = new ArrayList<>();
         for (int u = 0; u < spanU; u++) {
-            for (int wv = 0; wv < spanV; wv++) {
-                int d = top[u][wv];
-                if (d == Integer.MIN_VALUE) continue;
-                int sy = flipVertical ? spanV - 1 - wv : wv;
+            int[] run = null;
+            for (int row = 0; row < spanV; row++) {
+                int wv = flipVertical ? spanV - 1 - row : row;
+                int i = u * spanV + wv;
+                int d = top[i];
+                if (d == Integer.MIN_VALUE) { run = null; continue; }
                 int color;
-                if (d == -2) {
+                if (topCell[i] == null) {
                     color = 0xFF3A3A3A;
                 } else {
-                    float light = layer >= 0 ? 1f : 0.55f + 0.45f * (d + 1) / depth;
-                    if (((u + wv + d) & 1) == 1) light *= 0.85f; // alternating shades make blocks countable
-                    color = shade(cellColor(params, topCell[u][wv], min[1], max[1]), light);
+                    float light = layer >= 0 ? 1f : 0.55f + 0.45f * Math.min(1f, (d + 1f) / depth);
+                    if (fine && ((u + wv + d) & 1) == 1) light *= 0.85f; // alternating shades make blocks countable
+                    color = shade(cellColor(m, topCell[i], min[1], max[1]), light);
                 }
-                g.fill(ox + u * scale, oy + sy * scale, ox + (u + 1) * scale - (scale > 3 ? 1 : 0),
-                        oy + (sy + 1) * scale - (scale > 3 ? 1 : 0), color);
+                if (!fine && run != null && run[4] == color) {
+                    run[3] += scale;
+                    continue;
+                }
+                run = new int[]{ox + u * scale, oy + row * scale, scale - (fine ? 1 : 0), scale - (fine ? 1 : 0), color};
+                rects.add(run);
             }
         }
+        int[] out = new int[rects.size() * 5];
+        for (int i = 0; i < rects.size(); i++) System.arraycopy(rects.get(i), 0, out, i * 5, 5);
+        return out;
+    }
+
+    private static int up(int size, int per) {
+        return Math.max(1, (size + per - 1) / per);
     }
 
     /** A block face texture and the tint colour (white when untinted) to draw it with. */
@@ -646,12 +828,10 @@ public final class ShapePreview {
     private final Map<BlockState, FaceTex[]> textureCache = new HashMap<>();
 
     /** The block each cell would become: its own block, else the held block; null when nothing is chosen (flat color). */
-    private @Nullable BlockState cellState(ShapeParams params, Cell c, int minY, int maxY) {
-        BlockState saved = materials.get(c);
-        Integer label = labels.get(c);
-        boolean partBlock = label != null && label >= 0 && label < params.parts().size() && !params.parts().get(label).block().isEmpty();
-        if (saved != null && !axle.contains(c) && !partBlock) return saved;
-        Item item = cellItem(params, c, minY, maxY);
+    private @Nullable BlockState cellState(Model m, Cell c, int minY, int maxY) {
+        BlockState saved = m.materials().get(c);
+        if (saved != null && !m.axle().contains(c) && !hasPartBlock(m, c)) return saved;
+        Item item = cellItem(m, c, minY, maxY);
         if (item == null) item = heldBlock();
         return item instanceof BlockItem b ? b.getBlock().defaultBlockState() : null;
     }
@@ -688,10 +868,10 @@ public final class ShapePreview {
     }
 
     /** The block color a cell gets: from its own block when it has one, else the plain preview color. */
-    private int cellColor(ShapeParams params, Cell c, int minY, int maxY) {
-        Item item = cellItem(params, c, minY, maxY);
+    private int cellColor(Model m, Cell c, int minY, int maxY) {
+        Item item = cellItem(m, c, minY, maxY);
         int color = item != null ? BlockColorCache.colorOf(item) : BLOCK_COLOR;
-        Integer label = labels.get(c);
+        Integer label = m.labels().get(c);
         if (label != null && label == highlight) color = mix(color, 0x3FA9FF, 0.55f); // the part being edited
         return color;
     }

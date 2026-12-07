@@ -135,6 +135,11 @@ public class Shapewright {
                     (payload, context) -> context.enqueueWork(() ->
                             PacketHandler.handleBuildModeHint((ServerPlayer) context.player())));
             registrar.playToClient(
+                    io.github.watdafawx.shapewright.network.BuildAnimationS2CPacket.TYPE,
+                    io.github.watdafawx.shapewright.network.BuildAnimationS2CPacket.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            PacketHandler.handleBuildAnimation(payload)));
+            registrar.playToClient(
                     SyncAE2CountS2CPacket.TYPE,
                     SyncAE2CountS2CPacket.STREAM_CODEC,
                     (payload, context) -> context.enqueueWork(() ->
@@ -179,8 +184,13 @@ public class Shapewright {
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) ->
                 io.github.watdafawx.shapewright.utilities.BuildQueue.tick(event.getServer()));
 
+        // Queued blocks are already paid for: place them before the world is saved
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppingEvent event) ->
+                io.github.watdafawx.shapewright.utilities.BuildQueue.finishAll());
+
         // Clear all cached data when the server stops (singleplayer world changes)
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> {
+            io.github.watdafawx.shapewright.utilities.BuildQueue.clear();
             ModifierServerStorage.clearAll();
             ServerConfigStorage.clear();
             WelcomeMessageStorage.clear();

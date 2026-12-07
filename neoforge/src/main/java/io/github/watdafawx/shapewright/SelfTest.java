@@ -117,6 +117,10 @@ public final class SelfTest {
         out.add(equationStudioScenario());
         out.add(shardRingScenario());
         out.add(hugeOutlineScenario());
+        out.add(BigBuildTest.animated());
+        out.add(BigBuildTest.huge());
+        out.add(BigBuildTest.confirmBreak());
+        out.add(BigBuildTest.tooBig());
         out.add(WebBridgeTest.scenario());
         out.add(ReadmeShots.scenario());
         if (GhostBridgeTest.present()) out.add(GhostBridgeTest.scenario());
@@ -124,6 +128,12 @@ public final class SelfTest {
         String env = System.getenv("EB_SELFTEST_ONLY");
         String only = env != null && !env.isBlank() ? env : System.getProperty("eb.selftest.only");
         if (only != null && !only.isBlank()) out.removeIf(s -> !List.of(only.split(",")).contains(s.name));
+        // Scenarios read the world a moment after building, so builds are not animated here; BigBuildTest
+        // switches that on for itself
+        if (!out.isEmpty()) out.getFirst().steps.addFirst(() -> {
+            io.github.watdafawx.shapewright.config.ServerConfig.INSTANCE.animateBuilds = false;
+            return true;
+        });
     }
 
     /** Runs in the player's real world via the command: never destroy anything here. */

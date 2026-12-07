@@ -70,6 +70,8 @@ public class Shapewright implements ModInitializer {
         PayloadTypeRegistry.playS2C().register(SyncModifiersS2CPacket.TYPE, SyncModifiersS2CPacket.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(SyncServerConfigS2CPacket.TYPE, SyncServerConfigS2CPacket.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(SyncAE2CountS2CPacket.TYPE, SyncAE2CountS2CPacket.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(io.github.watdafawx.shapewright.network.BuildAnimationS2CPacket.TYPE,
+                io.github.watdafawx.shapewright.network.BuildAnimationS2CPacket.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(
                 io.github.watdafawx.shapewright.network.RequestAE2CraftC2SPacket.TYPE,
                 io.github.watdafawx.shapewright.network.RequestAE2CraftC2SPacket.STREAM_CODEC);
@@ -125,8 +127,13 @@ public class Shapewright implements ModInitializer {
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(
                 io.github.watdafawx.shapewright.utilities.BuildQueue::tick);
 
+        // Queued blocks are already paid for: place them before the world is saved
+        ServerLifecycleEvents.SERVER_STOPPING.register(server ->
+                io.github.watdafawx.shapewright.utilities.BuildQueue.finishAll());
+
         // Clear all cached data when the server stops
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            io.github.watdafawx.shapewright.utilities.BuildQueue.clear();
             ModifierServerStorage.clearAll();
             ServerConfigStorage.clear();
             WelcomeMessageStorage.clear();

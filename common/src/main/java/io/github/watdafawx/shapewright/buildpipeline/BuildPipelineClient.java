@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.buildpipeline;
 
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.BlockPos;
@@ -47,6 +48,8 @@ import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.level.material.Fluids;
 import io.github.watdafawx.shapewright.mixin.BucketItemAccessor;
 import io.github.watdafawx.shapewright.item.RandomizerToolItem;
+import io.github.watdafawx.shapewright.render.BigGhost;
+import java.util.Objects;
 
 /**
  * Client-side controller for the unified build pipeline.
@@ -94,9 +97,34 @@ public class BuildPipelineClient {
                           Direction hitFace, Vec3 hitLocation,
                           ModeOptions.ActionEnum fill, ModeOptions.ActionEnum cubeFill,
                           ModeOptions.ActionEnum raisedEdge, ModeOptions.ActionEnum circleStart,
-                          @Nullable ShapeParams shape, @Nullable BlockPalette palette) {}
+                          @Nullable ShapeParams shape, @Nullable BlockPalette palette, boolean big) {}
 
     @Nullable private static Anchor anchor = null;
+
+    /** A preview too big to work out per frame: its prepared state and where its anchor block is. */
+    public record BigView(BigGhost.State state, BlockPos origin) {}
+
+    @Nullable private static BigView bigView = null;
+
+    /** Set by {@link #getPreviewBlocks} when this frame's preview is a big one (it then returns null). */
+    public static @Nullable BigView getBigView() { return bigView; }
+
+    /** The big preview's state for this shape, or null when the ordinary preview handles it. */
+    private static @Nullable BigGhost.State bigState(Player player, @Nullable ShapeParams shape) {
+        if (shape == null || shape.sizing() != ShapeParams.Sizing.SCREEN || shape.getInt(ShapeType.FOLLOW_GROUND) == 1) return null;
+        if (ModifierSystem.CLIENT.getModifiers().stream().anyMatch(m -> m.isEnabled() && m.matchesDimension(player))) return null;
+        BigGhost.State state = BigGhost.get(player, shape);
+        return state.small() ? null : state;
+    }
+
+    /** Stands in for the blocks of a big anchored preview, which are never listed on the client. */
+    private static BlockSet onlyAnchorBlock(BlockPos pos) {
+        BlockSet blocks = new BlockSet();
+        blocks.add(new BlockEntry(pos));
+        blocks.firstPos = pos;
+        blocks.lastPos = pos;
+        return blocks;
+    }
 
     /** The most recently computed preview (used to initialize the lock). */
     @Nullable private static BlockSet lastPreviewBlocks = null;
@@ -108,7 +136,8 @@ public class BuildPipelineClient {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        BlockSet preview = lastPreviewBlocks;
+        BigView big = bigView;
+        BlockSet preview = big != null ? onlyAnchorBlock(big.origin()) : lastPreviewBlocks;
         if (mc.level == null || preview == null || preview.isEmpty()
                 || preview.firstPos == null || preview.lastPos == null) return;
 
@@ -130,7 +159,7 @@ public class BuildPipelineClient {
                 hit != null ? hit.getDirection() : Direction.UP,
                 hit != null ? hit.getLocation() : Vec3.atCenterOf(preview.firstPos),
                 ModeOptions.getFill(), ModeOptions.getCubeFill(),
-                ModeOptions.getRaisedEdge(), ModeOptions.getCircleStart(), shape, PaletteClientState.getActive());
+                ModeOptions.getRaisedEdge(), ModeOptions.getCircleStart(), shape, PaletteClientState.getActive(), big != null);
         previewLocked = true;
 
         // The click sequence is captured; start over so the next right-click places the anchor
@@ -215,6 +244,13 @@ public class BuildPipelineClient {
         Player player = Minecraft.getInstance().player;
         if (player == null) return;
 
+        if (bigState(player, shape) != null) {
+            anchor = new Anchor(onlyAnchorBlock(first), a.dimension(), a.mode(), first, second, third, a.hitFace(),
+                    hitLocation, a.fill(), a.cubeFill(), a.raisedEdge(), a.circleStart(), shape, a.palette(), true);
+            if (anchorTool == AnchorTool.VIEW) anchorTool = AnchorTool.MOVE;
+            return;
+        }
+
         // Work it out with the options captured at lock time, then put the current ones back
         ModeOptions.ActionEnum fill = ModeOptions.getFill(), cubeFill = ModeOptions.getCubeFill();
         ModeOptions.ActionEnum raisedEdge = ModeOptions.getRaisedEdge(), circleStart = ModeOptions.getCircleStart();
@@ -233,7 +269,7 @@ public class BuildPipelineClient {
         }
         if (blocks.isEmpty()) return;
         anchor = new Anchor(blocks, a.dimension(), a.mode(), first, second, third, a.hitFace(),
-                hitLocation, a.fill(), a.cubeFill(), a.raisedEdge(), a.circleStart(), shape, a.palette());
+                hitLocation, a.fill(), a.cubeFill(), a.raisedEdge(), a.circleStart(), shape, a.palette(), false);
     }
 
     // -------------------------------------------------------------------------
@@ -261,6 +297,7 @@ public class BuildPipelineClient {
             tools.remove(AnchorTool.ROTATE);
             tools.remove(AnchorTool.EDIT);
         }
+        if (anchor != null && anchor.big()) tools.remove(AnchorTool.VIEW); // its blocks are not listed
         return tools;
     }
 
@@ -381,10 +418,44 @@ public class BuildPipelineClient {
         handleClick(mc, BuildPipeline.BuildState.BREAKING);
     }
 
+    // -------------------------------------------------------------------------
+    // Confirming big breaks, so one stray left-click cannot take out a whole build
+    // -------------------------------------------------------------------------
+
+    /** A break waiting for its second left-click: on the same block, with the same mode and shape. */
+    private record PendingBreak(@Nullable BlockPos target, BuildModeEnum mode, Object shape, long until, Runnable send) {}
+
+    private static final long CONFIRM_MILLIS = 5_000;
+    @Nullable private static PendingBreak pendingBreak = null;
+
+    private static @Nullable BlockPos targetedBlock(Player player) {
+        Vec3 start = player.getEyePosition();
+        Vec3 end = start.add(player.getLookAngle().scale(ServerConfig.INSTANCE.getReach(player)));
+        BlockHitResult hit = player.level().clip(new ClipContext(start, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        return hit.getType() == HitResult.Type.BLOCK ? hit.getBlockPos() : null;
+    }
+
+    private static void askToBreak(Player player, int blocks, Runnable send) {
+        pendingBreak = new PendingBreak(targetedBlock(player), BuildModes.CLIENT.getBuildMode(),
+                ShapeClientState.getActive(), Util.getMillis() + CONFIRM_MILLIS, send);
+        player.displayClientMessage(Component.translatable("shapewright.message.confirm_break", blocks), true);
+    }
+
     private static void handleClick(Minecraft mc, BuildPipeline.BuildState action) {
         BuildModeEnum mode = BuildModes.CLIENT.getBuildMode();
         Player player = mc.player;
         if (player == null || mc.level == null) return;
+
+        // Any click ends the wait; only a matching second left-click goes ahead with the break
+        PendingBreak pending = pendingBreak;
+        pendingBreak = null;
+        if (pending != null && action == BuildPipeline.BuildState.BREAKING && !previewLocked
+                && Util.getMillis() <= pending.until() && pending.mode() == mode
+                && pending.shape().equals(ShapeClientState.getActive())
+                && Objects.equals(pending.target(), targetedBlock(player))) {
+            pending.send().run();
+            return;
+        }
 
         // While anchored, right-click builds the anchored shape and left-click releases it
         if (previewLocked && anchor != null) {
@@ -405,6 +476,12 @@ public class BuildPipelineClient {
             BlockHitResult hit = mc.level.clip(ctx);
             if (hit.getType() != HitResult.Type.BLOCK) return;
             clickedPos = resolveFirstClickPos(hit, action, mc.level);
+            BigGhost.State big = mode == BuildModeEnum.SHAPE ? bigState(player, shapeFor(mode)) : null;
+            if (big != null) {
+                // The server works the blocks out, not this frame
+                sendBigBuild(mc, hit, clickedPos, action, big);
+                return;
+            }
             buildState = action;
             firstClickHit = hit;
         } else {
@@ -431,10 +508,6 @@ public class BuildPipelineClient {
                                 : SoundType.STONE;
                     }
                     mc.level.playLocalSound(blocks.firstPos, soundType.getPlaceSound(), SoundSource.BLOCKS,
-                            soundType.getVolume(), soundType.getPitch(), false);
-                } else {
-                    soundType = mc.level.getBlockState(blocks.firstPos).getSoundType();
-                    mc.level.playLocalSound(blocks.firstPos, soundType.getBreakSound(), SoundSource.BLOCKS,
                             soundType.getVolume(), soundType.getPitch(), false);
                 }
 
@@ -494,12 +567,16 @@ public class BuildPipelineClient {
                             }
                         }
                     }
-                    PacketHandler.sendToServer(new BreakBuildModePacket(
+                    BreakBuildModePacket packet = new BreakBuildModePacket(
                             mode, blocks.firstPos, secondPos, thirdPos,
                             ModeOptions.getFill(), ModeOptions.getCubeFill(),
                             ModeOptions.getRaisedEdge(), ModeOptions.getCircleStart(),
                             ClientConfig.INSTANCE.shouldProtectTileEntities(),
-                            shapeFor(mode)));
+                            shapeFor(mode));
+                    BlockPos soundPos = blocks.firstPos;
+                    Runnable send = () -> sendBreak(mc, soundPos, packet);
+                    if (blocks.size() > BigGhost.THRESHOLD) askToBreak(player, blocks.size(), send);
+                    else send.run();
                 }
             } else {
                 Constants.LOG.warn("[Shapewright] Build mode {} produced no block positions", mode);
@@ -511,6 +588,35 @@ public class BuildPipelineClient {
         }
     }
 
+    private static void sendBreak(Minecraft mc, BlockPos soundPos, BreakBuildModePacket packet) {
+        if (mc.level == null) return;
+        SoundType sound = mc.level.getBlockState(soundPos).getSoundType();
+        mc.level.playLocalSound(soundPos, sound.getBreakSound(), SoundSource.BLOCKS, sound.getVolume(), sound.getPitch(), false);
+        PacketHandler.sendToServer(packet);
+    }
+
+    private static void sendBigBuild(Minecraft mc, BlockHitResult hit, BlockPos pos, BuildPipeline.BuildState action,
+                                     BigGhost.State big) {
+        BuildModeEnum mode = BuildModeEnum.SHAPE;
+        if (action == BuildPipeline.BuildState.PLACING) {
+            mc.level.playLocalSound(pos, SoundType.STONE.getPlaceSound(), SoundSource.BLOCKS,
+                    SoundType.STONE.getVolume(), SoundType.STONE.getPitch(), false);
+            PacketHandler.sendToServer(new PlaceBuildModePacket(mode, pos, pos, null, hit.getDirection(), hit.getLocation(),
+                    ModeOptions.getFill(), ModeOptions.getCubeFill(), ModeOptions.getRaisedEdge(), ModeOptions.getCircleStart(),
+                    BuildSettings.CLIENT.getReplaceMode(), ClientConfig.INSTANCE.shouldProtectTileEntities(),
+                    shapeFor(mode), PaletteClientState.getActive()));
+        } else if (big.model() == null) {
+            mc.player.displayClientMessage(Component.translatable("shapewright.message.preview_loading"), true);
+        } else {
+            BreakBuildModePacket packet = new BreakBuildModePacket(mode, pos, pos, null,
+                    ModeOptions.getFill(), ModeOptions.getCubeFill(), ModeOptions.getRaisedEdge(), ModeOptions.getCircleStart(),
+                    ClientConfig.INSTANCE.shouldProtectTileEntities(), shapeFor(mode));
+            askToBreak(mc.player, big.model().count(), () -> sendBreak(mc, pos, packet));
+        }
+        BuildModes.CLIENT.getBuildMode().instance.initialize();
+        firstClickHit = null;
+    }
+
     // -------------------------------------------------------------------------
     // Preview computation
     // -------------------------------------------------------------------------
@@ -519,12 +625,24 @@ public class BuildPipelineClient {
      * Computes the block set that should be highlighted in the preview this frame.
      */
     public static BlockSet getPreviewBlocks(Minecraft mc) {
+        bigView = null;
         Player player = mc.player;
         if (player == null || mc.level == null) return null;
 
         // If preview is locked, return the frozen block set (released when leaving its dimension)
         if (previewLocked && anchor != null) {
-            if (anchor.dimension() == mc.level.dimension()) return anchor.blocks();
+            if (anchor.dimension() == mc.level.dimension()) {
+                if (!anchor.big()) return anchor.blocks();
+                BigGhost.State state = bigState(player, anchor.shape());
+                if (state != null) {
+                    bigView = new BigView(state, anchor.firstPos());
+                    return null;
+                }
+                // No longer big (modifiers switched on, say): work it out the ordinary way
+                Anchor a = anchor;
+                reanchor(a, a.firstPos(), a.secondPos(), a.thirdPos(), a.hitLocation(), a.shape());
+                return anchor.blocks();
+            }
             clearAnchor();
         }
 
@@ -547,6 +665,16 @@ public class BuildPipelineClient {
             BlockHitResult hit = mc.level.clip(ctx);
             if (hit.getType() != HitResult.Type.BLOCK) return null;
             BlockPos targetPos = resolveFirstClickPos(hit, BuildPipeline.BuildState.PLACING, mc.level);
+            if (mode == BuildModeEnum.SHAPE) {
+                BigGhost.State state = bigState(player, shapeFor(mode));
+                if (state != null) {
+                    bigView = new BigView(state, targetPos);
+                    lastPreviewBlocks = null;
+                    ITEM_USAGE.initialize();
+                    BREAK_DISPLAY.initialize();
+                    return null;
+                }
+            }
             BlockSet blockSet = new BlockSet();
             if (mode == BuildModeEnum.SHAPE) {
                 // Show the whole shape where it would stand, not just the targeted block
@@ -624,7 +752,7 @@ public class BuildPipelineClient {
                 BuildSettings.CLIENT.getReplaceMode(),
                 ClientConfig.INSTANCE.shouldProtectTileEntities(),
                 a.shape(), a.palette()));
-        PlacedBlockTracker.clientTrackAll(mc.level.dimension(), a.blocks().keySet());
+        if (!a.big()) PlacedBlockTracker.clientTrackAll(mc.level.dimension(), a.blocks().keySet());
     }
 
     public static void cancelCurrentSequence() {
@@ -635,6 +763,7 @@ public class BuildPipelineClient {
         BuildModes.CLIENT.getBuildMode().instance.initialize();
         buildState = null;
         firstClickHit = null;
+        pendingBreak = null;
         // The anchor is deliberately kept: it stays locked until built or unlocked,
         // even when building is disabled and enabled again.
     }

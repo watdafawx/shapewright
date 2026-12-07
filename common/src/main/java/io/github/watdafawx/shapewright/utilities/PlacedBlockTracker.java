@@ -55,7 +55,9 @@ public class PlacedBlockTracker {
     public static void trackAll(UUID playerId, ResourceKey<Level> dimension, Collection<BlockPos> positions) {
         if (positions.isEmpty()) return;
         LinkedHashSet<BlockPos> set = getOrCreate(playerId, dimension);
+        int tooOld = positions.size() - MAX_POSITIONS_PER_PLAYER; // would be evicted again right away
         for (BlockPos pos : positions) {
+            if (tooOld-- > 0) continue;
             set.add(pos.immutable());
         }
         evict(playerId, dimension);

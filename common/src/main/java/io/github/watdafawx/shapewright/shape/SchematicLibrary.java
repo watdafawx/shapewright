@@ -19,6 +19,8 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 /**
@@ -45,23 +47,55 @@ public final class SchematicLibrary {
             // some exported .schem files fill their box with this placeholder
             "minecraft:__reserved__");
 
+    /** Biggest build that is read block by block; bigger files only get a coarse picture ({@link Oversize}). */
+    public static final long MAX_BLOCKS = 2_000_000;
+    /** Unpacked size a file may have; the biggest city builds are around 300 MB. */
+    private static final long MAX_NBT_BYTES = 768L * 1024 * 1024;
+    /** Cells of the grid a too-big build is shrunk into. */
+    private static final long COARSE_VOXELS = 600_000;
+    /** Blocks kept in memory across files before the least recently used one is dropped. */
+    private static final long CACHE_BLOCKS = 4_000_000;
+
+    /**
+     * A build over {@link #MAX_BLOCKS}: it can be looked at but not built. Each voxel stands for a
+     * {@code step}-sized cube of blocks (voxel times step is its offset, as in {@link #cells(String)}).
+     */
+    public record Oversize(long blocks, int width, int height, int length, int step, Map<Cell, String> voxels) {}
+
     /** A read file: each non-air block's offset and its block state as written in the file. */
     private static final class Loaded {
         final long modified;
         final Map<Cell, String> blocks;
         final List<Cell> cells;
+        /** Set instead of the blocks when there are too many of them. */
+        final Oversize oversize;
+        /** The file could not be read (remembered so it is not read again on every call). */
+        final boolean failed;
         Map<Cell, BlockState> states; // parsed on first use
 
-        Loaded(long modified, Map<Cell, String> blocks) {
+        private Loaded(long modified, Map<Cell, String> blocks, Oversize oversize, boolean failed) {
             this.modified = modified;
             this.blocks = blocks;
             this.cells = List.copyOf(blocks.keySet());
+            this.oversize = oversize;
+            this.failed = failed;
+        }
+
+        Loaded(long modified, Map<Cell, String> blocks) {
+            this(modified, blocks, null, false);
+        }
+
+        long weight() {
+            return oversize != null ? oversize.voxels.size() : cells.size();
         }
     }
 
-    private static final Map<Path, Loaded> cache = new HashMap<>();
+    /** Least recently used first. Guarded by itself. */
+    private static final LinkedHashMap<Path, Loaded> cache = new LinkedHashMap<>(16, 0.75f, true);
+    /** One lock per file, so reading one big file does not hold up the others. */
+    private static final Map<Path, Object> fileLocks = new ConcurrentHashMap<>();
     /** Uploaded schematics, parsed: "player/name" → the upload they came from. */
-    private static final Map<String, Loaded> uploadCache = new HashMap<>();
+    private static final Map<String, Loaded> uploadCache = new ConcurrentHashMap<>();
 
     /** On the server while handling a player's build: whose uploads to look in. */
     private static final ThreadLocal<UUID> scope = new ThreadLocal<>();
@@ -92,7 +126,7 @@ public final class SchematicLibrary {
      * Changes whenever the named schematic's content may have changed (upload fingerprint, or file
      * time); -1 when there is none.
      */
-    public static synchronized long version(String name) {
+    public static long version(String name) {
         UUID player = scope.get();
         SchematicUploads.Upload upload = player == null ? null : SchematicUploads.get(player, name);
         if (upload != null) return upload.hash();
@@ -106,14 +140,20 @@ public final class SchematicLibrary {
     }
 
     /** Drops a player's parsed uploads (they logged out). */
-    static synchronized void forget(UUID player) {
+    static void forget(UUID player) {
         uploadCache.keySet().removeIf(key -> key.startsWith(player + "/"));
     }
 
-    /** The schematic's blocks as written in the file (for sending to a server), or null. */
-    public static synchronized Map<Cell, String> blocks(String name) {
+    /** The schematic's blocks as written in the file (for sending to a server), or null (missing or too big). */
+    public static Map<Cell, String> blocks(String name) {
         Loaded loaded = load(name);
-        return loaded == null ? null : loaded.blocks;
+        return loaded == null || loaded.oversize != null ? null : loaded.blocks;
+    }
+
+    /** The coarse picture of a schematic that is too big to build, or null. */
+    public static Oversize oversize(String name) {
+        Loaded loaded = load(name);
+        return loaded == null ? null : loaded.oversize;
     }
 
     private SchematicLibrary() {}
@@ -184,6 +224,11 @@ public final class SchematicLibrary {
     public static synchronized void refresh() {
         listed = null;
         generation++;
+    }
+
+    /** Reads the library listing in the background, so the first screen that needs it need not wait. */
+    public static void prewarm() {
+        CompletableFuture.runAsync(SchematicLibrary::entries);
     }
 
     /**
@@ -416,7 +461,7 @@ public final class SchematicLibrary {
     }
 
     /** Like {@link #cells(String)}, dropping blocks further than {@code maxAxis} from the anchor along any axis. */
-    public static synchronized List<Cell> cells(String name, int maxAxis) {
+    public static List<Cell> cells(String name, int maxAxis) {
         Loaded loaded = load(name);
         if (loaded == null) return List.of();
         int half = (maxAxis - 1) / 2;
@@ -429,20 +474,25 @@ public final class SchematicLibrary {
      * The blocks the schematic was saved with, by offset (same offsets as {@link #cells(String)}).
      * Blocks from mods that are not installed are left out. Empty when the file is missing.
      */
-    public static synchronized Map<Cell, BlockState> states(String name) {
+    public static Map<Cell, BlockState> states(String name) {
         Loaded loaded = load(name);
         if (loaded == null) return Map.of();
-        if (loaded.states == null) {
-            Map<String, BlockState> parsed = new HashMap<>();
-            Map<Cell, BlockState> states = new HashMap<>();
-            for (var e : loaded.blocks.entrySet()) {
-                BlockState state = parsed.computeIfAbsent(e.getValue(), SchematicLibrary::parse);
-                if (state != null) states.put(e.getKey(), state);
-            }
+        synchronized (loaded) {
             // Not Map.copyOf: its probing table is quadratic on neighbouring Cell hashes (seconds for big builds)
-            loaded.states = Collections.unmodifiableMap(states);
+            if (loaded.states == null) loaded.states = Collections.unmodifiableMap(parseStates(loaded.blocks));
+            return loaded.states;
         }
-        return loaded.states;
+    }
+
+    /** Parses written block states, leaving out blocks from mods that are not installed. */
+    public static Map<Cell, BlockState> parseStates(Map<Cell, String> blocks) {
+        Map<String, BlockState> parsed = new HashMap<>();
+        Map<Cell, BlockState> states = new HashMap<>();
+        for (var e : blocks.entrySet()) {
+            BlockState state = parsed.computeIfAbsent(e.getValue(), SchematicLibrary::parse);
+            if (state != null) states.put(e.getKey(), state);
+        }
+        return states;
     }
 
     private static BlockState parse(String state) {
@@ -468,17 +518,62 @@ public final class SchematicLibrary {
         }
         Path file = find(name);
         if (file == null) return null;
+        long modified;
         try {
-            long modified = Files.getLastModifiedTime(file).toMillis();
-            Loaded loaded = cache.get(file);
-            if (loaded == null || loaded.modified != modified) {
-                loaded = new Loaded(modified, read(file));
-                cache.put(file, loaded);
-            }
-            return loaded;
-        } catch (IOException | RuntimeException e) {
+            modified = Files.getLastModifiedTime(file).toMillis();
+        } catch (IOException e) {
             Constants.LOG.warn("[Shapewright] Cannot read schematic {}", file, e);
             return null;
+        }
+        Loaded loaded = cached(file, modified);
+        if (loaded == null) {
+            synchronized (fileLocks.computeIfAbsent(file, f -> new Object())) {
+                loaded = cached(file, modified); // another thread may have read it while we waited
+                if (loaded == null) {
+                    loaded = readLoaded(file, modified, MAX_BLOCKS);
+                    remember(file, loaded);
+                }
+            }
+        }
+        return loaded.failed ? null : loaded;
+    }
+
+    private static Loaded cached(Path file, long modified) {
+        synchronized (cache) {
+            Loaded loaded = cache.get(file);
+            return loaded != null && loaded.modified == modified ? loaded : null;
+        }
+    }
+
+    private static void remember(Path file, Loaded loaded) {
+        synchronized (cache) {
+            cache.put(file, loaded);
+            long total = 0;
+            for (Loaded l : cache.values()) total += l.weight();
+            for (Iterator<Map.Entry<Path, Loaded>> oldest = cache.entrySet().iterator(); total > CACHE_BLOCKS && oldest.hasNext(); ) {
+                var entry = oldest.next();
+                if (entry.getValue() == loaded) continue;
+                total -= entry.getValue().weight();
+                oldest.remove();
+            }
+        }
+    }
+
+    /** The coarse picture a file gets when more than {@code maxBlocks} blocks are too many, or null. */
+    static Oversize readOversize(Path file, long maxBlocks) {
+        return readLoaded(file, 0, maxBlocks).oversize;
+    }
+
+    private static Loaded readLoaded(Path file, long modified, long maxBlocks) {
+        try {
+            Source source = open(file);
+            long[] count = {0};
+            source.scan.accept((x, y, z, state) -> count[0]++);
+            if (count[0] <= maxBlocks) return new Loaded(modified, source.blocks());
+            return new Loaded(modified, Map.of(), source.coarse(count[0], COARSE_VOXELS), false);
+        } catch (IOException | RuntimeException | OutOfMemoryError e) {
+            Constants.LOG.warn("[Shapewright] Cannot read schematic {}", file, e);
+            return new Loaded(modified, Map.of(), null, true);
         }
     }
 
@@ -510,11 +605,65 @@ public final class SchematicLibrary {
         return null;
     }
 
+    /** Every non-air block of a file, however many there are. */
     static Map<Cell, String> read(Path file) throws IOException {
-        CompoundTag root = NbtIo.readCompressed(file, NbtAccounter.create(64L * 1024 * 1024));
+        return open(file).blocks();
+    }
+
+    private interface Visitor {
+        void block(int x, int y, int z, String state);
+    }
+
+    /**
+     * An unpacked file: the size of its box and a walk over its non-air blocks, with x and z centered
+     * on the box and y from its bottom.
+     *
+     * @param ordered whether the walk already goes bottom layer first
+     */
+    private record Source(int width, int height, int length, boolean ordered, Consumer<Visitor> scan) {
+
+        Map<Cell, String> blocks() {
+            if (ordered) {
+                Map<Cell, String> cells = new LinkedHashMap<>();
+                scan.accept((x, y, z, state) -> cells.put(new Cell(x, y, z), state));
+                return cells;
+            }
+            List<Map.Entry<Cell, String>> found = new ArrayList<>();
+            scan.accept((x, y, z, state) -> found.add(Map.entry(new Cell(x, y, z), state)));
+            return bottomFirst(found);
+        }
+
+        /** The build shrunk until its box has at most {@code voxels} cells; a cell is filled when any block lands in it. */
+        Oversize coarse(long count, long voxels) {
+            int step = 2;
+            while ((long) up(width, step) * up(height, step) * up(length, step) > voxels) step++;
+            int s = step;
+            int minX = Math.floorDiv(-(width / 2), s), minZ = Math.floorDiv(-(length / 2), s);
+            int gx = Math.floorDiv(width - 1 - width / 2, s) - minX + 1;
+            int gy = up(height, s);
+            int gz = Math.floorDiv(length - 1 - length / 2, s) - minZ + 1;
+            String[] grid = new String[gx * gy * gz];
+            scan.accept((x, y, z, state) -> {
+                int cx = Math.floorDiv(x, s) - minX, cy = Math.floorDiv(y, s), cz = Math.floorDiv(z, s) - minZ;
+                if (cx >= 0 && cx < gx && cy >= 0 && cy < gy && cz >= 0 && cz < gz) grid[(cy * gz + cz) * gx + cx] = state;
+            });
+            Map<Cell, String> filled = new LinkedHashMap<>();
+            for (int i = 0; i < grid.length; i++) {
+                if (grid[i] != null) filled.put(new Cell(i % gx + minX, i / (gx * gz), i / gx % gz + minZ), grid[i]);
+            }
+            return new Oversize(count, width, height, length, s, filled);
+        }
+
+        private static int up(int size, int step) {
+            return Math.max(1, (size + step - 1) / step);
+        }
+    }
+
+    private static Source open(Path file) throws IOException {
+        CompoundTag root = NbtIo.readCompressed(file, NbtAccounter.create(MAX_NBT_BYTES));
         String lower = file.getFileName().toString().toLowerCase(Locale.ROOT);
-        if (lower.endsWith(NBT)) return readStructure(root);
-        if (lower.endsWith(LITEMATIC)) return readLitematic(root);
+        if (lower.endsWith(NBT)) return structure(root);
+        if (lower.endsWith(LITEMATIC)) return litematic(root);
         // Version 3 nests everything under "Schematic" and moves blocks into "Blocks"
         if (root.contains("Schematic", Tag.TAG_COMPOUND)) root = root.getCompound("Schematic");
         int width = root.getShort("Width") & 0xFFFF;
@@ -530,32 +679,35 @@ public final class SchematicLibrary {
             String id = key.contains("[") ? key.substring(0, key.indexOf('[')) : key;
             if (!AIR.contains(id)) states.put(palette.getInt(key), key);
         }
+        int max = states.keySet().stream().mapToInt(Integer::intValue).max().orElse(-1);
+        String[] byIndex = new String[Math.min(max + 1, 1 << 20)];
+        states.forEach((i, state) -> {
+            if (i >= 0 && i < byIndex.length) byIndex[i] = state;
+        });
 
-        Map<Cell, String> cells = new LinkedHashMap<>();
-        int index = 0, pos = 0, total = width * height * length;
-        int offsetX = width / 2, offsetZ = length / 2;
-        while (pos < data.length && index < total) {
-            // Palette indices are varints
-            int value = 0, shift = 0, b;
-            do {
-                b = data[pos++];
-                value |= (b & 0x7F) << shift;
-                shift += 7;
-            } while ((b & 0x80) != 0 && pos < data.length);
+        return new Source(width, height, length, true, visitor -> {
+            long index = 0, total = (long) width * height * length, area = (long) width * length;
+            int offsetX = width / 2, offsetZ = length / 2;
+            for (int pos = 0; pos < data.length && index < total; index++) {
+                // Palette indices are varints
+                int value = 0, shift = 0, b;
+                do {
+                    b = data[pos++];
+                    value |= (b & 0x7F) << shift;
+                    shift += 7;
+                } while ((b & 0x80) != 0 && pos < data.length);
 
-            String state = states.get(value);
-            if (state != null) {
-                int y = index / (width * length);
-                int rest = index % (width * length);
-                cells.put(new Cell(rest % width - offsetX, y, rest / width - offsetZ), state);
+                String state = value >= 0 && value < byIndex.length ? byIndex[value] : null;
+                if (state != null) {
+                    int rest = (int) (index % area);
+                    visitor.block(rest % width - offsetX, (int) (index / area), rest / width - offsetZ, state);
+                }
             }
-            index++;
-        }
-        return cells;
+        });
     }
 
     /** Vanilla structure file: a size, a block-state palette and a list of {pos, state} blocks. */
-    private static Map<Cell, String> readStructure(CompoundTag root) {
+    private static Source structure(CompoundTag root) {
         ListTag size = root.getList("size", Tag.TAG_INT);
         int offsetX = size.getInt(0) / 2, offsetZ = size.getInt(2) / 2;
         // Structures with random variants (like shipwrecks) keep several palettes; use the first
@@ -566,17 +718,17 @@ public final class SchematicLibrary {
         for (int i = 0; i < palette.size(); i++) {
             states.add(stateOf(palette.getCompound(i)));
         }
-        List<Map.Entry<Cell, String>> found = new ArrayList<>();
         ListTag blocks = root.getList("blocks", Tag.TAG_COMPOUND);
-        for (int i = 0; i < blocks.size(); i++) {
-            CompoundTag block = blocks.getCompound(i);
-            int index = block.getInt("state");
-            String state = index >= 0 && index < states.size() ? states.get(index) : null;
-            if (state == null) continue;
-            ListTag pos = block.getList("pos", Tag.TAG_INT);
-            found.add(Map.entry(new Cell(pos.getInt(0) - offsetX, pos.getInt(1), pos.getInt(2) - offsetZ), state));
-        }
-        return bottomFirst(found);
+        return new Source(size.getInt(0), size.getInt(1), size.getInt(2), false, visitor -> {
+            for (int i = 0; i < blocks.size(); i++) {
+                CompoundTag block = blocks.getCompound(i);
+                int index = block.getInt("state");
+                String state = index >= 0 && index < states.size() ? states.get(index) : null;
+                if (state == null) continue;
+                ListTag pos = block.getList("pos", Tag.TAG_INT);
+                visitor.block(pos.getInt(0) - offsetX, pos.getInt(1), pos.getInt(2) - offsetZ, state);
+            }
+        });
     }
 
     /** A palette entry {Name, Properties{...}} as "name[key=value,...]"; null for air. */
@@ -603,7 +755,7 @@ public final class SchematicLibrary {
      * the region was drawn that way), a palette and its blocks packed into longs, x fastest, then
      * z, then y. Entries may span two longs.
      */
-    private static Map<Cell, String> readLitematic(CompoundTag root) {
+    private static Source litematic(CompoundTag root) {
         CompoundTag regions = root.getCompound("Regions");
         record Region(CompoundTag tag, int[] min, int[] size) {}
         List<Region> list = new ArrayList<>();
@@ -617,7 +769,7 @@ public final class SchematicLibrary {
             }
             list.add(new Region(r, min, size));
         }
-        if (list.isEmpty()) return Map.of();
+        if (list.isEmpty()) return new Source(0, 0, 0, true, visitor -> {});
         int[] lo = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
         int[] hi = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
         for (Region r : list) {
@@ -627,35 +779,35 @@ public final class SchematicLibrary {
             }
         }
         int offsetX = (hi[0] - lo[0]) / 2, offsetZ = (hi[2] - lo[2]) / 2;
-        List<Map.Entry<Cell, String>> found = new ArrayList<>();
-        for (Region r : list) {
-            ListTag palette = r.tag.getList("BlockStatePalette", Tag.TAG_COMPOUND);
-            if (palette.isEmpty()) continue;
-            List<String> states = new ArrayList<>();
-            for (int i = 0; i < palette.size(); i++) states.add(stateOf(palette.getCompound(i)));
-            int bits = Math.max(2, 32 - Integer.numberOfLeadingZeros(palette.size() - 1));
-            long mask = (1L << bits) - 1;
-            long[] words = r.tag.getLongArray("BlockStates");
-            long count = (long) r.size[0] * r.size[1] * r.size[2];
-            if (words.length < (count * bits + 63) / 64) throw new IllegalArgumentException("truncated litematic region");
-            long i = 0;
-            for (int y = 0; y < r.size[1]; y++) {
-                for (int z = 0; z < r.size[2]; z++) {
-                    for (int x = 0; x < r.size[0]; x++, i++) {
-                        long bit = i * bits;
-                        int word = (int) (bit >>> 6), shift = (int) (bit & 63);
-                        long value = words[word] >>> shift;
-                        if (shift + bits > 64) value |= words[word + 1] << (64 - shift);
-                        int index = (int) (value & mask);
-                        String state = index < states.size() ? states.get(index) : null;
-                        if (state == null) continue;
-                        found.add(Map.entry(new Cell(r.min[0] + x - lo[0] - offsetX, r.min[1] + y - lo[1],
-                                r.min[2] + z - lo[2] - offsetZ), state));
+        return new Source(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], false, visitor -> {
+            for (Region r : list) {
+                ListTag palette = r.tag.getList("BlockStatePalette", Tag.TAG_COMPOUND);
+                if (palette.isEmpty()) continue;
+                String[] states = new String[palette.size()];
+                for (int i = 0; i < states.length; i++) states[i] = stateOf(palette.getCompound(i));
+                int bits = Math.max(2, 32 - Integer.numberOfLeadingZeros(palette.size() - 1));
+                long mask = (1L << bits) - 1;
+                long[] words = r.tag.getLongArray("BlockStates");
+                long count = (long) r.size[0] * r.size[1] * r.size[2];
+                if (words.length < (count * bits + 63) / 64) throw new IllegalArgumentException("truncated litematic region");
+                long i = 0;
+                for (int y = 0; y < r.size[1]; y++) {
+                    for (int z = 0; z < r.size[2]; z++) {
+                        for (int x = 0; x < r.size[0]; x++, i++) {
+                            long bit = i * bits;
+                            int word = (int) (bit >>> 6), shift = (int) (bit & 63);
+                            long value = words[word] >>> shift;
+                            if (shift + bits > 64) value |= words[word + 1] << (64 - shift);
+                            int index = (int) (value & mask);
+                            String state = index < states.length ? states[index] : null;
+                            if (state == null) continue;
+                            visitor.block(r.min[0] + x - lo[0] - offsetX, r.min[1] + y - lo[1],
+                                    r.min[2] + z - lo[2] - offsetZ, state);
+                        }
                     }
                 }
             }
-        }
-        return bottomFirst(found);
+        });
     }
 
     private static int[] xyz(CompoundTag t) {

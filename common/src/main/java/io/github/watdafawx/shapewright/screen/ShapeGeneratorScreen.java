@@ -404,6 +404,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         FlowLayout bottom = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
         bottom.gap(3).verticalAlignment(VerticalAlignment.CENTER);
         ButtonComponent build = textButton("shapewright.screen.use_shape", "shapewright.screen.use_shape.description", () -> {
+            if (refuseTooBig()) return;
             ShapeClientState.setActive(params);
             BuildPipelineClient.updateAnchorShape(params);
             BuildPipelineClient.buildAnchor();
@@ -489,7 +490,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         actions.gap(2);
         ButtonComponent materials = textButton("shapewright.screen.materials", "shapewright.screen.materials.description",
                 () -> {
-                    if (minecraft == null) return;
+                    if (minecraft == null || refuseTooBig()) return;
                     MaterialsScreen.Substitutor sub = ShapeMaterials.of(params.withSubstitutions(Map.of())).isEmpty()
                             ? null
                             : new MaterialsScreen.Substitutor() {
@@ -1556,8 +1557,19 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         refresh();
     }
 
+    /** Says so when the schematic is too big to build, so a button that would do nothing explains itself. */
+    private boolean refuseTooBig() {
+        if (!preview.tooBig(params)) return false;
+        if (minecraft != null && minecraft.player != null) {
+            minecraft.player.displayClientMessage(Component.translatable("shapewright.message.too_big_to_build",
+                    SchematicLibrary.MAX_BLOCKS), false);
+        }
+        return true;
+    }
+
     /** Makes this the active shape, switches to SHAPE mode and closes. */
     private void useShape() {
+        if (refuseTooBig()) return;
         ShapeClientState.setActive(params);
         ShapeTemplateStorage.save();
         if (BuildModes.CLIENT.getBuildMode() != BuildModeEnum.SHAPE) {
@@ -1646,7 +1658,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
     private static final String GHOST = "ghost";
 
     private void export(String extension) {
-        if (minecraft == null || minecraft.player == null) return;
+        if (minecraft == null || minecraft.player == null || refuseTooBig()) return;
         Map<Cell, BlockState> blocks = preview.blocksToExport(params);
         if (blocks.isEmpty()) {
             minecraft.player.displayClientMessage(Component.translatable("shapewright.message.export_hold_block"), true);

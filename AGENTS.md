@@ -35,6 +35,12 @@ While the player is mid-sequence (between clicks), `BuildPipelineClient.getPrevi
 - `ModifierSystem` / `ModifierSystemServer` — mirrors/arrays/radials the block set
 - `ConstraintSystem` — marks entries with `BlockStatus` rejection reasons (not removal). Checks: max blocks, only-placed-blocks, max-hardness, require-tools, breaking-disabled. Runs for both breaking and replacing existing blocks during placement.
 
+## Gradual and huge builds
+- `BuildQueue` spreads world changes over ticks (items are paid and undo recorded up front). With `animateBuilds`, placements are announced (`BuildAnimationS2CPacket`, drawn by `BuildAnimations`) and land 8 ticks later. `layerNewest` orders them ground-up; keep that, or sand falls. Undo restores top-down. Queued changes are already paid for, so `finishAll` runs on server stopping (before the save) and `finish` on logout.
+- Above `BigGhost.THRESHOLD` blocks the client no longer computes the `BlockSet`: `BigGhost` prepares the preview on a worker thread and the click sends the packet directly.
+- The server still prepares a build in one tick (2M blocks: about 14 s). BlockPos-keyed hash maps collide heavily at that size.
+- The preview shader drops fragments below 10% alpha, texture alpha included (`checkerboard.png` is 58/255).
+
 ## Anchor toolbar (preview lock)
 While a preview is locked, `RenderHandler.renderAnchorBar` draws a Create-style tool bar in the world (no screen). `MixinMouseHandler`: Ctrl+scroll picks a tool, Shift+scroll uses it (Shift+Ctrl = 5 blocks). Tools (`BuildPipelineClient.AnchorTool`): forward/back, left/right, up/down, rotate 90° (generator shapes only, via `ROTATE_Y`), overview screen. Moves go through `reanchor`, which recomputes the preview like the server.
 
@@ -52,7 +58,7 @@ While a preview is locked, `RenderHandler.renderAnchorBar` draws a Create-style 
 ```
 
 ## In-game selftest (NeoForge)
-`neoforge/.../SelfTest.java` (copied from the `neoforge-ingame-selftest` skill, same as hungry-loop) runs unattended in a scratch world: `.\gradlew.bat :neoforge:runSelftest` (JDK 21 `JAVA_HOME`), then read `neoforge/run/eb-selftest.txt` and `neoforge/run/screenshots/eb-selftest-*.png`. Scenario `floor-anchor` locks a checkerboard FLOOR, uses the lift/move/rotate tools, builds it and checks the server world equals the client preview. Prove new scenarios by breaking the fix first (`MUTATION-TEST`).
+`neoforge/.../SelfTest.java` (copied from the `neoforge-ingame-selftest` skill, same as hungry-loop) runs unattended in a scratch world: `.\gradlew.bat :neoforge:runSelftest` (JDK 21 `JAVA_HOME`), then read `neoforge/run/eb-selftest.txt` and `neoforge/run/screenshots/eb-selftest-*.png`. Scenario `floor-anchor` locks a checkerboard FLOOR, uses the lift/move/rotate tools, builds it and checks the server world equals the client preview. Prove new scenarios by breaking the fix first (`MUTATION-TEST`). The suite switches build animation off (scenarios read the world shortly after building); `BigBuildTest` switches it on for gradual, huge and too-big builds.
 
 ## Shape generator and the web editor (web/)
 

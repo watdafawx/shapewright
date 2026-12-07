@@ -1,3 +1,25 @@
+## 5.16.2
+
+New:
+- **Builds grow into place**: blocks appear one batch at a time from the ground up, each one growing into its spot (in the spirit of Building Gadgets). **Animate Builds** in Server Config turns it off.
+- Breaking more than 30,000 blocks at once asks for a second left-click on the same spot first.
+- **Much higher block limits**: *Max Blocks Placed* in Server Config now goes up to 2,000,000 (defaults unchanged: 2,000 survival, 50,000 creative). Preparing a very large build still pauses the server before the first block appears (about 14 s at 2 million blocks on a Ryzen 9 5900X).
+- **Preview for huge builds**: above 30,000 blocks the in-world preview is prepared in the background (bounding box, tinted faces, the nearest blocks) and one click builds it. Not for shapes that follow the ground or use modifiers.
+- Very large schematics now open: builds over 2 million blocks show a coarse preview with their real size, marked **too big to build** (they cannot be built, exported or listed in Materials). Trying to use one says why.
+
+Changed:
+- Schematics are read in the background: the Shape Generator opens at once and shows **Loading…** until the preview is ready. The schematic list is read at game start.
+- Large builds preview smoothly: above 80,000 blocks the 3D view draws bigger cubes (materials and export still use every block).
+- Undo and redo of more than 5,000 blocks are spread over several ticks too; undoing a build that is still being placed stops it. Undo history keeps at most 4,000,000 blocks (always the latest operation).
+- Starting a large build is faster.
+- Network protocol bumped to version 5 (client and server must both update).
+
+Fixed:
+- Slice views of builds wider than the preview no longer spill out of it.
+- A schematic file that cannot be read is no longer read again on every use.
+- The red tint on blocks that will not be placed was invisible.
+- Stopping a server while a large build was still being placed lost the rest of it, even though survival players had already paid for those blocks. It is now finished before the world saves.
+
 ## 5.16.1
 
 Fixed:

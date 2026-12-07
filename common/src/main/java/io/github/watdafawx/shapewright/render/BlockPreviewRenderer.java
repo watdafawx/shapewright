@@ -17,6 +17,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
@@ -73,6 +74,13 @@ public class BlockPreviewRenderer {
         boolean modeActive = BuildModes.CLIENT.getBuildMode() != BuildModeEnum.DISABLED;
 
         BlockSet blockSet = BuildPipelineClient.getPreviewBlocks(mc);
+        BuildPipelineClient.BigView big = BuildPipelineClient.getBigView();
+        if (big != null) {
+            RenderHandler.resetPreviewSize();
+            renderBig(poseStack, bufferSource, camX, camY, camZ, big);
+            return;
+        }
+        announcedBig = null;
         if (blockSet == null || blockSet.isEmpty()) {
             RenderHandler.resetPreviewSize();
             return;
@@ -217,6 +225,106 @@ public class BlockPreviewRenderer {
         renderSizeLabels(poseStack, bufferSource, blockSet.keySet(), camX, camY, camZ);
     }
 
+    // -------------------------------------------------------------------------
+    // Big previews (see BigGhost): prepared once, only moved from then on
+    // -------------------------------------------------------------------------
+
+    private static BigGhost.Model uploadedBig;
+    private static final Buf BIG_FACES = new Buf(), BIG_BOX = new Buf();
+    /** What the action bar last said about a big preview, so it is said once and not every frame. */
+    private static Object announcedBig;
+    private static BlockSet bigCorners;
+
+    private static void renderBig(PoseStack poseStack, MultiBufferSource.BufferSource bufferSource,
+                                  double camX, double camY, double camZ, BuildPipelineClient.BigView big) {
+        Minecraft mc = Minecraft.getInstance();
+        BigGhost.Model model = big.state().model();
+        if (model == null) {
+            mc.player.displayClientMessage(Component.translatable("shapewright.message.preview_loading"), true);
+            return;
+        }
+        int max = ServerConfig.INSTANCE.getMaxBlocksPlaced(mc.player);
+        boolean overLimit = model.count() > max;
+        if (announcedBig != model) {
+            announcedBig = model;
+            mc.player.displayClientMessage(overLimit
+                    ? Component.translatable("shapewright.message.preview_over_limit", model.count(), max)
+                    : Component.translatable("shapewright.message.preview_big", model.count()), true);
+        }
+        if (uploadedBig != model) {
+            uploadedBig = model;
+            BIG_FACES.set(faceMesh(model.faces(), 0, 0, 0, 150));
+            BIG_BOX.set(edgeMesh(boxEdges(model.min(), model.max()), 0, 0, 0));
+            bigCorners = null;
+        }
+
+        BlockPos origin = big.origin();
+        BlockPos min = origin.offset(model.min()), maxPos = origin.offset(model.max());
+        if (bigCorners == null || !origin.equals(bigCorners.firstPos)) {
+            bigCorners = new BlockSet();
+            bigCorners.add(new BlockEntry(min));
+            bigCorners.add(new BlockEntry(maxPos));
+            bigCorners.firstPos = origin;
+            bigCorners.lastPos = origin;
+        }
+        GizmoRenderer.render(poseStack, bufferSource, camX, camY, camZ, bigCorners);
+
+        // The nearest outer blocks as models
+        var source = new AlphaMultiBufferSource(bufferSource, (int) (ClientConfig.INSTANCE.getPreviewBlockTransparency() * 255));
+        float size = ClientConfig.INSTANCE.getPreviewBlockSize();
+        for (int i = 0; i < model.ghosts().size(); i++) {
+            BlockPos pos = model.ghosts().get(i);
+            poseStack.pushPose();
+            poseStack.translate(origin.getX() + pos.getX() - camX + 0.5, origin.getY() + pos.getY() - camY + 0.5,
+                    origin.getZ() + pos.getZ() - camZ + 0.5);
+            poseStack.scale(size, size, size);
+            poseStack.translate(-0.5, -0.5, -0.5);
+            mc.getBlockRenderer().renderSingleBlock(model.ghostStates().get(i), poseStack, source,
+                    LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
+            poseStack.popPose();
+        }
+        bufferSource.endBatch();
+
+        Matrix4f view = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(poseStack.last().pose())
+                .translate((float) (origin.getX() - camX), (float) (origin.getY() - camY), (float) (origin.getZ() - camZ));
+        boolean locked = BuildPipelineClient.previewLocked;
+        float green = overLimit ? 0.55f : locked ? 215 / 255f : 1f;
+        float blue = overLimit ? 0.2f : locked ? 0f : 1f;
+        try {
+            RenderSystem.depthMask(false);
+            drawBuffer(BIG_FACES, CHECKERBOARD_TEXTURE, view, 1f, overLimit ? 0.55f : 1f, overLimit ? 0.2f : 1f);
+            RenderSystem.depthMask(true);
+            drawBuffer(BIG_BOX, OUTLINE_TEXTURE, view, 1f, green, blue);
+        } catch (RuntimeException e) {
+            RenderSystem.depthMask(true);
+        } finally {
+            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        }
+        renderSizeLabels(poseStack, bufferSource, bigCorners.keySet(), camX, camY, camZ);
+    }
+
+    /** The twelve sides of the box around the blocks, as the unit edges {@link #edgeMesh} draws. */
+    private static int[] boxEdges(BlockPos min, BlockPos max) {
+        int[] lo = {min.getX(), min.getY(), min.getZ()};
+        int[] hi = {max.getX() + 1, max.getY() + 1, max.getZ() + 1};
+        List<int[]> edges = new ArrayList<>();
+        for (int axis = 0; axis < 3; axis++) {
+            int a = (axis + 1) % 3, b = (axis + 2) % 3;
+            for (int corner = 0; corner < 4; corner++) {
+                for (int t = lo[axis]; t < hi[axis]; t++) {
+                    int[] p = new int[3];
+                    p[axis] = t;
+                    p[a] = (corner & 1) == 0 ? lo[a] : hi[a];
+                    p[b] = (corner & 2) == 0 ? lo[b] : hi[b];
+                    edges.add(new int[]{axis, p[0], p[1], p[2]});
+                }
+            }
+        }
+        int[] out = new int[edges.size() * 4];
+        for (int i = 0; i < edges.size(); i++) System.arraycopy(edges.get(i), 0, out, i * 4, 4);
+        return out;
+    }
+
     /**
      * Width, height and depth written along the preview's bounding box (width on the front bottom edge,
      * depth on the side bottom edge, height up the front corner), facing the camera and visible through
@@ -304,7 +412,7 @@ public class BlockPreviewRenderer {
         if (ax == Integer.MAX_VALUE) { ax = ay = az = 0; }
         g.anchorX = ax; g.anchorY = ay; g.anchorZ = az;
         g.faces.set(faceMesh(faceList(breakable), ax, ay, az, 150));
-        g.badFaces.set(faceMesh(faceList(unbreakable), ax, ay, az, 100));
+        g.badFaces.set(faceMesh(faceList(unbreakable), ax, ay, az, 120)); // under 113 the shader drops it
         g.validEdges.set(edgeMesh(edgeList(valid), ax, ay, az));
         g.missingEdges.set(edgeMesh(edgeList(lacking), ax, ay, az));
         g.badEdges.set(edgeMesh(edgeList(unbreakable), ax, ay, az));

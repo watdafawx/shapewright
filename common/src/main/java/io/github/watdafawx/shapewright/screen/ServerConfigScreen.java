@@ -53,6 +53,7 @@ public class ServerConfigScreen extends Screen {
         "shapewright.config.show_welcome_message.tooltip",
         "shapewright.config.show_build_mode_hint.tooltip",
         "shapewright.config.blocks_per_tick.tooltip",
+        "shapewright.config.animate_builds.tooltip",
     };
 
     private final ServerConfig scratch;
@@ -81,6 +82,7 @@ public class ServerConfigScreen extends Screen {
 
     private boolean showWelcomeMessage;
     private boolean showBuildModeHint;
+    private boolean animateBuilds;
 
     // Scrollable widgets in order for repositioning
     private final List<Object> widgetOrder = new ArrayList<>();
@@ -110,6 +112,7 @@ public class ServerConfigScreen extends Screen {
         survUseDurability = scratch.survivalUseDurability;
         showWelcomeMessage = scratch.showWelcomeMessage;
         showBuildModeHint = scratch.showBuildModeHint;
+        animateBuilds = scratch.animateBuilds;
 
         int left = (width - PANEL_W) / 2;
         int fieldX = left + 220;
@@ -194,6 +197,13 @@ public class ServerConfigScreen extends Screen {
 
         blocksPerTickField = addIntField(fieldX, fieldW, scratch.blocksPerTick); y += ROW_H;
 
+        var btnAnimateBuilds = addRenderableWidget(ScreenWidgets.flatBuilder(
+                        Component.literal(onOff(animateBuilds)),
+                        btn -> { animateBuilds = !animateBuilds; btn.setMessage(Component.literal(onOff(animateBuilds))); })
+                .bounds(fieldX, 0, fieldW, 18).build());
+        widgetOrder.add(btnAnimateBuilds);
+        y += ROW_H;
+
         y += SECTION_GAP;
         contentHeight = y;
 
@@ -214,7 +224,7 @@ public class ServerConfigScreen extends Screen {
     private EditBox addIntField(int x, int w, int value) {
         EditBox field = new EditBox(font, x, 0, w, 18, Component.literal(""));
         field.setValue(String.valueOf(value));
-        field.setFilter(s -> s.isEmpty() || s.matches("\\d{0,6}"));
+        field.setFilter(s -> s.isEmpty() || s.matches("\\d{0,7}"));
         addRenderableWidget(field);
         widgetOrder.add(field);
         return field;
@@ -243,8 +253,8 @@ public class ServerConfigScreen extends Screen {
 
         y += SECTION_GAP;
 
-        // 2 general toggles and blocks per tick
-        for (int n = 0; n < 3; n++) { setPos(i++, fieldX, y); y += ROW_H; }
+        // 2 general toggles, blocks per tick and the animation toggle
+        for (int n = 0; n < 4; n++) { setPos(i++, fieldX, y); y += ROW_H; }
     }
 
     private void setPos(int index, int x, int y) {
@@ -277,6 +287,7 @@ public class ServerConfigScreen extends Screen {
         scratch.showWelcomeMessage = showWelcomeMessage;
         scratch.showBuildModeHint = showBuildModeHint;
         scratch.blocksPerTick = parseOrDefault(blocksPerTickField.getValue(), 1000);
+        scratch.animateBuilds = animateBuilds;
 
         scratch.clampAll();
         PacketHandler.sendToServer(new UpdateServerConfigC2SPacket(scratch.toJson()));
@@ -365,6 +376,7 @@ public class ServerConfigScreen extends Screen {
         drawLabel(graphics, labelX + 8, y, "shapewright.config.show_welcome_message"); y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.show_build_mode_hint"); y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.blocks_per_tick"); y += ROW_H;
+        drawLabel(graphics, labelX + 8, y, "shapewright.config.animate_builds"); y += ROW_H;
 
         graphics.disableScissor();
 

@@ -118,8 +118,17 @@ public class ShapeMode extends BaseBuildMode {
     public List<BlockPos> getServerBlocks(Player player, BlockPos firstPos, BlockPos secondPos,
                                          @Nullable BlockPos thirdPos, @Nullable ShapeParams shape) {
         if (shape == null) return List.of();
-        return new ArrayList<>(layout(player, firstPos, secondPos, shape).keySet());
+        Map<BlockPos, String> camos = new HashMap<>();
+        Map<BlockPos, BlockState> layout = layout(player, firstPos, secondPos, shape, camos);
+        if (!layout.isEmpty()) computed.set(new Computed(player, firstPos, secondPos, shape, layout, camos));
+        return new ArrayList<>(layout.keySet());
     }
+
+    /** The layout {@link #getServerBlocks} just worked out, so {@link #assignItems} need not do it again. */
+    private record Computed(Player player, BlockPos first, BlockPos second, ShapeParams shape,
+                            Map<BlockPos, BlockState> layout, Map<BlockPos, String> camos) {}
+
+    private final ThreadLocal<Computed> computed = new ThreadLocal<>();
 
     /**
      * Gives positions their own block: a schematic's saved blocks (exact states, so stairs keep their
@@ -128,8 +137,12 @@ public class ShapeMode extends BaseBuildMode {
     @Override
     public void assignItems(BlockSet blocks, Player player, BlockPos firstPos, BlockPos secondPos, @Nullable ShapeParams shape) {
         if (shape == null) return;
-        Map<BlockPos, String> camos = new HashMap<>();
-        layout(player, firstPos, secondPos, shape, camos).forEach((pos, own) -> {
+        Computed done = computed.get();
+        computed.remove();
+        boolean reuse = done != null && done.player() == player && done.shape() == shape
+                && done.first().equals(firstPos) && done.second().equals(secondPos);
+        Map<BlockPos, String> camos = reuse ? done.camos() : new HashMap<>();
+        (reuse ? done.layout() : layout(player, firstPos, secondPos, shape, camos)).forEach((pos, own) -> {
             BlockEntry entry = blocks.get(pos);
             if (entry == null) return;
             entry.camo = camos.get(pos);
@@ -155,14 +168,27 @@ public class ShapeMode extends BaseBuildMode {
     /** As above; {@code camoOut} also receives, per position, the camo item id of the part that block belongs to. */
     private Map<BlockPos, BlockState> layout(Player player, BlockPos first, BlockPos second, ShapeParams params,
                                              @Nullable Map<BlockPos, String> camoOut) {
-        int maxAxis = ServerConfig.INSTANCE.getMaxBlocksPerAxis(player);
+        BlockState held = player.getMainHandItem().getItem() instanceof BlockItem item ? item.getBlock().defaultBlockState() : null;
+        return layout(ServerConfig.INSTANCE.getMaxBlocksPerAxis(player), held, player.level(), first, second, params, camoOut);
+    }
+
+    /**
+     * The shape standing on the origin at the screen's size, without looking at any world (so ground is not
+     * followed). Safe off the main thread on an instance of its own.
+     */
+    public Map<BlockPos, BlockState> ghostLayout(int maxAxis, @Nullable BlockState held, ShapeParams params) {
+        return layout(maxAxis, held, null, BlockPos.ZERO, BlockPos.ZERO, params.withSizing(ShapeParams.Sizing.SCREEN), null);
+    }
+
+    private Map<BlockPos, BlockState> layout(int maxAxis, @Nullable BlockState held, @Nullable Level level,
+                                             BlockPos first, BlockPos second, ShapeParams params,
+                                             @Nullable Map<BlockPos, String> camoOut) {
         BlockState centerState = null;
         ResourceLocation centerId = params.centerBlock().isEmpty() ? null : ResourceLocation.tryParse(params.centerBlock());
         if (centerId != null && BuiltInRegistries.ITEM.get(centerId) instanceof BlockItem item) centerState = item.getBlock().defaultBlockState();
 
         Map<BlockPos, BlockState> out = new LinkedHashMap<>();
         boolean fitted = false;
-        BlockState held = player.getMainHandItem().getItem() instanceof BlockItem heldItem ? heldItem.getBlock().defaultBlockState() : null;
         for (Placement placement : placements(first, second, params)) {
             Built built = cells(placement.params(), maxAxis);
             Map<Cell, BlockState> saved = ShapeMaterials.of(placement.params());
@@ -198,8 +224,8 @@ public class ShapeMode extends BaseBuildMode {
                 }
             }
         }
-        if (params.getInt(ShapeType.FOLLOW_GROUND) == 1) out = followGround(player.level(), out, camoOut);
-        if (params.getInt(ShapeType.SMOOTH) != 0 && !fitted) smooth(player, out, params.getInt(ShapeType.SMOOTH), camoOut);
+        if (params.getInt(ShapeType.FOLLOW_GROUND) == 1 && level != null) out = followGround(level, out, camoOut);
+        if (params.getInt(ShapeType.SMOOTH) != 0 && !fitted) smooth(held, out, params.getInt(ShapeType.SMOOTH), camoOut);
         return out;
     }
 
@@ -208,10 +234,9 @@ public class ShapeMode extends BaseBuildMode {
      * bottom slabs, using the stair/slab version of the block that would be placed there. Blocks
      * without such a version stay full.
      */
-    private static void smooth(Player player, Map<BlockPos, BlockState> layout, int mode, @Nullable Map<BlockPos, String> camos) {
+    private static void smooth(@Nullable BlockState held, Map<BlockPos, BlockState> layout, int mode, @Nullable Map<BlockPos, String> camos) {
         boolean stairs = mode == 1;
         Map<BlockPos, String> newCamos = new HashMap<>();
-        BlockState held = player.getMainHandItem().getItem() instanceof BlockItem item ? item.getBlock().defaultBlockState() : null;
         Map<BlockPos, BlockState> changes = new HashMap<>();
         for (var e : layout.entrySet()) {
             BlockPos pos = e.getKey();

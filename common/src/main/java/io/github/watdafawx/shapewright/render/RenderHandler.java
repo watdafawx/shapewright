@@ -60,6 +60,9 @@ public class RenderHandler {
         // Always render modifier overlays (mirrors, radial boundaries).
         ModifierRenderer.render(poseStack, bufferSource, camX, camY, camZ);
 
+        // Blocks the server is about to place
+        BuildAnimations.render(poseStack, bufferSource, camX, camY, camZ);
+
         // Block preview + feedback
         BlockPreviewRenderer.render(poseStack, bufferSource, camX, camY, camZ);
     }

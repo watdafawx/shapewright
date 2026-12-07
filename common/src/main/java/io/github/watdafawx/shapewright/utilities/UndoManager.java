@@ -14,6 +14,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import io.github.watdafawx.shapewright.Constants;
 import io.github.watdafawx.shapewright.compat.FramedCompat;
 import io.github.watdafawx.shapewright.compat.create.CreateGlue;
+import io.github.watdafawx.shapewright.config.ServerConfig;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
@@ -30,6 +31,10 @@ import java.util.*;
 public class UndoManager {
 
     private static final int MAX_STACK_SIZE = 50;
+    /** Blocks remembered per stack: older operations are dropped past this, the newest is always kept. */
+    private static final long MAX_STACK_BLOCKS = 4_000_000;
+    /** Undo and redo of at most this many blocks happen in one tick. */
+    private static final int SPREAD_ABOVE = 5000;
 
     private static final Map<UUID, Deque<UndoEntry>> undoStacks = new HashMap<>();
     private static final Map<UUID, Deque<UndoEntry>> redoStacks = new HashMap<>();
@@ -170,6 +175,38 @@ public class UndoManager {
     // Undo / Redo
     // -------------------------------------------------------------------------
 
+    /** Whether undoing the newest operation moves no items (creative, tools, fluids). */
+    public static boolean nextUndoIsFree(ServerPlayer player) {
+        Deque<UndoEntry> stack = undoStacks.get(player.getUUID());
+        return stack != null && !stack.isEmpty() && stack.peek().free();
+    }
+
+    /** Restores right away, or over several ticks when the operation is too big for one. */
+    private static void restore(ServerPlayer player, boolean spread, Level level, BlockPos pos, BlockState state,
+                                @Nullable CompoundTag data) {
+        if (spread) BuildQueue.submitRestore(player, () -> restore(level, pos, state, data));
+        else restore(level, pos, state, data);
+    }
+
+    /**
+     * The order for a restore spread over ticks: removals from the top down, then blocks put back from the
+     * ground up, so nothing is left hanging for gravity to take.
+     */
+    private static void orderForTicks(List<Map.Entry<BlockPos, BlockChange>> todo,
+                                      java.util.function.Predicate<BlockChange> removes) {
+        todo.sort((a, b) -> {
+            boolean first = removes.test(a.getValue()), second = removes.test(b.getValue());
+            if (first != second) return first ? -1 : 1;
+            int y = Integer.compare(a.getKey().getY(), b.getKey().getY());
+            return first ? -y : y;
+        });
+    }
+
+    private static boolean spread(UndoEntry entry) {
+        int perTick = ServerConfig.INSTANCE.blocksPerTick;
+        return perTick > 0 && entry.changes().size() > Math.max(perTick, SPREAD_ABOVE);
+    }
+
     /**
      * Undo the most recent operation. Returns the number of blocks restored, or -1 if nothing to undo.
      * Positions changed by someone else since are skipped. For survival operations, undoing a placement
@@ -204,10 +241,12 @@ public class UndoManager {
             if (now != null) e.setValue(e.getValue().withNewData(now));
         }
 
+        boolean spread = spread(entry);
+        if (spread) orderForTicks(todo, change -> change.oldState().isAir());
         int restored = 0;
         if (entry.free()) {
             for (var e : todo) {
-                restore(level, e.getKey(), e.getValue().oldState(), e.getValue().oldData());
+                restore(player, spread, level, e.getKey(), e.getValue().oldState(), e.getValue().oldData());
                 restored++;
             }
         } else {
@@ -222,21 +261,21 @@ public class UndoManager {
                 BlockChange change = e.getValue();
                 switch (Kind.of(change)) {
                     case PLACE -> {
-                        restore(level, pos, change.oldState(), change.oldData());
+                        restore(player, spread, level, pos, change.oldState(), change.oldData());
                         refunds.merge(itemOf(change.newState()), 1, Integer::sum);
                     }
                     case BREAK -> {
                         if (!budget.spend(itemOf(change.oldState()))) continue;
-                        restore(level, pos, change.oldState(), change.oldData());
+                        restore(player, spread, level, pos, change.oldState(), change.oldData());
                         restoredPlacements.add(pos);
                     }
                     case REPLACE -> {
                         refunds.merge(itemOf(change.newState()), 1, Integer::sum);
                         boolean paid = budget.spend(itemOf(change.oldState()));
-                        restore(level, pos, paid ? change.oldState() : Blocks.AIR.defaultBlockState(), paid ? change.oldData() : null);
+                        restore(player, spread, level, pos, paid ? change.oldState() : Blocks.AIR.defaultBlockState(), paid ? change.oldData() : null);
                         if (paid) restoredPlacements.add(pos);
                     }
-                    case OTHER -> restore(level, pos, change.oldState(), change.oldData());
+                    case OTHER -> restore(player, spread, level, pos, change.oldState(), change.oldData());
                 }
                 restored++;
             }
@@ -246,7 +285,8 @@ public class UndoManager {
         }
 
         // Super glue laid over this build would otherwise stay behind and glue whatever is built there next
-        CreateGlue.removeWithin(level, entry.changes().keySet());
+        if (spread) BuildQueue.submitRestore(player, () -> CreateGlue.removeWithin(level, entry.changes().keySet()));
+        else CreateGlue.removeWithin(level, entry.changes().keySet());
 
         push(redoStacks.computeIfAbsent(id, k -> new ArrayDeque<>()), entry);
         return restored;
@@ -278,10 +318,12 @@ public class UndoManager {
             }
         }
 
+        boolean spread = spread(entry);
+        if (spread) orderForTicks(todo, change -> change.newState().isAir());
         int reapplied = 0;
         if (entry.free()) {
             for (var e : todo) {
-                restore(level, e.getKey(), e.getValue().newState(), e.getValue().newData());
+                restore(player, spread, level, e.getKey(), e.getValue().newState(), e.getValue().newData());
                 reapplied++;
             }
         } else {
@@ -298,7 +340,7 @@ public class UndoManager {
                 if ((kind == Kind.PLACE || kind == Kind.REPLACE) && !budget.spend(itemOf(change.newState()))) continue;
                 if (kind == Kind.BREAK || kind == Kind.REPLACE) returned.merge(itemOf(change.oldState()), 1, Integer::sum);
                 if (kind == Kind.PLACE || kind == Kind.REPLACE) placedAgain.add(pos);
-                restore(level, pos, change.newState(), change.newData());
+                restore(player, spread, level, pos, change.newState(), change.newData());
                 reapplied++;
             }
             for (var r : returned.entrySet()) {
@@ -333,6 +375,9 @@ public class UndoManager {
     private static void push(Deque<UndoEntry> stack, UndoEntry entry) {
         stack.push(entry);
         if (stack.size() > MAX_STACK_SIZE) stack.removeLast();
+        long blocks = 0;
+        for (UndoEntry kept : stack) blocks += kept.changes().size();
+        while (blocks > MAX_STACK_BLOCKS && stack.size() > 1) blocks -= stack.removeLast().changes().size();
     }
 
     private static Item itemOf(BlockState state) {

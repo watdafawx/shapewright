@@ -38,6 +38,7 @@ public class NeoForgeClientSetup {
         @SubscribeEvent
         public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
             ClientConfig.INSTANCE.load();
+            io.github.watdafawx.shapewright.shape.SchematicLibrary.prewarm();
             ShapeTemplateStorage.load();
             io.github.watdafawx.shapewright.palette.PaletteClientState.load();
 

@@ -42,6 +42,7 @@ public class ShapewrightClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ClientConfig.INSTANCE.load();
+        io.github.watdafawx.shapewright.shape.SchematicLibrary.prewarm();
         ShapeTemplateStorage.load();
         io.github.watdafawx.shapewright.palette.PaletteClientState.load();
         String version = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer(Constants.MOD_ID)
@@ -66,6 +67,8 @@ public class ShapewrightClient implements ClientModInitializer {
                 context.client().execute(() -> PacketHandler.handleSyncServerConfig(payload)));
 
         // Register client-side handler for AE2 count sync
+        ClientPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.BuildAnimationS2CPacket.TYPE, (payload, context) ->
+                context.client().execute(() -> PacketHandler.handleBuildAnimation(payload)));
         ClientPlayNetworking.registerGlobalReceiver(SyncAE2CountS2CPacket.TYPE, (payload, context) ->
                 context.client().execute(() -> PacketHandler.handleSyncAE2Count(payload)));
         ClientPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.AE2CraftResultS2CPacket.TYPE, (payload, context) ->

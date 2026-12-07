@@ -191,4 +191,31 @@ class SchematicLibraryFoldersTest {
         // bottom layer first
         assertEquals(0, read.keySet().iterator().next().y());
     }
+
+    @Test
+    void tooBigBuildsOnlyGetACoarsePicture() throws IOException {
+        // a solid 10 x 4 x 6 box of stone
+        CompoundTag palette = new CompoundTag();
+        palette.putInt("minecraft:stone", 0);
+        CompoundTag root = new CompoundTag();
+        root.putShort("Width", (short) 10);
+        root.putShort("Height", (short) 4);
+        root.putShort("Length", (short) 6);
+        root.put("Palette", palette);
+        root.putByteArray("BlockData", new byte[10 * 4 * 6]);
+        Path file = tmp.resolve("Box.schem");
+        NbtIo.writeCompressed(root, file);
+
+        assertEquals(240, SchematicLibrary.read(file).size());
+        assertNull(SchematicLibrary.readOversize(file, 240));
+
+        SchematicLibrary.Oversize big = SchematicLibrary.readOversize(file, 239);
+        assertEquals(240, big.blocks());
+        assertEquals(List.of(10, 4, 6), List.of(big.width(), big.height(), big.length()));
+        assertEquals(2, big.step());
+        // x runs -5..4 and z -3..2, so in cubes of two: x -3..2, y 0..1, z -2..1
+        assertEquals(6 * 2 * 4, big.voxels().size());
+        assertTrue(big.voxels().containsKey(new Cell(-3, 0, -2)));
+        assertTrue(big.voxels().containsKey(new Cell(2, 1, 1)));
+    }
 }

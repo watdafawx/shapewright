@@ -120,6 +120,11 @@ public class PacketHandler {
         Services.NETWORK.sendPayloadToServer(packet);
     }
 
+    /** Called on the client when the server announces blocks it is about to place. */
+    public static void handleBuildAnimation(BuildAnimationS2CPacket packet) {
+        io.github.watdafawx.shapewright.render.BuildAnimations.add(packet);
+    }
+
     /** Called on the server when the history screen asks for the undo/redo lists. */
     public static void handleUndoHistory(ServerPlayer player) {
         Services.NETWORK.sendPayloadToClient(player,
@@ -178,6 +183,9 @@ public class PacketHandler {
 
     private static void placeBuildMode(PlaceBuildModePacket packet, ServerPlayer player) {
         ServerLevel level = player.serverLevel();
+        // An undo still being applied must be through before the world is read again
+        if (BuildQueue.isRestoring(player.getUUID())) BuildQueue.finish(player.getUUID());
+        BuildQueue.begin();
 
         // Run the full server pipeline: BuildMode → Modifiers → Constraints
         BlockSet blockSet = BuildPipeline.SERVER.runServerPipeline(
@@ -191,8 +199,9 @@ public class PacketHandler {
             return;
         }
 
-        // Sort by distance to player so closest blocks are placed first when inventory is limited
-        blockSet.sortByDistance();
+        // Sort by distance so the closest blocks are the ones placed when the inventory runs out (creative
+        // never does, and sorting a huge build takes seconds)
+        if (!player.isCreative()) blockSet.sortByDistance();
 
         ItemStack held = player.getItemInHand(InteractionHand.MAIN_HAND);
         ItemStack offHand = player.getItemInHand(InteractionHand.OFF_HAND);
@@ -281,7 +290,7 @@ public class PacketHandler {
                 BlockState placedState = state;
                 String camo = payCamo(player, creative, entry, placedState);
                 CompoundTag oldData = UndoManager.snapshot(level, pos); // before the queue may run the change
-                BuildQueue.submit(player, () -> {
+                BuildQueue.submitPlacement(player, level, pos, placedState, () -> {
                     level.setBlock(pos, placedState, 3);
                     if (camo != null) FramedCompat.applyCamo(level, pos, camo);
                 });
@@ -363,7 +372,7 @@ public class PacketHandler {
                     ItemStack placedFrom = held.copyWithCount(1); // the held stack shrinks before a queued step runs
                     String camo = entry != null ? payCamo(player, creative, entry, placedState) : null;
                     CompoundTag oldData = UndoManager.snapshot(level, pos); // before the queue may run the change
-                    BuildQueue.submit(player, () -> {
+                    BuildQueue.submitPlacement(player, level, pos, placedState, () -> {
                         level.setBlock(pos, placedState, 3);
                         transferBlockItemData(level, player, pos, placedFrom);
                         if (camo != null) FramedCompat.applyCamo(level, pos, camo);
@@ -458,6 +467,7 @@ public class PacketHandler {
                 toGlue.removeIf(pos -> CreateGlue.isBearing(undoChanges.get(pos).newState()));
                 BuildQueue.submit(player, () -> CreateGlue.glue(player, level, toGlue));
             }
+            BuildQueue.layerNewest(player.getUUID(), packet.firstPos());
             if (paidWithItems) {
                 UndoManager.recordOperation(player, level.dimension(), undoChanges, networkDebit);
             } else {
@@ -535,6 +545,8 @@ public class PacketHandler {
         }
 
         ServerLevel level = player.serverLevel();
+        if (BuildQueue.isRestoring(player.getUUID())) BuildQueue.finish(player.getUUID());
+        BuildQueue.begin();
 
         // Run the full server pipeline: BuildMode → Modifiers → Constraints
         BlockSet blockSet = BuildPipeline.SERVER.runServerPipeline(
@@ -595,12 +607,21 @@ public class PacketHandler {
 
     /** Undoes the last {@code steps} operations (the history screen can go back several at once). */
     public static void handleUndo(ServerPlayer player, int steps) {
-        BuildQueue.finish(player.getUUID()); // a gradual build finishes before it can be undone
+        if (BuildQueue.isRestoring(player.getUUID())) {
+            player.displayClientMessage(Component.translatable("shapewright.message.still_undoing"), true);
+            return;
+        }
+        // A build in progress: when undoing it moves no items, what is left is simply dropped; otherwise it
+        // finishes first, so every block paid for is there to be refunded
+        if (UndoManager.nextUndoIsFree(player)) BuildQueue.abandonNewest(player.getUUID());
+        else BuildQueue.finish(player.getUUID());
         int count = -1;
         for (int i = 0; i < Math.clamp(steps, 1, 64); i++) {
+            BuildQueue.begin();
             int restored = UndoManager.undo(player);
             if (restored < 0) break;
             count = Math.max(count, 0) + restored;
+            if (BuildQueue.isRestoring(player.getUUID())) break; // a big one is spread over ticks
         }
         pushAE2Count(player, player.getMainHandItem().getItem());
         if (count >= 0) {
@@ -621,12 +642,18 @@ public class PacketHandler {
 
     /** Redoes the next {@code steps} undone operations. */
     public static void handleRedo(ServerPlayer player, int steps) {
+        if (BuildQueue.isRestoring(player.getUUID())) {
+            player.displayClientMessage(Component.translatable("shapewright.message.still_undoing"), true);
+            return;
+        }
         BuildQueue.finish(player.getUUID());
         int count = -1;
         for (int i = 0; i < Math.clamp(steps, 1, 64); i++) {
+            BuildQueue.begin();
             int restored = UndoManager.redo(player);
             if (restored < 0) break;
             count = Math.max(count, 0) + restored;
+            if (BuildQueue.isRestoring(player.getUUID())) break; // a big one is spread over ticks
         }
         pushAE2Count(player, player.getMainHandItem().getItem());
         if (count >= 0) {
