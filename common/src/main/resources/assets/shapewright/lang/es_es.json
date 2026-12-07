@@ -138,7 +138,7 @@
   "shapewright.config.preview_block_transparency": "Transparencia de vista previa",
   "shapewright.config.preview_block_transparency.tooltip": "Transparencia de las vistas previas de bloque. 0% = invisible, 100% = sólido.",
   "shapewright.config.max_block_previews": "Máx. vistas previas de bloque",
-  "shapewright.config.max_block_previews.tooltip": "Número máximo de modelos de bloque renderizados en la vista previa.\nValores más bajos mejoran el rendimiento con formas grandes.\nLos contornos siempre se dibujan para todos los bloques.",
+  "shapewright.config.max_block_previews.tooltip": "Número máximo de modelos de bloque renderizados en la vista previa.\nValores más bajos mejoran el rendimiento con formas grandes.",
   "shapewright.config.protect_tile_entities": "Proteger entidades de bloque",
   "shapewright.config.protect_tile_entities.tooltip": "Si está activado, los bloques que almacenan datos como cofres, hornos y tolvas no pueden ser reemplazados ni rotos.",
   "shapewright.button.save": "Guardar"

@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Anchor toolbar: Ctrl+scroll picks a tool, Shift+scroll uses it, while a preview is anchored in the world. */
+/** Anchor toolbar: menu key + scroll picks a tool, Ctrl+scroll uses it, while a preview is anchored in the world. */
 @Mixin(MouseHandler.class)
 public class MixinMouseHandler {
 
@@ -17,6 +17,7 @@ public class MixinMouseHandler {
     private void shapewright$anchorScroll(long window, double xOffset, double yOffset, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.screen != null || mc.player == null) return;
-        if (BuildPipelineClient.handleAnchorScroll(Screen.hasControlDown(), Screen.hasShiftDown(), yOffset)) ci.cancel();
+        if (BuildPipelineClient.handleAnchorScroll(BuildPipelineClient.isToolMenuHeld(), Screen.hasControlDown(),
+                Screen.hasShiftDown(), yOffset)) ci.cancel();
     }
 }

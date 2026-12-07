@@ -138,7 +138,7 @@
   "shapewright.config.preview_block_transparency": "Прозрачность предпросмотра",
   "shapewright.config.preview_block_transparency.tooltip": "Прозрачность предпросмотра блоков. 0% = невидимый, 100% = непрозрачный.",
   "shapewright.config.max_block_previews": "Макс. предпросмотров блоков",
-  "shapewright.config.max_block_previews.tooltip": "Максимальное количество моделей блоков, отображаемых в предпросмотре.\nМеньшие значения улучшают производительность с большими формами.\nКонтуры всегда отображаются для всех блоков.",
+  "shapewright.config.max_block_previews.tooltip": "Максимальное количество моделей блоков, отображаемых в предпросмотре.\nМеньшие значения улучшают производительность с большими формами.",
   "shapewright.config.protect_tile_entities": "Защита блочных сущностей",
   "shapewright.config.protect_tile_entities.tooltip": "Если включено, блоки с данными, такие как сундуки, печи и воронки, не могут быть заменены или сломаны.",
   "shapewright.button.save": "Сохранить"

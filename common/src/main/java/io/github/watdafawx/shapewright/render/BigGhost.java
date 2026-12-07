@@ -33,8 +33,10 @@ public final class BigGhost {
     /**
      * @param faces  x, y, z, side per outer face (sides as in {@link BlockPreviewRenderer}); empty when too many
      * @param ghosts the outer blocks nearest the anchor, drawn as block models, relative like everything else
+     * @param complete whether {@code ghosts} holds every outer block, so the faces are not needed
      */
-    public record Model(int count, BlockPos min, BlockPos max, int[] faces, List<BlockPos> ghosts, List<BlockState> ghostStates) {}
+    public record Model(int count, BlockPos min, BlockPos max, int[] faces, List<BlockPos> ghosts, List<BlockState> ghostStates,
+                        boolean complete) {}
 
     /** {@code small}: use the ordinary preview. Otherwise {@code model} is null while it is being prepared. */
     public record State(boolean small, @Nullable Model model) {}
@@ -132,6 +134,6 @@ public final class BigGhost {
             states.add(own != null ? own : held);
         }
         return new State(false, new Model(layout.size(), new BlockPos(minX, minY, minZ), new BlockPos(maxX, maxY, maxZ),
-                tooManyFaces ? new int[0] : Arrays.copyOf(faces, n), ghosts, states));
+                tooManyFaces ? new int[0] : Arrays.copyOf(faces, n), ghosts, states, ghosts.size() == outer.size()));
     }
 }

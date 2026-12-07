@@ -138,7 +138,7 @@
   "shapewright.config.preview_block_transparency": "Transparence de l'aperçu",
   "shapewright.config.preview_block_transparency.tooltip": "Transparence des aperçus de blocs. 0% = invisible, 100% = opaque.",
   "shapewright.config.max_block_previews": "Max. aperçus de blocs",
-  "shapewright.config.max_block_previews.tooltip": "Nombre maximum de modèles de blocs rendus dans l'aperçu.\nDes valeurs plus faibles améliorent les performances avec de grandes formes.\nLes contours sont toujours dessinés pour tous les blocs.",
+  "shapewright.config.max_block_previews.tooltip": "Nombre maximum de modèles de blocs rendus dans l'aperçu.\nDes valeurs plus faibles améliorent les performances avec de grandes formes.",
   "shapewright.config.protect_tile_entities": "Protéger les entités de blocs",
   "shapewright.config.protect_tile_entities.tooltip": "Si activé, les blocs contenant des données comme les coffres, fourneaux et entonnoirs ne peuvent pas être remplacés ou détruits.",
   "shapewright.button.save": "Enregistrer"

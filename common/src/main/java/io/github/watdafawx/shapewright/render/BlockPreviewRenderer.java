@@ -10,6 +10,7 @@ import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import org.joml.Matrix4f;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LightTexture;
@@ -17,6 +18,9 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Block;
+import org.jetbrains.annotations.Nullable;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
@@ -57,6 +61,9 @@ public class BlockPreviewRenderer {
     private static final ResourceLocation CHECKERBOARD_TEXTURE =
             ResourceLocation.fromNamespaceAndPath("shapewright", "textures/special/checkerboard.png");
 
+    private static final ResourceLocation HIGHLIGHT_TEXTURE =
+            ResourceLocation.fromNamespaceAndPath("shapewright", "textures/special/highlighted_checkerboard.png");
+
     private static final ResourceLocation OUTLINE_TEXTURE =
             ResourceLocation.fromNamespaceAndPath("shapewright", "textures/special/blank.png");
 
@@ -95,134 +102,283 @@ public class BlockPreviewRenderer {
 
         List<BlockPos> positions = new ArrayList<>(blockSet.keySet());
 
-        GizmoRenderer.render(poseStack, bufferSource, camX, camY, camZ, blockSet);
-
         BuildPipeline.BuildState pendingAction = BuildPipelineClient.getBuildState();
 
         // Delegate sound + action-bar to RenderHandler.
         RenderHandler.updateFeedback(positions, sequenceActive, pendingAction);
 
         boolean isBreaking = pendingAction == BuildPipeline.BuildState.BREAKING;
+        boolean isLocked = BuildPipelineClient.previewLocked;
 
-        // Separate valid and rejected positions using BlockEntry status from the constraint pipeline
-        List<BlockPos> breakablePositions = new ArrayList<>();
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (BlockPos pos : positions) {
+            minX = Math.min(minX, pos.getX()); maxX = Math.max(maxX, pos.getX());
+            minY = Math.min(minY, pos.getY()); maxY = Math.max(maxY, pos.getY());
+            minZ = Math.min(minZ, pos.getZ()); maxZ = Math.max(maxZ, pos.getZ());
+        }
+        BlockPos min = new BlockPos(minX, minY, minZ), max = new BlockPos(maxX, maxY, maxZ);
+
+        // What block, if any, is shown at each position (nothing when breaking)
+        States states = isBreaking ? null : States.of(mc, blockSet);
+        Set<BlockPos> missingSet = BuildPipelineClient.ITEM_USAGE.missingPositions;
+        int maxPreviews = ClientConfig.INSTANCE.getMaxBlockPreviews();
+
+        // Separate valid and rejected positions using BlockEntry status from the constraint pipeline.
+        // The fingerprint is order-independent and relative to the corner, so a preview that only moved keeps
+        // everything that was worked out for it.
+        List<BlockPos> breakablePositions = new ArrayList<>(positions.size());
         List<BlockPos> unbreakablePositions = new ArrayList<>();
         long shapeKey = positions.size();
+        int modelled = 0;
         for (BlockPos pos : positions) {
             BlockEntry entry = blockSet.get(pos);
             boolean bad = entry != null && !entry.isValid();
-            if (bad) {
-                unbreakablePositions.add(pos);
-            } else {
-                breakablePositions.add(pos);
+            (bad ? unbreakablePositions : breakablePositions).add(pos);
+            long extra = bad ? 1 : 0;
+            if (!bad && states != null) {
+                BlockState state = states.at(entry);
+                if (state != null) {
+                    modelled++;
+                    extra = ((long) Block.getId(state) << 2) | (missingSet.contains(pos) ? 2 : 0);
+                    if (entry != null && entry.camo != null) extra += (long) entry.camo.hashCode() << 32;
+                }
+            } else if (missingSet.contains(pos)) {
+                extra |= 2;
             }
-            // Cheap order-independent fingerprint of the shape, so the outline is only rebuilt when it changes
-            long h = (pos.asLong() + (bad ? 0x9E3779B97F4A7C15L : 0)) * 0xBF58476D1CE4E5B9L;
+            long h = (BlockPos.asLong(pos.getX() - minX, pos.getY() - minY, pos.getZ() - minZ) ^ extra * 0x9E3779B97F4A7C15L)
+                    * 0xBF58476D1CE4E5B9L;
             shapeKey += h ^ (h >>> 29);
         }
-
-        // Narrow the working list so block previews and wireframes only cover actionable positions
         positions = breakablePositions;
 
-        // Pass 1: block/fluid preview (placing only).
-        // Limit rendered block models to maxBlockPreviews to avoid lag with large shapes.
-        int maxPreviews = ClientConfig.INSTANCE.getMaxBlockPreviews();
-        if (!isBreaking) {
-            
-            float blockScale = ClientConfig.INSTANCE.getPreviewBlockSize();
-            int blockAlpha = (int) (ClientConfig.INSTANCE.getPreviewBlockTransparency() * 255);
-            
+        // Blocks are shown when there is something to show; otherwise the outlined faces stand for them
+        boolean models = modelled > 0;
+        boolean allModelled = models && modelled == breakablePositions.size() && modelled <= maxPreviews;
+
+        poseStack.pushPose();
+        // Same shape moved (or an anchored one): glide there. A shape being dragged out just changes.
+        boolean sameShape = shapeKey == GEOMETRY.key;
+        PreviewMotion.PREVIEW.apply(poseStack, middle(min, max), isLocked || sameShape, new Vec3(camX, camY, camZ), Util.getMillis());
+
+        GizmoRenderer.render(poseStack, bufferSource, camX, camY, camZ, blockSet);
+
+        Geometry geo = geometryFor(shapeKey, min, max, breakablePositions, unbreakablePositions, missingSet, models, allModelled);
+
+        // The buffers hold positions relative to the preview's corner; shift so they land camera-relative.
+        // (the camera's rotation lives in the global model-view matrix, the pose stack only adds to it)
+        Matrix4f view = viewAt(poseStack, min, camX, camY, camZ);
+
+        // Pass 1: the blocks themselves (placing only)
+        if (models) {
+            try {
+                renderModels(poseStack, bufferSource, camX, camY, camZ, min, blockSet, breakablePositions, states,
+                        missingSet, maxPreviews, shapeKey, view);
+            } catch (RuntimeException e) {
+                // Outline-only; the passes below still run
+                RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+            }
+        }
+
+        try {
+            // Pass 2: rejected positions, and (without blocks to look at) the faces. No depth writes, so the
+            // translucent faces don't hide the edges of Pass 3.
+            RenderSystem.depthMask(false);
+            drawBuffer(geo.faces, CHECKERBOARD_TEXTURE, view, 1f, isBreaking ? 0f : 1f, isBreaking ? 0f : 1f);
+            drawBuffer(geo.badFaces, CHECKERBOARD_TEXTURE, view, 1f, 80 / 255f, 80 / 255f);
+            RenderSystem.depthMask(true);
+
+            // Pass 3: wireframe, or one box around the blocks
+            ResourceLocation edgeType = OUTLINE_TEXTURE;
+            drawBuffer(geo.validEdges, edgeType, view, 1f, isLocked ? 215 / 255f : (isBreaking ? 0f : 1f),
+                    isLocked ? 0f : (isBreaking ? 0f : 1f));
+            drawBuffer(geo.missingEdges, edgeType, view, 1f, 0f, 0f);
+            drawBuffer(geo.badEdges, edgeType, view, 100 / 255f, 100 / 255f, 100 / 255f);
+            drawBuffer(geo.box, edgeType, view, isLocked ? 0x68 / 255f : 1f, isLocked ? 0x86 / 255f : 1f,
+                    isLocked ? 0xC5 / 255f : 1f);
+            if (isLocked) renderFace(min, max, view);
+        } catch (RuntimeException e) {
+            RenderSystem.depthMask(true);
+        } finally {
+            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        }
+        poseStack.popPose();
+
+        if (isLocked) renderTarget(poseStack, camX, camY, camZ, min, max);
+        renderSizeLabels(poseStack, bufferSource, blockSet.keySet(), camX, camY, camZ);
+    }
+
+    private static Vec3 middle(BlockPos min, BlockPos max) {
+        return new Vec3((min.getX() + max.getX() + 1) / 2.0, (min.getY() + max.getY() + 1) / 2.0,
+                (min.getZ() + max.getZ() + 1) / 2.0);
+    }
+
+    private static Matrix4f viewAt(PoseStack poseStack, BlockPos origin, double camX, double camY, double camZ) {
+        return new Matrix4f(RenderSystem.getModelViewMatrix()).mul(poseStack.last().pose())
+                .translate((float) (origin.getX() - camX), (float) (origin.getY() - camY), (float) (origin.getZ() - camZ));
+    }
+
+    /** Which block is shown for each entry of a preview. */
+    private record States(Minecraft mc, @Nullable BlockState base, Map<net.minecraft.world.item.Item, BlockState> random) {
+
+        /** Null when nothing in hand or in the preview says what would be placed. */
+        static @Nullable States of(Minecraft mc, BlockSet blockSet) {
             var held = mc.player.getMainHandItem();
-            BlockState baseState = null;
+            BlockState base = null;
             if (held.getItem() instanceof BlockItem blockItem) {
-                baseState = getPlacementState(blockItem, mc);
+                base = getPlacementState(blockItem, mc);
             } else if (held.getItem() instanceof BucketItem bucketItem) {
                 var fluid = ((BucketItemAccessor) bucketItem).shapewright$getFluid();
-                if (!fluid.isSame(Fluids.EMPTY)) {
-                    baseState = fluid.defaultFluidState().createLegacyBlock();
-                }
+                if (!fluid.isSame(Fluids.EMPTY)) base = fluid.defaultFluidState().createLegacyBlock();
             }
             // Randomizer tool, palette, or positions with their own block (a shape's center block):
             // those blocks show their own item, the rest the held block
             boolean randomized = blockSet.values().stream().anyMatch(e -> e.item != null)
                     || held.getItem() instanceof RandomizerToolItem
                     || PaletteClientState.isActiveFor(mc.player);
-            if (baseState != null || randomized) {
-                try {
-                    var wrappedSource = new AlphaMultiBufferSource(bufferSource, blockAlpha);
-                    var missingSource = new TintedMultiBufferSource(bufferSource, 255, 80, 80, 200);
-                    Set<BlockPos> missingPositions = BuildPipelineClient.ITEM_USAGE.missingPositions;
-                    Map<net.minecraft.world.item.Item, BlockState> randomStates = new HashMap<>();
-                    int rendered = 0;
-                    for (BlockPos pos : positions) {
-                        if (rendered >= maxPreviews) break;
-                        // Apply per-block mirror/rotation transforms from the modifier pipeline.
-                        BlockState state = baseState;
-                        BlockEntry entry = blockSet.get(pos);
-                        if (entry != null && entry.exactState && entry.blockState != null) {
-                            state = entry.blockState;
-                        } else if (entry != null && entry.item instanceof BlockItem randomBlock) {
-                            state = randomStates.computeIfAbsent(entry.item,
-                                    item -> getPlacementState(randomBlock, mc, new ItemStack(item)));
-                        }
-                        if (state == null) continue;
-                        if (entry != null) {
-                            state = entry.applyTransforms(state);
-                            if (entry.camo != null) state = FramedCompat.ghostState(state, entry.camo);
-                        }
-                        boolean isMissing = missingPositions.contains(pos);
-                        poseStack.pushPose();
-                        poseStack.translate(pos.getX() - camX, pos.getY() - camY, pos.getZ() - camZ);
-                        poseStack.translate(0.5, 0.5, 0.5);
-                        poseStack.scale(blockScale, blockScale, blockScale);
-                        poseStack.translate(-0.5, -0.5, -0.5);
-                        mc.getBlockRenderer().renderSingleBlock(state, poseStack,
-                                isMissing ? missingSource : wrappedSource,
-                                LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
-                        poseStack.popPose();
-                        rendered++;
-                    }
-                    // Flush all render types — entity-rendered blocks (beds, chests)
-                    // may use types other than translucent().
-                    bufferSource.endBatch();
-                } catch (Exception ignored) {
-                    // Render failed; outline-only fallback handled by Pass 2.
-                }
+            return base != null || randomized ? new States(mc, base, new HashMap<>()) : null;
+        }
+
+        /** The state with the mirror/rotation transforms of the modifier pipeline; camo is applied later. */
+        @Nullable BlockState at(@Nullable BlockEntry entry) {
+            BlockState state = base;
+            if (entry != null && entry.exactState && entry.blockState != null) {
+                state = entry.blockState;
+            } else if (entry != null && entry.item instanceof BlockItem randomBlock) {
+                state = random.computeIfAbsent(entry.item, item -> getPlacementState(randomBlock, mc, new ItemStack(item)));
+            }
+            return state == null || entry == null ? state : entry.applyTransforms(state);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // The preview's blocks
+    // -------------------------------------------------------------------------
+
+    private static GhostMesh mesh;
+    private static MeshKey meshKey;
+
+    private record MeshKey(Object shape, float size, int limit, Object level, Object models) {}
+
+    private static MeshKey meshKey(Minecraft mc, Object shape, float size, int limit) {
+        // The stone model is a new object after a resource reload, when every mesh holds stale texture places
+        return new MeshKey(shape, size, limit, mc.level,
+                mc.getBlockRenderer().getBlockModel(net.minecraft.world.level.block.Blocks.STONE.defaultBlockState()));
+    }
+
+    private static void setMesh(MeshKey key, GhostMesh made) {
+        if (mesh != null) mesh.close();
+        mesh = made;
+        meshKey = key;
+    }
+
+    private static void renderModels(PoseStack poseStack, MultiBufferSource.BufferSource bufferSource,
+                                     double camX, double camY, double camZ, BlockPos min, BlockSet blockSet,
+                                     List<BlockPos> positions, States states, Set<BlockPos> missing, int limit,
+                                     long shapeKey, Matrix4f view) {
+        Minecraft mc = Minecraft.getInstance();
+        float size = ClientConfig.INSTANCE.getPreviewBlockSize();
+        MeshKey key = meshKey(mc, shapeKey, size, limit);
+        if (!key.equals(meshKey)) {
+            Map<BlockPos, BlockState> blocks = new HashMap<>();
+            for (BlockPos pos : positions) {
+                if (blocks.size() >= limit) break;
+                BlockEntry entry = blockSet.get(pos);
+                BlockState state = states.at(entry);
+                if (state == null) continue;
+                if (entry != null && entry.camo != null) state = FramedCompat.ghostState(state, entry.camo);
+                blocks.put(pos.immutable(), state);
+            }
+            setMesh(key, GhostMesh.build(mc.level, min, blocks, missing, size));
+        }
+        drawMesh(poseStack, bufferSource, camX, camY, camZ, min, view);
+    }
+
+    /** Draws the current mesh with its corner at {@code origin}. */
+    private static void drawMesh(PoseStack poseStack, MultiBufferSource.BufferSource bufferSource,
+                                 double camX, double camY, double camZ, BlockPos origin, Matrix4f view) {
+        float opacity = ClientConfig.INSTANCE.getPreviewBlockTransparency();
+        mesh.draw(view, opacity);
+
+        // Chests, beds and the like draw themselves, so they go through the ordinary buffers every frame
+        if (mesh.specials().isEmpty()) return;
+        Minecraft mc = Minecraft.getInstance();
+        float size = ClientConfig.INSTANCE.getPreviewBlockSize();
+        var alpha = new AlphaMultiBufferSource(bufferSource, (int) (opacity * 255));
+        var red = new TintedMultiBufferSource(bufferSource, 255, 80, 80, 200);
+        for (GhostMesh.Special special : mesh.specials()) {
+            poseStack.pushPose();
+            poseStack.translate(origin.getX() + special.pos().getX() - camX + 0.5, origin.getY() + special.pos().getY() - camY + 0.5,
+                    origin.getZ() + special.pos().getZ() - camZ + 0.5);
+            poseStack.scale(size, size, size);
+            poseStack.translate(-0.5, -0.5, -0.5);
+            mc.getBlockRenderer().renderSingleBlock(special.state(), poseStack, special.missing() ? red : alpha,
+                    LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
+            poseStack.popPose();
+        }
+        // Flush all render types — entity-rendered blocks may use types other than translucent()
+        bufferSource.endBatch();
+    }
+
+    // -------------------------------------------------------------------------
+    // Anchored extras: the face the Move tool would push, and where the Position tool would put it
+    // -------------------------------------------------------------------------
+
+    private static final Buf FACE = new Buf(), TARGET_BOX = new Buf();
+    private static Object faceKey, targetKey;
+
+    private static void renderFace(BlockPos min, BlockPos max, Matrix4f view) {
+        Direction face = BuildPipelineClient.getPointedFace();
+        if (face == null) return;
+        boolean using = net.minecraft.client.gui.screens.Screen.hasControlDown();
+        var key = List.of(face, max.subtract(min));
+        if (!key.equals(faceKey)) {
+            faceKey = key;
+            FACE.set(faceMesh(boxSide(max.subtract(min), face), 0, 0, 0, using ? 230 : 160));
+        }
+        RenderSystem.depthMask(false);
+        drawBuffer(FACE, using ? HIGHLIGHT_TEXTURE : CHECKERBOARD_TEXTURE, view, 0x68 / 255f, 0x86 / 255f, 0xC5 / 255f);
+        RenderSystem.depthMask(true);
+    }
+
+    /** The unit faces covering one side of a box from 0 to {@code last}, as {@link #faceMesh} takes them. */
+    private static int[] boxSide(BlockPos last, Direction face) {
+        int axis = face.getAxis() == Direction.Axis.X ? 0 : face.getAxis() == Direction.Axis.Y ? 1 : 2;
+        int side = switch (face) {
+            case DOWN -> 0; case UP -> 1; case NORTH -> 2; case SOUTH -> 3; case WEST -> 4; case EAST -> 5;
+        };
+        int[] size = {last.getX(), last.getY(), last.getZ()};
+        int a = (axis + 1) % 3, b = (axis + 2) % 3;
+        int[] out = new int[(size[a] + 1) * (size[b] + 1) * 4];
+        int n = 0;
+        for (int i = 0; i <= size[a]; i++) {
+            for (int j = 0; j <= size[b]; j++) {
+                int[] p = new int[3];
+                p[axis] = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? size[axis] : 0;
+                p[a] = i;
+                p[b] = j;
+                out[n++] = p[0]; out[n++] = p[1]; out[n++] = p[2]; out[n++] = side;
             }
         }
+        return out;
+    }
 
-        // Passes 2 and 3 only look at the shape, so its faces and edges are uploaded to the GPU once and
-        // redrawn from there each frame until the shape changes (no per-frame CPU work, however big it is).
-        Set<BlockPos> missingSet = BuildPipelineClient.ITEM_USAGE.missingPositions;
-        Geometry geo = geometryFor(shapeKey, breakablePositions, unbreakablePositions, missingSet);
-
-        // The buffers hold positions relative to the shape's anchor; shift so they land camera-relative.
-        // (the camera's rotation lives in the global model-view matrix, the pose stack only adds to it)
-        Matrix4f view = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(poseStack.last().pose())
-                .translate((float) (geo.anchorX - camX), (float) (geo.anchorY - camY), (float) (geo.anchorZ - camZ));
-        boolean isLocked = BuildPipelineClient.previewLocked;
+    private static void renderTarget(PoseStack poseStack, double camX, double camY, double camZ, BlockPos min, BlockPos max) {
+        BlockPos delta = BuildPipelineClient.getPositionOffset();
+        if (delta == null) return;
+        BlockPos size = max.subtract(min), to = min.offset(delta);
+        if (!size.equals(targetKey)) {
+            targetKey = size;
+            TARGET_BOX.set(edgeMesh(boxEdges(BlockPos.ZERO, size), 0, 0, 0));
+        }
+        poseStack.pushPose();
+        PreviewMotion.TARGET.apply(poseStack, middle(to, to.offset(size)), true, new Vec3(camX, camY, camZ), Util.getMillis());
         try {
-            // Pass 2: bounding box faces with checkerboard texture. No depth writes, so the translucent faces
-            // don't hide the outline edges of Pass 3.
-            RenderSystem.depthMask(false);
-            ResourceLocation faceType = CHECKERBOARD_TEXTURE;
-            drawBuffer(geo.faces, faceType, view, 1f, isBreaking ? 0f : 1f, isBreaking ? 0f : 1f);
-            drawBuffer(geo.badFaces, faceType, view, 1f, 80 / 255f, 80 / 255f);
-            RenderSystem.depthMask(true);
-
-            // Pass 3: wireframe
-            ResourceLocation edgeType = OUTLINE_TEXTURE;
-            drawBuffer(geo.validEdges, edgeType, view, 1f, isLocked ? 215 / 255f : (isBreaking ? 0f : 1f),
-                    isLocked ? 0f : (isBreaking ? 0f : 1f));
-            drawBuffer(geo.missingEdges, edgeType, view, 1f, 0f, 0f);
-            drawBuffer(geo.badEdges, edgeType, view, 100 / 255f, 100 / 255f, 100 / 255f);
-        } catch (RuntimeException e) {
-            RenderSystem.depthMask(true);
+            drawBuffer(TARGET_BOX, OUTLINE_TEXTURE, viewAt(poseStack, to, camX, camY, camZ), 1f, 215 / 255f, 0f);
         } finally {
             RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+            poseStack.popPose();
         }
-
-        renderSizeLabels(poseStack, bufferSource, blockSet.keySet(), camX, camY, camZ);
     }
 
     // -------------------------------------------------------------------------
@@ -253,7 +409,7 @@ public class BlockPreviewRenderer {
         }
         if (uploadedBig != model) {
             uploadedBig = model;
-            BIG_FACES.set(faceMesh(model.faces(), 0, 0, 0, 150));
+            BIG_FACES.set(model.complete() ? null : faceMesh(model.faces(), 0, 0, 0, 150));
             BIG_BOX.set(edgeMesh(boxEdges(model.min(), model.max()), 0, 0, 0));
             bigCorners = null;
         }
@@ -267,39 +423,39 @@ public class BlockPreviewRenderer {
             bigCorners.firstPos = origin;
             bigCorners.lastPos = origin;
         }
+        boolean locked = BuildPipelineClient.previewLocked;
+        poseStack.pushPose();
+        PreviewMotion.PREVIEW.apply(poseStack, middle(min, maxPos), true, new Vec3(camX, camY, camZ), Util.getMillis());
         GizmoRenderer.render(poseStack, bufferSource, camX, camY, camZ, bigCorners);
 
-        // The nearest outer blocks as models
-        var source = new AlphaMultiBufferSource(bufferSource, (int) (ClientConfig.INSTANCE.getPreviewBlockTransparency() * 255));
+        // The outer blocks, nearest the anchor first
         float size = ClientConfig.INSTANCE.getPreviewBlockSize();
-        for (int i = 0; i < model.ghosts().size(); i++) {
-            BlockPos pos = model.ghosts().get(i);
-            poseStack.pushPose();
-            poseStack.translate(origin.getX() + pos.getX() - camX + 0.5, origin.getY() + pos.getY() - camY + 0.5,
-                    origin.getZ() + pos.getZ() - camZ + 0.5);
-            poseStack.scale(size, size, size);
-            poseStack.translate(-0.5, -0.5, -0.5);
-            mc.getBlockRenderer().renderSingleBlock(model.ghostStates().get(i), poseStack, source,
-                    LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
-            poseStack.popPose();
+        MeshKey key = meshKey(mc, model, size, 0);
+        if (!key.equals(meshKey)) {
+            Map<BlockPos, BlockState> blocks = new HashMap<>();
+            for (int i = 0; i < model.ghosts().size(); i++) {
+                blocks.put(origin.offset(model.ghosts().get(i)), model.ghostStates().get(i));
+            }
+            setMesh(key, GhostMesh.build(mc.level, origin, blocks, Set.of(), size));
         }
-        bufferSource.endBatch();
-
-        Matrix4f view = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(poseStack.last().pose())
-                .translate((float) (origin.getX() - camX), (float) (origin.getY() - camY), (float) (origin.getZ() - camZ));
-        boolean locked = BuildPipelineClient.previewLocked;
-        float green = overLimit ? 0.55f : locked ? 215 / 255f : 1f;
-        float blue = overLimit ? 0.2f : locked ? 0f : 1f;
+        Matrix4f view = viewAt(poseStack, origin, camX, camY, camZ);
+        float green = overLimit ? 0.55f : locked ? 0x86 / 255f : 1f;
+        float blue = overLimit ? 0.2f : locked ? 0xC5 / 255f : 1f;
+        float red = overLimit || !locked ? 1f : 0x68 / 255f;
         try {
+            drawMesh(poseStack, bufferSource, camX, camY, camZ, origin, view);
             RenderSystem.depthMask(false);
             drawBuffer(BIG_FACES, CHECKERBOARD_TEXTURE, view, 1f, overLimit ? 0.55f : 1f, overLimit ? 0.2f : 1f);
             RenderSystem.depthMask(true);
-            drawBuffer(BIG_BOX, OUTLINE_TEXTURE, view, 1f, green, blue);
+            drawBuffer(BIG_BOX, OUTLINE_TEXTURE, view, red, green, blue);
+            if (locked) renderFace(min, maxPos, viewAt(poseStack, min, camX, camY, camZ));
         } catch (RuntimeException e) {
             RenderSystem.depthMask(true);
         } finally {
             RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
         }
+        poseStack.popPose();
+        if (locked) renderTarget(poseStack, camX, camY, camZ, min, maxPos);
         renderSizeLabels(poseStack, bufferSource, bigCorners.keySet(), camX, camY, camZ);
     }
 
@@ -369,14 +525,14 @@ public class BlockPreviewRenderer {
 
     /**
      * A shape's outline, built once and kept on the GPU: visible faces and border edges, each in a static
-     * vertex buffer of positions relative to an anchor block. Edges are two crossed quads (so they read from
+     * vertex buffer of positions relative to the preview's lowest corner. Edges are two crossed quads (so they read from
      * any angle without facing the camera); faces rely on the GPU's back-face culling.
      */
     private static final class Geometry {
         long key = Long.MIN_VALUE;
-        int missingCount = -1;
-        int anchorX, anchorY, anchorZ;
-        Buf faces = new Buf(), badFaces = new Buf(), validEdges = new Buf(), missingEdges = new Buf(), badEdges = new Buf();
+        boolean models, allModelled;
+        Buf faces = new Buf(), badFaces = new Buf(), validEdges = new Buf(), missingEdges = new Buf(), badEdges = new Buf(),
+                box = new Buf();
     }
 
     /** One uploaded vertex buffer; null until built, or when it has nothing to draw. */
@@ -400,24 +556,28 @@ public class BlockPreviewRenderer {
 
     private static final Geometry GEOMETRY = new Geometry();
 
-    private static Geometry geometryFor(long key, List<BlockPos> breakable, List<BlockPos> unbreakable, Set<BlockPos> missing) {
+    /**
+     * @param models      blocks are drawn, so a box goes round them instead of an outline of every block
+     * @param allModelled every placeable block is drawn, so no faces are needed to stand in for any
+     */
+    private static Geometry geometryFor(long key, BlockPos min, BlockPos max, List<BlockPos> breakable,
+                                        List<BlockPos> unbreakable, Set<BlockPos> missing, boolean models, boolean allModelled) {
         Geometry g = GEOMETRY;
-        if (g.key == key && g.missingCount == missing.size()) return g;
+        if (g.key == key && g.models == models && g.allModelled == allModelled) return g;
+        int ax = min.getX(), ay = min.getY(), az = min.getZ();
         List<BlockPos> valid = new ArrayList<>(), lacking = new ArrayList<>();
-        for (BlockPos pos : breakable) (missing.contains(pos) ? lacking : valid).add(pos);
-        int ax = Integer.MAX_VALUE, ay = Integer.MAX_VALUE, az = Integer.MAX_VALUE;
-        for (List<BlockPos> list : List.of(breakable, unbreakable)) {
-            for (BlockPos p : list) { ax = Math.min(ax, p.getX()); ay = Math.min(ay, p.getY()); az = Math.min(az, p.getZ()); }
+        if (!models) {
+            for (BlockPos pos : breakable) (missing.contains(pos) ? lacking : valid).add(pos);
         }
-        if (ax == Integer.MAX_VALUE) { ax = ay = az = 0; }
-        g.anchorX = ax; g.anchorY = ay; g.anchorZ = az;
-        g.faces.set(faceMesh(faceList(breakable), ax, ay, az, 150));
+        g.faces.set(allModelled ? null : faceMesh(faceList(breakable), ax, ay, az, 150));
         g.badFaces.set(faceMesh(faceList(unbreakable), ax, ay, az, 120)); // under 113 the shader drops it
         g.validEdges.set(edgeMesh(edgeList(valid), ax, ay, az));
         g.missingEdges.set(edgeMesh(edgeList(lacking), ax, ay, az));
         g.badEdges.set(edgeMesh(edgeList(unbreakable), ax, ay, az));
+        g.box.set(models ? edgeMesh(boxEdges(BlockPos.ZERO, max.subtract(min)), 0, 0, 0) : null);
         g.key = key;
-        g.missingCount = missing.size();
+        g.models = models;
+        g.allModelled = allModelled;
         return g;
     }
 
@@ -616,8 +776,7 @@ public class BlockPreviewRenderer {
         public VertexConsumer getBuffer(RenderType renderType) {
             // Keep the original render type so entity-rendered blocks (beds, chests, banners)
             // retain their correct textures. Only override alpha on the vertex consumer.
-            var renderTypeToUse = renderType.toString().contains("entity_cutout") ? RenderType.translucent() : renderType;
-            return new AlphaVertexConsumer(delegate.getBuffer(renderTypeToUse), alpha);
+            return new AlphaVertexConsumer(delegate.getBuffer(renderType), alpha);
         }
     }
 
@@ -691,8 +850,7 @@ public class BlockPreviewRenderer {
 
         @Override
         public VertexConsumer getBuffer(RenderType renderType) {
-            var renderTypeToUse = renderType.toString().contains("entity_cutout") ? RenderType.translucent() : renderType;
-            return new TintedVertexConsumer(delegate.getBuffer(renderTypeToUse), r, g, b, a);
+            return new TintedVertexConsumer(delegate.getBuffer(renderType), r, g, b, a);
         }
     }
 

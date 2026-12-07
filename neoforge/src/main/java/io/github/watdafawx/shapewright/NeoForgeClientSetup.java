@@ -96,7 +96,7 @@ public class NeoForgeClientSetup {
             }
 
             if (mc.screen == null) {
-                if (KeyBindings.isKeyDown(KeyBindings.openRadialMenu)) {
+                if (KeyBindings.wantsRadialMenu()) {
                     mc.setScreen(RadialMenu.instance);
                 }
 

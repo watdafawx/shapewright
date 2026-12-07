@@ -23,10 +23,13 @@ public class ClientConfig {
     public static final ClientConfig INSTANCE = new ClientConfig();
 
     // --- Defaults ---
-    public static final float DEFAULT_PREVIEW_BLOCK_SIZE = 0.5f;
-    public static final float DEFAULT_PREVIEW_BLOCK_TRANSPARENCY = 0.8f;
+    public static final float DEFAULT_PREVIEW_BLOCK_SIZE = 1.0f;
+    public static final float DEFAULT_PREVIEW_BLOCK_TRANSPARENCY = 1.0f;
     public static final boolean DEFAULT_PROTECT_TILE_ENTITIES = true;
-    public static final int DEFAULT_MAX_BLOCK_PREVIEWS = 1000;
+    public static final int DEFAULT_MAX_BLOCK_PREVIEWS = 30_000;
+
+    /** Written to the file, so settings saved before the solid preview can be told apart. */
+    private static final int PREVIEW_STYLE = 2;
 
     // --- Bounds ---
     public static final float MIN_PREVIEW_BLOCK_SIZE = 0.10f;
@@ -34,7 +37,7 @@ public class ClientConfig {
     public static final float MIN_PREVIEW_BLOCK_TRANSPARENCY = 0.0f;
     public static final float MAX_PREVIEW_BLOCK_TRANSPARENCY = 1.0f;
     public static final int MIN_MAX_BLOCK_PREVIEWS = 50;
-    public static final int MAX_MAX_BLOCK_PREVIEWS = 10000;
+    public static final int MAX_MAX_BLOCK_PREVIEWS = 100_000;
 
     // --- Settings ---
     private float previewBlockSize = DEFAULT_PREVIEW_BLOCK_SIZE;
@@ -138,7 +141,7 @@ public class ClientConfig {
         return protectTileEntities;
     }
 
-    /** Maximum number of block previews to render (50 – 10000). */
+    /** Maximum number of block previews to render (50 – 100000). */
     public int getMaxBlockPreviews() {
         return maxBlockPreviews;
     }
@@ -165,6 +168,7 @@ public class ClientConfig {
 
     public String toJson() {
         JsonObject obj = new JsonObject();
+        obj.addProperty("previewStyle", PREVIEW_STYLE);
         obj.addProperty("previewBlockSize", previewBlockSize);
         obj.addProperty("previewBlockTransparency", previewBlockTransparency);
         obj.addProperty("protectTileEntities", protectTileEntities);
@@ -190,6 +194,7 @@ public class ClientConfig {
             if (obj.has("protectTileEntities")) setProtectTileEntities(obj.get("protectTileEntities").getAsBoolean());
             if (obj.has("maxBlockPreviews")) setMaxBlockPreviews(obj.get("maxBlockPreviews").getAsInt());
             if (obj.has("showGizmo")) setShowGizmo(obj.get("showGizmo").getAsBoolean());
+            if (!obj.has("previewStyle")) dropOldPreviewDefaults();
             if (obj.has("webBridgeEnabled")) setWebBridgeEnabled(obj.get("webBridgeEnabled").getAsBoolean());
             if (obj.has("webBridgePort")) setWebBridgePort(obj.get("webBridgePort").getAsInt());
             if (obj.has("webBridgeToken")) webBridgeToken = obj.get("webBridgeToken").getAsString();
@@ -206,6 +211,13 @@ public class ClientConfig {
         } catch (Exception ignored) {
             // Keep current / default values on parse failure
         }
+    }
+
+    /** A file from before the solid preview holds the old defaults for anyone who never changed them. */
+    private void dropOldPreviewDefaults() {
+        if (previewBlockSize == 0.5f) previewBlockSize = DEFAULT_PREVIEW_BLOCK_SIZE;
+        if (previewBlockTransparency == 0.8f) previewBlockTransparency = DEFAULT_PREVIEW_BLOCK_TRANSPARENCY;
+        if (maxBlockPreviews == 1000) maxBlockPreviews = DEFAULT_MAX_BLOCK_PREVIEWS;
     }
 
     // --- File persistence ---

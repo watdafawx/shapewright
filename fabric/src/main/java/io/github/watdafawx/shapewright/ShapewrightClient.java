@@ -121,7 +121,7 @@ public class ShapewrightClient implements ClientModInitializer {
             }
 
             if (client.screen == null) {
-                if (KeyBindings.isKeyDown(KeyBindings.openRadialMenu)) {
+                if (KeyBindings.wantsRadialMenu()) {
                     Minecraft.getInstance().setScreen(RadialMenu.instance);
                 }
 

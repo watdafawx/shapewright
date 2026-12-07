@@ -138,7 +138,7 @@
   "shapewright.config.preview_block_transparency": "Voorbeeldtransparantie",
   "shapewright.config.preview_block_transparency.tooltip": "Transparantie van blokvoorbeelden. 0% = onzichtbaar, 100% = ondoorzichtig.",
   "shapewright.config.max_block_previews": "Max. blokvoorbeelden",
-  "shapewright.config.max_block_previews.tooltip": "Maximum aantal blokmodellen weergegeven in het voorbeeld.\nLagere waarden verbeteren de prestaties bij grote vormen.\nContouren worden altijd getekend voor alle blokken.",
+  "shapewright.config.max_block_previews.tooltip": "Maximum aantal blokmodellen weergegeven in het voorbeeld.\nLagere waarden verbeteren de prestaties bij grote vormen.",
   "shapewright.config.protect_tile_entities": "Blokentiteiten beschermen",
   "shapewright.config.protect_tile_entities.tooltip": "Indien ingeschakeld, kunnen blokken met gegevens zoals kisten, fornuizen en trechters niet worden vervangen of gebroken.",
   "shapewright.button.save": "Opslaan"

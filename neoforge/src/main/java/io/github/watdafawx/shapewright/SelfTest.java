@@ -106,6 +106,8 @@ public final class SelfTest {
         out.add(roofWorldScenario());
         out.add(smoothFitScenario());
         out.add(scrollGestureScenario());
+        out.add(pointedToolsScenario());
+        out.add(previewLooksScenario());
         if (io.github.watdafawx.shapewright.compat.FramedCompat.isAvailable()) {
             out.add(framedCamoScenario());
             out.add(framedSlopeScenario());
@@ -651,7 +653,7 @@ public final class SelfTest {
     /** The mouse-wheel gestures (the mixin only forwards the held keys and the wheel to this). */
     private static Seq scrollGestureScenario() {
         ShapeParams floor = ShapeParams.defaults(ShapeType.FLOOR).withSize(2).with("length", 2);
-        boolean[] taken = new boolean[3];
+        boolean[] taken = new boolean[4];
         return new Seq("scroll-gestures")
                 .onServerRun(p -> p.teleportTo(40.5, -60, 40.5))
                 .waitTicks(20)
@@ -665,34 +667,113 @@ public final class SelfTest {
                 .run(BuildPipelineClient::togglePreviewLock)
                 .run(() -> {
                     anchorBefore = BuildPipelineClient.getAnchorBlocks();
-                    taken[0] = BuildPipelineClient.handleAnchorScroll(false, false, 1);   // plain scroll: hotbar's
-                    taken[1] = BuildPipelineClient.handleAnchorScroll(true, false, -1);   // Ctrl: next tool (SLIDE)
+                    taken[0] = BuildPipelineClient.handleAnchorScroll(false, false, false, 1);  // plain: hotbar's
+                    taken[1] = BuildPipelineClient.handleAnchorScroll(false, false, true, 1);   // Shift alone too
+                    taken[2] = BuildPipelineClient.handleAnchorScroll(true, false, false, -1);  // menu key: next tool
                 })
-                .check("plain-scroll-left-alone-ctrl-picks-tool", () -> {
+                .check("menu-scroll-picks-tool-others-left-alone", () -> {
                     List<String> f = new ArrayList<>();
-                    if (taken[0]) f.add("a plain scroll was taken");
-                    if (!taken[1]) f.add("Ctrl+scroll was not taken");
-                    if (BuildPipelineClient.getAnchorTool() != BuildPipelineClient.AnchorTool.SLIDE) f.add("tool is " + BuildPipelineClient.getAnchorTool());
+                    if (taken[0] || taken[1]) f.add("a scroll without the menu key or Ctrl was taken");
+                    if (!taken[2]) f.add("menu key + scroll was not taken");
+                    if (BuildPipelineClient.getAnchorTool() != BuildPipelineClient.AnchorTool.LIFT) f.add("tool is " + BuildPipelineClient.getAnchorTool());
                     if (BuildPipelineClient.getAnchorBlocks() != anchorBefore) f.add("a tool pick moved the anchor");
                     return f;
                 })
-                .run(() -> taken[2] = BuildPipelineClient.handleAnchorScroll(false, true, 1)) // Shift: use SLIDE one block
-                .check("shift-scroll-uses-tool", () -> {
+                .run(() -> taken[3] = BuildPipelineClient.handleAnchorScroll(false, true, false, 1)) // Ctrl: lift one
+                .check("ctrl-scroll-uses-tool", () -> {
                     List<String> f = new ArrayList<>();
-                    int[] a = bounds(anchorBefore), b = bounds(BuildPipelineClient.getAnchorBlocks());
-                    int shifted = Math.abs(b[0] - a[0]) + Math.abs(b[2] - a[2]);
-                    if (!taken[2]) f.add("Shift+scroll was not taken");
-                    if (shifted != 1) f.add("moved " + shifted + " blocks, expected 1");
+                    int dy = bounds(BuildPipelineClient.getAnchorBlocks())[1] - bounds(anchorBefore)[1];
+                    if (!taken[3]) f.add("Ctrl+scroll was not taken");
+                    if (dy != 1) f.add("lifted " + dy + " blocks, expected 1");
                     return f;
                 })
                 .run(() -> {
                     anchorBefore = BuildPipelineClient.getAnchorBlocks();
-                    BuildPipelineClient.handleAnchorScroll(true, true, 1);                // Shift+Ctrl: 5 blocks
+                    BuildPipelineClient.handleAnchorScroll(false, true, true, -1);              // Ctrl+Shift: 5 blocks
                 })
-                .check("shift-ctrl-scroll-moves-five", () -> {
+                .check("ctrl-shift-scroll-moves-five", () -> {
+                    int dy = bounds(BuildPipelineClient.getAnchorBlocks())[1] - bounds(anchorBefore)[1];
+                    return dy == -5 ? List.of() : List.of("lifted " + dy + " blocks, expected -5");
+                })
+                .run(BuildPipelineClient::clearAnchor);
+    }
+
+    /**
+     * The Move tool pushes the side under the crosshair, and the Position tool's right-click puts the shape
+     * where the player looks. Oracle: the blocks move along the axis of the side aimed at, and the clicked
+     * block of the shape ends up on top of the block aimed at.
+     */
+    private static Seq pointedToolsScenario() {
+        ShapeParams floor = ShapeParams.defaults(ShapeType.FLOOR).withSize(2).with("length", 2);
+        BlockPos start = new BlockPos(40, -60, 70);
+        BlockPos aim = new BlockPos(52, -61, 70);
+        float[] aimed = new float[2];
+        return new Seq("pointed-tools")
+                .onServerRun(p -> p.teleportTo(start.getX() + 0.5, -60, start.getZ() + 0.5))
+                .waitTicks(20)
+                .run(() -> {
+                    Minecraft.getInstance().player.setXRot(90);
+                    holdStone();
+                    BuildModes.CLIENT.setBuildMode(BuildModeEnum.SHAPE);
+                    ShapeClientState.setActive(floor);
+                })
+                .waitTicks(SETTLE)
+                .run(BuildPipelineClient::togglePreviewLock)
+                // Step west of the shape and look east at its side
+                .onServerRun(p -> p.teleportTo(p.serverLevel(), start.getX() - 7.5, -61.0, start.getZ() + 0.5, -90, 6))
+                .waitTicks(20)
+                .run(() -> {
+                    anchorBefore = BuildPipelineClient.getAnchorBlocks();
+                    var player = Minecraft.getInstance().player;
+                    player.setYRot(-90);
+                    player.setXRot((float) Math.toDegrees(Math.atan2(player.getEyeY() - (-59.5), 5.5)));
+                })
+                .waitTicks(2)
+                .screenshotStep("move-tool-pointing")
+                .check("move-tool-sees-the-near-side", () -> BuildPipelineClient.getPointedFace() == net.minecraft.core.Direction.WEST
+                        ? List.of() : List.of("pointed face is " + BuildPipelineClient.getPointedFace()))
+                .run(() -> BuildPipelineClient.useAnchorTool(1, false))
+                .check("move-tool-pushes-it-away", () -> {
                     int[] a = bounds(anchorBefore), b = bounds(BuildPipelineClient.getAnchorBlocks());
-                    int shifted = Math.abs(b[0] - a[0]) + Math.abs(b[2] - a[2]);
-                    return shifted == 5 ? List.of() : List.of("moved " + shifted + " blocks, expected 5");
+                    return b[0] - a[0] == 1 && b[2] == a[2] && b[1] == a[1] ? List.of()
+                            : List.of("moved " + (b[0] - a[0]) + "," + (b[1] - a[1]) + "," + (b[2] - a[2]) + ", expected 1,0,0");
+                })
+                .run(() -> {
+                    while (BuildPipelineClient.getAnchorTool() != BuildPipelineClient.AnchorTool.POSITION) {
+                        BuildPipelineClient.cycleAnchorTool(-1);
+                    }
+                    var player = Minecraft.getInstance().player;
+                    var to = net.minecraft.world.phys.Vec3.atCenterOf(aim).add(0, 0.5, 0).subtract(player.getEyePosition());
+                    player.setYRot((float) Math.toDegrees(Math.atan2(-to.x, to.z)));
+                    player.setXRot((float) -Math.toDegrees(Math.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z))));
+                })
+                .waitTicks(2)
+                .screenshotStep("position-tool-aiming")
+                // Look beside the shape for a picture of the box showing where it would go, then back again
+                .run(() -> {
+                    var player = Minecraft.getInstance().player;
+                    aimed[0] = player.getYRot();
+                    aimed[1] = player.getXRot();
+                    player.setYRot(aimed[0] - 35);
+                    player.setXRot(14);
+                })
+                .waitTicks(20)
+                .screenshotStep("position-tool-target")
+                .run(() -> {
+                    Minecraft.getInstance().player.setYRot(aimed[0]);
+                    Minecraft.getInstance().player.setXRot(aimed[1]);
+                })
+                .waitTicks(2)
+                .run(() -> BuildPipelineClient.handleRightClick(Minecraft.getInstance()))
+                .check("position-tool-moves-it-there", () -> {
+                    List<String> f = new ArrayList<>();
+                    if (!BuildPipelineClient.previewLocked) return List.of("right-click built or released instead of moving");
+                    int[] b = bounds(BuildPipelineClient.getAnchorBlocks());
+                    int cx = (b[0] + b[3]) / 2, cz = (b[2] + b[5]) / 2;
+                    if (Math.abs(cx - aim.getX()) > 1 || Math.abs(cz - aim.getZ()) > 1 || b[1] != aim.getY() + 1) {
+                        f.add("shape is centred at " + cx + "," + b[1] + "," + cz + ", expected around " + aim.above());
+                    }
+                    return f;
                 })
                 .run(BuildPipelineClient::clearAnchor);
     }
@@ -817,8 +898,15 @@ public final class SelfTest {
                     if (noCamo > 0) f.add(noCamo + " framed blocks without the stone camo");
                     return f;
                 })
-                .run(BuildPipelineClient::buildAnchor)
+                .onServerRun(p -> p.teleportTo(p.serverLevel(), 120.5, -60, 108.5, 0, 12))
                 .waitTicks(SETTLE)
+                .run(() -> { Minecraft.getInstance().player.setYRot(0); Minecraft.getInstance().player.setXRot(12); })
+                .waitTicks(5)
+                .screenshotStep("framed-preview-outside")
+                .run(BuildPipelineClient::buildAnchor)
+                .run(() -> BuildModes.CLIENT.setBuildMode(BuildModeEnum.DISABLED))
+                .waitTicks(60)
+                .screenshotStep("framed-built-outside")
                 .check("server-has-slopes-with-camo", () -> {
                     List<String> f = new ArrayList<>();
                     int[] checked = {0};
@@ -857,6 +945,90 @@ public final class SelfTest {
                     });
                     if (checked[0] == 0) f.add("no slope was checked on the server");
                     return f;
+                });
+    }
+
+    /** A little house with the blocks a one-by-one drawing gets wrong: panes, fences, glass, grass, leaves, water. */
+    private static void writeLookFixture(Path file) {
+        var cells = new java.util.LinkedHashMap<io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell,
+                net.minecraft.world.level.block.state.BlockState>();
+        java.util.function.BiConsumer<int[], net.minecraft.world.level.block.state.BlockState> put = (at, state) ->
+                cells.put(new io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell(at[0], at[1], at[2]), state);
+        var pane = Blocks.GLASS_PANE.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.EAST, true)
+                .setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.WEST, true);
+        var fence = Blocks.OAK_FENCE.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.EAST, true)
+                .setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.WEST, true);
+        for (int x = 0; x < 7; x++) {
+            for (int z = 0; z < 7; z++) {
+                put.accept(new int[]{x, 0, z}, z < 2 ? Blocks.GRASS_BLOCK.defaultBlockState() : Blocks.OAK_PLANKS.defaultBlockState());
+                if (z < 2) continue;
+                boolean wall = x == 0 || x == 6 || z == 2 || z == 6;
+                for (int y = 1; y < 4; y++) {
+                    if (!wall) continue;
+                    put.accept(new int[]{x, y, z}, z == 2 && y == 2 && x > 0 && x < 6 ? (x < 3 ? pane : x > 3
+                            ? Blocks.RED_STAINED_GLASS.defaultBlockState() : Blocks.BRICKS.defaultBlockState())
+                            : Blocks.STONE_BRICKS.defaultBlockState());
+                }
+                put.accept(new int[]{x, 4, z}, Blocks.OAK_STAIRS.defaultBlockState());
+            }
+            put.accept(new int[]{x, 1, 0}, x < 3 ? fence : x == 3 ? Blocks.CHEST.defaultBlockState()
+                    : x == 4 ? Blocks.OAK_LEAVES.defaultBlockState() : Blocks.WATER.defaultBlockState());
+        }
+        try {
+            Files.createDirectories(file.getParent());
+            io.github.watdafawx.shapewright.shape.SchematicWriter.write(file, cells);
+        } catch (IOException e) {
+            fail("preview-looks", "cannot write " + file + ": " + e);
+        }
+    }
+
+    /**
+     * Screenshots of the preview for eyes to judge: before anchoring, anchored with the Move tool, part way
+     * through a turn and after it.
+     */
+    private static Seq previewLooksScenario() {
+        Path[] folder = {null};
+        return new Seq("preview-looks")
+                .onServerRun(p -> {
+                    clearPlayer(p);
+                    p.setGameMode(GameType.CREATIVE);
+                    p.getInventory().setItem(0, new ItemStack(Items.OAK_PLANKS, 64));
+                    p.teleportTo(p.serverLevel(), 80.5, -60, 80.5, 0, 9);
+                })
+                .waitTicks(20)
+                .run(() -> {
+                    Minecraft mc = Minecraft.getInstance();
+                    mc.getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE);
+                    mc.getToasts().clear();
+                    folder[0] = mc.gameDirectory.toPath().resolve("eb-preview-looks");
+                    writeLookFixture(folder[0].resolve("EbLooks.schem"));
+                    io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(List.of(folder[0]));
+                    mc.player.setYRot(0);
+                    mc.player.setXRot(9);
+                    holdStone();
+                    BuildModes.CLIENT.setBuildMode(BuildModeEnum.SHAPE);
+                    ShapeClientState.setActive(ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic("EbLooks"));
+                })
+                .waitTicks(40)
+                .screenshotStep("preview-unanchored")
+                .run(BuildPipelineClient::togglePreviewLock)
+                .run(() -> BuildPipelineClient.nudgeAnchorRelative(4, 0, 0))
+                .waitTicks(20)
+                .check("preview-anchored", () -> BuildPipelineClient.getAnchorBlocks() != null
+                        && BuildPipelineClient.getAnchorBlocks().size() > 100
+                        ? List.of() : List.of("the schematic preview did not lock"))
+                .screenshotStep("preview-anchored")
+                .run(() -> BuildPipelineClient.rotateAnchor(1))
+                .waitTicks(2)
+                .screenshotStep("preview-turning")
+                .waitTicks(20)
+                .screenshotStep("preview-turned")
+                .run(() -> {
+                    BuildPipelineClient.clearAnchor();
+                    io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(List.of());
+                    ShapeClientState.setActive(ShapeParams.defaults(ShapeType.FLOOR).withSize(2).with("length", 2));
                 });
     }
 
@@ -899,8 +1071,7 @@ public final class SelfTest {
                     return f;
                 })
                 .run(() -> {
-                    BuildPipelineClient.cycleAnchorTool(-1);          // MOVE -> SLIDE
-                    BuildPipelineClient.cycleAnchorTool(-1);          // SLIDE -> LIFT
+                    BuildPipelineClient.cycleAnchorTool(-1);          // MOVE -> LIFT
                     BuildPipelineClient.useAnchorTool(1, false);      // up one
                 })
                 .check("lift-tool-moves-up", () -> {
@@ -915,9 +1086,8 @@ public final class SelfTest {
                 })
                 .run(() -> {
                     anchorBefore = BuildPipelineClient.getAnchorBlocks();
-                    BuildPipelineClient.cycleAnchorTool(1);           // LIFT -> SLIDE
-                    BuildPipelineClient.cycleAnchorTool(1);           // SLIDE -> MOVE
-                    BuildPipelineClient.useAnchorTool(1, true);       // forward five
+                    BuildPipelineClient.cycleAnchorTool(1);           // LIFT -> MOVE
+                    BuildPipelineClient.useAnchorTool(1, true);       // looking down inside it: forward five
                 })
                 .check("move-tool-big-step", () -> {
                     BlockSet now = BuildPipelineClient.getAnchorBlocks();
@@ -929,7 +1099,7 @@ public final class SelfTest {
                 })
                 .run(() -> {
                     anchorBefore = BuildPipelineClient.getAnchorBlocks();
-                    // Tool order is MOVE, SLIDE, LIFT, ROTATE, EDIT, VIEW; scrolling up steps back, so three steps from MOVE
+                    // Tool order is MOVE, LIFT, POSITION, ROTATE, EDIT, VIEW; scrolling up steps back, so three steps from MOVE
                     BuildPipelineClient.cycleAnchorTool(1);           // MOVE -> VIEW
                     BuildPipelineClient.cycleAnchorTool(1);           // VIEW -> EDIT
                     BuildPipelineClient.cycleAnchorTool(1);           // EDIT -> ROTATE

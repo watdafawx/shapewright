@@ -1,3 +1,12 @@
+## 5.16.4
+
+The world preview and the anchored controls now work like Create's schematics. Client only: servers on 5.16.2 or 5.16.3 keep working.
+
+- **Solid, complete preview**: full blocks that connect, shade and cull like built ones, with biome colors, and one box around them instead of an outline per block. Missing items are tinted red. Preview size, opacity and count are still in Client Config; saved settings that were still at the old defaults move to the new ones.
+- **Animated**: the preview glides when it moves and swings round when it turns.
+- **Anchored controls**: hold the radial menu key (Left Alt) and scroll to pick a tool, **Ctrl+scroll** to use it (add Shift for 5 blocks). `Shift` + that key opens the radial menu while anchored. Shift+scroll no longer moves the shape.
+- **Move** pushes the side you look at. **Position** (new) puts the shape where you right-click; hold Ctrl and scroll to pick a spot in the air. The separate Left / Right tool is gone; the arrow keys still work.
+
 ## 5.16.3
 
 - **Export** now saves to the game's `schematics` folder, so Create's schematic table and Litematica see the file without moving it. Files exported earlier stay in `config/shapewright/schematics` and still load.

@@ -138,7 +138,7 @@
   "shapewright.config.preview_block_transparency": "Vorschau-Transparenz",
   "shapewright.config.preview_block_transparency.tooltip": "Transparenz der Blockvorschau. 0% = unsichtbar, 100% = undurchsichtig.",
   "shapewright.config.max_block_previews": "Max. Blockvorschauen",
-  "shapewright.config.max_block_previews.tooltip": "Maximale Anzahl gerenderter Blockmodelle in der Vorschau.\nNiedrigere Werte verbessern die Leistung bei großen Formen.\nUmrisse werden immer für alle Blöcke gezeichnet.",
+  "shapewright.config.max_block_previews.tooltip": "Maximale Anzahl gerenderter Blockmodelle in der Vorschau.\nNiedrigere Werte verbessern die Leistung bei großen Formen.",
   "shapewright.config.protect_tile_entities": "Blockentitäten schützen",
   "shapewright.config.protect_tile_entities.tooltip": "Wenn aktiviert, können Blöcke mit Daten wie Truhen, Öfen und Trichter nicht ersetzt oder abgebaut werden.",
   "shapewright.button.save": "Speichern"

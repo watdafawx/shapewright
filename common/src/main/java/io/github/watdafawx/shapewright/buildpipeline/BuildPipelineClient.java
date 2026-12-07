@@ -2,6 +2,7 @@ package io.github.watdafawx.shapewright.buildpipeline;
 
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -14,6 +15,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -49,6 +51,8 @@ import net.minecraft.world.level.material.Fluids;
 import io.github.watdafawx.shapewright.mixin.BucketItemAccessor;
 import io.github.watdafawx.shapewright.item.RandomizerToolItem;
 import io.github.watdafawx.shapewright.render.BigGhost;
+import io.github.watdafawx.shapewright.render.PreviewMotion;
+import io.github.watdafawx.shapewright.utilities.KeyBindings;
 import java.util.Objects;
 
 /**
@@ -236,6 +240,7 @@ public class BuildPipelineClient {
         double turned = a.shape().get(ShapeType.ROTATE_Y) + 90.0 * quarterTurns;
         double wrapped = Math.floorMod((long) turned + 180, 360L) - 180; // the angle is kept in -180..179
         reanchor(a, a.firstPos(), a.secondPos(), a.thirdPos(), a.hitLocation(), a.shape().with(ShapeType.ROTATE_Y, wrapped));
+        if (anchor != a) PreviewMotion.turn(quarterTurns);
     }
 
     /** Works the anchor out again for new clicks/shape, the way the server will (modifiers included). */
@@ -273,20 +278,26 @@ public class BuildPipelineClient {
     }
 
     // -------------------------------------------------------------------------
-    // Anchor toolbar (Create schematic style): Ctrl+scroll picks a tool, Shift+scroll uses it
+    // Anchor toolbar, with Create's schematic controls: hold the menu key and scroll to pick a tool,
+    // Ctrl+scroll uses it
     // -------------------------------------------------------------------------
 
-    /** What scrolling does to the anchored preview. */
+    /** What the controls do to the anchored preview. */
     public enum AnchorTool {
-        MOVE("move"), SLIDE("slide"), LIFT("lift"), ROTATE("rotate"), EDIT("edit"), VIEW("view");
+        MOVE("move"), LIFT("lift"), POSITION("position"), ROTATE("rotate"), EDIT("edit"), VIEW("view");
 
         public final String key;
         AnchorTool(String key) { this.key = key; }
 
         public String getNameKey() { return "shapewright.anchor_tool." + key; }
+        public String getDescriptionKey() { return getNameKey() + ".desc"; }
     }
 
     private static AnchorTool anchorTool = AnchorTool.MOVE;
+    /** How far away the Position tool picks a spot in the air (Ctrl held). */
+    private static int positionDistance = 10;
+    private static final double POINT_RANGE = 200;
+    private static final int MIN_POSITION_RANGE = 75;
 
     public static AnchorTool getAnchorTool() { return anchorTool; }
 
@@ -308,31 +319,114 @@ public class BuildPipelineClient {
         anchorTool = tools.get(Math.floorMod(i + (direction > 0 ? -1 : 1), tools.size())); // scroll up = previous
     }
 
+    /** Whether the tool bar has the focus: the radial menu's key held while anchored (with Shift, the menu opens). */
+    public static boolean isToolMenuHeld() {
+        return previewLocked && anchor != null && !Screen.hasShiftDown() && KeyBindings.isKeyDown(KeyBindings.openRadialMenu);
+    }
+
     /**
-     * Mouse-wheel gestures for the anchored preview: Ctrl picks a tool, Shift uses it (Shift+Ctrl, 5 blocks).
+     * Mouse-wheel gestures for the anchored preview: with the menu key it picks a tool, with Ctrl it uses it
+     * (Ctrl+Shift, 5 blocks). Any other scroll is left to the hotbar.
      *
-     * @return true when the scroll was taken (the hotbar must not scroll)
+     * @return true when the scroll was taken
      */
-    public static boolean handleAnchorScroll(boolean ctrl, boolean shift, double scrollY) {
-        if (!previewLocked || anchor == null || scrollY == 0 || (!ctrl && !shift)) return false;
+    public static boolean handleAnchorScroll(boolean menu, boolean ctrl, boolean shift, double scrollY) {
+        if (!previewLocked || anchor == null || scrollY == 0 || (!menu && !ctrl)) return false;
         int direction = scrollY > 0 ? 1 : -1;
-        if (shift) useAnchorTool(direction, ctrl);
-        else cycleAnchorTool(direction);
+        if (menu) cycleAnchorTool(direction);
+        else useAnchorTool(direction, shift);
         return true;
     }
 
-    /** Uses the selected tool once; {@code direction} is +1 or -1, {@code big} moves 5 blocks. */
+    /** Uses the selected tool once; {@code direction} is +1 or -1, {@code big} goes 5 blocks. */
     public static void useAnchorTool(int direction, boolean big) {
         if (anchor == null) return;
         int n = direction * (big ? 5 : 1);
         switch (anchorTool) {
-            case MOVE -> nudgeAnchorRelative(n, 0, 0);
-            case SLIDE -> nudgeAnchorRelative(0, n, 0);
+            case MOVE -> pushAnchor(n);
             case LIFT -> nudgeAnchorRelative(0, 0, n);
+            case POSITION -> positionDistance = Math.max(1, Math.min(100, positionDistance + n));
             case ROTATE -> rotateAnchor(direction);
             case EDIT -> Minecraft.getInstance().setScreen(new io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen(true));
             case VIEW -> Minecraft.getInstance().setScreen(new io.github.watdafawx.shapewright.screen.AnchorViewScreen());
         }
+    }
+
+    /** Pushes the side being looked at (positive moves it away); with no side under the crosshair, goes forward. */
+    private static void pushAnchor(int blocks) {
+        Player player = Minecraft.getInstance().player;
+        if (player == null) return;
+        Direction face = getPointedFace();
+        Direction push = face != null ? face.getOpposite() : player.getDirection();
+        nudgeAnchor(push.getStepX() * blocks, 0, push.getStepZ() * blocks);
+    }
+
+    private static Object boundsOf;
+    private static AABB bounds;
+
+    /** The box around the anchored preview, or null while a big one is still being worked out. */
+    private static @Nullable AABB anchorBounds() {
+        Anchor a = anchor;
+        if (a == null) return null;
+        if (a.big()) {
+            BigView view = bigView;
+            if (view == null || view.state().model() == null) return null;
+            BigGhost.Model model = view.state().model();
+            return box(view.origin().offset(model.min()), view.origin().offset(model.max()));
+        }
+        if (boundsOf != a) {
+            BlockPos.MutableBlockPos min = a.firstPos().mutable(), max = a.firstPos().mutable();
+            boolean first = true;
+            for (BlockPos pos : a.blocks().keySet()) {
+                if (first) {
+                    min.set(pos);
+                    max.set(pos);
+                    first = false;
+                }
+                min.set(Math.min(min.getX(), pos.getX()), Math.min(min.getY(), pos.getY()), Math.min(min.getZ(), pos.getZ()));
+                max.set(Math.max(max.getX(), pos.getX()), Math.max(max.getY(), pos.getY()), Math.max(max.getZ(), pos.getZ()));
+            }
+            boundsOf = a;
+            bounds = box(min, max);
+        }
+        return bounds;
+    }
+
+    private static AABB box(BlockPos min, BlockPos max) {
+        return new AABB(min.getX(), min.getY(), min.getZ(), max.getX() + 1, max.getY() + 1, max.getZ() + 1);
+    }
+
+    /** The upright side of the anchored preview under the crosshair while the Move tool is out, else null. */
+    public static @Nullable Direction getPointedFace() {
+        Player player = Minecraft.getInstance().player;
+        if (!previewLocked || anchorTool != AnchorTool.MOVE || player == null) return null;
+        AABB box = anchorBounds();
+        Vec3 eye = player.getEyePosition();
+        if (box == null || box.contains(eye)) return null;
+        BlockHitResult hit = AABB.clip(java.util.List.of(box), eye, eye.add(player.getLookAngle().scale(POINT_RANGE)), BlockPos.ZERO);
+        return hit != null && hit.getDirection().getAxis().isHorizontal() ? hit.getDirection() : null;
+    }
+
+    /** How far the Position tool would move the anchored preview right now, or null if it would not. */
+    public static @Nullable BlockPos getPositionOffset() {
+        Minecraft mc = Minecraft.getInstance();
+        Player player = mc.player;
+        if (!previewLocked || anchor == null || anchorTool != AnchorTool.POSITION || player == null || mc.level == null) {
+            return null;
+        }
+        Vec3 eye = player.getEyePosition();
+        BlockPos target;
+        if (Screen.hasControlDown()) {
+            target = BlockPos.containing(eye.add(player.getLookAngle().scale(positionDistance)));
+        } else {
+            double range = Math.max(ServerConfig.INSTANCE.getReach(player), MIN_POSITION_RANGE);
+            BlockHitResult hit = mc.level.clip(new ClipContext(eye, eye.add(player.getLookAngle().scale(range)),
+                    ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+            if (hit.getType() != HitResult.Type.BLOCK) return null;
+            target = resolveFirstClickPos(hit, BuildPipeline.BuildState.PLACING, mc.level);
+        }
+        BlockPos delta = target.subtract(anchor.firstPos());
+        return delta.equals(BlockPos.ZERO) ? null : delta;
     }
 
     /** Moves the anchored preview relative to where the player looks: forward/right in blocks, up in blocks. */
@@ -457,9 +551,13 @@ public class BuildPipelineClient {
             return;
         }
 
-        // While anchored, right-click builds the anchored shape and left-click releases it
+        // While anchored, right-click builds the anchored shape (or moves it, with the Position tool out)
+        // and left-click releases it
         if (previewLocked && anchor != null) {
-            if (action == BuildPipeline.BuildState.PLACING) {
+            if (action == BuildPipeline.BuildState.PLACING && anchorTool == AnchorTool.POSITION) {
+                BlockPos delta = getPositionOffset();
+                if (delta != null) nudgeAnchor(delta.getX(), delta.getY(), delta.getZ());
+            } else if (action == BuildPipeline.BuildState.PLACING) {
                 sendLockedPlacement(mc, player);
             } else {
                 clearAnchor();

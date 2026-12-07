@@ -16,6 +16,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.SoundType;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipeline;
+import io.github.watdafawx.shapewright.utilities.KeyBindings;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient;
 import io.github.watdafawx.shapewright.utilities.ItemUsageTracker;
 import org.jetbrains.annotations.Nullable;
@@ -285,9 +286,9 @@ public class RenderHandler {
 
     private static ItemStack toolIcon(BuildPipelineClient.AnchorTool tool) {
         return new ItemStack(switch (tool) {
-            case MOVE -> Items.COMPASS;
-            case SLIDE -> Items.PISTON;
+            case MOVE -> Items.PISTON;
             case LIFT -> Items.LADDER;
+            case POSITION -> Items.COMPASS;
             case ROTATE -> Items.REPEATER;
             case EDIT -> Items.CRAFTING_TABLE;
             case VIEW -> Items.SPYGLASS;
@@ -310,35 +311,48 @@ public class RenderHandler {
         BuildPipelineClient.AnchorTool selected = BuildPipelineClient.getAnchorTool();
         var font = mc.font;
 
+        // Dim until the menu key is held, as Create's schematic tool bar is
+        boolean focused = BuildPipelineClient.isToolMenuHeld();
         int slot = 24, gap = 2;
         int width = tools.size() * slot + (tools.size() - 1) * gap;
         int x0 = mc.getWindow().getGuiScaledWidth() / 2 - width / 2;
         int y0 = anchorBarY(mc.getWindow().getGuiScaledHeight());
+        int center = x0 + width / 2;
 
         // Backing panel
-        graphics.fill(x0 - 4, y0 - 4, x0 + width + 4, y0 + slot + 4, 0xA0101010);
+        graphics.fill(x0 - 4, y0 - 4, x0 + width + 4, y0 + slot + 4, focused ? 0xD0101010 : 0x60101010);
         for (int i = 0; i < tools.size(); i++) {
             var tool = tools.get(i);
             int x = x0 + i * (slot + gap);
             boolean on = tool == selected;
-            graphics.fill(x, y0, x + slot, y0 + slot, on ? 0xC0806A10 : 0x80404040);
+            int y = on && focused ? y0 - 3 : y0;
+            graphics.fill(x, y, x + slot, y + slot, on ? 0xC0806A10 : focused ? 0x80404040 : 0x40404040);
             if (on) {
-                graphics.renderOutline(x - 1, y0 - 1, slot + 2, slot + 2, 0xFFFFD700);
+                graphics.renderOutline(x - 1, y - 1, slot + 2, slot + 2, 0xFFFFD700);
             }
-            graphics.renderItem(toolIcon(tool), x + 4, y0 + 4);
+            graphics.renderItem(toolIcon(tool), x + 4, y + 4);
         }
 
-        // Selected tool name above, key hint below
+        // What the tool does (above, while focused), its name, and the keys that matter right now
+        Component key = KeyBindings.openRadialMenu.getTranslatedKeyMessage();
+        if (focused) {
+            Component description = Component.translatable(selected.getDescriptionKey());
+            graphics.drawString(font, description, center - font.width(description) / 2, y0 - 30, 0xFFCCDDFF, true);
+        }
         Component name = Component.translatable(selected.getNameKey());
-        graphics.drawString(font, name, x0 + width / 2 - font.width(name) / 2, y0 - 16, 0xFFFFD700, true);
-        Component hint = Component.translatable("shapewright.anchor_tool.hint");
-        graphics.drawString(font, hint, x0 + width / 2 - font.width(hint) / 2, y0 + slot + 8, 0xFFFFFFFF, true);
+        graphics.drawString(font, name, center - font.width(name) / 2, y0 - 16, 0xFFFFD700, true);
+        Component hint = Component.translatable(focused ? "shapewright.anchor_tool.hint_focused"
+                : selected == BuildPipelineClient.AnchorTool.POSITION ? "shapewright.anchor_tool.hint_position"
+                : "shapewright.anchor_tool.hint", key);
+        graphics.drawString(font, hint, center - font.width(hint) / 2, y0 + slot + 8, 0xFFFFFFFF, true);
     }
 
     private static void renderSubtitle(GuiGraphics graphics) {
         boolean locked = BuildPipelineClient.previewLocked;
         BuildPipeline.BuildState pendingAction = BuildPipelineClient.getBuildState();
         if (pendingAction == null && !locked) return;
+        // The focused tool bar puts the tool's description where "preview locked" sits
+        if (locked && BuildPipelineClient.isToolMenuHeld()) return;
 
         Minecraft mc = Minecraft.getInstance();
         boolean isToolInteraction = pendingAction == BuildPipeline.BuildState.PLACING

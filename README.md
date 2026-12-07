@@ -54,7 +54,7 @@ Open it from Shape mode in the radial menu (hold ALT). The left side lists Shape
 * **Surface Designer** (opened from Floor or Box): design multi-block **Floors**, **Walls** (tiled bays, doorways, 3D depth), and **Ceilings** (1–3 layer 3D relief) with the **Smart Palette Generator** (`Random Palette` and `Match Locked` HSL color harmony).
 * **Architectural & curve shapes**: **Roof** (Gable, Hip, Shed, Gambrel), **Frustum**, **Catenary Cable**, **Ring / Circle**, **Quarter Pipe**, **Ellipse**, and **Bezier Tube**.
 * **Smooth Fit** (`Fit: Off / Slabs / Slabs + stairs`): replaces blocky curved edges with matching slabs and stairs of your held block (works on spheres, ellipsoids, tori, domes, cones, capsules, ramps, ellipses, tubes, and equations).
-* **Anchor toolbar & docked side panel**: lock a preview in the world, then `Ctrl+scroll` to pick a tool and `Shift+scroll` (`Shift+Ctrl` = 5 blocks) to move or rotate 90°, or dock the settings to a side panel with quick `X/Y/Z` nudge buttons.
+* **Anchor toolbar & docked side panel**: lock a preview in the world, then hold `Left Alt` and scroll to pick a tool and `Ctrl+scroll` to use it (add `Shift` for 5 blocks): push the side you look at, raise it, put it where you right-click, or turn it. Or dock the settings to a side panel with quick `X/Y/Z` nudge buttons.
 * **JSON-extensible Designs & Themes**: drop `.json` files in `config/shapewright/designs/` or edit `config/shapewright/floor_themes.json` (hot-reloaded when opening the screen).
 
 **Modifiers** reshape any shape (and every part of it) while keeping its layers, so walls stay solid:

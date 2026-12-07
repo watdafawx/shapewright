@@ -42,7 +42,10 @@ While the player is mid-sequence (between clicks), `BuildPipelineClient.getPrevi
 - The preview shader drops fragments below 10% alpha, texture alpha included (`checkerboard.png` is 58/255).
 
 ## Anchor toolbar (preview lock)
-While a preview is locked, `RenderHandler.renderAnchorBar` draws a Create-style tool bar in the world (no screen). `MixinMouseHandler`: Ctrl+scroll picks a tool, Shift+scroll uses it (Shift+Ctrl = 5 blocks). Tools (`BuildPipelineClient.AnchorTool`): forward/back, left/right, up/down, rotate 90° (generator shapes only, via `ROTATE_Y`), overview screen. Moves go through `reanchor`, which recomputes the preview like the server.
+While a preview is locked, `RenderHandler.renderAnchorBar` draws a Create-style tool bar in the world (no screen). Controls follow Create: hold the radial menu key and scroll to pick a tool (`isToolMenuHeld`; Shift+key opens the radial menu), Ctrl+scroll uses it (+Shift = 5 blocks). Tools (`BuildPipelineClient.AnchorTool`): move (pushes the pointed side), up/down, position (right-click moves it to the looked-at spot instead of building), rotate 90° (generator shapes only, via `ROTATE_Y`), edit, overview. Moves go through `reanchor`, which recomputes the preview like the server.
+
+## World preview
+`BlockPreviewRenderer` draws blocks from `GhostMesh` (per chunk layer vertex buffers, built only when the shape, relative to its corner, changes) plus one box; `PreviewMotion` adds the glide/turn lag to the pose. Per-block outlines remain only where there are no blocks to show (breaking, nothing placeable in hand).
 
 ## BlockEntry Status
 - `BlockEntry.status` (default `VALID`) carries rejection reasons from `ConstraintSystem`.

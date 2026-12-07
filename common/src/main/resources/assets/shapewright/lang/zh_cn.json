@@ -138,7 +138,7 @@
   "shapewright.config.preview_block_transparency": "预览透明度",
   "shapewright.config.preview_block_transparency.tooltip": "方块预览的透明度。0% = 不可见，100% = 不透明。",
   "shapewright.config.max_block_previews": "最大预览数量",
-  "shapewright.config.max_block_previews.tooltip": "预览中渲染的最大方块模型数量。\n数值越低，大型形状的性能越好。\n所有方块的轮廓线始终显示。",
+  "shapewright.config.max_block_previews.tooltip": "预览中渲染的最大方块模型数量。\n数值越低，大型形状的性能越好。",
   "shapewright.config.protect_tile_entities": "保护方块实体",
   "shapewright.config.protect_tile_entities.tooltip": "开启后，包含数据的方块（如箱子、熔炉、漏斗）不可被替换或破坏。",
   "shapewright.button.save": "保存"

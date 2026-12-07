@@ -110,6 +110,12 @@ public class KeyBindings {
         while (anchorDown.consumeClick()) if (anchored) BuildPipelineClient.nudgeAnchorRelative(0, 0, -1);
     }
 
+    /** Whether to open the radial menu now. While anchored its key belongs to the tool bar, unless Shift is held. */
+    public static boolean wantsRadialMenu() {
+        return isKeyDown(openRadialMenu)
+                && (!BuildPipelineClient.previewLocked || net.minecraft.client.gui.screens.Screen.hasShiftDown());
+    }
+
     /**
      * Checks if the physical key bound to a KeyMapping is currently held down.
      * Unlike KeyMapping.isDown(), this works even when a Screen is open.
