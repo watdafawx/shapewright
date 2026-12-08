@@ -1,3 +1,10 @@
+## 5.16.6
+
+Client only: servers on 5.16.5 keep working.
+
+- **Export no longer replaces other schematics.** The name box kept the last schematic's name after you picked another, so the next export wrote over it. The box now follows what you pick, and a name already taken by a different build gets `_2`, `_3`...
+- A schematic is suggested under its own name, without the `Schematic ` prefix or a cut-off file extension.
+
 ## 5.16.5
 
 Update the server too: it decides what gets built.

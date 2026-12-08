@@ -27,18 +27,56 @@ public final class SchematicWriter {
     public static void write(Path file, Map<Cell, BlockState> blocks) throws IOException {
         if (blocks.isEmpty()) throw new IOException("Nothing to save");
         Files.createDirectories(file.getParent());
+        NbtIo.writeCompressed(tag(file, blocks), file);
+        SchematicLibrary.refresh();
+    }
+
+    /**
+     * Saves as {@code name} without ever replacing a different build: a file that already holds these blocks
+     * is kept as it is, any other file of that name moves the save on to {@code name_2}, {@code name_3}...
+     *
+     * @return the file that holds the blocks
+     */
+    public static Path writeNew(Path folder, String name, String extension, Map<Cell, BlockState> blocks) throws IOException {
+        if (blocks.isEmpty()) throw new IOException("Nothing to save");
+        for (int n = 1; ; n++) {
+            Path file = folder.resolve((n == 1 ? name : name + "_" + n) + extension);
+            if (!Files.exists(file)) {
+                write(file, blocks);
+                return file;
+            }
+            if (holds(file, blocks)) return file;
+        }
+    }
+
+    private static boolean holds(Path file, Map<Cell, BlockState> blocks) {
+        try {
+            return withoutTimes(NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()))
+                    .equals(withoutTimes(tag(file, blocks)));
+        } catch (IOException | RuntimeException e) {
+            return false; // unreadable: not ours to replace
+        }
+    }
+
+    /** Litematica files carry the time they were saved, which says nothing about the build. */
+    private static CompoundTag withoutTimes(CompoundTag root) {
+        CompoundTag meta = root.getCompound("Metadata");
+        meta.remove("TimeCreated");
+        meta.remove("TimeModified");
+        return root;
+    }
+
+    private static CompoundTag tag(Path file, Map<Cell, BlockState> blocks) {
         String fn = file.getFileName().toString();
         String lower = fn.toLowerCase(Locale.ROOT);
-        CompoundTag root;
-        if (lower.endsWith(".nbt")) {
-            root = structure(blocks);
-        } else if (lower.endsWith(".litematic")) {
-            root = litematic(blocks, fn.substring(0, fn.length() - ".litematic".length()));
-        } else {
-            root = sponge(blocks);
-        }
-        NbtIo.writeCompressed(root, file);
-        SchematicLibrary.refresh();
+        if (lower.endsWith(".nbt")) return structure(blocks);
+        if (lower.endsWith(".litematic")) return litematic(blocks, fn.substring(0, fn.length() - ".litematic".length()));
+        return sponge(blocks);
+    }
+
+    /** The name to suggest when saving a loaded schematic: no folder, no extension. */
+    public static String baseName(String schematic) {
+        return schematic.substring(schematic.lastIndexOf('/') + 1).replaceFirst("(?i)\\.(schem|nbt|litematic)$", "");
     }
 
     private static int dataVersion() {

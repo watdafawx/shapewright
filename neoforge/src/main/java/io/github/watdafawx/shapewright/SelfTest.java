@@ -109,6 +109,7 @@ public final class SelfTest {
         out.add(pointedToolsScenario());
         out.add(previewLooksScenario());
         out.add(turnedSchematicScenario());
+        out.add(exportNamesScenario());
         if (io.github.watdafawx.shapewright.compat.FramedCompat.isAvailable()) {
             out.add(framedCamoScenario());
             out.add(framedSlopeScenario());
@@ -1134,6 +1135,108 @@ public final class SelfTest {
                     io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(List.of());
                     ShapeClientState.setActive(ShapeParams.defaults(ShapeType.FLOOR).withSize(2).with("length", 2));
                 });
+    }
+
+    /**
+     * Export after picking another schematic: the name must follow the pick, and no export may replace a file
+     * that holds a different build. Oracle: the bytes of the earlier export.
+     */
+    private static Seq exportNamesScenario() {
+        Path library = io.github.watdafawx.shapewright.shape.SchematicLibrary.FOLDERS.getFirst();
+        Path exports = io.github.watdafawx.shapewright.shape.SchematicLibrary.EXPORT_FOLDER;
+        Path first = exports.resolve("EbExportOne.nbt"), second = exports.resolve("EbExportTwo.nbt"),
+                numbered = exports.resolve("EbExportOne_2.nbt");
+        List<Path> files = List.of(library.resolve("EbExportOne.schem"), library.resolve("EbExportTwo.schem"),
+                first, second, numbered, exports.resolve("EbExportOne_3.nbt"));
+        byte[][] kept = {null};
+        return new Seq("export-names")
+                .run(() -> {
+                    try {
+                        for (Path file : files) Files.deleteIfExists(file);
+                        var stone = net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
+                        var glass = net.minecraft.world.level.block.Blocks.GLASS.defaultBlockState();
+                        var zero = new io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell(0, 0, 0);
+                        var one = new io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell(1, 0, 0);
+                        io.github.watdafawx.shapewright.shape.SchematicWriter.write(files.get(0), Map.of(zero, stone));
+                        io.github.watdafawx.shapewright.shape.SchematicWriter.write(files.get(1), Map.of(zero, glass, one, glass));
+                    } catch (IOException e) {
+                        fail("export-names", "cannot write fixtures: " + e);
+                    }
+                    BuildModes.CLIENT.setBuildMode(BuildModeEnum.DISABLED);
+                    ShapeClientState.setActive(ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic("EbExportOne"));
+                    Minecraft.getInstance().setScreen(new io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen());
+                })
+                .waitTicks(40)
+                .run(() -> onGenerator("export", ".nbt"))
+                .waitTicks(5)
+                .run(() -> {
+                    kept[0] = bytes(first);
+                    onGenerator("pickSchematic", "EbExportTwo");
+                })
+                .waitTicks(40)
+                .screenshotStep("export-names")
+                .run(() -> onGenerator("export", ".nbt"))
+                .waitTicks(5)
+                .check("export-follows-the-pick", () -> {
+                    List<String> f = new ArrayList<>();
+                    if (kept[0] == null) f.add("the first export wrote nothing");
+                    if (!java.util.Arrays.equals(kept[0], bytes(first))) f.add("the second export replaced " + first);
+                    if (bytes(second) == null) f.add("no " + second);
+                    return f;
+                })
+                // a typed name that is taken by another build gets a number, and only once
+                .run(() -> typeName("EbExportOne"))
+                .run(() -> onGenerator("export", ".nbt"))
+                .run(() -> onGenerator("export", ".nbt"))
+                .waitTicks(5)
+                .check("export-never-replaces", () -> {
+                    List<String> f = new ArrayList<>();
+                    if (!java.util.Arrays.equals(kept[0], bytes(first))) f.add("a taken name replaced " + first);
+                    if (!java.util.Arrays.equals(bytes(second), bytes(numbered))) f.add(numbered + " does not hold the second build");
+                    if (Files.exists(files.get(5))) f.add("the same build was saved twice");
+                    return f;
+                })
+                .run(() -> {
+                    Minecraft.getInstance().setScreen(null);
+                    try {
+                        for (Path file : files) Files.deleteIfExists(file);
+                    } catch (IOException e) {
+                        LOG.error("selftest: couldn't delete the export fixtures", e);
+                    }
+                    io.github.watdafawx.shapewright.shape.SchematicLibrary.refresh();
+                    ShapeClientState.setActive(ShapeParams.defaults(ShapeType.FLOOR).withSize(2).with("length", 2));
+                });
+    }
+
+    private static void onGenerator(String method, String argument) {
+        try {
+            var screen = (io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen) Minecraft.getInstance().screen;
+            var m = screen.getClass().getDeclaredMethod(method, String.class);
+            m.setAccessible(true);
+            m.invoke(screen, argument);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(method, e);
+        }
+    }
+
+    /** Types into the name box, as the player would. */
+    private static void typeName(String name) {
+        try {
+            var screen = Minecraft.getInstance().screen;
+            var field = screen.getClass().getDeclaredField("nameBox");
+            field.setAccessible(true);
+            ((net.minecraft.client.gui.components.EditBox) field.get(screen)).setValue(name);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("nameBox", e);
+        }
+    }
+
+    private static byte[] bytes(Path file) {
+        try {
+            return Files.exists(file) ? Files.readAllBytes(file) : null;
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
     /** The same blocks with their lowest corner at the origin. */

@@ -443,7 +443,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
                 + buildW + doneW + 5 * 4 + 4 + 8;
         nameBox = Components.textBox(Sizing.fixed(Math.max(60, Math.min(180, inner - others))));
         w(nameBox).verticalSizing(Sizing.fixed(20));
-        nameBox.setMaxLength(40);
+        nameBox.setMaxLength(100);
         nameBox.setHint(Component.translatable("shapewright.screen.template_name"));
         nameBox.text(nameDraft != null ? nameDraft : templateName != null ? templateName : defaultName());
         nameBox.onChanged().subscribe(s -> nameDraft = s);
@@ -1030,7 +1030,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             list.add(new Row(Section.DESIGN, I18n.get("shapewright.screen.library_row"), "shapewright.screen.library.description",
                     () -> fixedButton(I18n.get("shapewright.screen.library_open"), fieldW, () -> {
                         if (minecraft != null) minecraft.setScreen(new SchematicLibraryScreen(this, current().schematic(),
-                                name -> setCurrent(current().withSchematic(name))));
+                                this::pickSchematic));
                     })));
             list.add(new Row(Section.DESIGN, I18n.get("shapewright.screen.reload_schematics_row"), "shapewright.screen.reload_schematics.description",
                     () -> fixedButton(I18n.get("shapewright.screen.reload_schematics"), fieldW, () -> { SchematicLibrary.refresh(); rebuild(); })));
@@ -1040,7 +1040,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             }
             list.add(new Row(Section.DESIGN, I18n.get("shapewright.screen.pixel_art_row"), "shapewright.screen.pixel_art.description",
                     () -> fixedButton(I18n.get("shapewright.screen.pixel_art_open"), fieldW, () -> {
-                        if (minecraft != null) minecraft.setScreen(new PixelArtScreen(this, name -> setCurrent(current().withSchematic(name))));
+                        if (minecraft != null) minecraft.setScreen(new PixelArtScreen(this, this::pickSchematic));
                     })));
         } else {
             if (type == ShapeType.EQUATION) {
@@ -1251,7 +1251,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         String name = SchematicWriter.safeName("ghost-" + id);
         try {
             SchematicWriter.write(SchematicLibrary.FOLDERS.getFirst().resolve(name + ".schem"), blocks);
-            setCurrent(current().withSchematic(name));
+            pickSchematic(name);
         } catch (java.io.IOException e) {
             minecraft.player.displayClientMessage(Component.translatable("shapewright.message.export_failed", e.getMessage()), false);
         }
@@ -1264,7 +1264,16 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         if (names.isEmpty()) {
             return fittedLabel(I18n.get("shapewright.screen.no_schematics"), MUTED, fieldW);
         }
-        return choice(name, names.toArray(new String[0]), n -> n, n -> setCurrent(current().withSchematic(n)));
+        return choice(name, names.toArray(new String[0]), n -> n, this::pickSchematic);
+    }
+
+    /** Another schematic is another design: the name box lets go of the last one's name, as picking a shape does. */
+    private void pickSchematic(String name) {
+        if (editing < 0 && !name.equals(current().schematic())) {
+            templateName = null;
+            nameDraft = null;
+        }
+        setCurrent(current().withSchematic(name));
     }
 
     /** A button showing the current choice; clicking opens a menu with every option. */
@@ -1548,8 +1557,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     private void saveTemplate() {
-        String name = nameBox.getValue().trim();
-        if (name.isEmpty()) name = defaultName();
+        String name = chosenName();
         ShapeClientState.saveTemplate(new ShapeClientState.Template(name, params));
         templateName = name;
         nameDraft = null;
@@ -1624,8 +1632,23 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
 
     /** Puts a name in the name box (null: the default name for the design). */
     private void setName(@Nullable String name) {
-        nameDraft = name;
         nameBox.text(name != null ? name : defaultName());
+        nameDraft = name; // after the box, whose change listener has just taken its text as typed
+    }
+
+    /** What save and export call the design: the name in the box if it was typed or loaded, else one from the design. */
+    private String chosenName() {
+        if (nameDraft == null) return templateName != null ? templateName : defaultName();
+        return nameDraft.isBlank() ? defaultName() : nameDraft.trim();
+    }
+
+    /** Keeps an untouched name box on the design as it is now. */
+    private void showName() {
+        if (nameBox == null || nameDraft != null) return;
+        String name = chosenName();
+        if (nameBox.getValue().equals(name)) return;
+        nameBox.text(name);
+        nameDraft = null;
     }
 
     private void copyCode() {
@@ -1664,15 +1687,14 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             minecraft.player.displayClientMessage(Component.translatable("shapewright.message.export_hold_block"), true);
             return;
         }
-        String name = SchematicWriter.safeName(nameBox.getValue().isBlank() ? defaultName() : nameBox.getValue());
+        String name = SchematicWriter.safeName(chosenName());
         if (extension.equals(GHOST)) {
             boolean sent = GhostCompat.send(name, minecraft.player.blockPosition(), blocks);
             minecraft.player.displayClientMessage(Component.translatable(sent ? "shapewright.message.ghost_sent" : "shapewright.message.ghost_failed", name), false);
             return;
         }
-        java.nio.file.Path file = SchematicLibrary.EXPORT_FOLDER.resolve(name + extension);
         try {
-            SchematicWriter.write(file, blocks);
+            java.nio.file.Path file = SchematicWriter.writeNew(SchematicLibrary.EXPORT_FOLDER, name, extension, blocks);
             minecraft.player.displayClientMessage(Component.translatable("shapewright.message.exported", file.toString()), false);
         } catch (java.io.IOException e) {
             minecraft.player.displayClientMessage(Component.translatable("shapewright.message.export_failed", e.getMessage()), false);
@@ -1694,7 +1716,8 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
     private String defaultName() {
         String base = I18n.get(params.type().getNameKey());
         if (params.type() == ShapeType.TEXT) return base + " " + params.text().replace('|', ' ');
-        return params.type() == ShapeType.SCHEMATIC ? base + " " + params.schematic() : base + " " + params.size();
+        if (params.type() != ShapeType.SCHEMATIC) return base + " " + params.size();
+        return params.schematic().isEmpty() ? base : SchematicWriter.baseName(params.schematic());
     }
 
     // =========================================================================
@@ -1829,6 +1852,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
     public void render(net.minecraft.client.gui.GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         thumbnailBudget = 3;
         trackChanges();
+        showName();
         preview.highlight =editing >= 0 ? editing : Integer.MIN_VALUE;
         if (undoButton != null) {
             undoButton.active(!undo.isEmpty());
