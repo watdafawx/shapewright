@@ -1,26 +1,11 @@
 ## 5.16.10
 
-Update the server too: it reports how much the ME network holds.
-
-- **AE2 column no longer stops at the block limit.** The Materials screen showed at most your max blocks per build (for example 31 st + 16 = 2000) as what the ME network holds, so it asked AE2 to craft items the network already had in bulk and reported "missing ingredients". It now shows the real amount, and Craft only asks for what is truly short.
-
-## 5.16.9
-
-Update the server too: it clears the ground when it builds.
-
-- **Clear inside (schematics).** A new **Clear inside** setting under Building removes the ground from the schematic's empty spaces when it is built, so rooms and tunnels buried in terrain come out empty instead of full of rock. It looks only between the lowest and highest block of each column, so nothing above a roof or beside the build is touched. Natural ground, ores, plants and trees go; water, chests and anything built stay. In survival it needs breaking allowed and gives the drops; Undo puts the ground back.
-
-## 5.16.8
-
-Client only: servers on 5.16.7 keep working.
-
-- **Huge previews show every block.** A build too big to work out each frame used to show real blocks only near its anchor, with the rest as orange faces. Now all of it is made a little each frame (so nothing freezes) and the part in view is drawn nearest first. When the frame rate falls under about 45 per second, fewer of the far blocks are drawn (plain orange faces stand in), and they come back when it recovers. **Max Block Previews** is now the number always drawn when in view.
-
-## 5.16.7
-
-Update the server too: it decides what gets built.
+Update the server too.
 
 - **Crop a schematic.** Press **Crop** under the preview to show a box around the schematic and drag the dot on a face (in a Top, Front or Side view, an edge) to cut that side away. What is cut shows dimmed; only what stays in the box is built, exported and counted in Materials. Handy for taking one build out of a schematic that holds several. The cut is kept per side in the new **Crop** settings (blocks cut from each side) and saved with the design; **Reset crop** brings the whole schematic back.
+- **Huge previews show every block.** A build too big to work out each frame used to show real blocks only near its anchor, with the rest as orange faces. Now all of it is made a little each frame (so nothing freezes) and the part in view is drawn nearest first. When the frame rate falls under about 45 per second, fewer of the far blocks are drawn (plain orange faces stand in), and they come back when it recovers. **Max Block Previews** is now the number always drawn when in view.
+- **Clear inside (schematics).** A new **Clear inside** setting under Building removes the ground from the schematic's empty spaces when it is built, so rooms and tunnels buried in terrain come out empty instead of full of rock. It looks only between the lowest and highest block of each column, so nothing above a roof or beside the build is touched. Natural ground, ores, plants and trees go; water, chests and anything built stay. In survival it needs breaking allowed and gives the drops; Undo puts the ground back.
+- **AE2 column no longer stops at the block limit.** The Materials screen showed at most your max blocks per build (for example 31 st + 16 = 2000) as what the ME network holds, so it asked AE2 to craft items the network already had in bulk and reported "missing ingredients". It now shows the real amount, and Craft only asks for what is truly short.
 
 ## 5.16.6
 
