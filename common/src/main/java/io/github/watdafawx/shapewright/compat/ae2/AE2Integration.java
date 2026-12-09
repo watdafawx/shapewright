@@ -576,7 +576,21 @@ public class AE2Integration {
             }
 
             appeng.api.networking.security.IActionSource src = playerSource(player);
-            appeng.api.networking.crafting.ICraftingSimulationRequester simReq = () -> src;
+            // AE2 only looks up patterns through the requester's grid node. A player source has
+            // none, and without it nothing can be crafted: every plan reports missing ingredients.
+            appeng.api.networking.IGridNode node = grid.getPivot();
+            appeng.api.networking.crafting.ICraftingSimulationRequester simReq =
+                    new appeng.api.networking.crafting.ICraftingSimulationRequester() {
+                        @Override
+                        public appeng.api.networking.security.IActionSource getActionSource() {
+                            return src;
+                        }
+
+                        @Override
+                        public appeng.api.networking.IGridNode getGridNode() {
+                            return node;
+                        }
+                    };
             Future<appeng.api.networking.crafting.ICraftingPlan> planFuture = crafting.beginCraftingCalculation(
                     player.level(), simReq, key, req.count(),
                     appeng.api.networking.crafting.CalculationStrategy.REPORT_MISSING_ITEMS);

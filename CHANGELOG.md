@@ -1,3 +1,9 @@
+## 5.16.11
+
+Update the server too: it sends the craft requests to AE2.
+
+- **AE2 Craft works.** Craft and Craft missing in the Materials screen reported "missing ingredients" for everything, even with all the ingredients in the network, because AE2 was never shown your patterns. They now start the crafting job like the terminal does.
+
 ## 5.16.10
 
 Update the server too.
