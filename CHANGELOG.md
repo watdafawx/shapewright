@@ -1,3 +1,10 @@
+## 5.16.12
+
+Update the server too: it reports what is already being crafted.
+
+- **Craft missing stops re-ordering.** A craft that was still making its ingredients did not count as crafting, so the same items were offered, and ordered, again. They now show as **Crafting** from the moment the job starts.
+- **The count is right without scrolling.** Only the rows on screen were kept up to date, so **Craft missing (n)** changed as you scrolled. Every row is now refreshed while the Materials screen is open.
+
 ## 5.16.11
 
 Update the server too: it sends the craft requests to AE2.

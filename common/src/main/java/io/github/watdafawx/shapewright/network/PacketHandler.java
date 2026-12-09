@@ -157,10 +157,11 @@ public class PacketHandler {
     public static void handleRequestAE2Craft(RequestAE2CraftC2SPacket packet, ServerPlayer player) {
         AE2Integration.requestCrafts(player, packet.requests(), results -> {
             if (player.hasDisconnected()) return;
-            Services.NETWORK.sendPayloadToClient(player, new AE2CraftResultS2CPacket(results));
+            // Counts first: once the screen has the results it offers to craft whatever still looks short
             for (AE2Integration.CraftResult r : results) {
                 pushAE2Count(player, r.item());
             }
+            Services.NETWORK.sendPayloadToClient(player, new AE2CraftResultS2CPacket(results));
         });
     }
 

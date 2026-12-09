@@ -39,6 +39,7 @@ import java.util.function.Supplier;
 public class MaterialsScreen extends Screen {
 
     private static final int ROW_H = 20;
+    private static final int REFRESH_PER_TICK = 10;
     private static final int CRAFT_BTN_W = 46, SWAP_BTN_W = 36, BTN_H = 14, BTN_GAP = 4;
 
     /** Hook into the parent screen for live schematic block substitution. */
@@ -54,6 +55,8 @@ public class MaterialsScreen extends Screen {
     private int total;
     private final Set<Item> pendingCrafts = new HashSet<>();
     private int panelW, panelH, scroll = 0;
+    /** Next row to refresh from the network; see {@link #tick()}. */
+    private int refreshRow = 0;
     private @Nullable Button craftAllButton;
     private @Nullable Button resetSwapsButton;
     private @Nullable String statusText;
@@ -143,6 +146,24 @@ public class MaterialsScreen extends Screen {
         for (var e : rows) {
             if (AE2Integration.shouldQueryCount(e.getKey())) {
                 PacketHandler.sendToServer(new QueryAE2CountC2SPacket(e.getKey()));
+            }
+        }
+    }
+
+    /**
+     * Keeps every row's network numbers current, not just the visible ones: Craft missing counts all of
+     * them. A few per tick, so a long list does not send hundreds of queries at once.
+     */
+    @Override
+    public void tick() {
+        if (craftAllButton == null || !hasAe2()) return;
+        int sent = 0;
+        for (int i = 0; i < rows.size() && sent < REFRESH_PER_TICK; i++) {
+            refreshRow = (refreshRow + 1) % rows.size();
+            Item item = rows.get(refreshRow).getKey();
+            if (AE2Integration.shouldQueryCount(item)) {
+                PacketHandler.sendToServer(new QueryAE2CountC2SPacket(item));
+                sent++;
             }
         }
     }

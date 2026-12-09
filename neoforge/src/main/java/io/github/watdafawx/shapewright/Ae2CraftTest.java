@@ -12,6 +12,12 @@ import appeng.core.definitions.AEBlocks;
 import appeng.core.definitions.AEItems;
 import appeng.api.ids.AEComponents;
 import io.github.watdafawx.shapewright.compat.ae2.AE2Integration;
+import io.github.watdafawx.shapewright.screen.MaterialsScreen;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.GameType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
@@ -24,7 +30,10 @@ import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -38,6 +47,7 @@ final class Ae2CraftTest {
 
     static SelfTest.Seq scenario() {
         AtomicReference<List<AE2Integration.CraftResult>> results = new AtomicReference<>();
+        AtomicInteger before = new AtomicInteger(-1);
         return new SelfTest.Seq("ae2-craft")
                 .onServerRun(p -> {
                     SelfTest.clearPlayer(p);
@@ -87,7 +97,34 @@ final class Ae2CraftTest {
                 .waitUntil(() -> results.get() != null, 400, "AE2 never answered the craft request")
                 .check("ae2-craft-starts", () -> results.get() != null
                         && results.get().getFirst().outcome() == AE2Integration.CraftOutcome.STARTED
-                        ? List.of() : List.of("craft request ended as " + results.get()));
+                        ? List.of() : List.of("craft request ended as " + results.get()))
+                // No machine takes the pattern, so the job stays unfinished: it must still count as crafting
+                .waitTicks(40)
+                .check("ae2-job-counts-as-crafting", () -> SelfTest.onServer(p -> {
+                    int crafting = AE2Integration.queryNetworkInfo(p, Items.STICK).crafting();
+                    return crafting >= 41 ? List.of() : List.of("a running job for 41 sticks reads as " + crafting + " crafting");
+                }))
+                // A row far below the visible ones must follow the network too
+                .onServerRun(p -> p.setGameMode(GameType.SURVIVAL))
+                .run(() -> {
+                    Map<Item, Integer> required = new LinkedHashMap<>();
+                    BuiltInRegistries.ITEM.stream().filter(i -> i instanceof BlockItem && i != Items.OAK_PLANKS)
+                            .limit(120).forEach(i -> required.put(i, 1000));
+                    required.put(Items.OAK_PLANKS, 1);
+                    Minecraft.getInstance().setScreen(new MaterialsScreen(null, required));
+                })
+                .waitTicks(100)
+                .run(() -> before.set(AE2Integration.getCachedCount(Items.OAK_PLANKS)))
+                .onServerRun(p -> grid(p).getStorageService().getInventory()
+                        .insert(AEItemKey.of(Items.OAK_PLANKS), 100, Actionable.MODULATE, IActionSource.empty()))
+                .waitTicks(100)
+                .check("ae2-offscreen-row-refreshes", () -> {
+                    int now = AE2Integration.getCachedCount(Items.OAK_PLANKS);
+                    return before.get() >= 0 && now == before.get() + 100
+                            ? List.of() : List.of("off-screen planks showed " + before.get() + " then " + now + " after adding 100");
+                })
+                .run(() -> Minecraft.getInstance().setScreen(null))
+                .onServerRun(p -> p.setGameMode(GameType.CREATIVE));
     }
 
     private static IGrid grid(ServerPlayer p) {

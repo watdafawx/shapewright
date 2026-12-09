@@ -530,8 +530,22 @@ public class AE2Integration {
 
             appeng.api.networking.crafting.ICraftingService crafting = grid.getCraftingService();
             boolean craftable = crafting.isCraftable(key);
-            int inFlight = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, crafting.getRequestedAmount(key)));
+            int inFlight = (int) Math.min(Integer.MAX_VALUE, amountCrafting(crafting, key));
             return new NetworkInfo(count, craftable, inFlight);
+        }
+
+        /**
+         * How many of {@code key} are on their way. getRequestedAmount only counts what machines are
+         * working on right now, so a job still making its ingredients reads as 0 and would be ordered
+         * again; the CPUs' jobs cover that.
+         */
+        private long amountCrafting(appeng.api.networking.crafting.ICraftingService crafting, appeng.api.stacks.AEKey key) {
+            long ordered = 0;
+            for (var cpu : crafting.getCpus()) {
+                var job = cpu.getJobStatus();
+                if (job != null && job.crafting().what().equals(key)) ordered += job.crafting().amount();
+            }
+            return Math.max(ordered, crafting.getRequestedAmount(key));
         }
 
         void requestCrafts(ServerPlayer player, List<CraftRequest> requests, Consumer<List<CraftResult>> onDone) {
