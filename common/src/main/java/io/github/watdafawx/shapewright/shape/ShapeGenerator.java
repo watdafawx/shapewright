@@ -51,7 +51,7 @@ public final class ShapeGenerator {
     public static LinkedHashMap<Cell, Integer> generateLabeled(ShapeParams p, int maxAxis, Function<String, List<Cell>> schematics) {
         // The main shape's rotation turns the whole combination
         Map<Cell, Integer> result = assemble(p, schematics);
-        return clip(moveAnchor(rotateLabeled(result, p.get(ShapeType.ROTATE_X), p.get(ShapeType.ROTATE_Y), p.get(ShapeType.ROTATE_Z)), p), maxAxis);
+        return clip(moveAnchor(SchematicCrop.apply(rotateLabeled(result, p.get(ShapeType.ROTATE_X), p.get(ShapeType.ROTATE_Y), p.get(ShapeType.ROTATE_Z)), p), p), maxAxis);
     }
 
     /** The shape and its parts combined, before the whole is turned and anchored. */
@@ -102,7 +102,7 @@ public final class ShapeGenerator {
         Map<Cell, Integer> index = new HashMap<>(source.size() * 2);
         for (int i = 0; i < source.size(); i++) index.put(source.get(i), i);
         Map<Cell, Integer> placed = rotateLabeled(index, rx, ry, rz);
-        if (anchor != null) placed = moveAnchor(placed, anchor);
+        if (anchor != null) placed = moveAnchor(SchematicCrop.apply(placed, anchor), anchor);
         Map<Cell, T> out = new HashMap<>(values.size() * 2);
         placed.forEach((cell, i) -> {
             T value = values.get(source.get(i));

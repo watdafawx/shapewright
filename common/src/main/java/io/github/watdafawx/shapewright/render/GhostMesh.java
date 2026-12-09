@@ -31,6 +31,7 @@ import org.joml.Matrix4f;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,12 +66,21 @@ final class GhostMesh {
      */
     static GhostMesh build(ClientLevel level, BlockPos origin, Map<BlockPos, BlockState> blocks,
                            Set<BlockPos> lacking, float size) {
+        return build(level, origin, blocks, null, lacking, size);
+    }
+
+    /**
+     * As above, but drawing only {@code only} of the blocks (the rest still count as neighbours, for culling and
+     * shading). Null draws all of them.
+     */
+    static GhostMesh build(ClientLevel level, BlockPos origin, Map<BlockPos, BlockState> blocks,
+                           @Nullable Collection<BlockPos> only, Set<BlockPos> lacking, float size) {
         GhostMesh mesh = new GhostMesh();
         Layout layout = new Layout(level, blocks, size >= 1);
         Map<RenderType, List<BlockPos>> byLayer = new LinkedHashMap<>(), lackingByLayer = new LinkedHashMap<>();
-        for (Map.Entry<BlockPos, BlockState> e : blocks.entrySet()) {
-            BlockPos pos = e.getKey();
-            BlockState state = e.getValue();
+        for (BlockPos pos : only != null ? only : blocks.keySet()) {
+            BlockState state = blocks.get(pos);
+            if (state == null) continue;
             boolean isMissing = lacking.contains(pos);
             var target = isMissing ? lackingByLayer : byLayer;
             if (state.getRenderShape() == RenderShape.MODEL) {
@@ -145,8 +155,8 @@ final class GhostMesh {
         RenderSystem.setShaderFogStart(Float.MAX_VALUE);
         RenderSystem.setShaderFogEnd(Float.MAX_VALUE);
         try {
-            normal.forEach((layer, vb) -> draw(layer, vb, view, 1f, 1f, 1f, opacity));
-            missing.forEach((layer, vb) -> draw(layer, vb, view, 1f, 0.35f, 0.35f, opacity));
+            normal.forEach((layer, vb) -> drawLayer(layer, List.of(vb), view, 1f, 1f, 1f, opacity));
+            missing.forEach((layer, vb) -> drawLayer(layer, List.of(vb), view, 1f, 0.35f, 0.35f, opacity));
         } finally {
             RenderSystem.setShaderFogStart(fogStart);
             RenderSystem.setShaderFogEnd(fogEnd);
@@ -154,7 +164,30 @@ final class GhostMesh {
         }
     }
 
-    private static void draw(RenderType layer, VertexBuffer vb, Matrix4f view, float r, float g, float b, float a) {
+    /** Draws several meshes together, a layer at a time (the see-through layers last, over the solid ones). */
+    static void drawMany(List<GhostMesh> meshes, Matrix4f view, float opacity) {
+        Map<RenderType, List<VertexBuffer>> byLayer = new LinkedHashMap<>();
+        for (GhostMesh mesh : meshes) mesh.normal.forEach((layer, vb) -> byLayer.computeIfAbsent(layer, k -> new ArrayList<>()).add(vb));
+        float fogStart = RenderSystem.getShaderFogStart();
+        float fogEnd = RenderSystem.getShaderFogEnd();
+        RenderSystem.setShaderFogStart(Float.MAX_VALUE);
+        RenderSystem.setShaderFogEnd(Float.MAX_VALUE);
+        try {
+            List<Map.Entry<RenderType, List<VertexBuffer>>> order = new ArrayList<>(byLayer.entrySet());
+            order.sort(java.util.Comparator.comparingInt(e -> e.getKey() == RenderType.translucent() || e.getKey() == RenderType.tripwire() ? 1 : 0));
+            for (var e : order) drawLayer(e.getKey(), e.getValue(), view, 1f, 1f, 1f, opacity);
+        } finally {
+            RenderSystem.setShaderFogStart(fogStart);
+            RenderSystem.setShaderFogEnd(fogEnd);
+            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        }
+    }
+
+    boolean isEmpty() {
+        return normal.isEmpty() && missing.isEmpty() && specials.isEmpty();
+    }
+
+    private static void drawLayer(RenderType layer, List<VertexBuffer> buffers, Matrix4f view, float r, float g, float b, float a) {
         // See-through layers are drawn like cut-out ones with blending: their own target is for chunks only.
         // The solid layer cuts out too: NeoForge models can name their own layer, which the vanilla lookup
         // does not see, and their empty pixels would otherwise come out black.
@@ -166,8 +199,10 @@ final class GhostMesh {
             RenderSystem.defaultBlendFunc();
         }
         RenderSystem.setShaderColor(r, g, b, a);
-        vb.bind();
-        vb.drawWithShader(view, RenderSystem.getProjectionMatrix(), RenderSystem.getShader());
+        for (VertexBuffer vb : buffers) {
+            vb.bind();
+            vb.drawWithShader(view, RenderSystem.getProjectionMatrix(), RenderSystem.getShader());
+        }
         VertexBuffer.unbind();
         RenderSystem.disableBlend();
         setup.clearRenderState();

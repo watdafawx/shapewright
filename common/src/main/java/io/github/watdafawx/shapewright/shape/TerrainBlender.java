@@ -31,6 +31,8 @@ public final class TerrainBlender {
 
     /** Shape settings: blend on (1) or off (0), and how many blocks the slope around the build takes. */
     public static final String ENABLED = "blend_terrain", MARGIN = "blend_margin";
+    /** Shape setting: clear natural ground out of the schematic's empty spaces when it is built (1) or leave it (0). */
+    public static final String CLEAR = "clear_inside";
 
     private TerrainBlender() {}
 
@@ -154,7 +156,12 @@ public final class TerrainBlender {
 
     private static void set(ServerLevel level, BlockPos pos, BlockState before, BlockState after,
                             Map<BlockPos, UndoManager.BlockChange> undoChanges) {
-        level.setBlock(pos, after, Block.UPDATE_ALL);
+        set(level, pos, before, after, undoChanges, Block.UPDATE_ALL);
+    }
+
+    private static void set(ServerLevel level, BlockPos pos, BlockState before, BlockState after,
+                            Map<BlockPos, UndoManager.BlockChange> undoChanges, int flags) {
+        level.setBlock(pos, after, flags);
         // Keep the first "before" so one undo restores the original ground
         undoChanges.merge(pos.immutable(), new UndoManager.BlockChange(before, after),
                 (first, next) -> new UndoManager.BlockChange(first.oldState(), next.newState(), first.oldData(), next.newData()));
@@ -165,6 +172,68 @@ public final class TerrainBlender {
         for (ItemStack drop : Block.getDrops(state, level, pos, level.getBlockEntity(pos), player, tool)) {
             InventoryHelper.giveOrDropItems(player, drop);
         }
+    }
+
+    /**
+     * Clears natural ground out of the empty spaces of a build: every position that has no block of the build but lies
+     * between the lowest and highest block of its column (rooms, tunnels, gaps under overhangs). Nothing outside those
+     * columns, and nothing above a column's highest block, is touched. Only natural ground, ores, plants, leaves and logs
+     * go; water, chests and anything built stay. In survival it needs breaking allowed and gives the drops.
+     *
+     * @param limit the most blocks to clear
+     * @return how many were cleared
+     */
+    public static int clearInside(ServerPlayer player, ServerLevel level, Collection<BlockPos> build, int limit,
+                                  Map<BlockPos, UndoManager.BlockChange> undoChanges) {
+        boolean survival = !player.isCreative();
+        if (survival && !ServerConfig.INSTANCE.survivalAllowBreaking) return 0;
+        int[] cleared = {0};
+        forEachHollow(build, pos -> {
+            if (cleared[0] >= limit) return;
+            BlockState now = level.getBlockState(pos);
+            if (now.isAir() || !clearable(now)) return;
+            BlockPos at = pos.immutable();
+            if (survival) giveDrops(player, level, at, now);
+            // No neighbour updates: a whole room's worth of them would stall the server, and nothing is left hanging
+            // (what lay above a cleared block is a block of the build or more of the same space)
+            set(level, at, now, Blocks.AIR.defaultBlockState(), undoChanges, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+            cleared[0]++;
+        });
+        return cleared[0];
+    }
+
+    /** The positions {@link #clearInside} looks at, in turn (one reused mutable position: copy it to keep it). */
+    public static void forEachHollow(Collection<BlockPos> build, java.util.function.Consumer<BlockPos> action) {
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet solid = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(build.size() * 2);
+        Map<Long, int[]> spans = new HashMap<>();
+        for (BlockPos p : build) {
+            solid.add(p.asLong());
+            int[] span = spans.get(column(p.getX(), p.getZ()));
+            if (span == null) spans.put(column(p.getX(), p.getZ()), new int[]{p.getY(), p.getY()});
+            else {
+                span[0] = Math.min(span[0], p.getY());
+                span[1] = Math.max(span[1], p.getY());
+            }
+        }
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (var e : spans.entrySet()) {
+            int x = colX(e.getKey()), z = colZ(e.getKey());
+            for (int y = e.getValue()[0]; y <= e.getValue()[1]; y++) {
+                pos.set(x, y, z);
+                if (!solid.contains(pos.asLong())) action.accept(pos);
+            }
+        }
+    }
+
+    /** What clearing a build's empty spaces may remove. */
+    static boolean clearable(BlockState state) {
+        if (state.hasBlockEntity() || !state.getFluidState().isEmpty()) return false;
+        return isTerrain(state) || state.canBeReplaced() || state.is(BlockTags.OVERWORLD_CARVER_REPLACEABLES)
+                || state.is(BlockTags.COAL_ORES) || state.is(BlockTags.IRON_ORES) || state.is(BlockTags.COPPER_ORES)
+                || state.is(BlockTags.GOLD_ORES) || state.is(BlockTags.REDSTONE_ORES) || state.is(BlockTags.LAPIS_ORES)
+                || state.is(BlockTags.DIAMOND_ORES) || state.is(BlockTags.EMERALD_ORES)
+                || state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS)
+                || state.is(Blocks.DRIPSTONE_BLOCK) || state.is(Blocks.POINTED_DRIPSTONE) || state.is(Blocks.CALCITE);
     }
 
     /** Natural ground the blender may reshape. */

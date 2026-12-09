@@ -524,8 +524,9 @@ public class AE2Integration {
             appeng.api.stacks.AEItemKey key = appeng.api.stacks.AEItemKey.of(item);
             long available = storage.extract(key, Long.MAX_VALUE,
                     appeng.api.config.Actionable.SIMULATE, playerSource(player));
-            int count = (int) Math.min(available,
-                    io.github.watdafawx.shapewright.config.ServerConfig.INSTANCE.getMaxBlocksPlaced(player));
+            // Not capped at the per-build block limit: the Materials screen subtracts this from
+            // what a build needs, so a cap made it ask AE2 to craft items the network already holds.
+            int count = (int) Math.min(available, Integer.MAX_VALUE);
 
             appeng.api.networking.crafting.ICraftingService crafting = grid.getCraftingService();
             boolean craftable = crafting.isCraftable(key);

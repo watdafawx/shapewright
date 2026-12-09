@@ -58,7 +58,7 @@ import java.util.Set;
 public class BlockPreviewRenderer {
 
 
-    private static final ResourceLocation CHECKERBOARD_TEXTURE =
+    static final ResourceLocation CHECKERBOARD_TEXTURE =
             ResourceLocation.fromNamespaceAndPath("shapewright", "textures/special/checkerboard.png");
 
     private static final ResourceLocation HIGHLIGHT_TEXTURE =
@@ -88,6 +88,7 @@ public class BlockPreviewRenderer {
             return;
         }
         announcedBig = null;
+        freeBig();
         if (blockSet == null || blockSet.isEmpty()) {
             RenderHandler.resetPreviewSize();
             return;
@@ -299,14 +300,19 @@ public class BlockPreviewRenderer {
                                  double camX, double camY, double camZ, BlockPos origin, Matrix4f view) {
         float opacity = ClientConfig.INSTANCE.getPreviewBlockTransparency();
         mesh.draw(view, opacity);
+        drawSpecials(poseStack, bufferSource, camX, camY, camZ, origin, mesh.specials(), opacity);
+    }
 
-        // Chests, beds and the like draw themselves, so they go through the ordinary buffers every frame
-        if (mesh.specials().isEmpty()) return;
+    /** Chests, beds and the like draw themselves, so they go through the ordinary buffers every frame. */
+    private static void drawSpecials(PoseStack poseStack, MultiBufferSource.BufferSource bufferSource,
+                                     double camX, double camY, double camZ, BlockPos origin,
+                                     List<GhostMesh.Special> specials, float opacity) {
+        if (specials.isEmpty()) return;
         Minecraft mc = Minecraft.getInstance();
         float size = ClientConfig.INSTANCE.getPreviewBlockSize();
         var alpha = new AlphaMultiBufferSource(bufferSource, (int) (opacity * 255));
         var red = new TintedMultiBufferSource(bufferSource, 255, 80, 80, 200);
-        for (GhostMesh.Special special : mesh.specials()) {
+        for (GhostMesh.Special special : specials) {
             poseStack.pushPose();
             poseStack.translate(origin.getX() + special.pos().getX() - camX + 0.5, origin.getY() + special.pos().getY() - camY + 0.5,
                     origin.getZ() + special.pos().getZ() - camZ + 0.5);
@@ -386,7 +392,22 @@ public class BlockPreviewRenderer {
     // -------------------------------------------------------------------------
 
     private static BigGhost.Model uploadedBig;
-    private static final Buf BIG_FACES = new Buf(), BIG_BOX = new Buf();
+    private static final Buf BIG_BOX = new Buf();
+    private static BigGhostMesh bigMesh;
+    private static MeshKey bigMeshKey;
+
+    /** What the big preview drew last frame: blocks drawn, blocks it has, 1 once every section is made. Null when there is none. */
+    public static int[] bigStats() {
+        return bigMesh == null ? null : new int[]{bigMesh.drawnBlocks(), bigMesh.totalBlocks(), bigMesh.done() ? 1 : 0};
+    }
+
+    /** Frees the big preview's blocks from the GPU once there is no big preview. */
+    private static void freeBig() {
+        if (bigMesh != null) bigMesh.close();
+        bigMesh = null;
+        bigMeshKey = null;
+        uploadedBig = null;
+    }
     /** What the action bar last said about a big preview, so it is said once and not every frame. */
     private static Object announcedBig;
     private static BlockSet bigCorners;
@@ -409,7 +430,6 @@ public class BlockPreviewRenderer {
         }
         if (uploadedBig != model) {
             uploadedBig = model;
-            BIG_FACES.set(model.complete() ? null : faceMesh(model.faces(), 0, 0, 0, 150));
             BIG_BOX.set(edgeMesh(boxEdges(model.min(), model.max()), 0, 0, 0));
             bigCorners = null;
         }
@@ -428,24 +448,28 @@ public class BlockPreviewRenderer {
         PreviewMotion.PREVIEW.apply(poseStack, middle(min, maxPos), true, new Vec3(camX, camY, camZ), Util.getMillis());
         GizmoRenderer.render(poseStack, bufferSource, camX, camY, camZ, bigCorners);
 
-        // The outer blocks, nearest the anchor first
+        // Every outer block, made a little each frame; what is drawn follows the frame rate (see BigGhostMesh)
         float size = ClientConfig.INSTANCE.getPreviewBlockSize();
         MeshKey key = meshKey(mc, model, size, 0);
-        if (!key.equals(meshKey)) {
-            Map<BlockPos, BlockState> blocks = new HashMap<>();
-            for (int i = 0; i < model.ghosts().size(); i++) {
-                blocks.put(origin.offset(model.ghosts().get(i)), model.ghostStates().get(i));
-            }
-            setMesh(key, GhostMesh.build(mc.level, origin, blocks, Set.of(), size));
+        if (bigMesh == null || !key.equals(bigMeshKey)) {
+            if (bigMesh != null) bigMesh.close();
+            bigMeshKey = key;
+            bigMesh = new BigGhostMesh(mc.level, origin, model, size,
+                    new double[]{camX - origin.getX(), camY - origin.getY(), camZ - origin.getZ()},
+                    ClientConfig.INSTANCE.getMaxBlockPreviews());
         }
         Matrix4f view = viewAt(poseStack, origin, camX, camY, camZ);
         float green = overLimit ? 0.55f : locked ? 0x86 / 255f : 1f;
         float blue = overLimit ? 0.2f : locked ? 0xC5 / 255f : 1f;
         float red = overLimit || !locked ? 1f : 0x68 / 255f;
         try {
-            drawMesh(poseStack, bufferSource, camX, camY, camZ, origin, view);
+            float opacity = ClientConfig.INSTANCE.getPreviewBlockTransparency();
+            List<Buf> standIns = bigMesh.draw(view, opacity, origin, camX, camY, camZ);
+            drawSpecials(poseStack, bufferSource, camX, camY, camZ, origin, bigMesh.specials(), opacity);
             RenderSystem.depthMask(false);
-            drawBuffer(BIG_FACES, CHECKERBOARD_TEXTURE, view, 1f, overLimit ? 0.55f : 1f, overLimit ? 0.2f : 1f);
+            for (Buf standIn : standIns) {
+                drawBuffer(standIn, CHECKERBOARD_TEXTURE, view, 1f, overLimit ? 0.55f : 1f, overLimit ? 0.2f : 1f);
+            }
             RenderSystem.depthMask(true);
             drawBuffer(BIG_BOX, OUTLINE_TEXTURE, view, red, green, blue);
             if (locked) renderFace(min, maxPos, viewAt(poseStack, min, camX, camY, camZ));
@@ -536,7 +560,7 @@ public class BlockPreviewRenderer {
     }
 
     /** One uploaded vertex buffer; null until built, or when it has nothing to draw. */
-    private static final class Buf {
+    static final class Buf {
         VertexBuffer vb;
 
         void set(MeshData mesh) {
@@ -586,7 +610,7 @@ public class BlockPreviewRenderer {
      * position/texture/colour shader with blending set by hand: shader packs handle that program without
      * needing the extra vertex attributes they expect from entity render types.
      */
-    private static void drawBuffer(Buf buf, ResourceLocation texture, Matrix4f view, float r, float g, float b) {
+    static void drawBuffer(Buf buf, ResourceLocation texture, Matrix4f view, float r, float g, float b) {
         if (buf.vb == null) return;
         RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
         RenderSystem.setShaderTexture(0, texture);
@@ -634,7 +658,7 @@ public class BlockPreviewRenderer {
     private static final float FACE_EPS = 0.002f;
     private static final float EDGE_HALF_WIDTH = 0.02f;
 
-    private static MeshData faceMesh(int[] faces, int ax, int ay, int az, int alpha) {
+    static MeshData faceMesh(int[] faces, int ax, int ay, int az, int alpha) {
         if (faces.length == 0) return null;
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
         final float eps = FACE_EPS;

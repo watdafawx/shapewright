@@ -27,13 +27,16 @@ public final class BigGhost {
     public static final int THRESHOLD = 30_000;
     /** Past this many outer faces only the bounding box is drawn. */
     private static final int MAX_FACES = 1_000_000;
+    /** The most outer blocks drawn as blocks; past this the farthest from the anchor are left to the outlined faces. */
+    private static final int MAX_BLOCKS = 500_000;
     /** How long a new shape may hold up a frame before it is left to finish in the background. */
     private static final long WAIT_MILLIS = 25;
 
     /**
      * @param faces  x, y, z, side per outer face (sides as in {@link BlockPreviewRenderer}); empty when too many
-     * @param ghosts the outer blocks nearest the anchor, drawn as block models, relative like everything else
-     * @param complete whether {@code ghosts} holds every outer block, so the faces are not needed
+     * @param ghosts the outer blocks nearest the anchor (all of them up to {@link #MAX_BLOCKS}), drawn as block
+     *               models as far as the frame rate allows, relative like everything else
+     * @param complete whether {@code ghosts} holds every outer block
      */
     public record Model(int count, BlockPos min, BlockPos max, int[] faces, List<BlockPos> ghosts, List<BlockState> ghostStates,
                         boolean complete) {}
@@ -127,7 +130,7 @@ public final class BigGhost {
             if (visible && (layout.get(pos) != null || held != null)) outer.add(pos);
         }
         outer.sort(Comparator.comparingDouble(p -> p.distSqr(BlockPos.ZERO)));
-        List<BlockPos> ghosts = new ArrayList<>(outer.subList(0, Math.min(previews, outer.size())));
+        List<BlockPos> ghosts = new ArrayList<>(outer.subList(0, Math.min(Math.max(previews, MAX_BLOCKS), outer.size())));
         List<BlockState> states = new ArrayList<>(ghosts.size());
         for (BlockPos pos : ghosts) {
             BlockState own = layout.get(pos);

@@ -69,6 +69,17 @@ public final class ShapePreview {
     /** Gizmo handle under the mouse and being dragged: 0 x, 1 y, 2 z, 3 the middle (across the ground), -1 none. */
     public int gizmoHover = -1, gizmoActive = -1;
     private float lastCx, lastCy;
+    /**
+     * Crop editing: the whole schematic is shown with what the crop cuts away dimmed, and the crop box can be
+     * dragged. The box handle under the mouse and being dragged: axis * 2 (low side) or axis * 2 + 1 (high), -1 none.
+     */
+    public boolean cropEdit;
+    public int cropHover = -1, cropActive = -1;
+    /** The crop box as {x0, y0, z0, x1, y1, z1} (blocks, inclusive) in the last drawn picture, or null; and the shape's own bounds. */
+    private int[] box;
+    private int[] fullMin = new int[3], fullMax = new int[3];
+    private ShapeParams displayIn, displayOut;
+    private float lastBoxX, lastBoxY;
 
     /** Above this many blocks the preview draws bigger cubes, each standing for several blocks. */
     private static final int DETAIL_CELLS = 80_000;
@@ -99,9 +110,10 @@ public final class ShapePreview {
         thread.setDaemon(true);
         return thread;
     });
-    /** The last schematic shape worked out, so opening a screen again shows it at once. */
-    private static Model recent;
-    private static List<Long> recentVersions;
+    /** The last schematic shapes worked out, so opening a screen again shows them at once. */
+    private record Cached(Model model, List<Long> versions) {}
+    /** The last two (the whole schematic and its crop are two models), newest first. */
+    private static final Cached[] RECENT = new Cached[2];
 
     private Model model;
     private CompletableFuture<Model> pending;
@@ -113,6 +125,7 @@ public final class ShapePreview {
     private Object facesPalette;
     private int facesLayer = Integer.MIN_VALUE;
     private int facesHighlight = Integer.MIN_VALUE;
+    private int facesBoxKey;
     /** Visible cube faces: x, y, z of four corners, then an ARGB color, per face. */
     private float[][] faces = new float[0][];
     /** Per face: the block texture to draw it with, or null for a flat color. Same order as {@link #faces}. */
@@ -128,6 +141,9 @@ public final class ShapePreview {
 
     private Model modelText;
     private String statText;
+    private Model cropStatModel;
+    private int cropStatKey;
+    private String cropStat = "";
 
     private static int maxAxis() {
         Minecraft mc = Minecraft.getInstance();
@@ -183,7 +199,10 @@ public final class ShapePreview {
     }
 
     private static synchronized @Nullable Model reuse(ShapeParams params, int axis) {
-        return recent != null && recent.matches(params, axis) && versions(params).equals(recentVersions) ? recent : null;
+        for (Cached c : RECENT) {
+            if (c != null && c.model().matches(params, axis) && versions(params).equals(c.versions())) return c.model();
+        }
+        return null;
     }
 
     private static Model build(ShapeParams params, int maxAxis) {
@@ -228,8 +247,8 @@ public final class ShapePreview {
         // Not the very big ones: keeping those after the screen closes would hold hundreds of MB
         if (!SchematicLibrary.namesIn(params).isEmpty() && cells.size() <= 500_000) {
             synchronized (ShapePreview.class) {
-                recent = built;
-                recentVersions = versions;
+                RECENT[1] = RECENT[0];
+                RECENT[0] = new Cached(built, versions);
             }
         }
         return built;
@@ -350,9 +369,51 @@ public final class ShapePreview {
     // Layers and info
     // =========================================================================
 
+    /** The design as the preview shows it: with a crop being edited, the whole schematic (the crop is only drawn). */
+    private ShapeParams display(ShapeParams params) {
+        if (!cropEdit || !SchematicCrop.active(params)) return params;
+        if (params != displayIn) {
+            displayIn = params;
+            displayOut = SchematicCrop.cleared(params);
+        }
+        return displayOut;
+    }
+
+    /** Works out the crop box for the picture about to be drawn (null unless a crop is being edited and the whole shape is ready). */
+    private void updateBox(ShapeParams params, @Nullable Model m) {
+        box = null;
+        if (!cropEdit || params.type() != ShapeType.SCHEMATIC || m == null || m.tooBig() > 0 || m.drawn().isEmpty()
+                || !m.params().equals(display(params))) return;
+        fullMin = m.min();
+        fullMax = m.max();
+        int[] b = new int[6];
+        for (int a = 0; a < 3; a++) {
+            b[a] = fullMin[a] + SchematicCrop.trim(params, a, false);
+            b[3 + a] = fullMax[a] - SchematicCrop.trim(params, a, true);
+        }
+        box = b;
+    }
+
+    /** Whether the crop box is on show (it can be dragged). */
+    public boolean hasCropBox() {
+        return box != null;
+    }
+
+    /** Blocks the whole shape spans along an axis in the crop box's picture, 0 without one. */
+    public int cropSpan(int axis) {
+        return box == null ? 0 : fullMax[axis] - fullMin[axis] + 1;
+    }
+
+    private boolean inBox(int x, int y, int z) {
+        return box == null || (x >= box[0] && x <= box[3] && y >= box[1] && y <= box[4] && z >= box[2] && z <= box[5]);
+    }
+
+    /** Colour factor of what the crop cuts away. */
+    private static final float CUT = 0.28f;
+
     /** Number of layers the layer buttons step through: height in 3D and top view, else the view's depth. */
     public int depth(ShapeParams params) {
-        return depth(shown(params));
+        return depth(shown(display(params)));
     }
 
     private int depth(@Nullable Model m) {
@@ -385,9 +446,23 @@ public final class ShapePreview {
 
     /** "N blocks · W × H × D", or that the schematic is still loading. */
     public String sizeText(ShapeParams params) {
-        Model m = shown(params);
+        Model m = shown(display(params));
         if (pending != null && m != null) return I18n.get("shapewright.screen.loading"); // without a shape the middle says so
         if (m == null || m.drawn().isEmpty()) return I18n.get("shapewright.screen.nothing_to_build");
+        int[] b = box;
+        if (b != null && m.params().equals(display(params))) {
+            // While cropping: what the box keeps
+            int key = Arrays.hashCode(b);
+            if (cropStatModel != m || cropStatKey != key) {
+                long kept = 0;
+                for (Cell c : m.cells()) if (inBox(c.x(), c.y(), c.z())) kept++;
+                cropStat = I18n.get("shapewright.screen.block_count", kept) + "  ·  " + (b[3] - b[0] + 1) + " × " + (b[4] - b[1] + 1)
+                        + " × " + (b[5] - b[2] + 1) + " " + I18n.get("shapewright.screen.dimensions") + "  ·  " + I18n.get("shapewright.screen.crop_kept");
+                cropStatModel = m;
+                cropStatKey = key;
+            }
+            return cropStat;
+        }
         if (modelText != m) {
             int[] min = m.min(), max = m.max();
             statText = I18n.get("shapewright.screen.block_count", m.tooBig() > 0 ? m.tooBig() : m.cells().size()) + "  ·  "
@@ -419,7 +494,10 @@ public final class ShapePreview {
 
     /** Draws the preview filling the given box. */
     public void render(GuiGraphics g, Font font, int x, int y, int w, int h, ShapeParams params) {
-        Model m = shown(params);
+        Model m = shown(display(params));
+        updateBox(params, m);
+        lastBoxX = x;
+        lastBoxY = y;
         g.fill(x, y, x + w, y + h, 0xFF1A1A1A);
         if (m == null || m.drawn().isEmpty()) {
             g.drawCenteredString(font, I18n.get(pending != null ? "shapewright.screen.loading" : "shapewright.screen.nothing_to_build"),
@@ -455,10 +533,13 @@ public final class ShapePreview {
         Matrix4f modelView = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(matrix);
         draw(flatMesh, RenderType.debugQuads(), modelView);
         draw(texturedMesh, RenderType.text(TextureAtlas.LOCATION_BLOCKS), modelView);
-        if (gizmo && io.github.watdafawx.shapewright.config.ClientConfig.INSTANCE.shouldShowGizmo()) {
+        boolean showGizmo = gizmo && io.github.watdafawx.shapewright.config.ClientConfig.INSTANCE.shouldShowGizmo();
+        if (showGizmo || box != null) {
             // Always on top, like Blender's gizmo: clear depth so the shape cannot hide it
             RenderSystem.clear(256, Minecraft.ON_OSX);
-            drawGizmo(g.bufferSource().getBuffer(RenderType.debugQuads()), matrix);
+            VertexConsumer overlay = g.bufferSource().getBuffer(RenderType.debugQuads());
+            if (showGizmo) drawGizmo(overlay, matrix);
+            if (box != null) drawCropBox(overlay, matrix);
             g.flush();
         }
         pose.popPose();
@@ -581,6 +662,105 @@ public final class ShapePreview {
         }
     }
 
+    private static final int CROP_COLOR = 0xFFD23F;
+
+    /** The crop box: amber edges, and a handle in the middle of each face to drag. */
+    private void drawCropBox(VertexConsumer b, Matrix4f m) {
+        float[] lo = {box[0], box[1], box[2]}, hi = {box[3] + 1, box[4] + 1, box[5] + 1};
+        float t = Math.max(0.08f, facesRadius * 0.004f);
+        int edge = withAlpha(CROP_COLOR, 0xD0);
+        for (int a = 0; a < 3; a++) {
+            int u = (a + 1) % 3, v = (a + 2) % 3;
+            for (int i = 0; i < 2; i++) {
+                for (int j = 0; j < 2; j++) {
+                    float[] l = new float[3], h = new float[3];
+                    l[a] = lo[a] - t;
+                    h[a] = hi[a] + t;
+                    l[u] = (i == 0 ? lo[u] : hi[u]) - t;
+                    h[u] = l[u] + 2 * t;
+                    l[v] = (j == 0 ? lo[v] : hi[v]) - t;
+                    h[v] = l[v] + 2 * t;
+                    box(b, m, l, h, edge);
+                }
+            }
+        }
+        int[] colors = {X_COLOR, Y_COLOR, Z_COLOR};
+        float s = Math.max(0.7f, facesRadius * 0.025f);
+        for (int handle = 0; handle < 6; handle++) {
+            boolean lit = cropHover == handle || cropActive == handle;
+            float k = lit ? 1.5f : 1f;
+            float[] c = faceCenter(handle / 2, handle % 2 == 1);
+            int color = withAlpha(lit ? brighten(colors[handle / 2]) : colors[handle / 2], lit ? 0xF0 : 0xD0);
+            box(b, m, new float[]{c[0] - s * k, c[1] - s * k, c[2] - s * k}, new float[]{c[0] + s * k, c[1] + s * k, c[2] + s * k}, color);
+        }
+    }
+
+    /** The middle of one face of the crop box, in cell coordinates. */
+    private float[] faceCenter(int axis, boolean high) {
+        float[] c = new float[3];
+        for (int a = 0; a < 3; a++) c[a] = (box[a] + box[3 + a] + 1) / 2f;
+        c[axis] = high ? box[3 + axis] + 1 : box[axis];
+        return c;
+    }
+
+    /**
+     * Which crop box handle the mouse is over (screen position): in 3D the dot in the middle of a face, in a slice
+     * view an edge of the box. {@code axis * 2} is a low side, {@code axis * 2 + 1} a high side; -1 for none.
+     */
+    public int pickCrop(double mx, double my) {
+        if (box == null) return -1;
+        int best = -1;
+        if (view == View.THREE_D) {
+            double bestDist = 10; // pixels
+            for (int handle = 0; handle < 6; handle++) {
+                float[] c = faceCenter(handle / 2, handle % 2 == 1);
+                float[] at = project(c[0], c[1], c[2]);
+                double d = Math.hypot(mx - at[0], my - at[1]);
+                if (d < bestDist) { bestDist = d; best = handle; }
+            }
+            return best;
+        }
+        float[] r = sliceRect();
+        if (r == null) return -1;
+        int a0 = sliceAxes[0], a1 = sliceAxes[1];
+        boolean upIsHigh = sliceFlip; // y grows up on screen in the front and side views
+        double bestDist = 5;
+        double[][] edges = {
+                {a0 * 2, r[0], r[1], r[0], r[3]}, {a0 * 2 + 1, r[2], r[1], r[2], r[3]},
+                {a1 * 2 + (upIsHigh ? 1 : 0), r[0], r[1], r[2], r[1]}, {a1 * 2 + (upIsHigh ? 0 : 1), r[0], r[3], r[2], r[3]}};
+        for (double[] e : edges) {
+            double d = segmentDistance(mx, my, e[1], e[2], e[3], e[4]);
+            if (d < bestDist) { bestDist = d; best = (int) e[0]; }
+        }
+        return best;
+    }
+
+    /** Blocks a screen drag of (dx, dy) pixels moves a crop box face along its axis (not rounded); 0 when the view cannot move it. */
+    public double cropDragBlocks(int handle, double dx, double dy) {
+        int axis = handle / 2;
+        if (view == View.THREE_D) return dragAlongAxis(axis, dx, dy);
+        if (axis == sliceAxes[0]) return dx / lastSliceScale;
+        if (axis == sliceAxes[1]) return (sliceFlip ? -dy : dy) / lastSliceScale;
+        return 0;
+    }
+
+    /** The crop box in the slice view as screen x0, y0, x1, y1 (the box's two in-plane sides), or null. */
+    private float[] sliceRect() {
+        if (box == null || slicePps <= 0) return null;
+        int a0 = sliceAxes[0], a1 = sliceAxes[1];
+        float x0 = lastBoxX + sliceOx + (box[a0] - sliceMin[a0]) * slicePps;
+        float x1 = lastBoxX + sliceOx + (box[3 + a0] + 1 - sliceMin[a0]) * slicePps;
+        float y0, y1;
+        if (sliceFlip) {
+            y0 = lastBoxY + sliceOy + (sliceExtentV - (box[3 + a1] + 1 - sliceMin[a1])) * slicePps;
+            y1 = lastBoxY + sliceOy + (sliceExtentV - (box[a1] - sliceMin[a1])) * slicePps;
+        } else {
+            y0 = lastBoxY + sliceOy + (box[a1] - sliceMin[a1]) * slicePps;
+            y1 = lastBoxY + sliceOy + (box[3 + a1] + 1 - sliceMin[a1]) * slicePps;
+        }
+        return new float[]{x0, y0, x1, y1};
+    }
+
     private static int withAlpha(int rgb, int alpha) { return alpha << 24 | (rgb & 0xFFFFFF); }
 
     private static int brighten(int argb) { return mix(argb & 0xFFFFFF, 0xFFFFFF, 0.45f); }
@@ -665,7 +845,9 @@ public final class ShapePreview {
     /** Rebuilds the visible-face list when the shape or the shown layers change. */
     private void updateFaces(Model m) {
         Object paletteKey = paletteKey();
-        if (m == facesModel && layer == facesLayer && highlight == facesHighlight && paletteKey.equals(facesPalette)) return;
+        int boxKey = Arrays.hashCode(box);
+        if (m == facesModel && layer == facesLayer && highlight == facesHighlight && boxKey == facesBoxKey && paletteKey.equals(facesPalette)) return;
+        facesBoxKey = boxKey;
         facesModel = m;
         facesLayer = layer;
         facesHighlight = highlight;
@@ -704,6 +886,7 @@ public final class ShapePreview {
             BlockState state = cellState(m, c, minY, maxY);
             FaceTex[] tex = state != null ? texturesFor(state) : null;
             boolean topLayer = layer >= 0 && c.y() * m.unit() - minY > layer - size;
+            float cut = inBox(at.x() * size + size / 2, at.y() * size + size / 2, at.z() * size + size / 2) ? 1f : CUT; // what a crop removes
             float checker = ((at.x() + at.y() + at.z()) & 1) == 1 ? 0.88f : 1f; // alternating shades make blocks countable
             for (int d = 0; d < 6; d++) {
                 if (shown.containsKey(new Cell(at.x() + dirs[d][0], at.y() + dirs[d][1], at.z() + dirs[d][2]))) continue;
@@ -716,7 +899,7 @@ public final class ShapePreview {
                     f[13 + v * 2] = d < 2 || d >= 4 ? k[0] : k[2];
                     f[14 + v * 2] = d < 2 ? k[2] : 1 - k[1];
                 }
-                float dim = layer >= 0 && !topLayer ? 0.6f : 1f; // layers below the chosen one are dimmed
+                float dim = (layer >= 0 && !topLayer ? 0.6f : 1f) * cut; // layers below the chosen one are dimmed
                 FaceTex ft = tex != null ? tex[d] : null;
                 if (ft != null && ft.sprite() != null) {
                     // Real texture: tint (grass, leaves) and the edited-part highlight multiply it, no checker shading
@@ -742,7 +925,7 @@ public final class ShapePreview {
 
     /** Slice (or projection when all layers) through the chosen plane. */
     private void renderSlice(GuiGraphics g, int x, int y, int w, int h, Model m, int depth) {
-        Object key = Arrays.asList(System.identityHashCode(m), view, layer, highlight, paletteKey(), w, h);
+        Object key = Arrays.asList(System.identityHashCode(m), view, layer, highlight, paletteKey(), w, h, Arrays.hashCode(box));
         if (!key.equals(sliceKey)) {
             slice = slice(w, h, m, depth);
             sliceKey = key;
@@ -752,7 +935,34 @@ public final class ShapePreview {
                 g.fill(x + slice[i], y + slice[i + 1], x + slice[i] + slice[i + 2], y + slice[i + 1] + slice[i + 3], slice[i + 4]);
             }
         });
+        drawSliceBox(g);
     }
+
+    /** The crop box over a slice view: an amber rectangle, thicker where the mouse is over an edge or one is dragged. */
+    private void drawSliceBox(GuiGraphics g) {
+        float[] r = sliceRect();
+        if (r == null) return;
+        int x0 = Math.round(r[0]), y0 = Math.round(r[1]), x1 = Math.round(r[2]), y1 = Math.round(r[3]);
+        int color = 0xFF000000 | CROP_COLOR;
+        g.fill(x0 - 1, y0 - 1, x1 + 1, y0, color);
+        g.fill(x0 - 1, y1, x1 + 1, y1 + 1, color);
+        g.fill(x0 - 1, y0, x0, y1, color);
+        g.fill(x1, y0, x1 + 1, y1, color);
+        int a0 = sliceAxes[0], a1 = sliceAxes[1];
+        int lit = cropActive >= 0 ? cropActive : cropHover;
+        int hot = 0xFFFFFFFF;
+        if (lit == a0 * 2) g.fill(x0 - 2, y0 - 1, x0 + 1, y1 + 1, hot);
+        else if (lit == a0 * 2 + 1) g.fill(x1 - 1, y0 - 1, x1 + 2, y1 + 1, hot);
+        else if (lit == a1 * 2 + (sliceFlip ? 1 : 0)) g.fill(x0 - 1, y0 - 2, x1 + 1, y0 + 1, hot);
+        else if (lit == a1 * 2 + (sliceFlip ? 0 : 1)) g.fill(x0 - 1, y1 - 1, x1 + 1, y1 + 2, hot);
+    }
+
+    /** Where the last slice drew the shape (pixels from the preview's corner, pixels per block), for the crop box. */
+    private int sliceOx, sliceOy;
+    private float slicePps;
+    private int sliceExtentV;
+    private int[] sliceAxes = {0, 1, 2}, sliceMin = new int[3];
+    private boolean sliceFlip;
 
     private int[] slice(int w, int h, Model m, int depth) {
         // Axes of the view: (horizontal, vertical-on-screen, depth)
@@ -770,6 +980,13 @@ public final class ShapePreview {
         int scale = Math.max(1, Math.min((w - 4) / spanU, (h - 4) / spanV));
         lastSliceScale = (float) scale / square;
         int ox = (w - spanU * scale) / 2, oy = (h - spanV * scale) / 2;
+        sliceOx = ox;
+        sliceOy = oy;
+        slicePps = lastSliceScale;
+        sliceExtentV = spanV * square;
+        sliceAxes = axes;
+        sliceMin = min;
+        sliceFlip = flipVertical;
 
         // Nearest-to-viewer depth per column (projection), or the chosen slice
         int[] top = new int[spanU * spanV];
@@ -803,6 +1020,7 @@ public final class ShapePreview {
                 } else {
                     float light = layer >= 0 ? 1f : 0.55f + 0.45f * Math.min(1f, (d + 1f) / depth);
                     if (fine && ((u + wv + d) & 1) == 1) light *= 0.85f; // alternating shades make blocks countable
+                    if (!inBox(topCell[i].x() * m.unit(), topCell[i].y() * m.unit(), topCell[i].z() * m.unit())) light *= CUT; // cut away by the crop
                     color = shade(cellColor(m, topCell[i], min[1], max[1]), light);
                 }
                 if (!fine && run != null && run[4] == color) {

@@ -221,6 +221,10 @@ public class PacketHandler {
             TerrainBlender.blend(player, level, blockSet.validPositions(), packet.firstPos().getY() - 1,
                     shape.getInt(TerrainBlender.MARGIN), undoChanges);
         }
+        // Then empty its hollows of ground, so rooms and tunnels under the surface come out as designed
+        if (shape != null && shape.type() == ShapeType.SCHEMATIC && shape.getInt(TerrainBlender.CLEAR) == 1) {
+            TerrainBlender.clearInside(player, level, blockSet.validPositions(), ServerConfig.INSTANCE.getMaxBlocksPlaced(player), undoChanges);
+        }
 
         int placed = 0;
         // Per-block items: from the Randomizer tool, the palette, or a shape's center block.

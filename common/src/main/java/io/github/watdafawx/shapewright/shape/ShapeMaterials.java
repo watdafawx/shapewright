@@ -37,7 +37,7 @@ public final class ShapeMaterials {
         }
         if (out.isEmpty()) return out;
         // Then the whole combination is turned and anchored, taking the blocks with it
-        Map<Cell, BlockState> placed = rotated(p) || anchored(p)
+        Map<Cell, BlockState> placed = rotated(p) || anchored(p) || SchematicCrop.active(p)
                 ? turned(ShapeGenerator.assemble(p, SchematicLibrary::cells).keySet(), out, p, p) : out;
         return applySubstitutions(placed, p.substitutions());
     }

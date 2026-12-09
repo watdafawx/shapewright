@@ -110,6 +110,11 @@ public final class SelfTest {
         out.add(previewLooksScenario());
         out.add(turnedSchematicScenario());
         out.add(exportNamesScenario());
+        out.add(CropShots.scenario());
+        out.add(CropShots.sliceScenario());
+        out.add(CropShots.missingScenario());
+        out.add(bigGhostScenario());
+        out.add(clearInsideScenario());
         if (io.github.watdafawx.shapewright.compat.FramedCompat.isAvailable()) {
             out.add(framedCamoScenario());
             out.add(framedSlopeScenario());
@@ -389,6 +394,187 @@ public final class SelfTest {
         } catch (ReflectiveOperationException | LinkageError e) {
             return "no iris (" + e.getClass().getSimpleName() + ")";
         }
+    }
+
+    /** A 108,000 block lattice (every block outside) as a big world preview: all of it made, and drawn within the frame budget. */
+    private static Seq bigGhostScenario() {
+        int[][] stats = {null};
+        int[] fps = {0};
+        return new Seq("big-ghost")
+                .onServerRun(p -> {
+                    clearPlayer(p);
+                    p.setGameMode(GameType.CREATIVE);
+                    p.getInventory().setItem(0, new ItemStack(Items.STONE, 64));
+                    p.teleportTo(p.serverLevel(), 400.5, -60, 400.5, 0, 90);
+                    p.setNoGravity(true);
+                })
+                .waitTicks(20)
+                .run(() -> {
+                    Minecraft mc = Minecraft.getInstance();
+                    Path folder = mc.gameDirectory.toPath().resolve("eb-big-ghost");
+                    Map<io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell, net.minecraft.world.level.block.state.BlockState> blocks = new java.util.HashMap<>();
+                    net.minecraft.world.level.block.state.BlockState[] kinds = {Blocks.STONE_BRICKS.defaultBlockState(), Blocks.RED_SANDSTONE.defaultBlockState(),
+                            Blocks.GOLD_BLOCK.defaultBlockState(), Blocks.OAK_PLANKS.defaultBlockState()};
+                    for (int x = 0; x < 60; x++) for (int y = 0; y < 60; y++) for (int z = 0; z < 60; z++) {
+                        if ((x + y + z) % 2 == 0) blocks.put(new io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell(x, y, z), kinds[(x / 8 + y / 8 + z / 8) % kinds.length]);
+                    }
+                    try {
+                        io.github.watdafawx.shapewright.shape.SchematicWriter.write(folder.resolve("EbBig.schem"), blocks);
+                    } catch (java.io.IOException e) {
+                        fail("big-ghost", "cannot write the fixture: " + e);
+                    }
+                    io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(List.of(folder));
+                    io.github.watdafawx.shapewright.shape.SchematicLibrary.refresh();
+                    mc.getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE);
+                    mc.getToasts().clear();
+                    mc.getWindow().setWindowed(1920, 1080);
+                    mc.options.guiScale().set(3);
+                    mc.resizeDisplay();
+                    mc.player.setXRot(90);
+                    holdStone();
+                    BuildModes.CLIENT.setBuildMode(BuildModeEnum.SHAPE);
+                    ShapeClientState.setActive(ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic("EbBig"));
+                })
+                .waitTicks(SETTLE)
+                .run(BuildPipelineClient::togglePreviewLock)
+                .waitTicks(SETTLE)
+                // Back off and up, looking at the whole lattice
+                .onServerRun(p -> p.teleportTo(p.serverLevel(), 400.5, -20, 520.5, 180, 12))
+                .run(() -> {
+                    Minecraft.getInstance().player.setYRot(180);
+                    Minecraft.getInstance().player.setXRot(12);
+                })
+                .waitUntil(() -> {
+                    int[] s = io.github.watdafawx.shapewright.render.BlockPreviewRenderer.bigStats();
+                    return s != null && s[2] == 1;
+                }, 1200, "the big preview never finished its blocks")
+                .waitTicks(120)
+                .run(() -> {
+                    stats[0] = io.github.watdafawx.shapewright.render.BlockPreviewRenderer.bigStats();
+                    fps[0] = Minecraft.getInstance().getFps();
+                })
+                .screenshotStep("big-ghost")
+                .check("big-ghost-draws-more-than-before", () -> {
+                    int[] s = stats[0];
+                    if (s == null) return List.of("no big preview");
+                    log("big-ghost: drew " + s[0] + " of " + s[1] + " blocks at " + fps[0] + " fps");
+                    if (s[1] < 100_000) return List.of("only " + s[1] + " blocks in the preview");
+                    return s[0] > 30_000 ? List.of() : List.of("drew only " + s[0] + " of " + s[1] + " blocks");
+                })
+                // Frames at 20 per second are slow: the drawn blocks shrink to the floor (30,000)...
+                .run(() -> {
+                    Minecraft.getInstance().options.enableVsync().set(false);
+                    Minecraft.getInstance().options.framerateLimit().set(20);
+                })
+                .waitTicks(200)
+                .run(() -> stats[0] = io.github.watdafawx.shapewright.render.BlockPreviewRenderer.bigStats())
+                .screenshotStep("big-ghost-slow")
+                .check("big-ghost-shrinks-when-slow", () -> {
+                    int[] s = stats[0];
+                    log("big-ghost: slow frames, drew " + s[0] + " of " + s[1]);
+                    return s[0] < 60_000 ? List.of() : List.of("still drew " + s[0] + " of " + s[1] + " at 20 fps");
+                })
+                // ...and come back when the frames are quick again
+                .run(() -> Minecraft.getInstance().options.framerateLimit().set(260))
+                .waitTicks(200)
+                .run(() -> stats[0] = io.github.watdafawx.shapewright.render.BlockPreviewRenderer.bigStats())
+                .check("big-ghost-grows-when-quick", () -> {
+                    int[] s = stats[0];
+                    log("big-ghost: quick frames again, drew " + s[0] + " of " + s[1]);
+                    return s[0] > 90_000 ? List.of() : List.of("only " + s[0] + " of " + s[1] + " after the frames recovered");
+                })
+                .run(() -> {
+                    BuildPipelineClient.togglePreviewLock();
+                    BuildModes.CLIENT.setBuildMode(BuildModeEnum.DISABLED);
+                    io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(List.of());
+                });
+    }
+
+    /**
+     * Clear inside: a closed 7 x 5 x 7 room whose inside is full of ground. Built with the option on, the ground inside
+     * goes (stone, dirt, ore, a log, grass) while a chest in it, ground above the roof and ground outside stay; undo
+     * puts the ground back.
+     */
+    private static Seq clearInsideScenario() {
+        BlockPos[] corner = {null};
+        return new Seq("clear-inside")
+                .onServerRun(p -> {
+                    clearPlayer(p);
+                    p.setGameMode(GameType.CREATIVE);
+                    p.getInventory().setItem(0, new ItemStack(Items.STONE, 64));
+                    p.teleportTo(p.serverLevel(), 300.5, -60, 300.5, 0, 9);
+                })
+                .waitTicks(20)
+                .run(() -> {
+                    Minecraft mc = Minecraft.getInstance();
+                    Path folder = mc.gameDirectory.toPath().resolve("eb-clear-inside");
+                    Map<io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell, net.minecraft.world.level.block.state.BlockState> room = new java.util.HashMap<>();
+                    for (int x = 0; x < 7; x++) for (int z = 0; z < 7; z++) for (int y = 0; y < 5; y++) {
+                        boolean wall = x == 0 || x == 6 || z == 0 || z == 6;
+                        if (wall || y == 0 || y == 4) room.put(new io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell(x, y, z), Blocks.STONE_BRICKS.defaultBlockState());
+                    }
+                    try {
+                        io.github.watdafawx.shapewright.shape.SchematicWriter.write(folder.resolve("EbRoom.schem"), room);
+                    } catch (java.io.IOException e) {
+                        fail("clear-inside", "cannot write the fixture: " + e);
+                    }
+                    io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(List.of(folder));
+                    io.github.watdafawx.shapewright.shape.SchematicLibrary.refresh();
+                    mc.getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE);
+                    mc.getToasts().clear();
+                    mc.player.setYRot(0);
+                    mc.player.setXRot(9);
+                    holdStone();
+                    BuildModes.CLIENT.setBuildMode(BuildModeEnum.SHAPE);
+                    ShapeClientState.setActive(ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic("EbRoom")
+                            .with(io.github.watdafawx.shapewright.shape.TerrainBlender.CLEAR, 1));
+                })
+                .waitTicks(40)
+                .run(BuildPipelineClient::togglePreviewLock)
+                .waitTicks(10)
+                .check("room-locked", () -> {
+                    BlockSet blocks = BuildPipelineClient.getAnchorBlocks();
+                    if (blocks == null || blocks.size() < 100) return List.of("the room did not lock");
+                    int x = Integer.MAX_VALUE, y = Integer.MAX_VALUE, z = Integer.MAX_VALUE;
+                    for (BlockPos p : blocks.keySet()) { x = Math.min(x, p.getX()); y = Math.min(y, p.getY()); z = Math.min(z, p.getZ()); }
+                    corner[0] = new BlockPos(x, y, z);
+                    return List.of();
+                })
+                // Fill the room's inside with ground, put a chest in it, and ground above the roof and outside
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    BlockPos c = corner[0];
+                    for (int x = 1; x <= 5; x++) for (int y = 1; y <= 3; y++) for (int z = 1; z <= 5; z++) {
+                        var ground = (x + y + z) % 4 == 0 ? Blocks.IRON_ORE : (x + y + z) % 4 == 1 ? Blocks.DIRT : (x + y + z) % 4 == 2 ? Blocks.OAK_LOG : Blocks.STONE;
+                        level.setBlockAndUpdate(c.offset(x, y, z), ground.defaultBlockState());
+                    }
+                    level.setBlockAndUpdate(c.offset(2, 1, 2), Blocks.CHEST.defaultBlockState());
+                    level.setBlockAndUpdate(c.offset(3, 5, 3), Blocks.STONE.defaultBlockState());
+                    level.setBlockAndUpdate(c.offset(10, 2, 3), Blocks.STONE.defaultBlockState());
+                })
+                .run(BuildPipelineClient::buildAnchor)
+                .waitTicks(100)
+                .check("inside-cleared-outside-kept", () -> onServer(p -> {
+                    var level = p.serverLevel();
+                    BlockPos c = corner[0];
+                    List<String> f = new ArrayList<>();
+                    int left = 0;
+                    for (int x = 1; x <= 5; x++) for (int y = 1; y <= 3; y++) for (int z = 1; z <= 5; z++) {
+                        if (x == 2 && y == 1 && z == 2) continue;
+                        if (!level.getBlockState(c.offset(x, y, z)).isAir()) left++;
+                    }
+                    if (left > 0) f.add(left + " blocks of ground are still inside the room");
+                    if (!level.getBlockState(c.offset(2, 1, 2)).is(Blocks.CHEST)) f.add("the chest inside was cleared");
+                    if (!level.getBlockState(c.offset(3, 5, 3)).is(Blocks.STONE)) f.add("the ground above the roof was cleared");
+                    if (!level.getBlockState(c.offset(10, 2, 3)).is(Blocks.STONE)) f.add("the ground outside was cleared");
+                    if (!level.getBlockState(c.offset(0, 2, 3)).is(Blocks.STONE_BRICKS)) f.add("the wall was not built");
+                    return f;
+                }))
+                .run(() -> {
+                    BuildPipelineClient.clearAnchor();
+                    io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(List.of());
+                    ShapeClientState.setActive(ShapeParams.defaults(ShapeType.FLOOR).withSize(2).with("length", 2));
+                });
     }
 
     private static Seq hugeOutlineScenario() {

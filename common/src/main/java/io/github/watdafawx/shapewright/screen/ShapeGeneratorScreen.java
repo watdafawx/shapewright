@@ -92,7 +92,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
 
     /** Settings are grouped under these headings; the closed ones fold away until clicked. */
     private enum Section {
-        PART(true), DESIGN(true), SHAPE(true), HEIGHTS(false), ROTATION(false), MODIFIERS(false), BUILD(true);
+        PART(true), DESIGN(true), SHAPE(true), HEIGHTS(false), ROTATION(false), MODIFIERS(false), CROP(false), BUILD(true);
 
         final boolean openByDefault;
 
@@ -538,10 +538,17 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         hint = params.type() != ShapeType.SCHEMATIC && params.sizing() == ShapeParams.Sizing.CLICKS
                 ? I18n.get("shapewright.screen.click_sizing_hint")
                 : params.sizing() == ShapeParams.Sizing.PATH ? I18n.get("shapewright.screen.path_sizing_hint")
+                : preview.cropEdit ? I18n.get(preview.view == ShapePreview.View.THREE_D ? "shapewright.screen.crop_hint_3d" : "shapewright.screen.crop_hint_slice")
                 : editing >= 0 ? I18n.get(preview.view == ShapePreview.View.THREE_D
                         ? "shapewright.screen.drag_part_3d" : "shapewright.screen.drag_part_slice")
                 : preview.view == ShapePreview.View.THREE_D ? I18n.get("shapewright.screen.drag_to_rotate") : "";
         fillViewTabs();
+    }
+
+    private void toggleCrop() {
+        preview.cropEdit = !preview.cropEdit;
+        preview.cropHover = preview.cropActive = -1;
+        refresh();
     }
 
     private void fillViewTabs() {
@@ -554,6 +561,12 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
                         preview.layer = -1;
                         refresh();
                     }));
+        }
+        if (params.type() != ShapeType.SCHEMATIC || editing >= 0) preview.cropEdit = false;
+        else {
+            // Crop box: drag its faces to cut a schematic down to the part that is wanted
+            viewTabs.child(pill(I18n.get("shapewright.screen.crop"), preview.cropEdit, "shapewright.screen.crop.description",
+                    this::toggleCrop).margins(Insets.left(4)));
         }
         // The axis gizmo at the anchor, in this preview and in the world
         boolean gizmo = ClientConfig.INSTANCE.shouldShowGizmo();
@@ -1125,6 +1138,18 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
                     () -> blockControl(params.centerBlock(), "shapewright.screen.pick_center_block", id -> params = params.withCenterBlock(id))));
         }
 
+        if (type == ShapeType.SCHEMATIC && editing < 0) {
+            list.add(new Row(Section.CROP, I18n.get("shapewright.screen.crop_box"), "shapewright.screen.crop_box.description",
+                    preview.cropEdit, () -> toggle(preview.cropEdit, I18n.get(preview.cropEdit ? "options.on" : "options.off"), this::toggleCrop)));
+            if (SchematicCrop.active(params)) {
+                list.add(new Row(Section.CROP, I18n.get("shapewright.screen.crop_reset_row"), "shapewright.screen.crop_reset.description",
+                        () -> fixedButton(I18n.get("shapewright.screen.crop_reset"), fieldW, () -> {
+                            setCurrent(SchematicCrop.cleared(current()));
+                            refresh();
+                        })));
+            }
+        }
+
         for (ShapeType.ParamSpec spec : type.params) {
             if (hidden(spec)) continue;
             String tooltip = spec.getNameKey() + ".description";
@@ -1195,9 +1220,10 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
 
     private static Section sectionOf(String key) {
         if (ShapeModifiers.isModifierKey(key)) return Section.MODIFIERS;
+        if (SchematicCrop.isKey(key)) return Section.CROP;
         if (key.equals(ShapeType.ROTATE_X) || key.equals(ShapeType.ROTATE_Y) || key.equals(ShapeType.ROTATE_Z)) return Section.ROTATION;
         if (ShapeType.isBuildSetting(key) || key.equals(TerrainBlender.ENABLED) || key.equals(TerrainBlender.MARGIN)
-                || key.equals(ShapeMaterials.USE_SAVED_BLOCKS)) return Section.BUILD;
+                || key.equals(TerrainBlender.CLEAR) || key.equals(ShapeMaterials.USE_SAVED_BLOCKS)) return Section.BUILD;
         // Where each layer of a layered shape (the gear) sits: many rows, rarely changed
         if (key.endsWith("_start") || (key.endsWith("_height") && !key.equals("height")) || key.equals("align")) return Section.HEIGHTS;
         return Section.SHAPE;
@@ -1217,12 +1243,13 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
     private boolean hidden(ShapeType.ParamSpec spec) {
         String key = spec.key();
         if (editing >= 0 && ShapeType.isBuildSetting(key)) return true;
+        if (editing >= 0 && SchematicCrop.isKey(key)) return true; // a crop cuts the whole build, not a part
         if (key.equals(ShapeType.SUPER_GLUE)) return !CreateGlue.isAvailable();
         if (key.equals(ShapeType.BEARING)) return !CreateGlue.isAvailable() || params.getInt(ShapeType.SUPER_GLUE) != 1;
         if (key.equals(ShapeType.PATH_SPACING) || key.equals(ShapeType.PATH_ALIGN)) {
             return params.sizing() != ShapeParams.Sizing.PATH;
         }
-        if (editing >= 0 && (key.equals(TerrainBlender.ENABLED) || key.equals(TerrainBlender.MARGIN))) return true;
+        if (editing >= 0 && (key.equals(TerrainBlender.ENABLED) || key.equals(TerrainBlender.MARGIN) || key.equals(TerrainBlender.CLEAR))) return true;
 
         ShapeParams cur = current();
         return switch (cur.type()) {
@@ -1834,6 +1861,20 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         movePart(move);
     }
 
+    /** Moves one face of the crop box by whole blocks (the box keeps at least one block on each axis). */
+    private void moveCrop(int handle, int step) {
+        int axis = handle / 2;
+        boolean high = handle % 2 == 1;
+        int span = preview.cropSpan(axis);
+        if (span <= 0 || editing >= 0) return;
+        int other = SchematicCrop.trim(params, axis, !high);
+        int now = SchematicCrop.trim(params, axis, high);
+        int next = Math.max(0, Math.min(span - 1 - other, now + (high ? -step : step)));
+        if (next == now) return;
+        params = params.with(SchematicCrop.key(axis, high), next);
+        refresh(); // the crop fields show the new box
+    }
+
     private void movePart(double[] move) {
         if (editing < 0) return;
         int[] step = new int[3];
@@ -1876,6 +1917,8 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         public void draw(OwoUIDrawContext context, int mouseX, int mouseY, float partialTicks, float delta) {
             preview.gizmoAt = editing >= 0 ? new int[]{params.parts().get(editing).x(), params.parts().get(editing).y(), params.parts().get(editing).z()} : null;
             preview.gizmoHover = editing >= 0 ? preview.pickGizmo(mouseX, mouseY) : -1;
+            preview.cropHover = cropDrag >= 0 ? cropDrag : preview.cropEdit ? preview.pickCrop(mouseX, mouseY) : -1;
+            preview.cropActive = cropDrag;
             preview.render(context, font, x, y, width, height, params);
             context.renderOutline(x, y, width, height, 0xFF3C3C3C);
             // Block count and size in the top left corner, one fact per line
@@ -1908,11 +1951,17 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
 
         /** Gizmo axis being dragged (0 x, 1 y, 2 z), 3 for the centre (across the ground), or -1. */
         private int gizmoDrag = -1;
+        /** Crop box handle being dragged (see {@link ShapePreview#pickCrop}), or -1; and the part of a block dragged so far. */
+        private int cropDrag = -1;
+        private double cropRest;
 
         @Override
         public boolean onMouseDown(double mouseX, double mouseY, int button) {
             super.onMouseDown(mouseX, mouseY, button);
             Arrays.fill(dragRest, 0);
+            cropRest = 0;
+            cropDrag = preview.cropEdit && button == 0 ? preview.pickCrop(x + mouseX, y + mouseY) : -1;
+            if (cropDrag >= 0) return true;
             // owo hands mouse positions over relative to this component; the picking works in screen positions
             gizmoDrag = editing >= 0 ? preview.pickGizmo(x + mouseX, y + mouseY) : -1;
             // 3D turns; slice views drag the part being edited
@@ -1923,11 +1972,20 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         public boolean onMouseUp(double mouseX, double mouseY, int button) {
             gizmoDrag = -1;
             preview.gizmoActive = -1;
+            cropDrag = -1;
+            preview.cropActive = -1;
             return super.onMouseUp(mouseX, mouseY, button);
         }
 
         @Override
         public boolean onMouseDrag(double mouseX, double mouseY, double deltaX, double deltaY, int button) {
+            if (cropDrag >= 0) {
+                cropRest += preview.cropDragBlocks(cropDrag, deltaX, deltaY);
+                int step = (int) cropRest;
+                cropRest -= step;
+                if (step != 0) moveCrop(cropDrag, step);
+                return true;
+            }
             if (gizmoDrag >= 0 && editing >= 0) {
                 preview.gizmoActive = gizmoDrag;
                 if (gizmoDrag == 3) dragPart(deltaX, deltaY, false);
