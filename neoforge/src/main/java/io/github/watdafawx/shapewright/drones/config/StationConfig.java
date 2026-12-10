@@ -41,6 +41,7 @@ public final class StationConfig {
     // building
     public static final ModConfigSpec.BooleanValue ALLOW_CLEAR_MODE;
     public static final ModConfigSpec.IntValue MAX_EDGE_WIDTH;
+    public static final ModConfigSpec.BooleanValue BREAK_EFFECTS;
     public static final ModConfigSpec.BooleanValue CLEARED_BLOCKS_DROP;
     public static final ModConfigSpec.BooleanValue ALLOW_OP_OVERRIDE;
     public static final ModConfigSpec.IntValue PHYSICS_UPDATES_PER_TICK;
@@ -120,6 +121,10 @@ public final class StationConfig {
             .comment("Widest \"Edges: Slope\" a build may ask for: the natural ground this many blocks round a cleared build",
                 "is cut or filled into a slope. 0 turns edge shaping off. Default 32.")
             .defineInRange("maxEdgeWidth", 32, 0, 64);
+        BREAK_EFFECTS = b
+            .comment("Blocks the drones break show the usual breaking particles and sound. Off saves players' frames on big",
+                "clears (the drones still carry each block home). Default false.")
+            .define("breakEffects", false);
         CLEARED_BLOCKS_DROP = b
             .comment("Blocks the drones clear drop their items into ME storage (also needs the doTileDrops game rule).",
                 "If false, cleared blocks are deleted. Container contents always spill into storage. Default true.")
@@ -228,6 +233,7 @@ public final class StationConfig {
 
     public static boolean allowClearMode() { return get(ALLOW_CLEAR_MODE); }
     public static int maxEdgeWidth() { return get(MAX_EDGE_WIDTH); }
+    public static boolean breakEffects() { return get(BREAK_EFFECTS); }
     public static boolean clearedBlocksDrop() { return get(CLEARED_BLOCKS_DROP); }
     public static boolean allowOpOverride() { return get(ALLOW_OP_OVERRIDE); }
     public static int physicsUpdatesPerTick() { return get(PHYSICS_UPDATES_PER_TICK); }

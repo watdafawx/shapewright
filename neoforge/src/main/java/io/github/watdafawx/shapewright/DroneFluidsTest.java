@@ -260,6 +260,7 @@ final class DroneFluidsTest {
         BlockPos[] sheepAt = {null};
         int[] water = {0};
         int[] ghost = {0, Integer.MAX_VALUE, 0}; // most drawn, fewest drawn after the most, frames seen
+        String[] hide = {null}; // "Hide Preview" across a chunk reload: null = not tried, "" = kept, else what went wrong
         return new SelfTest.Seq("drone-keep")
                 .run(() -> {
                     dir[0] = Minecraft.getInstance().gameDirectory.toPath().resolve("eb-drone-keep-test");
@@ -321,6 +322,19 @@ final class DroneFluidsTest {
                     // The ghost preview, drawn every frame from the client's station
                     var mc = Minecraft.getInstance();
                     if (mc.level != null && mc.level.getBlockEntity(STATION3) instanceof DroneStationBlockEntity cs && cs.isBuilding) {
+                        if (hide[0] == null) {
+                            // Walking away unloads the chunk; coming back makes a new client block entity from the
+                            // station's sync tag. "Hide Preview" must survive that.
+                            cs.setClientHideHologram(true);
+                            var regs = mc.level.registryAccess();
+                            var reloaded = new DroneStationBlockEntity(STATION3, cs.getBlockState());
+                            reloaded.setLevel(mc.level);
+                            reloaded.handleUpdateTag(cs.getUpdateTag(regs), regs);
+                            hide[0] = !cs.isClientHideHologram() ? "hiding didn't take"
+                                    : !reloaded.isClientHideHologram() ? "a reloaded station showed the preview again" : "";
+                            cs.setClientHideHologram(false);
+                            if (hide[0].isEmpty() && reloaded.isClientHideHologram()) hide[0] = "Show Preview didn't take";
+                        }
                         var preview = io.github.watdafawx.shapewright.drones.client.renderer.StationGhosts.preview(cs);
                         int[] stats = preview == null ? null : preview.stats();
                         if (stats != null) {
@@ -345,6 +359,8 @@ final class DroneFluidsTest {
                     if (!done.isCompleted()) f.add("build " + done.getOutcome() + ": " + done.getMessage());
                     if (water[0] < airCells.size() / 2) f.add("only " + water[0] + "/" + airCells.size() + " air cells kept their water");
                     if (sheep[0].blockPosition().distManhattan(sheepAt[0]) > 1) f.add("the sheep was moved to " + sheep[0].blockPosition().toShortString());
+                    if (hide[0] == null) f.add("Hide Preview was never tried");
+                    else if (!hide[0].isEmpty()) f.add("Hide Preview: " + hide[0]);
                     if (ghost[2] == 0 || ghost[0] == 0) f.add("no ghost preview was drawn during the build");
                     else if (ghost[1] > ghost[0] / 2) f.add("the ghost blocks didn't go as the build went up (" + ghost[0] + " -> " + ghost[1] + ")");
                     return f;

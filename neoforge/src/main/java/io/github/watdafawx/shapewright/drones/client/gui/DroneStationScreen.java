@@ -409,7 +409,7 @@ public class DroneStationScreen extends Screen {
         DroneStationBlockEntity station = getStation();
         if (station == null) return;
         if (station.isBuilding) {
-            station.clientHideHologram = !station.clientHideHologram;
+            station.setClientHideHologram(!station.isClientHideHologram());
             return;
         }
         if (station.isPaused()) {
@@ -469,7 +469,7 @@ public class DroneStationScreen extends Screen {
         // While building it only hides the hologram on this screen's client, so anyone may use it
         this.previewButton.active = building || allowed && (paused || hasBlueprint);
         this.previewButton.setMessage(Component.literal(paused ? "Cancel Build"
-            : building ? (station.clientHideHologram ? "Show Preview" : "Hide Preview")
+            : building ? (station.isClientHideHologram() ? "Show Preview" : "Hide Preview")
             : station != null && station.isPreviewing ? "Hide Preview" : "Preview"));
         this.buildButton.active = allowed && (building || hasBlueprint);
         this.buildButton.setMessage(Component.literal(building ? "Stop Build" : paused ? "Resume Build" : "Build with Drones"));

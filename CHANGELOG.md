@@ -1,3 +1,10 @@
+## 5.17.9
+
+Update the server.
+
+- **No more block-breaking particles from drones.** Every block a drone broke sent breaking particles and a sound to everyone nearby, which cost a lot of frames on big clears. Drones now break blocks without them; the drone carrying the block home already shows it. Server setting `breakEffects` (default off) turns them back on.
+- **Hide Preview stays hidden.** Walking away from a building station and coming back brought its preview back on; it now stays hidden for the rest of that build.
+
 ## 5.17.8
 
 Update the server too.

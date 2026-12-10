@@ -131,10 +131,10 @@ public final class HologramRenderer {
     /** The player hid this station's hologram for the build; forgotten once the build ends, so the next one shows. */
     private static boolean hiddenDuringBuild(DroneStationBlockEntity station) {
         if (!station.isBuilding && !station.isPaused()) {
-            station.clientHideHologram = false;
+            station.setClientHideHologram(false);
             return false;
         }
-        return station.clientHideHologram;
+        return station.isClientHideHologram();
     }
 
     private static double distanceSqr(AABB box, Vec3 p) {

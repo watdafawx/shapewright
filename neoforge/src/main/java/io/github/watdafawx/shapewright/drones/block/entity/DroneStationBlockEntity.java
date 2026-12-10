@@ -330,8 +330,30 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
 
     /** Synced to clients: the preview wireframe is shown to every nearby player. */
     public boolean isPreviewing = false;
-    /** Client only: the player hid the hologram for this build from the station screen (see HologramRenderer). */
-    public boolean clientHideHologram = false;
+    /**
+     * Client only: stations whose hologram the player hid for the current build, from the station screen (see
+     * HologramRenderer). Kept outside the block entity because walking away unloads the chunk and the client's block
+     * entity with it, which used to bring the preview back. The value names the build, so a build that ended while
+     * the player was away doesn't hide the next one.
+     */
+    private static final java.util.Map<String, String> CLIENT_HIDDEN = new java.util.HashMap<>();
+
+    private String clientHideKey() {
+        return (this.level == null ? "" : this.level.dimension().location().toString()) + "@" + this.worldPosition.asLong();
+    }
+
+    private String clientBuildName() {
+        return this.blueprintName + "|" + this.previewOffset.asLong() + "|" + this.previewRotation; // not the total: survey and sweep change it mid-build
+    }
+
+    public boolean isClientHideHologram() {
+        return clientBuildName().equals(CLIENT_HIDDEN.get(clientHideKey()));
+    }
+
+    public void setClientHideHologram(boolean hide) {
+        if (hide) CLIENT_HIDDEN.put(clientHideKey(), clientBuildName());
+        else CLIENT_HIDDEN.remove(clientHideKey());
+    }
     /** Synced to clients. */
     public boolean isBuilding = false;
 
@@ -1984,12 +2006,18 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             BlockEntity blockEntity = level.getBlockEntity(pos);
             drops.addAll(Block.getDrops(state, level, pos, blockEntity, breaker, ItemStack.EMPTY));
         }
-        drops.addAll(DropCapture.capture(level, pos, quiet
-            ? () -> {
-                level.levelEvent(2001, pos, Block.getId(state)); // the breaking particles and sound, as destroyBlock makes
+        drops.addAll(DropCapture.capture(level, pos, () -> {
+            // What Level#destroyBlock does, but the breaking particles and sound only when the server wants them: a big
+            // clear sends one to every nearby player per block, and drones already show what they take
+            if (StationConfig.breakEffects()) level.levelEvent(2001, pos, Block.getId(state));
+            if (quiet) {
                 level.setBlock(pos, Blocks.AIR.defaultBlockState(), BUILD_FLAGS);
+            } else {
+                level.setBlock(pos, level.getFluidState(pos).createLegacyBlock(), Block.UPDATE_ALL);
+                level.gameEvent(net.minecraft.world.level.gameevent.GameEvent.BLOCK_DESTROY, pos,
+                    net.minecraft.world.level.gameevent.GameEvent.Context.of(breaker, state));
             }
-            : () -> level.destroyBlock(pos, false, breaker)));
+        }));
         if (!drops.isEmpty()) this.logistics.storeOrDrop(drops, pos);
     }
 
