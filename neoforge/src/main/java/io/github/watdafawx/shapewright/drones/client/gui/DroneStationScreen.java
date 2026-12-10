@@ -28,6 +28,10 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import io.github.watdafawx.shapewright.screen.SchematicLibraryScreen;
+import io.github.watdafawx.shapewright.screen.SchematicThumbs;
+import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
@@ -36,11 +40,17 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.nio.file.Path;
+import java.util.stream.Stream;
 import java.util.List;
 
 /**
- * The Drone Station screen (client only). Two tabs: <i>Schematics</i> lists the schematic files (.litematic, .schem, .schematic, .nbt) in the game's
- * {@code schematics} folder (clicking one uploads it to the station in pieces), <i>Materials</i> shows the build's bill
+ * The Drone Station screen (client only). Two tabs: <i>Schematics</i> shows the loaded schematic (picture, size, block
+ * count) and opens Shapewright's schematic library to choose another (search, folders, previews; the picked file is
+ * uploaded to the station in pieces), <i>Materials</i> shows the build's bill
  * from {@link MaterialsPacket}, asked for again once a second, with a Skip button per material while building.
  * Footer: the "Blocks in the way" mode, Preview, Build / Stop / Resume, and for creative or operator players the
  * OP override button.
@@ -71,10 +81,13 @@ public class DroneStationScreen extends Screen {
     private static Tab lastTab = Tab.SCHEMATICS;
 
     private final BlockPos stationPos;
-    private final List<File> schematicFiles = new ArrayList<>();
+    /** The library file each station was last given from this client, so its card can show the right picture. */
+    private static final Map<BlockPos, Path> LAST_PICKED = new HashMap<>();
     private Tab tab = lastTab;
 
-    @Nullable private SchematicList schematicList;
+    /** Picture of the loaded schematic; made in init, released when the screen goes away (also while the library is open). */
+    @Nullable private SchematicThumbs currentThumb;
+    @Nullable private Button chooseButton;
     @Nullable private MaterialList materialList;
     @Nullable private List<MaterialsPacket.Entry> shownMaterials;
     private int ticksUntilRefresh = 0;
@@ -137,19 +150,15 @@ public class DroneStationScreen extends Screen {
         materialsTab.active = this.tab != Tab.MATERIALS;
 
         // The list for the current tab.
-        this.schematicList = null;
         this.materialList = null;
+        this.chooseButton = null;
         if (this.tab == Tab.SCHEMATICS) {
-            loadSchematicFiles();
-            this.schematicList = new SchematicList(this.minecraft, PANEL_WIDTH, listHeight(), LIST_TOP);
-            this.schematicList.setX(left);
-            String loadedName = loadedName();
-            for (File file : this.schematicFiles) {
-                SchematicEntry entry = new SchematicEntry(file);
-                this.schematicList.addSchematic(entry);
-                if (file.getName().equals(loadedName)) this.schematicList.setSelected(entry);
-            }
-            this.addRenderableWidget(this.schematicList);
+            if (this.currentThumb != null) this.currentThumb.close();
+            this.currentThumb = new SchematicThumbs();
+            this.chooseButton = this.addRenderableWidget(Button.builder(Component.literal("Choose schematic..."), b -> openLibrary())
+                .pos(left, LIST_TOP + listHeight() - BUTTON_HEIGHT).size(PANEL_WIDTH, BUTTON_HEIGHT)
+                .tooltip(Tooltip.create(Component.literal("Search, browse folders and preview every schematic file.")))
+                .build());
         } else {
             this.materialList = new MaterialList(this.minecraft, PANEL_WIDTH, listHeight(), LIST_TOP);
             this.materialList.setX(left);
@@ -194,22 +203,67 @@ public class DroneStationScreen extends Screen {
         this.rebuildWidgets();
     }
 
-    private void loadSchematicFiles() {
-        this.schematicFiles.clear();
-        File dir = schematicsDir();
-        if (!dir.isDirectory()) {
-            dir.mkdirs();
-            return;
+    /** Shapewright's library, plus old MCEdit {@code .schematic} files (only the station reads those) from the same folders. */
+    private static List<SchematicLibrary.Entry> libraryEntries() {
+        List<SchematicLibrary.Entry> entries = new ArrayList<>(SchematicLibrary.entries());
+        for (Path root : SchematicLibrary.folders()) {
+            if (!Files.isDirectory(root)) continue;
+            try (Stream<Path> files = Files.walk(root, 8)) {
+                files.filter(f -> f.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".schematic") && Files.isRegularFile(f))
+                    .forEach(f -> {
+                        String name = root.relativize(f).toString().replace('\\', '/');
+                        int slash = name.indexOf('/');
+                        long bytes;
+                        try { bytes = Files.size(f); } catch (IOException e) { return; }
+                        entries.add(new SchematicLibrary.Entry(name, slash < 0 ? "" : name.substring(0, slash), f, "schematic", bytes, null));
+                    });
+            } catch (IOException | RuntimeException ignored) {
+                // an unreadable folder just adds nothing
+            }
         }
-        File[] files = dir.listFiles((d, name) -> SchematicFormat.hasSchematicExtension(name) && new File(d, name).isFile());
-        if (files != null) {
-            this.schematicFiles.addAll(List.of(files));
-            this.schematicFiles.sort(Comparator.comparing(f -> f.getName().toLowerCase()));
-        }
+        entries.sort(Comparator.comparing((SchematicLibrary.Entry e) -> e.folder().isEmpty())
+            .thenComparing(SchematicLibrary.Entry::folder, String.CASE_INSENSITIVE_ORDER)
+            .thenComparing(SchematicLibrary.Entry::name, String.CASE_INSENSITIVE_ORDER));
+        return entries;
     }
 
-    private static File schematicsDir() {
-        return new File(Minecraft.getInstance().gameDirectory, "schematics");
+    /** Why the station can't take this file (the server's size limit, from the synced config), or null. */
+    @Nullable
+    private static String unavailableReason(SchematicLibrary.Entry entry) {
+        int maxBytes = StationConfig.maxSchematicBytes();
+        return entry.bytes() > maxBytes ? "Over " + DroneSecurity.formatSize(maxBytes) + ", can't load" : null;
+    }
+
+    private void openLibrary() {
+        if (this.minecraft == null) return;
+        Path last = LAST_PICKED.get(this.stationPos);
+        String current = "";
+        for (SchematicLibrary.Entry e : libraryEntries()) {
+            if (last != null ? e.file().equals(last) : e.file().getFileName().toString().equals(loadedName())) { current = e.name(); break; }
+        }
+        this.minecraft.setScreen(new SchematicLibraryScreen(this, current, Component.literal("Drone Station: choose a schematic"),
+            DroneStationScreen::libraryEntries, DroneStationScreen::unavailableReason, name -> {
+                for (SchematicLibrary.Entry e : libraryEntries()) {
+                    if (e.name().equals(name)) {
+                        LAST_PICKED.put(this.stationPos, e.file());
+                        loadSchematic(e.file().toFile());
+                        return;
+                    }
+                }
+            }));
+    }
+
+    /** The library file of the loaded schematic: the one picked here last, else a file of the same name. */
+    @Nullable
+    private Path currentFile() {
+        String loaded = loadedName();
+        if (loaded.isEmpty()) return null;
+        Path last = LAST_PICKED.get(this.stationPos);
+        if (last != null && last.getFileName().toString().equals(loaded) && Files.isRegularFile(last)) return last;
+        for (SchematicLibrary.Entry e : SchematicLibrary.entries()) {
+            if (e.file().getFileName().toString().equals(loaded)) return e.preview() != null ? e.preview() : e.file();
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------ actions
@@ -341,6 +395,7 @@ public class DroneStationScreen extends Screen {
         this.buildButton.active = allowed && (building || hasBlueprint);
         this.buildButton.setMessage(Component.literal(building ? "Stop Build" : paused ? "Resume Build" : "Build with Drones"));
         this.obstacleButton.active = allowed && !building && !paused;
+        if (this.chooseButton != null) this.chooseButton.active = allowed && !building && !paused;
         if (this.overrideButton != null) this.overrideButton.active = allowed && hasBlueprint && !building && !paused;
         if (this.accessButton != null && station != null) this.accessButton.setMessage(accessLabel(station));
     }
@@ -385,9 +440,8 @@ public class DroneStationScreen extends Screen {
         }
 
         int listCenterY = LIST_TOP + listHeight() / 2;
-        if (this.tab == Tab.SCHEMATICS && this.schematicFiles.isEmpty()) {
-            graphics.drawCenteredString(this.font, "No schematics found", this.width / 2, listCenterY - 10, COLOR_TEXT);
-            graphics.drawCenteredString(this.font, "Put .litematic / .schem / .nbt files in .minecraft/schematics", this.width / 2, listCenterY + 2, COLOR_DIM);
+        if (this.tab == Tab.SCHEMATICS) {
+            renderCurrentSchematic(graphics, station, left);
         } else if (this.tab == Tab.MATERIALS && (this.shownMaterials == null || this.shownMaterials.isEmpty())) {
             String message;
             if (station != null && station.isBlueprintLoading()) message = "Reading schematic...";
@@ -400,6 +454,74 @@ public class DroneStationScreen extends Screen {
         Component status = statusLine(station);
         int statusColor = station == null ? COLOR_DIM : statusColor(station);
         graphics.drawCenteredString(this.font, status, this.width / 2, LIST_TOP + listHeight() + 6, statusColor);
+    }
+
+    /** The Schematics tab: a card for the loaded schematic above the Choose button. */
+    private void renderCurrentSchematic(GuiGraphics g, @Nullable DroneStationBlockEntity station, int left) {
+        int top = LIST_TOP, height = listHeight() - BUTTON_HEIGHT - 4;
+        g.fill(left, top, left + PANEL_WIDTH, top + height, 0xC0101318);
+        g.renderOutline(left, top, PANEL_WIDTH, height, 0xFF3A4150);
+        int side = Math.max(32, Math.min(height - 8, 160));
+        int px = left + 4, py = top + 4;
+        g.fill(px, py, px + side, py + side, 0xFF0D1016);
+
+        Path file = currentFile();
+        SchematicThumbs.Thumb thumb = file == null || this.currentThumb == null ? null : this.currentThumb.get(file);
+        if (thumb != null && thumb.state == SchematicThumbs.State.READY) {
+            double scale = Math.min(side / (double) thumb.width, side / (double) thumb.height);
+            int dw = Math.max(1, (int) Math.round(thumb.width * scale)), dh = Math.max(1, (int) Math.round(thumb.height * scale));
+            g.blit(thumb.id, px + (side - dw) / 2, py + (side - dh) / 2, dw, dh, 0f, 0f, thumb.width, thumb.height, thumb.width, thumb.height);
+        } else {
+            float scale = side / 32f;
+            g.pose().pushPose();
+            g.pose().translate(px + side / 2f - 8 * scale, py + side / 2f - 8 * scale, 0);
+            g.pose().scale(scale, scale, 1);
+            g.renderItem(new ItemStack(Items.STRUCTURE_BLOCK), 0, 0);
+            g.pose().popPose();
+        }
+
+        int tx = px + side + 8, tw = left + PANEL_WIDTH - 6 - tx, ty = top + 8;
+        String name = station == null ? "" : station.getBlueprintName();
+        if (name.isEmpty()) {
+            g.drawString(this.font, "No schematic loaded", tx, ty, COLOR_TEXT);
+            for (var line : this.font.split(Component.literal("Choose one to preview it as a hologram and build it with drones."), tw)) {
+                ty += 12;
+                g.drawString(this.font, line, tx, ty, COLOR_DIM);
+            }
+            return;
+        }
+        for (var line : this.font.split(Component.literal(stripExtension(name)), tw)) {
+            g.drawString(this.font, line, tx, ty, COLOR_LOADED);
+            ty += 10;
+        }
+        ty += 4;
+        BlueprintParser.Blueprint blueprint = station.getBlueprint();
+        if (blueprint == null) {
+            g.drawString(this.font, station.isBlueprintLoading() ? "Reading..." : "Not loaded", tx, ty, COLOR_DIM);
+            return;
+        }
+        g.drawString(this.font, trimToWidth(this.font, blueprint.format().displayName(), tw), tx, ty, COLOR_DIM);
+        ty += 12;
+        g.drawString(this.font, blueprint.sizeX() + " x " + blueprint.sizeY() + " x " + blueprint.sizeZ(), tx, ty, COLOR_TEXT);
+        ty += 12;
+        g.drawString(this.font, String.format(Locale.ROOT, "%,d blocks", blueprint.blockCount()), tx, ty, COLOR_TEXT);
+        if (blueprint.unknownCount() > 0) {
+            ty += 12;
+            for (var line : this.font.split(Component.literal(String.format(Locale.ROOT,
+                    "%,d unknown blocks left out", blueprint.unknownCount())), tw)) {
+                g.drawString(this.font, line, tx, ty, StationStatusText.ORANGE);
+                ty += 10;
+            }
+        }
+    }
+
+    @Override
+    public void removed() {
+        if (this.currentThumb != null) {
+            this.currentThumb.close();
+            this.currentThumb = null;
+        }
+        super.removed();
     }
 
     private Component statusLine(@Nullable DroneStationBlockEntity station) {
@@ -495,68 +617,6 @@ public class DroneStationScreen extends Screen {
             graphics.renderOutline(x0, y0, this.getWidth(), this.getHeight(), border);
             Font font = Minecraft.getInstance().font;
             graphics.drawCenteredString(font, this.getMessage(), x0 + this.getWidth() / 2, y0 + (this.getHeight() - font.lineHeight) / 2 + 1, text);
-        }
-    }
-
-    // ------------------------------------------------------------------ schematic list
-
-    private class SchematicList extends ObjectSelectionList<SchematicEntry> {
-        SchematicList(Minecraft minecraft, int width, int height, int y) {
-            super(minecraft, width, height, y, ENTRY_HEIGHT);
-        }
-
-        void addSchematic(SchematicEntry entry) {
-            this.addEntry(entry);
-        }
-
-        @Override
-        public int getRowWidth() {
-            return this.width - 16; // leave room for the scrollbar
-        }
-    }
-
-    private class SchematicEntry extends ObjectSelectionList.Entry<SchematicEntry> {
-        private final File file;
-        private final String displayName;
-        private final String size;
-        /** Over the upload limit: shown in red with a warning, and can't be selected. */
-        private final boolean tooLarge;
-
-        SchematicEntry(File file) {
-            this.file = file;
-            this.displayName = stripExtension(file.getName());
-            long bytes = file.length();
-            int maxBytes = StationConfig.maxSchematicBytes();
-            this.tooLarge = bytes > maxBytes;
-            this.size = this.tooLarge
-                ? DroneSecurity.formatSize(bytes) + " - over " + DroneSecurity.formatSize(maxBytes) + ", can't load"
-                : DroneSecurity.formatSize(bytes);
-        }
-
-        @Override
-        public void render(GuiGraphics graphics, int index, int top, int left, int width, int height, int mouseX, int mouseY, boolean hovered, float a) {
-            Font font = DroneStationScreen.this.font;
-            int contentX = left, contentRight = left + width, contentYMiddle = top + height / 2;
-            boolean loaded = this.file.getName().equals(loadedName());
-
-            int sizeWidth = font.width(this.size);
-            int textY = contentYMiddle - font.lineHeight / 2;
-            String name = trimToWidth(font, this.displayName, width - sizeWidth - 12);
-
-            int nameColor = this.tooLarge ? COLOR_DIM : loaded ? COLOR_LOADED : (hovered ? COLOR_TEXT : 0xFFE0E0E0);
-            graphics.drawString(font, name, contentX + 2, textY, nameColor);
-            graphics.drawString(font, this.size, contentRight - sizeWidth - 2, textY, this.tooLarge ? StationStatusText.RED : COLOR_DIM);
-        }
-
-        @Override
-        public boolean mouseClicked(double mouseX, double mouseY, int button) {
-            loadSchematic(this.file);
-            return true;
-        }
-
-        @Override
-        public Component getNarration() {
-            return Component.literal(this.displayName);
         }
     }
 
@@ -698,5 +758,20 @@ public class DroneStationScreen extends Screen {
         public Component getNarration() {
             return Component.literal(this.name);
         }
+    }
+
+    // ---- for the in-game selftest ---------------------------------------------------------------------
+
+    /** Whether the loaded schematic's picture shows on the Schematics tab. */
+    public boolean currentPictureReady() {
+        Path file = currentFile();
+        return file != null && this.currentThumb != null && this.currentThumb.get(file).state == SchematicThumbs.State.READY;
+    }
+
+    /** Presses "Choose schematic..." if it is there and enabled; false otherwise. */
+    public boolean pressChoose() {
+        if (this.chooseButton == null || !this.chooseButton.active) return false;
+        this.chooseButton.onPress();
+        return true;
     }
 }

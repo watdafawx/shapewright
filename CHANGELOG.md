@@ -1,3 +1,8 @@
+## 5.17.1
+
+- **Drone Station schematic picker**: the Schematics tab now shows the loaded schematic with a picture, its size and block count, and "Choose schematic..." opens the schematic library: search, folders (sub-folders of `schematics/` and the other library folders), picture cards, and a large rendered preview when you hover a card. Old MCEdit `.schematic` files are listed too; files over the server's size limit are greyed out with the reason.
+- The schematic library's hover now shows a large rendered preview instead of just the name.
+
 ## 5.17.0
 
 Update the server too. NeoForge only, and only with Applied Energistics 2 installed: without AE2 nothing changes and the game runs as before.

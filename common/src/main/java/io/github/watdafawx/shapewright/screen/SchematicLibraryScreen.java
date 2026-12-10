@@ -20,6 +20,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * The schematic library as a card grid, like the web editor's picker: search, folder filter, a preview
@@ -33,10 +35,18 @@ public class SchematicLibraryScreen extends Screen {
     private static int sizeLevel = 1;
 
     private static final int GAP = 4, BAR = 6, DOUBLE_CLICK_MS = 400, MENU_ROW = 12, MENU_ROWS = 12;
+    /** Hover preview: picture resolution, how long the pointer rests on a card before it shows, its largest size on screen. */
+    private static final int HOVER_SIDE = 256, HOVER_DELAY_MS = 250, HOVER_MAX = 160;
 
     private final Screen parent;
     private final Consumer<String> onPick;
+    private final Supplier<List<Entry>> source;
+    private final Function<Entry, @Nullable String> unavailable;
     private SchematicThumbs thumbs = new SchematicThumbs();
+    /** Bigger pictures for the hover preview, made only for the card the pointer rests on. */
+    private SchematicThumbs large = new SchematicThumbs(HOVER_SIDE);
+    private @Nullable String hoverName;
+    private long hoverSince;
 
     private List<Entry> all = List.of();
     private List<FolderCount> folders = List.of();
@@ -64,8 +74,21 @@ public class SchematicLibraryScreen extends Screen {
      * @param onPick  called with the picked schematic's name
      */
     public SchematicLibraryScreen(Screen parent, String current, Consumer<String> onPick) {
-        super(Component.translatable("shapewright.library.title"));
+        this(parent, current, Component.translatable("shapewright.library.title"), SchematicLibrary::entries, entry -> null, onPick);
+    }
+
+    /**
+     * The library for another use, e.g. a machine that builds schematics.
+     *
+     * @param source      the schematics to list (read again on Reload, after {@link SchematicLibrary#refresh()})
+     * @param unavailable why a schematic can't be picked (shown on its card and greyed out), or null if it can
+     */
+    public SchematicLibraryScreen(Screen parent, String current, Component title, Supplier<List<Entry>> source,
+                                  Function<Entry, @Nullable String> unavailable, Consumer<String> onPick) {
+        super(title);
         this.parent = parent;
+        this.source = source;
+        this.unavailable = unavailable;
         this.onPick = onPick;
         this.selected = current == null || current.isEmpty() ? null : current;
         this.scrollToSelected = this.selected != null;
@@ -91,7 +114,7 @@ public class SchematicLibraryScreen extends Screen {
     protected void init() {
         if (!loaded) {
             loaded = true;
-            all = SchematicLibrary.entries();
+            all = source.get();
             folders = SchematicLibraryFilter.folderCounts(all);
             shown = SchematicLibraryFilter.filter(all, query, folder);
         }
@@ -133,7 +156,7 @@ public class SchematicLibraryScreen extends Screen {
                 .bounds(px + panelW - 6 - 70 - 4 - 80, by, 80, 20).build());
         addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), b -> onClose())
                 .bounds(px + panelW - 6 - 70, by, 70, 20).build());
-        useButton.active = selectedEntry() != null;
+        useButton.active = usable(selectedEntry());
 
         if (scrollToSelected) {
             scrollToSelected = false;
@@ -152,18 +175,24 @@ public class SchematicLibraryScreen extends Screen {
 
     private void reload() {
         SchematicLibrary.refresh();
-        all = SchematicLibrary.entries();
+        all = source.get();
         folders = SchematicLibraryFilter.folderCounts(all);
         if (folder != SchematicLibraryFilter.ALL && folders.stream().noneMatch(f -> f.folder().equals(folder))) {
             folder = SchematicLibraryFilter.ALL;
         }
         thumbs.close();
         thumbs = new SchematicThumbs();
+        large.close();
+        large = new SchematicThumbs(HOVER_SIDE);
         int keep = scroll;
         applyFilter();
         scroll = Math.min(keep, maxScroll());
         if (folderButton != null) folderButton.setMessage(folderLabel());
-        if (useButton != null) useButton.active = selectedEntry() != null;
+        if (useButton != null) useButton.active = usable(selectedEntry());
+    }
+
+    private boolean usable(@Nullable Entry entry) {
+        return entry != null && unavailable.apply(entry) == null;
     }
 
     private void setSizeLevel(int level) {
@@ -211,12 +240,12 @@ public class SchematicLibraryScreen extends Screen {
 
     private void select(Entry entry) {
         selected = entry.name();
-        if (useButton != null) useButton.active = true;
+        if (useButton != null) useButton.active = usable(entry);
     }
 
     private void pick() {
         Entry entry = selectedEntry();
-        if (entry == null) return;
+        if (!usable(entry)) return;
         onPick.accept(entry.name());
         onClose();
     }
@@ -381,9 +410,7 @@ public class SchematicLibraryScreen extends Screen {
         renderGrid(g, hovered);
         renderBottom(g);
 
-        if (hovered >= 0) {
-            g.renderTooltip(font, Component.literal(shown.get(hovered).name()), mouseX, mouseY);
-        }
+        renderHoverPreview(g, hovered < 0 ? null : shown.get(hovered), mouseX, mouseY);
         if (menuOpen) renderMenu(g, mouseX, mouseY);
     }
 
@@ -441,7 +468,70 @@ public class SchematicLibraryScreen extends Screen {
         g.drawString(font, trim(SchematicLibraryFilter.leafName(entry.name()), textW), textX, textY, 0xFFFFFF, false);
         String folderText = entry.folder().isEmpty() ? I18n.get("shapewright.library.loose") : entry.folder();
         g.drawString(font, trim(folderText, textW), textX, textY + 10, Ui.MUTED, false);
-        g.drawString(font, trim(entry.ext() + " · " + SchematicLibraryFilter.formatBytes(entry.bytes()), textW), textX, textY + 20, Ui.MUTED, false);
+        String reason = unavailable.apply(entry);
+        if (reason != null) {
+            g.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0x99000000);
+            g.drawString(font, trim(reason, textW), textX, textY + 20, 0xFFFF5555, false);
+        } else {
+            g.drawString(font, trim(entry.ext() + " · " + SchematicLibraryFilter.formatBytes(entry.bytes()), textW), textX, textY + 20, Ui.MUTED, false);
+        }
+    }
+
+    /**
+     * A bigger picture of the schematic under the pointer, with its full name and details, once the pointer has rested
+     * on the card a moment (so sweeping across the grid doesn't render every file large).
+     */
+    private void renderHoverPreview(GuiGraphics g, @Nullable Entry entry, int mouseX, int mouseY) {
+        String name = entry == null ? null : entry.name();
+        if (name == null || !name.equals(hoverName)) {
+            hoverName = name;
+            hoverSince = System.currentTimeMillis();
+        }
+        if (entry == null || System.currentTimeMillis() - hoverSince < HOVER_DELAY_MS) return;
+
+        int side = Math.max(64, Math.min(HOVER_MAX, height / 2));
+        int w = side + 12;
+        List<FormattedCharSequence> nameLines = font.split(Component.literal(name), w - 8);
+        String folderText = entry.folder().isEmpty() ? I18n.get("shapewright.library.loose") : entry.folder();
+        String details = folderText + " · " + entry.ext() + " · " + SchematicLibraryFilter.formatBytes(entry.bytes());
+        List<FormattedCharSequence> detailLines = font.split(Component.literal(details), w - 8);
+        String reason = unavailable.apply(entry);
+        List<FormattedCharSequence> reasonLines = reason == null ? List.of() : font.split(Component.literal(reason), w - 8);
+        int h = 6 + side + 4 + 10 * (nameLines.size() + detailLines.size() + reasonLines.size()) + 4;
+
+        // Right of the pointer if it fits, else left; kept on screen.
+        int x = mouseX + 14 + w <= width - 4 ? mouseX + 14 : mouseX - 14 - w;
+        x = Math.max(4, Math.min(x, width - 4 - w));
+        int y = Math.max(4, Math.min(mouseY - h / 3, height - 4 - h));
+
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 400);
+        g.fill(x, y, x + w, y + h, 0xF0101318);
+        g.renderOutline(x, y, w, h, Ui.BORDER_HOVER);
+        int tx = x + 6, ty = y + 6;
+        g.fill(tx, ty, tx + side, ty + side, 0xFF0D1016);
+
+        Path thumbSource = entry.preview() != null ? entry.preview() : entry.file();
+        SchematicThumbs.Thumb big = thumbSource == null ? null : large.get(thumbSource);
+        // Until the big picture is ready, the card's own picture stands in, scaled up.
+        SchematicThumbs.Thumb pic = big != null && big.state == SchematicThumbs.State.READY ? big
+                : thumbSource == null ? null : thumbs.get(thumbSource);
+        if (pic != null && pic.state == SchematicThumbs.State.READY) {
+            double scale = Math.min(side / (double) pic.width, side / (double) pic.height);
+            int dw = Math.max(1, (int) Math.round(pic.width * scale)), dh = Math.max(1, (int) Math.round(pic.height * scale));
+            g.blit(pic.id, tx + (side - dw) / 2, ty + (side - dh) / 2, dw, dh, 0f, 0f, pic.width, pic.height, pic.width, pic.height);
+        }
+        if (big != null && big.state == SchematicThumbs.State.LOADING) {
+            g.drawString(font, I18n.get("shapewright.library.rendering"), tx + 3, ty + side - 11, Ui.MUTED, false);
+        } else if (pic == null || pic.state == SchematicThumbs.State.FAILED) {
+            g.drawCenteredString(font, I18n.get("shapewright.library.no_preview"), tx + side / 2, ty + side / 2 - 4, Ui.MUTED);
+        }
+
+        int ly = ty + side + 4;
+        for (FormattedCharSequence line : nameLines) { g.drawString(font, line, x + 4, ly, 0xFFFFFF, false); ly += 10; }
+        for (FormattedCharSequence line : detailLines) { g.drawString(font, line, x + 4, ly, Ui.MUTED, false); ly += 10; }
+        for (FormattedCharSequence line : reasonLines) { g.drawString(font, line, x + 4, ly, 0xFFFF5555, false); ly += 10; }
+        g.pose().popPose();
     }
 
     private void renderEmpty(GuiGraphics g, int x, int y, int w) {
@@ -474,9 +564,11 @@ public class SchematicLibraryScreen extends Screen {
             return;
         }
         g.drawString(font, trim(entry.name(), textW), px + 6, y + 2, 0xFFFFFF, false);
+        String reason = unavailable.apply(entry);
         String folderText = entry.folder().isEmpty() ? I18n.get("shapewright.library.loose") : entry.folder();
-        g.drawString(font, trim(folderText + " · " + entry.ext() + " · " + SchematicLibraryFilter.formatBytes(entry.bytes()), textW),
-                px + 6, y + 14, Ui.MUTED, false);
+        g.drawString(font, trim(reason != null ? reason
+                        : folderText + " · " + entry.ext() + " · " + SchematicLibraryFilter.formatBytes(entry.bytes()), textW),
+                px + 6, y + 14, reason != null ? 0xFFFF5555 : Ui.MUTED, false);
     }
 
     private void renderMenu(GuiGraphics g, int mouseX, int mouseY) {
@@ -510,6 +602,7 @@ public class SchematicLibraryScreen extends Screen {
     @Override
     public void removed() {
         thumbs.close();
+        large.close();
         super.removed();
     }
 
@@ -547,5 +640,15 @@ public class SchematicLibraryScreen extends Screen {
     /** Preview pictures loaded as textures now. */
     public int loadedPreviews() {
         return thumbs.readyCount();
+    }
+
+    /** Large hover pictures loaded as textures now. */
+    public int loadedHoverPreviews() {
+        return large.readyCount();
+    }
+
+    /** Whether the Use button can be pressed now. */
+    public boolean useActive() {
+        return useButton != null && useButton.active;
     }
 }

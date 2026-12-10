@@ -44,16 +44,16 @@ import java.util.function.IntBinaryOperator;
  * {@link #MAX_LOADED} GPU textures stay loaded (least recently drawn go first) and {@link #close()}
  * releases every GPU texture. All methods but the decoding run on the render thread.
  */
-final class SchematicThumbs {
+public final class SchematicThumbs {
 
-    enum State { IDLE, LOADING, READY, FAILED }
+    public enum State { IDLE, LOADING, READY, FAILED }
 
-    static final class Thumb {
-        volatile State state = State.IDLE;
+    public static final class Thumb {
+        public volatile State state = State.IDLE;
         volatile long lastSeen;
-        ResourceLocation id;
+        public ResourceLocation id;
         DynamicTexture texture;
-        int width, height;
+        public int width, height;
     }
 
     static final int MAX_LOADED = 200;
@@ -99,6 +99,17 @@ final class SchematicThumbs {
             });
 
     private final int serial = SERIAL.incrementAndGet();
+    /** Longest side of the pictures this instance makes (the library cards use {@link #MAX_SIDE}). */
+    private final int maxSide;
+
+    public SchematicThumbs() {
+        this(MAX_SIDE);
+    }
+
+    /** @param maxSide longest side of each picture, e.g. larger for a hover preview */
+    public SchematicThumbs(int maxSide) {
+        this.maxSide = Math.max(16, maxSide);
+    }
     private final Map<Path, Thumb> thumbs = new LinkedHashMap<>(64, 0.75f, true);
     private int next;
     private volatile boolean closed;
@@ -109,7 +120,7 @@ final class SchematicThumbs {
     }
 
     /** The picture's state; starts loading it when it is not loaded yet. Call for every card drawn. */
-    Thumb get(Path file) {
+    public Thumb get(Path file) {
         Thumb t = thumbs.get(file);
         if (t == null) {
             t = new Thumb();
@@ -139,7 +150,7 @@ final class SchematicThumbs {
         }
         NativeImage image;
         try {
-            image = loadCached(file);
+            image = loadCached(file, maxSide);
         } catch (IOException | RuntimeException | OutOfMemoryError e) {
             Constants.LOG.debug("[Shapewright] Cannot read schematic preview {}", file, e);
             thumb.state = State.FAILED;
@@ -188,7 +199,7 @@ final class SchematicThumbs {
     }
 
     /** Releases every GPU texture; pictures still being decoded are discarded when they finish. */
-    void close() {
+    public void close() {
         closed = true;
         for (Thumb t : thumbs.values()) release(t);
         thumbs.clear();
@@ -198,7 +209,11 @@ final class SchematicThumbs {
 
     /** Stable cache key derived from normalized path, file size, mtime and target {@link #MAX_SIDE}. */
     static String cacheKey(Path file, long size, long mtimeMillis) {
-        String input = file.toAbsolutePath().normalize() + "\0" + size + "\0" + mtimeMillis + "\0" + MAX_SIDE;
+        return cacheKey(file, size, mtimeMillis, MAX_SIDE);
+    }
+
+    static String cacheKey(Path file, long size, long mtimeMillis, int maxSide) {
+        String input = file.toAbsolutePath().normalize() + "\0" + size + "\0" + mtimeMillis + "\0" + maxSide;
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8));
             StringBuilder hex = new StringBuilder(32);
@@ -248,9 +263,13 @@ final class SchematicThumbs {
 
     /** Loads a shrunk thumbnail via RAM cache -> disk cache -> cold decode (populating both caches). */
     static NativeImage loadCached(Path file) throws IOException {
+        return loadCached(file, MAX_SIDE);
+    }
+
+    static NativeImage loadCached(Path file, int maxSide) throws IOException {
         BasicFileAttributes attrs = Files.readAttributes(file, BasicFileAttributes.class);
         if (attrs.size() > MAX_FILE_BYTES) throw new IOException("picture too large");
-        String key = cacheKey(file, attrs.size(), attrs.lastModifiedTime().toMillis());
+        String key = cacheKey(file, attrs.size(), attrs.lastModifiedTime().toMillis(), maxSide);
 
         byte[] cached = getCachedPng(key);
         if (cached != null) {
@@ -261,7 +280,7 @@ final class SchematicThumbs {
             }
         }
 
-        NativeImage img = decode(file);
+        NativeImage img = decode(file, maxSide);
         try {
             putCachedPng(key, img.asByteArray());
         } catch (IOException | RuntimeException e) {
@@ -298,6 +317,10 @@ final class SchematicThumbs {
 
     /** The picture shrunk to at most {@link #MAX_SIDE} on its longest side, or an isometric render of a schematic file. */
     static NativeImage decode(Path file) throws IOException {
+        return decode(file, MAX_SIDE);
+    }
+
+    static NativeImage decode(Path file, int maxSide) throws IOException {
         if (Files.size(file) > MAX_FILE_BYTES) throw new IOException("picture too large");
         if (isSchematicFile(file)) {
             try {
@@ -307,7 +330,7 @@ final class SchematicThumbs {
                 throw new IOException("interrupted", e);
             }
             try {
-                BufferedImage iso = SchematicIsoRenderer.render(file, MAX_SIDE, MAX_SIDE);
+                BufferedImage iso = SchematicIsoRenderer.render(file, maxSide, maxSide);
                 if (iso == null) throw new IOException("empty schematic");
                 return toNativeImage(iso);
             } finally {
@@ -318,28 +341,27 @@ final class SchematicThumbs {
             NativeImage source = null;
             try (InputStream in = Files.newInputStream(file)) {
                 source = NativeImage.read(in);
-                if (source.getWidth() <= MAX_SIDE && source.getHeight() <= MAX_SIDE) {
+                if (source.getWidth() <= maxSide && source.getHeight() <= maxSide) {
                     NativeImage direct = source;
                     source = null;
                     return direct;
                 }
-                return scaleDown(source);
+                return scaleDown(source, maxSide);
             } catch (IOException | RuntimeException e) {
                 // fall through to ImageIO (some PNG variants stb cannot read)
             } finally {
                 if (source != null) source.close();
             }
         }
-        return decodeWithImageIO(file);
-    }
-
-    /** Subsampled ImageIO decode + bilinear Java2D downscale into a {@link NativeImage}. */
-    private static NativeImage decodeWithImageIO(Path file) throws IOException {
-        return toNativeImage(decodeScaledBuffered(file));
+        return toNativeImage(decodeScaledBuffered(file, maxSide));
     }
 
     /** Subsampled ImageIO decode + bilinear Java2D downscale into a {@code TYPE_INT_ARGB} {@link BufferedImage}. */
     static BufferedImage decodeScaledBuffered(Path file) throws IOException {
+        return decodeScaledBuffered(file, MAX_SIDE);
+    }
+
+    static BufferedImage decodeScaledBuffered(Path file, int maxSide) throws IOException {
         BufferedImage picture = null;
         int origW = 0, origH = 0;
         try (ImageInputStream iis = ImageIO.createImageInputStream(file.toFile())) {
@@ -353,7 +375,7 @@ final class SchematicThumbs {
                         origH = reader.getHeight(0);
                         if (origW <= 0 || origH <= 0) throw new IOException("empty picture");
                         ImageReadParam param = reader.getDefaultReadParam();
-                        int sub = Math.max(1, Math.max(origW, origH) / (MAX_SIDE * 2));
+                        int sub = Math.max(1, Math.max(origW, origH) / (maxSide * 2));
                         if (sub > 1) param.setSourceSubsampling(sub, sub, 0, 0);
                         picture = reader.read(0, param);
                     } finally {
@@ -369,7 +391,7 @@ final class SchematicThumbs {
             origH = picture.getHeight();
         }
         if (origW <= 0 || origH <= 0) throw new IllegalArgumentException("empty picture");
-        double factor = Math.max(1.0, Math.max(origW, origH) / (double) MAX_SIDE);
+        double factor = Math.max(1.0, Math.max(origW, origH) / (double) maxSide);
         int tw = Math.max(1, (int) Math.round(origW / factor));
         int th = Math.max(1, (int) Math.round(origH / factor));
         BufferedImage scaled = new BufferedImage(tw, th, BufferedImage.TYPE_INT_ARGB);
@@ -403,14 +425,18 @@ final class SchematicThumbs {
     }
 
     /** Fast strided box-filter copy of a {@link NativeImage}; longest side at most {@link #MAX_SIDE}. */
-    private static NativeImage scaleDown(NativeImage source) {
-        return scaleDown(source.getWidth(), source.getHeight(), source::getPixelRGBA);
+    private static NativeImage scaleDown(NativeImage source, int maxSide) {
+        return scaleDown(source.getWidth(), source.getHeight(), source::getPixelRGBA, maxSide);
     }
 
     /** Box-filtered copy of a picture, its longest side at most {@link #MAX_SIDE}; pixels are ABGR. */
     static NativeImage scaleDown(int width, int height, IntBinaryOperator pixelAt) {
+        return scaleDown(width, height, pixelAt, MAX_SIDE);
+    }
+
+    static NativeImage scaleDown(int width, int height, IntBinaryOperator pixelAt, int maxSide) {
         if (width <= 0 || height <= 0) throw new IllegalArgumentException("empty picture");
-        double factor = Math.max(1.0, Math.max(width, height) / (double) MAX_SIDE);
+        double factor = Math.max(1.0, Math.max(width, height) / (double) maxSide);
         int tw = Math.max(1, (int) Math.round(width / factor)), th = Math.max(1, (int) Math.round(height / factor));
         // Cap samples per output pixel to ~4x4 so 4K PNGs scale in a few ms instead of hundreds
         int step = Math.max(1, (int) (factor / 4.0));
