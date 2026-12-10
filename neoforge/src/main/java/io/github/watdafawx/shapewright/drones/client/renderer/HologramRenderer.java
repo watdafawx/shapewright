@@ -3,6 +3,10 @@ package io.github.watdafawx.shapewright.drones.client.renderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.watdafawx.shapewright.drones.block.entity.DroneStationBlockEntity;
 import io.github.watdafawx.shapewright.drones.construction.Hologram;
+import io.github.watdafawx.shapewright.drones.client.WandControls;
+import io.github.watdafawx.shapewright.drones.config.ClientConfig;
+import io.github.watdafawx.shapewright.render.GhostPreview;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.core.BlockPos;
@@ -23,8 +27,15 @@ public final class HologramRenderer {
 
     private HologramRenderer() {}
 
+    /** A station's ghost blocks are freed after it hasn't been drawn for this long. */
+    private static final long GHOST_IDLE_MILLIS = 15_000;
+
     @SubscribeEvent
     public static void onRenderLevel(RenderLevelStageEvent event) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
+            renderGhosts(event);
+            return;
+        }
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) return;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) return;
@@ -41,6 +52,8 @@ public final class HologramRenderer {
             if (station.isRemoved() || station.getLevel() != minecraft.level) continue;
             // Shows while previewing and stays up, unchanged, for the whole build (and while paused); gone when it ends.
             if (!(station.isPreviewing || station.isBuilding || station.isPaused())) continue;
+            // Before the build the ghost blocks show it instead (see renderGhosts)
+            if (ClientConfig.ghostBlocks() && !station.isBuilding && !station.isPaused()) continue;
             Hologram.Wireframe wireframe = station.getWireframe(); // also starts/collects the background build
             if (wireframe == null) continue;
             BlockPos origin = station.getBlockPos();
@@ -58,6 +71,46 @@ public final class HologramRenderer {
         if (drew) {
             buffers.endBatch(DroneStationRenderer.WireLines.WIREFRAME);
             buffers.endBatch(DroneStationRenderer.WireLines.BOUNDS);
+        }
+    }
+
+    /**
+     * Before a build, the schematic as Shapewright's ghost blocks (with its glide and swing), while the station previews
+     * it or the player holds a wand linked to it; with the wand's Position tool, also the box where it would go.
+     */
+    private static void renderGhosts(RenderLevelStageEvent event) {
+        Minecraft minecraft = Minecraft.getInstance();
+        long now = Util.getMillis();
+        StationGhosts.collect(now, GHOST_IDLE_MILLIS);
+        if (minecraft.level == null || !ClientConfig.ghostBlocks()) return;
+        var stations = DroneStationBlockEntity.clientStations();
+        if (stations.isEmpty()) return;
+
+        DroneStationBlockEntity wanded = WandControls.movableStation();
+        Vec3 camera = event.getCamera().getPosition();
+        double range = minecraft.options.getEffectiveRenderDistance() * 16.0 + 32.0;
+        PoseStack poseStack = event.getPoseStack();
+        MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
+        for (DroneStationBlockEntity station : stations.toArray(DroneStationBlockEntity[]::new)) {
+            if (station.isRemoved() || station.getLevel() != minecraft.level || station.isBuilding || station.isPaused()) continue;
+            if (!station.isPreviewing && station != wanded) continue;
+            var blueprint = station.getBlueprint();
+            if (blueprint == null) continue;
+            GhostPreview ghost = StationGhosts.get(station, blueprint, now);
+            if (ghost == null || ghost.model() == null || ghost.model().count() == 0) continue;
+            BlockPos origin = station.getBlockPos().offset(station.getPreviewOffset());
+            var model = ghost.model();
+            AABB bounds = new AABB(origin.getX() + model.min().getX(), origin.getY() + model.min().getY(), origin.getZ() + model.min().getZ(),
+                origin.getX() + model.max().getX() + 1, origin.getY() + model.max().getY() + 1, origin.getZ() + model.max().getZ() + 1);
+            if (station == wanded) {
+                BlockPos target = WandControls.positionOffset();
+                if (target != null) {
+                    ghost.renderBox(poseStack, camera.x, camera.y, camera.z, station.getBlockPos().offset(target), 1f, 0.84f, 0f);
+                }
+            }
+            if (distanceSqr(bounds, camera) > range * range || !event.getFrustum().isVisible(bounds)) continue;
+            // Shapewright's colours for an anchored preview's box
+            ghost.render(poseStack, buffers, camera.x, camera.y, camera.z, origin, 0x68 / 255f, 0x86 / 255f, 0xC5 / 255f);
         }
     }
 

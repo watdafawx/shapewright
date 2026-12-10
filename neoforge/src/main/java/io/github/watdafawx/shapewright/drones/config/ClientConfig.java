@@ -20,6 +20,7 @@ public final class ClientConfig {
     public static final ModConfigSpec.IntValue STATUS_TEXT_RANGE;
     public static final ModConfigSpec.IntValue HOLOGRAM_MAX_LINES;
     public static final ModConfigSpec.BooleanValue HOLOGRAM_GPU_BUFFERS;
+    public static final ModConfigSpec.BooleanValue GHOST_BLOCKS;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -45,6 +46,10 @@ public final class ClientConfig {
             .comment("Keep the hologram outline in GPU buffers. Turn off only if the outline doesn't show (some shader",
                 "packs); it's then re-sent every frame and capped at 250000 lines. Default true.")
             .define("hologramGpuBuffers", true);
+        GHOST_BLOCKS = b
+            .comment("Show a schematic waiting to be built as Shapewright's ghost blocks (moving and turning smoothly), as an",
+                "anchored shape is shown. Off: the cyan outline instead. The outline always shows during a build. Default true.")
+            .define("ghostBlocks", true);
         b.pop();
         SPEC = b.build();
     }
@@ -63,5 +68,6 @@ public final class ClientConfig {
         int budget = StationConfig.get(HOLOGRAM_MAX_LINES);
         return hologramGpuBuffers() ? budget : Math.min(budget, 250_000);
     }
+    public static boolean ghostBlocks() { return StationConfig.get(GHOST_BLOCKS); }
     public static boolean hologramGpuBuffers() { return StationConfig.get(HOLOGRAM_GPU_BUFFERS); }
 }

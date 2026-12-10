@@ -707,6 +707,9 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
 
     // ---------------------------------------------------------------- client drones
 
+    /** How long a delivered block takes to grow into place on clients. */
+    private static final int GROW_TICKS = 8;
+
     /** Called on the client by {@link DroneLaunchPacket}. */
     public void addClientDrone(ClientDrone drone) {
         if (drone.cargo() == null) return;
@@ -714,6 +717,13 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         int cap = ClientConfig.maxVisibleDrones();
         while (this.clientDrones.size() >= cap) this.clientDrones.remove(0); // drop the oldest
         this.clientDrones.add(drone);
+        if (!drone.destruction() && this.level != null) {
+            // The block grows into its spot as the drone arrives, like Shapewright's build animation: half before the
+            // landing tick (when the real block appears and takes over), from the client's own idea of the game time.
+            long ticksToLanding = drone.startTick() + drone.travelTicks() - this.level.getGameTime();
+            long start = System.nanoTime() + (ticksToLanding - GROW_TICKS / 2) * 50_000_000L;
+            io.github.watdafawx.shapewright.render.BuildAnimations.schedule(drone.target(), drone.cargo(), start, GROW_TICKS * 50_000_000L);
+        }
     }
 
     /** Called on the client by {@link DroneLaunchPacket}: progress for the floating status display. */
@@ -822,6 +832,16 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         this.previewRotation = rot;
         forceSync();
         return true;
+    }
+
+    /**
+     * Client: show the schematic where the wand just put it, before the server confirms (it sends its own values back,
+     * clamped the same way, or puts it back when it refused).
+     */
+    public void clientPredictPlacement(BlockPos offset, Rotation rot) {
+        if (this.level == null || !this.level.isClientSide() || this.isBuilding || this.paused) return;
+        this.previewOffset = DroneSecurity.clampOffset(offset);
+        this.previewRotation = rot;
     }
 
     public String getBlueprintName() { return this.blueprintName; }

@@ -1,3 +1,11 @@
+## 5.17.2
+
+Update the server too (new network message).
+
+- **Architect's Wand works like Shapewright's anchored shapes.** Sneak + right-click a Drone Station links the wand. Then, holding it: hold the build menu key (Left Alt) and scroll to pick Move, Lift, Position or Rotate, Ctrl+scroll uses the tool (+Shift for 5 blocks), and the anchor nudge keys move the schematic too. Move pushes the face you look at, Position right-click drops the schematic's bottom middle on the block you look at (Ctrl: in the air), and right-click otherwise opens the station from where you stand. The old two-click anchor is gone.
+- **Ghost-block preview**: before a build, the schematic shows as see-through blocks with the same glide and swing as Shapewright's preview, instead of only lines (the 392 x 262 x 392 Mars Outpost runs at about 80 fps). `ghostBlocks` in `config/shapewright-drones-client.toml` switches back to the line outline.
+- **Blocks grow into place** as each drone lands, like Shapewright's build animation.
+
 ## 5.17.1
 
 - **Drone Station schematic picker**: the Schematics tab now shows the loaded schematic with a picture, its size and block count, and "Choose schematic..." opens the schematic library: search, folders (sub-folders of `schematics/` and the other library folders), picture cards, and a large rendered preview when you hover a card. Old MCEdit `.schematic` files are listed too; files over the server's size limit are greyed out with the reason.

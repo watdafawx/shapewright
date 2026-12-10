@@ -46,6 +46,22 @@ public final class BuildAnimations {
         }
     }
 
+    /**
+     * One block that grows from {@code startNanos} ({@link System#nanoTime()}, may be in the future) for
+     * {@code durationNanos}; it is dropped once the real block is there after half of that. Used by the Drone Station,
+     * whose clients know when each drone lands.
+     */
+    public static void schedule(BlockPos pos, BlockState state, long startNanos, long durationNanos) {
+        Level current = Minecraft.getInstance().level;
+        if (current == null || state.isAir()) return;
+        if (current != level) {
+            active.clear();
+            level = current;
+        }
+        if (active.size() >= MAX_ACTIVE) return;
+        active.put(pos.immutable(), new Growing(state, startNanos, Math.max(1, durationNanos)));
+    }
+
     /** How many blocks are growing right now. */
     public static int activeCount() {
         return active.size();
@@ -66,6 +82,7 @@ public final class BuildAnimations {
             BlockPos pos = e.getKey();
             Growing g = e.getValue();
             long age = now - g.start();
+            if (age < 0) continue; // scheduled for later
             boolean landed = age >= g.duration() / 2 && mc.level.getBlockState(pos).getBlock() == g.state().getBlock();
             if (landed || age > g.duration() + LINGER_NANOS) {
                 it.remove();

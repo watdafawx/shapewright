@@ -47,6 +47,7 @@ final class DroneHologramTest {
         int[] fps = {0, 0, 0};
         long[] loadMax = {0};
         long[] loadStart = {0};
+        long[] ghost = {0, 0};
         return new SelfTest.Seq("drone-hologram")
                 .onServerRun(p -> {
                     SelfTest.clearPlayer(p);
@@ -94,6 +95,25 @@ final class DroneHologramTest {
                 }, 2400, "the client never got the schematic")
                 .run(() -> SelfTest.log(String.format(Locale.ROOT, "drone-hologram: schematic on the client after %.1f s",
                         (System.nanoTime() - loadStart[0]) / 1e9)))
+                // Ghost blocks first (the default): the model is built on a worker, the mesh a budget per frame
+                .waitTicks(300)
+                .run(() -> ghost[1] = maxFrameNs)
+                .waitTicks(120)
+                .run(() -> ghost[0] = Minecraft.getInstance().getFps())
+                .check("drone-hologram-ghost", () -> {
+                    var s = clientStation();
+                    var m = s == null ? null : io.github.watdafawx.shapewright.drones.client.renderer.StationGhosts.model(s);
+                    SelfTest.log(String.format(Locale.ROOT,
+                            "drone-hologram: ghost %s, %d fps, longest frame while loading %.1f ms",
+                            m == null ? "none" : m.count() + " blocks, " + m.ghosts().size() + " previews", ghost[0], ghost[1] / 1e6));
+                    if (m == null) return List.of("no ghost model for the Mars schematic");
+                    return ghost[0] >= 30 ? List.of() : List.of("only " + ghost[0] + " fps with the Mars ghost");
+                })
+                // The rest measures the line outline, which ghost mode skips before a build
+                .run(() -> {
+                    io.github.watdafawx.shapewright.drones.config.ClientConfig.GHOST_BLOCKS.set(false);
+                    maxFrameNs = 0;
+                })
                 .waitTicks(200) // outline built on its thread, then uploaded a few pieces per frame
                 .run(() -> loadMax[0] = maxFrameNs)
                 .waitTicks(120) // the fps counter updates once a second
@@ -119,7 +139,10 @@ final class DroneHologramTest {
                 .waitTicks(120)
                 .run(() -> fps[2] = Minecraft.getInstance().getFps())
                 .check("drone-hologram-immediate", () -> List.of())
-                .run(() -> io.github.watdafawx.shapewright.drones.config.ClientConfig.HOLOGRAM_GPU_BUFFERS.set(true))
+                .run(() -> {
+                    io.github.watdafawx.shapewright.drones.config.ClientConfig.HOLOGRAM_GPU_BUFFERS.set(true);
+                    io.github.watdafawx.shapewright.drones.config.ClientConfig.GHOST_BLOCKS.set(true);
+                })
                 .onServerRun(p -> {
                     var station = (DroneStationBlockEntity) p.serverLevel().getBlockEntity(STATION);
                     station.setPreviewing(false);

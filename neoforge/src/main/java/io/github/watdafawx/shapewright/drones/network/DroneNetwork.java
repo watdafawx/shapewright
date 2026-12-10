@@ -9,7 +9,7 @@ public class DroneNetwork {
     @SubscribeEvent
     public static void register(final RegisterPayloadHandlersEvent event) {
         // Bump when any payload format changes, so mismatched client/server versions are refused at login.
-        final PayloadRegistrar registrar = event.registrar("7");
+        final PayloadRegistrar registrar = event.registrar("8");
 
         // Client -> Server: build without a missing material
         registrar.playToServer(
@@ -72,6 +72,13 @@ public class DroneNetwork {
             SetPreviewPacket.TYPE,
             SetPreviewPacket.CODEC,
             SetPreviewPacket::handle
+        );
+
+        // Client -> Server: move/turn the schematic (Architect's Wand tool bar)
+        registrar.playToServer(
+            PlaceBlueprintPacket.TYPE,
+            PlaceBlueprintPacket.CODEC,
+            PlaceBlueprintPacket::handle
         );
 
         // Server -> Client: one tiny packet per drone launch; clients animate the flight themselves

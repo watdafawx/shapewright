@@ -102,18 +102,30 @@ public class KeyBindings {
         }
         // Nudging only means something while a preview is anchored; otherwise let the presses go
         boolean anchored = BuildPipelineClient.previewLocked;
-        while (anchorForward.consumeClick()) if (anchored) BuildPipelineClient.nudgeAnchorRelative(1, 0, 0);
-        while (anchorBack.consumeClick()) if (anchored) BuildPipelineClient.nudgeAnchorRelative(-1, 0, 0);
-        while (anchorLeft.consumeClick()) if (anchored) BuildPipelineClient.nudgeAnchorRelative(0, -1, 0);
-        while (anchorRight.consumeClick()) if (anchored) BuildPipelineClient.nudgeAnchorRelative(0, 1, 0);
-        while (anchorUp.consumeClick()) if (anchored) BuildPipelineClient.nudgeAnchorRelative(0, 0, 1);
-        while (anchorDown.consumeClick()) if (anchored) BuildPipelineClient.nudgeAnchorRelative(0, 0, -1);
+        var external = io.github.watdafawx.shapewright.buildpipeline.ExternalAnchor.Holder.active();
+        while (anchorForward.consumeClick()) nudge(anchored, external, 1, 0, 0);
+        while (anchorBack.consumeClick()) nudge(anchored, external, -1, 0, 0);
+        while (anchorLeft.consumeClick()) nudge(anchored, external, 0, -1, 0);
+        while (anchorRight.consumeClick()) nudge(anchored, external, 0, 1, 0);
+        while (anchorUp.consumeClick()) nudge(anchored, external, 0, 0, 1);
+        while (anchorDown.consumeClick()) nudge(anchored, external, 0, 0, -1);
     }
 
-    /** Whether to open the radial menu now. While anchored its key belongs to the tool bar, unless Shift is held. */
+    private static void nudge(boolean anchored, io.github.watdafawx.shapewright.buildpipeline.ExternalAnchor external,
+                              int forward, int right, int up) {
+        if (anchored) BuildPipelineClient.nudgeAnchorRelative(forward, right, up);
+        else if (external != null) external.nudgeRelative(forward, right, up);
+    }
+
+    /**
+     * Whether to open the radial menu now. While anchored (or while an {@link
+     * io.github.watdafawx.shapewright.buildpipeline.ExternalAnchor} is active) its key belongs to the tool bar,
+     * unless Shift is held.
+     */
     public static boolean wantsRadialMenu() {
-        return isKeyDown(openRadialMenu)
-                && (!BuildPipelineClient.previewLocked || net.minecraft.client.gui.screens.Screen.hasShiftDown());
+        boolean toolBar = BuildPipelineClient.previewLocked
+                || io.github.watdafawx.shapewright.buildpipeline.ExternalAnchor.Holder.active() != null;
+        return isKeyDown(openRadialMenu) && (!toolBar || net.minecraft.client.gui.screens.Screen.hasShiftDown());
     }
 
     /**

@@ -62,6 +62,8 @@ public final class Drones {
 			subscribe(modBus, io.github.watdafawx.shapewright.drones.client.renderer.ClientRendererRegistry.class);
 			subscribe(modBus, io.github.watdafawx.shapewright.drones.client.renderer.HologramMesh.class);
 			subscribe(modBus, io.github.watdafawx.shapewright.drones.client.renderer.HologramRenderer.class);
+			subscribe(modBus, io.github.watdafawx.shapewright.drones.client.WandControls.class);
+			io.github.watdafawx.shapewright.drones.client.WandControls.install();
 		}
 	}
 

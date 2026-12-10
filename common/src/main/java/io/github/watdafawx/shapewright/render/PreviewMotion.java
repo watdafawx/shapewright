@@ -22,7 +22,7 @@ public final class PreviewMotion {
     private float angle;
     private long last;
 
-    private PreviewMotion(boolean turns) {
+    PreviewMotion(boolean turns) {
         this.turns = turns;
     }
 
@@ -34,6 +34,11 @@ public final class PreviewMotion {
     /** The anchored shape was just turned: draw it as it was and let it swing to where it is now. */
     public static void turn(int quarterTurns) {
         PREVIEW.angle -= 90f * quarterTurns;
+    }
+
+    /** This preview was just turned: draw it as it was and let it swing to where it is now. */
+    void turnBy(int quarterTurns) {
+        angle -= 90f * quarterTurns;
     }
 
     /** Degrees still to swing; 0 when at rest. */

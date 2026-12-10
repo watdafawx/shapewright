@@ -64,7 +64,7 @@ public class BlockPreviewRenderer {
     private static final ResourceLocation HIGHLIGHT_TEXTURE =
             ResourceLocation.fromNamespaceAndPath("shapewright", "textures/special/highlighted_checkerboard.png");
 
-    private static final ResourceLocation OUTLINE_TEXTURE =
+    static final ResourceLocation OUTLINE_TEXTURE =
             ResourceLocation.fromNamespaceAndPath("shapewright", "textures/special/blank.png");
 
     // Vanilla survival block reach; used to suppress the extended-reach outline
@@ -209,12 +209,12 @@ public class BlockPreviewRenderer {
         renderSizeLabels(poseStack, bufferSource, blockSet.keySet(), camX, camY, camZ);
     }
 
-    private static Vec3 middle(BlockPos min, BlockPos max) {
+    static Vec3 middle(BlockPos min, BlockPos max) {
         return new Vec3((min.getX() + max.getX() + 1) / 2.0, (min.getY() + max.getY() + 1) / 2.0,
                 (min.getZ() + max.getZ() + 1) / 2.0);
     }
 
-    private static Matrix4f viewAt(PoseStack poseStack, BlockPos origin, double camX, double camY, double camZ) {
+    static Matrix4f viewAt(PoseStack poseStack, BlockPos origin, double camX, double camY, double camZ) {
         return new Matrix4f(RenderSystem.getModelViewMatrix()).mul(poseStack.last().pose())
                 .translate((float) (origin.getX() - camX), (float) (origin.getY() - camY), (float) (origin.getZ() - camZ));
     }
@@ -304,7 +304,7 @@ public class BlockPreviewRenderer {
     }
 
     /** Chests, beds and the like draw themselves, so they go through the ordinary buffers every frame. */
-    private static void drawSpecials(PoseStack poseStack, MultiBufferSource.BufferSource bufferSource,
+    static void drawSpecials(PoseStack poseStack, MultiBufferSource.BufferSource bufferSource,
                                      double camX, double camY, double camZ, BlockPos origin,
                                      List<GhostMesh.Special> specials, float opacity) {
         if (specials.isEmpty()) return;
@@ -484,7 +484,7 @@ public class BlockPreviewRenderer {
     }
 
     /** The twelve sides of the box around the blocks, as the unit edges {@link #edgeMesh} draws. */
-    private static int[] boxEdges(BlockPos min, BlockPos max) {
+    static int[] boxEdges(BlockPos min, BlockPos max) {
         int[] lo = {min.getX(), min.getY(), min.getZ()};
         int[] hi = {max.getX() + 1, max.getY() + 1, max.getZ() + 1};
         List<int[]> edges = new ArrayList<>();
@@ -679,7 +679,7 @@ public class BlockPreviewRenderer {
     }
 
     /** Each border edge as two crossed quads along its length, so it shows as a line from any direction. */
-    private static MeshData edgeMesh(int[] edges, int ax, int ay, int az) {
+    static MeshData edgeMesh(int[] edges, int ax, int ay, int az) {
         if (edges.length == 0) return null;
         BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
         final float w = EDGE_HALF_WIDTH;

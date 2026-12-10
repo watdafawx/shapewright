@@ -40,7 +40,7 @@ final class DronePickerTest {
         return level != null && level.getBlockEntity(STATION) instanceof DroneStationBlockEntity s ? s : null;
     }
 
-    private static void writeFixtures(Path dir) throws IOException {
+    static void writeFixtures(Path dir) throws IOException {
         Map<ShapeGenerator.Cell, BlockState> hut = new HashMap<>();
         for (int x = 0; x < 5; x++) for (int y = 0; y < 4; y++) for (int z = 0; z < 5; z++) {
             boolean wall = x == 0 || x == 4 || z == 0 || z == 4 || y == 3;

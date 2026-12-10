@@ -309,42 +309,55 @@ public class RenderHandler {
         if (mc.screen != null || mc.options.hideGui) return;
         var tools = BuildPipelineClient.availableAnchorTools();
         BuildPipelineClient.AnchorTool selected = BuildPipelineClient.getAnchorTool();
-        var font = mc.font;
-
-        // Dim until the menu key is held, as Create's schematic tool bar is
         boolean focused = BuildPipelineClient.isToolMenuHeld();
+        Component key = KeyBindings.openRadialMenu.getTranslatedKeyMessage();
+        Component hint = Component.translatable(focused ? "shapewright.anchor_tool.hint_focused"
+                : selected == BuildPipelineClient.AnchorTool.POSITION ? "shapewright.anchor_tool.hint_position"
+                : "shapewright.anchor_tool.hint", key);
+        drawToolBar(graphics, tools.stream().map(RenderHandler::toolIcon).toList(), tools.indexOf(selected), focused,
+                Component.translatable(selected.getNameKey()), Component.translatable(selected.getDescriptionKey()), hint);
+    }
+
+    /**
+     * The Create-style tool bar, for the anchored preview and for other things moved the same way (the Drone Station's
+     * schematic with the Architect's Wand). Dim until the menu key is held, as Create's schematic tool bar is.
+     *
+     * @param description shown above while focused
+     * @param hint        the keys that matter right now, below
+     */
+    public static void drawToolBar(GuiGraphics graphics, List<ItemStack> icons, int selected, boolean focused,
+                                   Component name, Component description, Component hint) {
+        Minecraft mc = Minecraft.getInstance();
+        var font = mc.font;
         int slot = 24, gap = 2;
-        int width = tools.size() * slot + (tools.size() - 1) * gap;
+        int width = icons.size() * slot + (icons.size() - 1) * gap;
         int x0 = mc.getWindow().getGuiScaledWidth() / 2 - width / 2;
         int y0 = anchorBarY(mc.getWindow().getGuiScaledHeight());
         int center = x0 + width / 2;
 
         // Backing panel
         graphics.fill(x0 - 4, y0 - 4, x0 + width + 4, y0 + slot + 4, focused ? 0xD0101010 : 0x60101010);
-        for (int i = 0; i < tools.size(); i++) {
-            var tool = tools.get(i);
+        for (int i = 0; i < icons.size(); i++) {
             int x = x0 + i * (slot + gap);
-            boolean on = tool == selected;
+            boolean on = i == selected;
             int y = on && focused ? y0 - 3 : y0;
             graphics.fill(x, y, x + slot, y + slot, on ? 0xC0806A10 : focused ? 0x80404040 : 0x40404040);
             if (on) {
                 graphics.renderOutline(x - 1, y - 1, slot + 2, slot + 2, 0xFFFFD700);
             }
-            graphics.renderItem(toolIcon(tool), x + 4, y + 4);
+            graphics.renderItem(icons.get(i), x + 4, y + 4);
         }
 
-        // What the tool does (above, while focused), its name, and the keys that matter right now
-        Component key = KeyBindings.openRadialMenu.getTranslatedKeyMessage();
         if (focused) {
-            Component description = Component.translatable(selected.getDescriptionKey());
             graphics.drawString(font, description, center - font.width(description) / 2, y0 - 30, 0xFFCCDDFF, true);
         }
-        Component name = Component.translatable(selected.getNameKey());
         graphics.drawString(font, name, center - font.width(name) / 2, y0 - 16, 0xFFFFD700, true);
-        Component hint = Component.translatable(focused ? "shapewright.anchor_tool.hint_focused"
-                : selected == BuildPipelineClient.AnchorTool.POSITION ? "shapewright.anchor_tool.hint_position"
-                : "shapewright.anchor_tool.hint", key);
         graphics.drawString(font, hint, center - font.width(hint) / 2, y0 + slot + 8, 0xFFFFFFFF, true);
+    }
+
+    /** The anchor tool icons, for tool bars that offer some of the same tools. */
+    public static ItemStack anchorToolIcon(BuildPipelineClient.AnchorTool tool) {
+        return toolIcon(tool);
     }
 
     private static void renderSubtitle(GuiGraphics graphics) {
