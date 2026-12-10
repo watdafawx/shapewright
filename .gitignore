@@ -28,3 +28,4 @@ run-server
 *-autosave.kra
 *.kra~
 *.png~
+common/logs/
