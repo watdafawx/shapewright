@@ -1,3 +1,9 @@
+## 5.17.4
+
+Update the server too.
+
+- **Big schematics can be moved round their station again.** The 64-block range (`maxOffsetHorizontal` / `maxOffsetVertical`) counted from the schematic's corner, so anything wider than 64 blocks hit "Limited to 64 blocks..." even right next to the station, and Position couldn't centre it there. The range now counts from the schematic's nearest edge, so a schematic may sit around or beside its station, and up to 64 blocks away from it. Turning a schematic keeps it within range too.
+
 ## 5.17.3
 
 Update the server too.

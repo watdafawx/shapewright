@@ -162,6 +162,18 @@ final class DroneWandTest {
                 .waitUntil(() -> before[0].above().equals(onServerStation(DroneStationBlockEntity::getPreviewOffset)), 60,
                         "after the session expired, the wand could not move the schematic")
                 .check("drone-wand-renew", () -> List.of())
+                // The range counts from the schematic's nearest edge: a 392-wide one may sit centred on its station
+                .check("drone-wand-range", () -> {
+                    List<String> f = new ArrayList<>();
+                    int h = io.github.watdafawx.shapewright.drones.config.StationConfig.maxOffsetHorizontal();
+                    var dims = new BlockPos(392, 262, 392);
+                    var centred = new BlockPos(-196, 0, -196);
+                    var got = io.github.watdafawx.shapewright.drones.security.DroneSecurity.clampOffset(centred, dims, Rotation.NONE);
+                    if (!got.equals(centred)) f.add("centred big schematic clamped to " + got);
+                    got = io.github.watdafawx.shapewright.drones.security.DroneSecurity.clampOffset(new BlockPos(h + 50, 0, -h - 391 - 50), dims, Rotation.NONE);
+                    if (!got.equals(new BlockPos(h, 0, -h - 391))) f.add("far schematic clamped to " + got + ", want " + new BlockPos(h, 0, -h - 391));
+                    return f;
+                })
                 .run(() -> {
                     if (dir[0] != null && Files.exists(dir[0])) {
                         try (Stream<Path> walk = Files.walk(dir[0])) {

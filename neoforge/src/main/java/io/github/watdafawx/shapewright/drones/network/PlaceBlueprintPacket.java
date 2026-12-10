@@ -64,8 +64,8 @@ public record PlaceBlueprintPacket(BlockPos stationPos, BlockPos offset, Rotatio
             BlockPos requested = packet.offset();
             station.setPreviewOffset(requested);
             if (!station.getPreviewOffset().equals(requested)) {
-                player.displayClientMessage(Component.literal("Limited to " + StationConfig.maxOffsetHorizontal() + " blocks sideways and "
-                    + StationConfig.maxOffsetVertical() + " up or down from the station.").withStyle(ChatFormatting.YELLOW), true);
+                player.displayClientMessage(Component.literal("The schematic's nearest edge must stay within " + StationConfig.maxOffsetHorizontal()
+                    + " blocks sideways and " + StationConfig.maxOffsetVertical() + " up or down of the station.").withStyle(ChatFormatting.YELLOW), true);
             }
         });
     }

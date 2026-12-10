@@ -554,8 +554,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             }
         }
         if (input.contains(TAG_OFF_X)) {
-            this.previewOffset = DroneSecurity.clampOffset(
-                new BlockPos(input.getInt(TAG_OFF_X), input.getInt(TAG_OFF_Y), input.getInt(TAG_OFF_Z)));
+            this.previewOffset = clampedOffset(
+                new BlockPos(input.getInt(TAG_OFF_X), input.getInt(TAG_OFF_Y), input.getInt(TAG_OFF_Z)), this.previewRotation, this.cachedBlueprint);
         }
         if (input.contains(TAG_ROTATION)) {
             try { this.previewRotation = Rotation.valueOf(input.getString(TAG_ROTATION)); } catch (IllegalArgumentException ignored) {}
@@ -821,7 +821,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     /** Server: move the blueprint. Clamped to a fixed range around the station; ignored mid-build. */
     public boolean setPreviewOffset(BlockPos offset) {
         if (this.isBuilding || this.paused) return false;
-        this.previewOffset = DroneSecurity.clampOffset(offset);
+        this.previewOffset = clampedOffset(offset, this.previewRotation);
         forceSync();
         return true;
     }
@@ -830,6 +830,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     public boolean setPreviewRotation(Rotation rot) {
         if (this.isBuilding || this.paused) return false;
         this.previewRotation = rot;
+        this.previewOffset = clampedOffset(this.previewOffset, rot); // a long schematic turned may reach further
         forceSync();
         return true;
     }
@@ -840,8 +841,18 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
      */
     public void clientPredictPlacement(BlockPos offset, Rotation rot) {
         if (this.level == null || !this.level.isClientSide() || this.isBuilding || this.paused) return;
-        this.previewOffset = DroneSecurity.clampOffset(offset);
+        this.previewOffset = clampedOffset(offset, rot);
         this.previewRotation = rot;
+    }
+
+    /** The server's range limit, measured to the schematic's nearest edge (both sides run it, from synced config). */
+    private BlockPos clampedOffset(BlockPos offset, Rotation rot) {
+        return clampedOffset(offset, rot, getBlueprint());
+    }
+
+    /** Loading passes only what is already parsed: no parsing a huge file while a chunk loads. */
+    private static BlockPos clampedOffset(BlockPos offset, Rotation rot, @Nullable Blueprint blueprint) {
+        return DroneSecurity.clampOffset(offset, blueprint == null ? null : blueprint.dimensions(), rot);
     }
 
     public String getBlueprintName() { return this.blueprintName; }

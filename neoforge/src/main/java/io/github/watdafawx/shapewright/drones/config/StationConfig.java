@@ -160,10 +160,10 @@ public final class StationConfig {
 
         b.comment("How far things reach.").push("range");
         MAX_OFFSET_HORIZONTAL = b
-            .comment("How far (blocks, per axis) a schematic may be moved away from its station sideways. Default 64.")
+            .comment("How far (blocks, per axis) the nearest edge of a schematic may be from its station sideways. Default 64.")
             .defineInRange("maxOffsetHorizontal", 64, 0, 4096);
         MAX_OFFSET_VERTICAL = b
-            .comment("How far (blocks) a schematic may be moved up or down from its station. Default 64.")
+            .comment("How far (blocks) the nearest edge of a schematic may be above or below its station. Default 64.")
             .defineInRange("maxOffsetVertical", 64, 0, 4096);
         MAX_INTERACT_DISTANCE = b
             .comment("Most blocks between a player and a station for using its screen. Default 64.")

@@ -92,6 +92,32 @@ public final class DroneSecurity {
             clamp(offset.getZ(), StationConfig.maxOffsetHorizontal()));
     }
 
+    /**
+     * Like {@link #clampOffset(BlockPos)}, but the limit is how far the schematic's nearest edge may be from the
+     * station, so a big schematic can still sit around or next to its station. {@code dims} null (no schematic yet):
+     * only the hard ceiling applies, and the next move clamps properly.
+     */
+    public static BlockPos clampOffset(BlockPos offset, @Nullable BlockPos dims, net.minecraft.world.level.block.Rotation rotation) {
+        int h = StationConfig.maxOffsetHorizontal(), v = StationConfig.maxOffsetVertical();
+        if (dims == null) {
+            int far = MAX_BLUEPRINT_DIMENSION;
+            return new BlockPos(clamp(offset.getX(), h + far), clamp(offset.getY(), v + far), clamp(offset.getZ(), h + far));
+        }
+        var p = new io.github.watdafawx.shapewright.drones.construction.BuildGeometry.Placement(dims, BlockPos.ZERO, rotation);
+        int ex = Math.max(0, dims.getX() - 1), ez = Math.max(0, dims.getZ() - 1);
+        int[] xs = {p.relX(0, 0), p.relX(ex, 0), p.relX(0, ez), p.relX(ex, ez)};
+        int[] zs = {p.relZ(0, 0), p.relZ(ex, 0), p.relZ(0, ez), p.relZ(ex, ez)};
+        return new BlockPos(
+            clampBox(offset.getX(), java.util.Arrays.stream(xs).min().getAsInt(), java.util.Arrays.stream(xs).max().getAsInt(), h),
+            clampBox(offset.getY(), 0, Math.max(0, dims.getY() - 1), v),
+            clampBox(offset.getZ(), java.util.Arrays.stream(zs).min().getAsInt(), java.util.Arrays.stream(zs).max().getAsInt(), h));
+    }
+
+    /** The box spans offset+lo .. offset+hi on this axis; keep it within {@code max} of the station (0). */
+    private static int clampBox(int offset, int lo, int hi, int max) {
+        return Math.max(-max - hi, Math.min(max - lo, offset));
+    }
+
     /** "512 KB", "2 MB", "1.5 MB": for size limits in messages. */
     public static String formatSize(long bytes) {
         if (bytes < 1024) return bytes + " B";
