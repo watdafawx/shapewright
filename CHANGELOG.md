@@ -1,3 +1,10 @@
+## 5.17.3
+
+Update the server too.
+
+- **Architect's Wand: "You can't use this Drone Station here." spam.** A wand linked before a restart (or over an hour ago) could no longer move the schematic, and every scroll added that line to chat. Holding the linked wand now asks claim mods again, the way clicking the station does, and carries on; a refusal shows once above the hotbar instead of in chat.
+- The wand also works from its full range (`maxWandDistance`, 128 blocks) instead of being silently ignored past the station's 64-block interaction range.
+
 ## 5.17.2
 
 Update the server too (new network message).

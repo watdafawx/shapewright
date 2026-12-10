@@ -25,6 +25,14 @@ import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 
+import io.github.watdafawx.shapewright.drones.item.ArchitectsWandItem;
+import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.util.TriState;
+
 import java.util.UUID;
 
 /**
@@ -107,6 +115,7 @@ public final class DroneSecurity {
         if (!level.isLoaded(stationPos)) return false;
         if (player.isSpectator() || !player.getAbilities().mayBuild) return false;
         double reach = StationConfig.maxInteractDistance();
+        if (wandHand(player, stationPos) != null) reach = Math.max(reach, StationConfig.maxWandDistance());
         if (player.distanceToSqr(stationPos.getX() + 0.5, stationPos.getY() + 0.5, stationPos.getZ() + 0.5) > reach * reach) return false;
         return level.mayInteract(player, stationPos);
     }
@@ -126,17 +135,45 @@ public final class DroneSecurity {
         if (!canUseStation(player, stationPos)) return null;
         if (!(player.level().getBlockEntity(stationPos) instanceof DroneStationBlockEntity station)) return null;
         // Must have legitimately clicked the station (claim mods had their say on that click).
-        if (!StationSessions.has(player, stationPos)) {
-            if (!quiet) player.sendSystemMessage(Component.literal("You can't use this Drone Station here.").withStyle(ChatFormatting.RED));
+        if (!StationSessions.has(player, stationPos) && !renewWandSession(player, stationPos)) {
+            // Action bar, not chat: wand scrolling sends a packet per notch, and chat would fill up.
+            if (!quiet) player.displayClientMessage(Component.literal("You can't use this Drone Station here.").withStyle(ChatFormatting.RED), true);
             return null;
         }
         if (!StationAccess.canUse(player, station)) {
             if (quiet) return null;
-            player.sendSystemMessage(Component.literal("This Drone Station belongs to " + station.getStationOwnerName()
-                + " (" + station.getAccessMode().displayName().toLowerCase() + ").").withStyle(ChatFormatting.RED));
+            player.displayClientMessage(Component.literal("This Drone Station belongs to " + station.getStationOwnerName()
+                + " (" + station.getAccessMode().displayName().toLowerCase() + ").").withStyle(ChatFormatting.RED), true);
             return null;
         }
         return station;
+    }
+
+    /** The hand holding an Architect's Wand linked to this station, or null. */
+    @Nullable
+    public static InteractionHand wandHand(ServerPlayer player, BlockPos stationPos) {
+        for (InteractionHand hand : InteractionHand.values()) {
+            ItemStack stack = player.getItemInHand(hand);
+            if (stack.getItem() instanceof ArchitectsWandItem && stationPos.equals(ArchitectsWandItem.linkedStation(stack))) return hand;
+        }
+        return null;
+    }
+
+    /**
+     * Sessions live in memory for an hour and are gone after a restart, but a wand link is saved on the item. When a
+     * linked wand is held, ask the claim mods again with the same right-click event a real click on the station fires,
+     * and grant a fresh session if none of them objects.
+     */
+    private static boolean renewWandSession(ServerPlayer player, BlockPos stationPos) {
+        InteractionHand hand = wandHand(player, stationPos);
+        if (hand == null) return false;
+        var hit = new BlockHitResult(Vec3.atCenterOf(stationPos), Direction.UP, stationPos, false);
+        var event = CommonHooks.onRightClickBlock(player, hand, stationPos, hit);
+        // Our own LOWEST handler grants (and cancels) when the player isn't sneaking and nobody objected first.
+        if (StationSessions.has(player, stationPos)) return true;
+        if (event.isCanceled() || event.getUseBlock() == TriState.FALSE) return false;
+        StationSessions.grant(player, stationPos);
+        return true;
     }
 
     // ---------------------------------------------------------------- fake player

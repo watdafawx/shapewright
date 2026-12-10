@@ -152,6 +152,16 @@ final class DroneWandTest {
                     BlockPos server = onServerStation(DroneStationBlockEntity::getPreviewOffset);
                     return expected[0].equals(server) ? List.of() : List.of("server offset " + server + ", want " + expected[0]);
                 })
+                // Sessions are lost after an hour or a restart; the saved wand link must renew one, not refuse
+                .onServerRun(p -> StationSessions.clear(p.serverLevel(), STATION))
+                .run(() -> {
+                    selectTool(AnchorTool.LIFT);
+                    before[0] = clientStation().getPreviewOffset();
+                    WandControls.use(1, false);
+                })
+                .waitUntil(() -> before[0].above().equals(onServerStation(DroneStationBlockEntity::getPreviewOffset)), 60,
+                        "after the session expired, the wand could not move the schematic")
+                .check("drone-wand-renew", () -> List.of())
                 .run(() -> {
                     if (dir[0] != null && Files.exists(dir[0])) {
                         try (Stream<Path> walk = Files.walk(dir[0])) {
