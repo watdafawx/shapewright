@@ -1,0 +1,21 @@
+{
+  "name": "Building and Pausing",
+  "icon": "shapewright:drone_station",
+  "category": "shapewright:building",
+  "sortnum": 4,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Press $(item)Build with Drones$() and the swarm takes off. The text in front of the station shows progress, time left, and anything holding the build up.$(br2)$(item)Stop Build$() sends everything the drones carry back to your network."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "If the area unloads or the server restarts, the build pauses instead of being lost. Open the station and press $(item)Resume Build$() to carry on, or $(item)Cancel Build$() to drop it."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "While it builds, a station keeps the build area loaded, so the drones carry on when you walk away. If a server turns this off, walking away pauses the build until you come back and resume it."
+    }
+  ],
+  "advancement": "shapewright:guide/place_station"
+}

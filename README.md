@@ -13,6 +13,7 @@ Shapewright is a building mod for Minecraft 1.21.1 (NeoForge and Fabric). Pick a
 * **Place and break** many blocks at once, mirror, array, radial mirror, undo and redo
 * **Block palettes**, schematics, pixel art, JSON-extensible designs/themes, randomizer bag
 * **Fully supported in survival mode** (with optional AE2 ME network integration)
+* **Drone Station** (NeoForge, with AE2): drones build a whole schematic (`.litematic`, `.schem`, `.nbt`, old `.schematic`) from your ME network. From [Applied Automata](https://github.com/Travelboy22/AppliedAutomata) by Travelboy22 (MIT)
 
 ## Screenshots
 

@@ -1,0 +1,17 @@
+{
+  "name": "Sharing a Station",
+  "icon": "minecraft:iron_door",
+  "category": "shapewright:multiplayer",
+  "sortnum": 0,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Stations are $(item)Private$() by default: only the owner and server operators can use them.$(br2)The owner can switch a station to $(item)Shared$(). Then anyone the server's claim mod lets use the station can run builds, but only the owner can change the setting."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Drones build as the player who started the build, so claim mods and spawn protection apply exactly as if that player placed each block by hand."
+    }
+  ],
+  "advancement": "shapewright:guide/place_station"
+}

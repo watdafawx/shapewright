@@ -1,0 +1,17 @@
+{
+  "name": "Loading a Schematic",
+  "icon": "minecraft:paper",
+  "category": "shapewright:building",
+  "sortnum": 0,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Right-click the station to open it. The $(item)Schematics$() tab lists every .litematic file in your schematics folder. Click one to load it.$(br2)You don't need Litematica installed. You only need it if you want to make or edit schematics yourself."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "A schematic can be up to 2 MB and 256 blocks along each side, unless the server sets lower limits. Files that are too big show in red and can't be picked.$(br2)Loading a new schematic resets its position: line it up again with the Preview and the wand."
+    }
+  ],
+  "advancement": "shapewright:guide/place_station"
+}

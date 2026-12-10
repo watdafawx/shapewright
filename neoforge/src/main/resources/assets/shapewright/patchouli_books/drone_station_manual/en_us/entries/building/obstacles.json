@@ -1,0 +1,17 @@
+{
+  "name": "Blocks in the Way",
+  "icon": "minecraft:cobblestone",
+  "category": "shapewright:building",
+  "sortnum": 2,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "A button in the station decides what happens when something already sits where the schematic wants a block.$(br2)$(item)Build around them$(): leave those spots alone.$(br)$(item)Clear them$(): drones remove them first and the blocks go into your network.$(br)$(item)Don't build$(): refuse to start and say where the first obstacle is."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Drones never break or build over bedrock, other unbreakable blocks, or any part of an ME network. Those spots are skipped.$(br2)Spawners, command blocks, barriers and Drone Stations in a schematic are always left out.$(br2)Some servers turn $(item)Clear them$() off."
+    }
+  ],
+  "advancement": "shapewright:guide/place_station"
+}

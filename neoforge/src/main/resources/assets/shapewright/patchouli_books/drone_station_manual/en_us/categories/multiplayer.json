@@ -1,0 +1,6 @@
+{
+  "name": "Multiplayer",
+  "description": "Sharing stations, claims, and operator tools.",
+  "icon": "minecraft:player_head",
+  "sortnum": 2
+}

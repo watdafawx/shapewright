@@ -1,0 +1,6 @@
+{
+  "name": "Building",
+  "description": "Loading a schematic, lining it up, and running a build.",
+  "icon": "minecraft:bricks",
+  "sortnum": 1
+}

@@ -1,0 +1,43 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "ae2"
+    }
+  ],
+  "display": {
+    "icon": {
+      "id": "shapewright:architects_wand"
+    },
+    "title": {
+      "text": "Measure Twice"
+    },
+    "description": {
+      "text": "Get an Architect's Wand"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false,
+    "hidden": false
+  },
+  "criteria": {
+    "c0": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "shapewright:architects_wand"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "c0"
+    ]
+  ],
+  "parent": "shapewright:guide/place_station"
+}

@@ -1,0 +1,13 @@
+{
+  "name": "Preview and Placement",
+  "icon": "minecraft:light_blue_stained_glass",
+  "category": "shapewright:building",
+  "sortnum": 1,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Press $(item)Preview$() to see an outline of every block in the world, in its real shape and rotation. Everyone nearby sees it too, which helps when planning a build together.$(br2)Move and turn the outline with the Architect's Wand until it sits where you want it."
+    }
+  ],
+  "advancement": "shapewright:guide/place_station"
+}

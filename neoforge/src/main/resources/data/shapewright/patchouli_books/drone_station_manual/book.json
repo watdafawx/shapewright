@@ -1,0 +1,17 @@
+{
+  "name": "Drone Station Manual",
+  "landing_text": "This manual covers the $(item)Drone Station$(), a machine that builds Litematica schematics for you with a swarm of drones, taking every block from your ME network.$(br2)Start with $(l:shapewright:basics/drone_station)The Drone Station$(/l). More chapters open up as you use it.",
+  "use_resource_pack": true,
+  "creative_tab": "shapewright:drones",
+  "book_texture": "patchouli:textures/gui/book_purple.png",
+  "model": "shapewright:drone_station_manual",
+  "show_progress": true,
+  "show_toasts": true,
+  "subtitle": "Shapewright Drones",
+  "nameplate_color": "9b6ae0",
+  "header_color": "4b2d86",
+  "link_color": "2a7f99",
+  "link_hover_color": "3fb8c9",
+  "progress_bar_color": "9b6ae0",
+  "progress_bar_background": "3b4150"
+}

@@ -1,0 +1,21 @@
+{
+  "name": "The Drone Station",
+  "icon": "shapewright:drone_station",
+  "category": "shapewright:basics",
+  "sortnum": 0,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "The $(item)Drone Station$() builds Litematica schematics for you. Connect it to your ME network, pick a schematic, and a swarm of drones flies out and places every block, taking materials straight from storage.$(br2)Whoever places a station owns it."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "shapewright:dronestationrecip"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Connect the station with a normal ME cable. It uses one channel.$(br2)By default it draws 1 AE/t while connected, plus 1 AE/t for each drone in the air. Anything the drones remove goes back into your network."
+    }
+  ],
+  "priority": true
+}

@@ -1,0 +1,12 @@
+{
+  "parent": "shapewright:custom/drone_station",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "all": "shapewright:block/transparent",
+    "particle": "shapewright:block/transparent",
+    "side": "shapewright:block/drone_station_side",
+    "top": "shapewright:block/drone_station_top",
+    "interior": "shapewright:block/drone_station_interior",
+    "frame": "shapewright:block/drone_station_front_frame"
+  }
+}

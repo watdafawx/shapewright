@@ -1120,5 +1120,9 @@ Off places them as before. Needs Blocks per tick above 0.",
   "shapewright.shape.param.crop_z0": "Cut north side",
   "shapewright.shape.param.crop_z0.description": "Blocks cut away from the north side of the schematic. Dragging the crop box in the preview sets this.",
   "shapewright.shape.param.crop_z1": "Cut south side",
-  "shapewright.shape.param.crop_z1.description": "Blocks cut away from the south side of the schematic. Dragging the crop box in the preview sets this."
+  "shapewright.shape.param.crop_z1.description": "Blocks cut away from the south side of the schematic. Dragging the crop box in the preview sets this.",
+  "item_group.shapewright.drones": "Shapewright Drones",
+  "item.shapewright.architects_wand": "Architect's Wand",
+  "block.shapewright.drone_station": "Drone Station",
+  "item_group.shapewright.drones": "Shapewright Drones"
 }

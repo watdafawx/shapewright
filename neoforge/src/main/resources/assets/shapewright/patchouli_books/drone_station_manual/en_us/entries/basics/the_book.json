@@ -1,0 +1,12 @@
+{
+  "name": "This Manual",
+  "icon": "minecraft:book",
+  "category": "shapewright:basics",
+  "sortnum": 2,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Lost this manual? Craft a $(item)Book$() together with a $(item)Drone Station$() or an $(item)Architect's Wand$(). You get a new manual, and the station or wand stays in the crafting grid."
+    }
+  ]
+}

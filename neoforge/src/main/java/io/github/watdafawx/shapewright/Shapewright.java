@@ -56,6 +56,11 @@ public class Shapewright {
 
         ITEMS.register(eventBus);
         MENUS.register(eventBus);
+        // Drone Station (from Applied Automata): an AE2 machine, so it only exists when AE2 does.
+        // Nothing in the drones package may load before this check.
+        if (net.neoforged.fml.ModList.get().isLoaded("ae2")) {
+            io.github.watdafawx.shapewright.drones.Drones.init(eventBus);
+        }
         eventBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) event.accept(RANDOMIZER_TOOL);
         });

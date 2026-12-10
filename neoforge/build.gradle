@@ -3,8 +3,17 @@ plugins {
     id 'net.neoforged.moddev'
 }
 
+sourceSets {
+    // Drone Station GameTests (runGameTestServer); dev only, never in the jar.
+    gametest {
+        compileClasspath += main.compileClasspath + main.output
+        runtimeClasspath += main.runtimeClasspath + main.output
+    }
+}
+
 neoForge {
     version = neoforge_version
+    addModdingDependenciesTo sourceSets.gametest
     // Automatically enable neoforge AccessTransformers if the file exists
     def at = project(':common').file('src/main/resources/META-INF/accesstransformer.cfg')
     if (at.exists()) {
@@ -16,7 +25,6 @@ neoForge {
     }
     runs {
         configureEach {
-            systemProperty('neoforge.enabledGameTestNamespaces', mod_id)
             ideName = "NeoForge ${it.name.capitalize()} (${project.path})" // Unify the run config names with fabric
         }
         client {
@@ -32,6 +40,18 @@ neoForge {
         }
         server {
             server()
+            gameDirectory = file('run-server')
+            programArgument '--nogui'
+        }
+        // Drone Station GameTests with AE2 + Patchouli: ./gradlew :neoforge:runGameTestServer
+        // -PwithKubeJS also loads KubeJS and its test script; -PbigSchematic=<file> adds the big-schematic perf test.
+        gameTestServer {
+            type = 'gameTestServer'
+            sourceSet = sourceSets.gametest
+            gameDirectory = file('run-gametest')
+            // Only here: with it set, any run scans the GameTest classes, which need AE2.
+            systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
+            if (project.hasProperty('bigSchematic')) systemProperty 'swtest.bigSchematic', project.bigSchematic
         }
         // Unattended in-game regression run (SelfTest): scratch world, drives the FLOOR shape and the
         // anchor toolbar, diffs client preview vs server world, writes run/eb-selftest.txt and quits.
@@ -61,11 +81,42 @@ neoForge {
     mods {
         "${mod_id}" {
             sourceSet sourceSets.main
+            // Dev runs scan every @GameTestHolder class, and these need AE2: only attach them to the GameTest run,
+            // so runClient/runServer still show the game without AE2.
+            if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('gametest') }) sourceSet sourceSets.gametest
+        }
+    }
+}
+
+repositories {
+    maven {
+        name = 'BlameJared'
+        url = 'https://maven.blamejared.com/'
+        content { includeGroup 'vazkii.patchouli' }
+    }
+    maven {
+        name = 'LatvianDev'
+        url = 'https://maven.latvian.dev/releases'
+        content {
+            includeGroup 'dev.latvian.mods'
+            includeGroup 'dev.latvian.apps'
         }
     }
 }
 
 dependencies {
+    // Drone Station: Patchouli guide book and KubeJS events are optional, so compile only.
+    compileOnly("vazkii.patchouli:Patchouli:${patchouli_version}")
+    compileOnly("dev.latvian.mods:kubejs-neoforge:${kubejs_version}")
+    // The GameTests run with the real AE2 and Patchouli (only that source set, so runClient stays as it was).
+    gametestRuntimeOnly("org.appliedenergistics:appliedenergistics2:${ae2_version}")
+    gametestRuntimeOnly("vazkii.patchouli:Patchouli:${patchouli_version}")
+    gametestCompileOnly("org.appliedenergistics:appliedenergistics2:${ae2_version}")
+    gametestCompileOnly("dev.latvian.mods:kubejs-neoforge:${kubejs_version}")
+    if (project.hasProperty('withKubeJS')) {
+        // The GIF library is only on JitPack and only used by KubeJS's client screenshots.
+        gametestRuntimeOnly("dev.latvian.mods:kubejs-neoforge:${kubejs_version}") { exclude group: 'com.github.rtyley' }
+    }
     // Required for compilation because common module source files are compiled here too.
     compileOnly("org.appliedenergistics:appliedenergistics2:${ae2_version}")
     compileOnly("io.wispforest:owo-lib-neoforge:${owo_neoforge_version}") { transitive = false }
@@ -76,3 +127,14 @@ dependencies {
 
 sourceSets.main.resources { srcDir 'src/generated/resources' }
 
+
+if (project.hasProperty('withKubeJS')) {
+    tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+        doFirst {
+            copy {
+                from 'src/gametest/kubejs'
+                into 'run-gametest/kubejs'
+            }
+        }
+    }
+}

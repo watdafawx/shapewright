@@ -1,3 +1,13 @@
+## 5.17.0
+
+Update the server too. NeoForge only, and only with Applied Energistics 2 installed: without AE2 nothing changes and the game runs as before.
+
+- **Drone Station** (merged in from [Applied Automata](https://github.com/Travelboy22/AppliedAutomata) by Travelboy22, MIT). An AE2 machine that builds a whole schematic with drones, taking the blocks from your ME network (and auto-crafting what is missing), with a live hologram preview, three obstacle modes and an OP override. Comes with the Architect's Wand, and a Patchouli guide book when Patchouli is installed.
+- **Any schematic file**: Litematica `.litematic`, WorldEdit/Sponge `.schem` (v1, v2, v3), structure block / Create `.nbt` and old MCEdit `.schematic` files (from before 1.13, converted to today's blocks). Blocks the game doesn't know (from a newer Minecraft or a missing mod) are left out and listed when the file loads.
+- **Huge schematics**: the limits went from 256 blocks per side and 2 MB files to 1024 per side, 32 MB files and 16 million blocks (all server config). Schematics are kept in `<world>/data/shapewright/schematics/` instead of inside the block, so huge ones don't bloat the world save; empty space costs nothing in memory.
+- **Fast hologram**: the preview outline is uploaded to the graphics card once instead of being redrawn every frame, so a schematic with a million lines no longer drops the frame rate (the 392 x 262 x 392 Mars Outpost: about 1,430 fps with the preview against 68 before). It also shows when the station block itself has never been on screen, which used to hide the whole hologram of a tall build.
+- Drone Station settings: `<world>/serverconfig/shapewright-drones-server.toml` and `config/shapewright-drones-client.toml`. KubeJS scripts get the `ShapewrightDroneEvents` events and the `ShapewrightDrones` binding.
+
 ## 5.16.15
 
 - **The materials list no longer counts your held block.** A schematic's water, fire and other blocks without an item showed up as whatever you were holding (thousands of clipboards, for example). Building leaves them out, and now the list does too.

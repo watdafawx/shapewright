@@ -1,0 +1,13 @@
+{
+  "name": "OP Override",
+  "icon": "minecraft:command_block",
+  "category": "shapewright:multiplayer",
+  "sortnum": 1,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Players in creative mode and server operators get one more button: $(item)OP OVERRIDE$(). It builds the whole schematic out of thin air, with no network, power or items needed. Handy for spawn areas and showcase builds.$(br2)Server owners can turn it off."
+    }
+  ],
+  "advancement": "shapewright:guide/place_station"
+}

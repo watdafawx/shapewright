@@ -1,0 +1,20 @@
+{
+  "name": "The Architect's Wand",
+  "icon": "shapewright:architects_wand",
+  "category": "shapewright:basics",
+  "sortnum": 1,
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "The $(item)Architect's Wand$() places the build exactly where you want it.$(br2)Sneak and right-click a Drone Station to link the wand to it. Right-click a block to set an anchor, then right-click a second block to move the whole build by that distance."
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "shapewright:archwandrecip"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Right-click the air to rotate the build by 90 degrees. Sneak and right-click a block to clear your anchor.$(br2)By default the wand works from up to 128 blocks away, and a build can sit up to 64 blocks from its station. Servers can change both."
+    }
+  ]
+}

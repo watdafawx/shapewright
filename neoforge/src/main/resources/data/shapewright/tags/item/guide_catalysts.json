@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "shapewright:drone_station",
+      "required": false
+    },
+    {
+      "id": "shapewright:architects_wand",
+      "required": false
+    }
+  ]
+}

@@ -22,6 +22,8 @@ build
 eclipse
 run
 runs
+run-gametest
+run-server
 
 *-autosave.kra
 *.kra~

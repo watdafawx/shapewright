@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "shapewright:block/drone_station"
+    },
+    "facing=east": {
+      "model": "shapewright:block/drone_station",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "shapewright:block/drone_station",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "shapewright:block/drone_station",
+      "y": 270
+    }
+  }
+}
