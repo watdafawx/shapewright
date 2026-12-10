@@ -1,3 +1,10 @@
+## 5.17.6
+
+Update the server too.
+
+- **Drones no longer bury animals and mobs.** When a solid block is about to land where an animal, mob, armor stand, boat or minecart stands, it is moved to the nearest free spot just outside the build area, so it neither suffocates nor ends up walled in. The end-of-build message says how many were moved. Dropped items already pop out of blocks by themselves.
+- **Drones wait for players.** A drone whose block would land on a player hovers until they step aside, and tells them so above the hotbar.
+
 ## 5.17.5
 
 Update the server too.

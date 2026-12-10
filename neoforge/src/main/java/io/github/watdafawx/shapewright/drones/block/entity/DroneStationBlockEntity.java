@@ -239,6 +239,10 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private int eventSkips = 0;
     /** Spots a claim, spawn protection or a mod (Lootr chests...) wouldn't let the drones touch; left alone. */
     private int refusedSkips = 0;
+    /** Animals, mobs, armor stands and vehicles moved out of the build area because a block was about to land on them. */
+    private int pushedEntities = 0;
+    /** Next tick a player standing where a block goes is told the drones are waiting for them. */
+    private long nextWaitNotice = 0;
     @Nullable private BlockPos firstRefused = null;
     /** OP override build: no network, power or items involved. Synced so the GUI and floating text can show it. */
     private boolean creativeBuild = false;
@@ -1222,6 +1226,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         this.eventSkips = 0;
         this.refusedSkips = 0;
         this.firstRefused = null;
+        this.pushedEntities = 0;
         beginSurvey(blueprint, resuming);
         queueBuildChunks();
 
@@ -1685,6 +1690,9 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         if (!DroneSecurity.mayAttemptPlace(level, builder, pos)) return SKIP_REFUSED;
         if (withCompanion && !DroneSecurity.mayAttemptPlace(level, builder, delivery.companionPos())) return SKIP_REFUSED;
 
+        pushEntitiesOut(level, pos, delivery.stateToPlace());
+        if (withCompanion) pushEntitiesOut(level, delivery.companionPos(), delivery.companionState());
+
         BlockSnapshot snapshot = BlockSnapshot.create(level.dimension(), level, pos, BUILD_FLAGS);
         BlockSnapshot companionSnapshot = withCompanion ? BlockSnapshot.create(level.dimension(), level, delivery.companionPos(), BUILD_FLAGS) : null;
         try {
@@ -1715,6 +1723,94 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             if (withCompanion && delivery.companionCell() >= 0) this.placedCells.set(delivery.companionCell());
         }
         return null;
+    }
+
+    /** Where the block (or its companion half) collides, in the world; empty for flowers, torches, fluids... */
+    private static List<AABB> solidBoxes(ServerLevel level, BlockPos pos, @Nullable BlockState state) {
+        if (state == null) return List.of();
+        var shape = state.getCollisionShape(level, pos);
+        if (shape.isEmpty()) return List.of();
+        return List.of(shape.bounds().move(pos));
+    }
+
+    @Nullable
+    private static Player playerInTheWay(ServerLevel level, ActiveDelivery delivery) {
+        List<AABB> boxes = new ArrayList<>(solidBoxes(level, delivery.targetPos(), delivery.stateToPlace()));
+        if (delivery.companionPos() != null) boxes.addAll(solidBoxes(level, delivery.companionPos(), delivery.companionState()));
+        for (AABB box : boxes) {
+            for (Player player : level.getEntitiesOfClass(Player.class, box, p -> !p.isSpectator() && !(p instanceof FakePlayer))) {
+                return player;
+            }
+        }
+        return null;
+    }
+
+    /** Living things, armor stands and boats/minecarts get moved; items pop out by themselves, frames and paintings drop. */
+    private static boolean pushable(net.minecraft.world.entity.Entity entity) {
+        if (entity instanceof Player || entity.isPassenger() || !entity.isAlive()) return false;
+        return entity instanceof net.minecraft.world.entity.LivingEntity || entity instanceof net.minecraft.world.entity.vehicle.VehicleEntity;
+    }
+
+    /**
+     * A solid block is about to land where an animal, mob or vehicle stands: move it to the nearest free spot just
+     * outside the build area (the side it is closest to), so it neither suffocates nor ends up walled in.
+     */
+    private void pushEntitiesOut(ServerLevel level, BlockPos pos, @Nullable BlockState state) {
+        for (AABB box : solidBoxes(level, pos, state)) {
+            for (var entity : level.getEntities((net.minecraft.world.entity.Entity) null, box, DroneStationBlockEntity::pushable)) {
+                AABB area = buildArea();
+                if (area == null) return;
+                var to = freeSpotOutside(level, entity, area);
+                entity.teleportTo(to.x, to.y, to.z); // brings its passengers along
+                entity.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+                if (entity instanceof net.minecraft.world.entity.Mob mob) mob.getNavigation().stop();
+                this.pushedEntities++;
+            }
+        }
+    }
+
+    /** The whole build box in the world, or null when no build is running. */
+    @Nullable
+    private AABB buildArea() {
+        Blueprint blueprint = this.buildBlueprint;
+        Placement placement = this.buildPlacement;
+        if (blueprint == null || placement == null) return null;
+        int ex = Math.max(0, blueprint.sizeX() - 1), ez = Math.max(0, blueprint.sizeZ() - 1);
+        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+        for (int[] c : new int[][]{{0, 0}, {ex, 0}, {0, ez}, {ex, ez}}) {
+            int x = placement.relX(c[0], c[1]), z = placement.relZ(c[0], c[1]);
+            minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+            minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+        }
+        BlockPos o = this.worldPosition;
+        int y0 = placement.relY(0);
+        return new AABB(o.getX() + minX, o.getY() + y0, o.getZ() + minZ,
+            o.getX() + maxX + 1, o.getY() + y0 + blueprint.sizeY(), o.getZ() + maxZ + 1);
+    }
+
+    /** Just past the nearest side of {@code area}, on the first spot (looking up, then down) the entity fits with ground under it. */
+    private static net.minecraft.world.phys.Vec3 freeSpotOutside(ServerLevel level, net.minecraft.world.entity.Entity entity, AABB area) {
+        var at = entity.position();
+        double margin = entity.getBbWidth() / 2 + 0.6;
+        double west = at.x - area.minX, east = area.maxX - at.x, north = at.z - area.minZ, south = area.maxZ - at.z;
+        double best = Math.min(Math.min(west, east), Math.min(north, south));
+        double x = at.x, z = at.z;
+        if (best == west) x = area.minX - margin;
+        else if (best == east) x = area.maxX + margin;
+        else if (best == north) z = area.minZ - margin;
+        else z = area.maxZ + margin;
+        int startY = net.minecraft.util.Mth.floor(at.y);
+        for (int i = 0; i <= 64; i++) {
+            for (int y : i == 0 ? new int[]{startY} : new int[]{startY + i, startY - i}) {
+                if (level.isOutsideBuildHeight(y)) continue;
+                var moved = entity.getBoundingBox().move(x - at.x, y - at.y, z - at.z);
+                if (!level.noCollision(entity, moved) || level.containsAnyLiquid(moved) && !(entity instanceof net.minecraft.world.entity.animal.WaterAnimal)) continue;
+                BlockPos below = BlockPos.containing(x, y - 0.5, z);
+                if (level.getBlockState(below).getCollisionShape(level, below).isEmpty() && !level.getFluidState(below).isSource()) continue;
+                return new net.minecraft.world.phys.Vec3(x, y, z);
+            }
+        }
+        return new net.minecraft.world.phys.Vec3(x, area.maxY + 1, z); // nowhere better: on top of the build box's edge
     }
 
     /**
@@ -1837,6 +1933,10 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                     if (this.protectedSkips > 0) {
                         builder.sendSystemMessage(Component.literal(this.protectedSkips + " block(s) were skipped because their spot holds an unbreakable "
                             + "block (like bedrock) or part of an ME network.").withStyle(ChatFormatting.YELLOW));
+                    }
+                    if (this.pushedEntities > 0) {
+                        builder.sendSystemMessage(Component.literal(this.pushedEntities + " animal(s), mob(s) or other entities were moved out of "
+                            + "the build area.").withStyle(ChatFormatting.GRAY));
                     }
                     if (this.refusedSkips > 0) {
                         BlockPos first = this.firstRefused;
@@ -2123,6 +2223,15 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                 this.logistics.refund(delivery.cargo(), this.worldPosition);
                 pauseBuild(notLoadedReason(target));
                 return;
+            }
+            Player inTheWay = delivery.stateToPlace() == null ? null : playerInTheWay(level, delivery);
+            if (inTheWay != null) { // never drop a block on a player: hover until they step aside
+                if (now >= this.nextWaitNotice) {
+                    this.nextWaitNotice = now + 40;
+                    inTheWay.displayClientMessage(Component.literal("Drones are waiting for you to move out of the way.")
+                        .withStyle(ChatFormatting.GOLD), true);
+                }
+                continue;
             }
             it.remove();
             String refusal;

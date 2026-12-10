@@ -146,4 +146,102 @@ final class DroneFluidsTest {
                     }
                 });
     }
+
+    private static final BlockPos STATION2 = new BlockPos(9600, -60, 9600);
+    private static volatile DroneStationEvent.BuildFinished finished2;
+
+    /** A sheep and an armor stand standing where the hut's walls go: both must end up alive outside the build. */
+    static SelfTest.Seq entities() {
+        Path[] dir = {null};
+        net.minecraft.world.entity.Entity[] mobs = {null, null};
+        net.minecraft.world.phys.AABB[] box = {null};
+        return new SelfTest.Seq("drone-entities")
+                .run(() -> {
+                    dir[0] = Minecraft.getInstance().gameDirectory.toPath().resolve("eb-drone-entities-test");
+                    try {
+                        DronePickerTest.writeFixtures(dir[0]);
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                    finished2 = null;
+                    NeoForge.EVENT_BUS.addListener((DroneStationEvent.BuildFinished e) -> {
+                        if (e.getStation().getBlockPos().equals(STATION2)) finished2 = e;
+                    });
+                })
+                .onServerRun(p -> {
+                    SelfTest.clearPlayer(p);
+                    p.setGameMode(GameType.CREATIVE);
+                    p.teleportTo(p.serverLevel(), STATION2.getX() + 0.5, STATION2.getY() + 6, STATION2.getZ() - 10.5, 0, 25);
+                })
+                .waitTicks(40)
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    level.setBlockAndUpdate(STATION2, DroneBlocks.DRONE_STATION.get().defaultBlockState());
+                    var be = (DroneStationBlockEntity) level.getBlockEntity(STATION2);
+                    try {
+                        be.replaceBlueprint("DroneHut.schem", Files.readAllBytes(dir[0].resolve("Village/DroneHut.schem")));
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                    be.setPreviewOffset(OFFSET);
+                })
+                .waitUntil(() -> SelfTest.onServer(p -> ((DroneStationBlockEntity) p.serverLevel().getBlockEntity(STATION2)).getBlueprint() != null),
+                        200, "the schematic never loaded on the server")
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    var be = (DroneStationBlockEntity) level.getBlockEntity(STATION2);
+                    Blueprint bp = be.getBlueprint();
+                    var placement = new Placement(bp.dimensions(), be.getPreviewOffset(), Rotation.NONE);
+                    BlockPos origin = STATION2.offset(be.getPreviewOffset());
+                    box[0] = new net.minecraft.world.phys.AABB(origin.getX(), origin.getY(), origin.getZ(),
+                            origin.getX() + bp.sizeX(), origin.getY() + bp.sizeY(), origin.getZ() + bp.sizeZ());
+                    // Two solid cells one above the ground layer: where walls go
+                    List<BlockPos> solid = new ArrayList<>();
+                    for (int cell = 0; cell < bp.volume() && solid.size() < 40; cell++) {
+                        short pal = bp.get(cell);
+                        if (pal < 0 || bp.yOf(cell) != 1) continue;
+                        var st = bp.palette()[pal];
+                        if (st.isAir() || !st.isCollisionShapeFullBlock(level, BlockPos.ZERO)) continue;
+                        solid.add(placement.world(bp, cell, STATION2));
+                    }
+                    var sheep = net.minecraft.world.entity.EntityType.SHEEP.create(level);
+                    var stand = net.minecraft.world.entity.EntityType.ARMOR_STAND.create(level);
+                    BlockPos a = solid.get(0), b = solid.get(solid.size() - 1);
+                    sheep.moveTo(a.getX() + 0.5, a.getY(), a.getZ() + 0.5, 0, 0);
+                    sheep.setNoAi(true); // stays put until the drones arrive
+                    stand.moveTo(b.getX() + 0.5, b.getY(), b.getZ() + 0.5, 0, 0);
+                    level.addFreshEntity(sheep);
+                    level.addFreshEntity(stand);
+                    mobs[0] = sheep;
+                    mobs[1] = stand;
+                    SelfTest.log("drone-entities: sheep at " + a.toShortString() + ", armor stand at " + b.toShortString());
+                    be.requestBuild(p, ObstacleMode.CLEAR, true);
+                })
+                .waitUntil(() -> finished2 != null, 6000, "the build never finished")
+                .check("drone-entities", () -> SelfTest.onServer(p -> {
+                    List<String> f = new ArrayList<>();
+                    var done = finished2;
+                    if (!done.isCompleted()) f.add("build " + done.getOutcome() + ": " + done.getMessage());
+                    for (var e : mobs) {
+                        String what = e.getType().getDescription().getString();
+                        SelfTest.log("drone-entities: " + what + " at " + e.position() + ", alive " + e.isAlive()
+                                + ", in a wall " + e.isInWall());
+                        if (!e.isAlive()) f.add(what + " died");
+                        else if (box[0].contains(e.position())) f.add(what + " is still inside the build at " + e.blockPosition().toShortString());
+                        else if (e.isInWall()) f.add(what + " is stuck in a block");
+                    }
+                    return f;
+                }))
+                .onServerRun(p -> {
+                    for (var e : mobs) if (e != null) e.discard();
+                    p.serverLevel().removeBlock(STATION2, false);
+                })
+                .run(() -> {
+                    try (var walk = Files.walk(dir[0])) {
+                        walk.sorted(java.util.Comparator.reverseOrder()).forEach(q -> q.toFile().delete());
+                    } catch (IOException e) {
+                        SelfTest.log("drone-entities: couldn't delete the fixtures: " + e);
+                    }
+                });
+    }
 }
