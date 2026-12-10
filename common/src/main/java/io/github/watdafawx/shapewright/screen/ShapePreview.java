@@ -298,13 +298,19 @@ public final class ShapePreview {
         return blocks.get(index);
     }
 
-    /** Blocks the build needs, per item: saved schematic blocks, the middle block, palette, else the held block. */
+    /**
+     * Blocks the build needs, per item: saved schematic blocks, the middle block, palette, else the held block.
+     * Saved blocks without an item (water, fire, portals) are not built, so they are not counted.
+     */
     public Map<Item, Integer> requiredItems(ShapeParams params) {
         Model m = model(params);
         int[] y = yRange(m.cells());
         Item held = heldBlock();
         Map<Item, Integer> out = new HashMap<>();
         for (Cell c : m.cells()) {
+            BlockState saved = m.materials().get(c);
+            if (saved != null && !m.axle().contains(c) && !hasPartBlock(m, c)
+                    && !(saved.getBlock().asItem() instanceof BlockItem)) continue;
             Item item = cellItem(m, c, y[0], y[1]);
             if (item == null) item = held;
             if (item != null) out.merge(item, 1, Integer::sum);

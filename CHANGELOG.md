@@ -1,3 +1,7 @@
+## 5.16.15
+
+- **The materials list no longer counts your held block.** A schematic's water, fire and other blocks without an item showed up as whatever you were holding (thousands of clipboards, for example). Building leaves them out, and now the list does too.
+
 ## 5.16.14
 
 Update the server too: it now works out what to craft and writes the clipboard.

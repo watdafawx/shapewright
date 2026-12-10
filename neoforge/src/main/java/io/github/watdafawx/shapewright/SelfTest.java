@@ -110,6 +110,7 @@ public final class SelfTest {
         out.add(previewLooksScenario());
         out.add(turnedSchematicScenario());
         out.add(exportNamesScenario());
+        out.add(materialsNoItemScenario());
         out.add(CropShots.scenario());
         out.add(CropShots.sliceScenario());
         out.add(CropShots.missingScenario());
@@ -1324,6 +1325,45 @@ public final class SelfTest {
                     io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(List.of());
                     ShapeClientState.setActive(ShapeParams.defaults(ShapeType.FLOOR).withSize(2).with("length", 2));
                 });
+    }
+
+    /**
+     * Saved blocks without an item (the fixture's water) are not built, so the materials list must not count
+     * them as whatever the player holds.
+     */
+    private static Seq materialsNoItemScenario() {
+        Path[] folder = {null};
+        return new Seq("materials-no-item-blocks")
+                .onServerRun(p -> {
+                    clearPlayer(p);
+                    p.getInventory().setItem(0, new ItemStack(Items.DIAMOND_BLOCK));
+                })
+                .waitTicks(20)
+                .run(() -> {
+                    Minecraft mc = Minecraft.getInstance();
+                    mc.player.getInventory().selected = 0;
+                    folder[0] = mc.gameDirectory.toPath().resolve("eb-preview-looks");
+                    writeLookFixture(folder[0].resolve("EbLooks.schem"));
+                    io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(List.of(folder[0]));
+                })
+                .waitTicks(20)
+                .check("materials-skip-blocks-without-item", () -> {
+                    var params = ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic("EbLooks");
+                    var preview = new io.github.watdafawx.shapewright.screen.ShapePreview();
+                    var required = preview.requiredItems(params);
+                    var cells = preview.blocksToExport(params);
+                    long water = cells.values().stream().filter(b -> b.is(Blocks.WATER)).count();
+                    int listed = required.values().stream().mapToInt(Integer::intValue).sum();
+                    List<String> f = new ArrayList<>();
+                    if (water == 0) f.add("fixture has no water");
+                    if (required.containsKey(Items.DIAMOND_BLOCK)) {
+                        f.add("lists " + required.get(Items.DIAMOND_BLOCK) + " of the held block, which the build does not use");
+                    }
+                    if (listed != cells.size() - water) f.add("lists " + listed + " blocks, expected " + (cells.size() - water));
+                    return f;
+                })
+                .run(() -> io.github.watdafawx.shapewright.shape.SchematicLibrary.setExtraFolders(List.of()))
+                .onServerRun(p -> clearPlayer(p));
     }
 
     /**
