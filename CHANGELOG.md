@@ -1,3 +1,10 @@
+## 5.17.5
+
+Update the server too.
+
+- **One protected block no longer stops the whole build.** A block the server won't let the drones break or place (a Lootr chest, a claim, spawn protection) stopped everything with "you don't have permission to break blocks there". The drones now leave that spot alone and carry on, and the end-of-build message says how many were left and where the first one is.
+- **Fluids in the build area are drained.** Water, lava, oil and other modded fluids where the schematic has air (or another block) are cleared, flowing fluid included, instead of being left inside the finished build. Each source block goes into the ME network as a bucket of that fluid. They are removed without block updates, so the water around the area doesn't flood straight back in while the drones work. (Fluids in the schematic itself were already placed from the network's fluid storage.)
+
 ## 5.17.4
 
 Update the server too.

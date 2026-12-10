@@ -57,6 +57,7 @@ import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -236,6 +237,9 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private int protectedSkips = 0;
     /** Blocks left out because a BlockPlaced / BlockCleared event listener (another mod, a KubeJS script) cancelled them. */
     private int eventSkips = 0;
+    /** Spots a claim, spawn protection or a mod (Lootr chests...) wouldn't let the drones touch; left alone. */
+    private int refusedSkips = 0;
+    @Nullable private BlockPos firstRefused = null;
     /** OP override build: no network, power or items involved. Synced so the GUI and floating text can show it. */
     private boolean creativeBuild = false;
 
@@ -1216,6 +1220,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         this.obstructedSkips = 0;
         this.protectedSkips = 0;
         this.eventSkips = 0;
+        this.refusedSkips = 0;
+        this.firstRefused = null;
         beginSurvey(blueprint, resuming);
         queueBuildChunks();
 
@@ -1358,7 +1364,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                 if (target && !isRiderHalf(blueprint, cell, p)) this.surveyProtected++;
                 continue;
             }
-            if (clearing && !existing.isAir() && !right && !isFlowingLiquid(existing) && !BuildGeometry.isSecondaryHalf(existing)) {
+            // Fluids too, flowing ones included: with no updates they'd otherwise sit inside the finished build.
+            if (clearing && !existing.isAir() && !right && !BuildGeometry.isSecondaryHalf(existing)) {
                 this.toClear.set(cell); // the other half of a door/bed goes with its primary half
             }
             if (target) surveyPlacement(level, blueprint, placement, cell, p, existing, pos);
@@ -1555,9 +1562,6 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         return !level.isOutsideBuildHeight(pos.getY()) && level.getWorldBorder().isWithinBounds(pos);
     }
 
-    private static boolean isFlowingLiquid(BlockState state) {
-        return state.getBlock() instanceof LiquidBlock && !state.getFluidState().isSource();
-    }
 
     private static String notLoadedReason(BlockPos pos) {
         return "part of the build area isn't loaded (" + pos.toShortString() + ")";
@@ -1613,7 +1617,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private void postFinished(DroneStationEvent.Outcome outcome, @Nullable String message, int total) {
         if (this.level instanceof ServerLevel serverLevel) {
             DroneStationEvent.post(new DroneStationEvent.BuildFinished(this, serverLevel, this.builderId, outcome, message, total,
-                this.skippedBlocks, this.obstructedSkips, this.protectedSkips, this.eventSkips));
+                this.skippedBlocks, this.obstructedSkips, this.protectedSkips, this.eventSkips + this.refusedSkips));
         }
     }
 
@@ -1639,7 +1643,6 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         return this.builderId == null ? null : DroneSecurity.builderFor(level, this.builderId, this.builderName);
     }
 
-    private static final String REFUSED_PROTECTED = "you don't have permission to build there (claim or spawn protection)";
     private static final String REFUSED_OBSTRUCTED = "something is in the way";
     /** Not a refusal: "Build around them" says leave this spot alone and carry on. */
     private static final String SKIP_OBSTRUCTED = "#skip-obstructed";
@@ -1647,6 +1650,11 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private static final String SKIP_PROTECTED = "#skip-protected";
     /** Not a refusal: a BlockPlaced / BlockCleared listener cancelled this drone. Leave the spot, carry on. */
     private static final String SKIP_EVENT = "#skip-event";
+    /**
+     * Not a refusal: the break or place event was cancelled (claims, spawn protection, Lootr keeping its chests).
+     * One refused spot used to stop the whole build; now it is left alone and counted.
+     */
+    private static final String SKIP_REFUSED = "#skip-refused";
     private static final String REFUSED_OUTSIDE = "it's outside the world (above or below the build limit, or past the world border)";
 
     /**
@@ -1674,8 +1682,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             cleared = clearObstruction(level, builder, delivery.companionPos(), delivery.companionState());
             if (cleared != null) return cleared;
         }
-        if (!DroneSecurity.mayAttemptPlace(level, builder, pos)) return REFUSED_PROTECTED;
-        if (withCompanion && !DroneSecurity.mayAttemptPlace(level, builder, delivery.companionPos())) return REFUSED_PROTECTED;
+        if (!DroneSecurity.mayAttemptPlace(level, builder, pos)) return SKIP_REFUSED;
+        if (withCompanion && !DroneSecurity.mayAttemptPlace(level, builder, delivery.companionPos())) return SKIP_REFUSED;
 
         BlockSnapshot snapshot = BlockSnapshot.create(level.dimension(), level, pos, BUILD_FLAGS);
         BlockSnapshot companionSnapshot = withCompanion ? BlockSnapshot.create(level.dimension(), level, delivery.companionPos(), BUILD_FLAGS) : null;
@@ -1689,7 +1697,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             if (cancelled) {
                 if (companionSnapshot != null) companionSnapshot.restore();
                 snapshot.restore();
-                return REFUSED_PROTECTED;
+                return SKIP_REFUSED;
             }
         } catch (RuntimeException e) {
             // Another mod failed mid-placement: put things back as they were, then let the caller stop the build.
@@ -1740,7 +1748,11 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         if (DroneStationEvent.post(new DroneStationEvent.BlockCleared(this, level, this.builderId, pos.immutable(), current)).isCanceled()) {
             return SKIP_EVENT; // another mod or a KubeJS script wants this block kept
         }
-        if (!DroneSecurity.mayBreak(level, builder, pos, current)) return "you don't have permission to break blocks there (claim or spawn protection)";
+        if (!DroneSecurity.mayBreak(level, builder, pos, current)) return SKIP_REFUSED;
+        if (current.getBlock() instanceof LiquidBlock) {
+            drainIntoNetwork(level, pos, current);
+            return null;
+        }
         breakIntoNetwork(level, pos, current, builder);
         return null;
     }
@@ -1770,6 +1782,17 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
      * own drops (unless the doTileDrops / block_drops game rule is off, or it's an OP override build, which breaks like
      * creative mode) plus whatever spills out while it breaks, like a chest's contents.
      */
+    /**
+     * Water, lava, oil and other modded fluids: a source goes into the ME network as one bucket of fluid (lost if the
+     * network can't take it, like a bucket emptied into nothing), a flowing one just goes. Removed without neighbour
+     * updates, so the fluid around the build area doesn't rush straight back in while the drones work.
+     */
+    private void drainIntoNetwork(ServerLevel level, BlockPos pos, BlockState state) {
+        var fluid = state.getFluidState();
+        if (fluid.isSource() && !this.creativeBuild) this.logistics.storeFluid(fluid.getType());
+        level.setBlock(pos, Blocks.AIR.defaultBlockState(), BUILD_FLAGS);
+    }
+
     private void breakIntoNetwork(ServerLevel level, BlockPos pos, BlockState state, @Nullable FakePlayer breaker) {
         List<ItemStack> drops = new ArrayList<>();
         if (!this.creativeBuild && StationConfig.clearedBlocksDrop() && level.getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS)) {
@@ -1814,6 +1837,12 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                     if (this.protectedSkips > 0) {
                         builder.sendSystemMessage(Component.literal(this.protectedSkips + " block(s) were skipped because their spot holds an unbreakable "
                             + "block (like bedrock) or part of an ME network.").withStyle(ChatFormatting.YELLOW));
+                    }
+                    if (this.refusedSkips > 0) {
+                        BlockPos first = this.firstRefused;
+                        builder.sendSystemMessage(Component.literal(this.refusedSkips + " block(s) were left alone because the server wouldn't let "
+                            + "the drones change them (a claim, spawn protection, or a protected block like a Lootr chest"
+                            + (first == null ? "" : "; first at " + first.toShortString()) + ").").withStyle(ChatFormatting.YELLOW));
                     }
                     if (this.eventSkips > 0) {
                         builder.sendSystemMessage(Component.literal(this.eventSkips + " block(s) were skipped by the server's rules.")
@@ -2115,6 +2144,12 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             if (SKIP_PROTECTED.equals(refusal)) { // bedrock or an ME block turned up there: leave it, carry on
                 this.logistics.refund(delivery.cargo(), this.worldPosition);
                 if (delivery.stateToPlace() != null) this.protectedSkips++;
+                continue;
+            }
+            if (SKIP_REFUSED.equals(refusal)) { // a claim / protection / Lootr said no: leave it, carry on
+                this.logistics.refund(delivery.cargo(), this.worldPosition);
+                this.refusedSkips++;
+                if (this.firstRefused == null) this.firstRefused = target.immutable();
                 continue;
             }
             if (SKIP_EVENT.equals(refusal)) { // a listener cancelled this block: leave it, carry on

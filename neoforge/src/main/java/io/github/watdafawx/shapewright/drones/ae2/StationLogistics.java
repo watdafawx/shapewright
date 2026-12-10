@@ -295,6 +295,15 @@ public class StationLogistics implements ICraftingRequester, ICraftingSimulation
         }
     }
 
+    /** Stores one block's worth (a bucket) of a drained fluid in the network; what doesn't fit is lost. */
+    public void storeFluid(net.minecraft.world.level.material.Fluid fluid) {
+        IGrid grid = activeGrid();
+        if (grid == null || fluid == net.minecraft.world.level.material.Fluids.EMPTY) return;
+        var key = appeng.api.stacks.AEFluidKey.of(fluid);
+        StorageHelper.poweredInsert(grid.getEnergyService(), grid.getStorageService().getInventory(), key,
+            appeng.api.stacks.AEFluidKey.AMOUNT_BLOCK, source());
+    }
+
     /** Pays for the drones currently in the air. Returns false if the network couldn't cover it. */
     public boolean consumeDronePower(int drones) {
         if (drones <= 0 || StationConfig.powerPerDrone() <= 0) return true;
