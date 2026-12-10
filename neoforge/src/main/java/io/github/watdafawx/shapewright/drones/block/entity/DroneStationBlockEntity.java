@@ -24,6 +24,7 @@ import io.github.watdafawx.shapewright.drones.block.DroneStationBlock;
 import io.github.watdafawx.shapewright.drones.construction.BuildGeometry;
 import io.github.watdafawx.shapewright.drones.construction.BuildGeometry.Placement;
 import io.github.watdafawx.shapewright.drones.construction.DropCapture;
+import io.github.watdafawx.shapewright.drones.construction.EdgeBlend;
 import io.github.watdafawx.shapewright.drones.construction.Hologram;
 import io.github.watdafawx.shapewright.drones.construction.StationChunkLoader;
 import io.github.watdafawx.shapewright.drones.config.ClientConfig;
@@ -159,6 +160,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private static final String TAG_OBSTACLES = "Obstacles";
     private static final String TAG_DRAIN_FLUIDS = "DrainFluids";
     private static final String TAG_MOVE_MOBS = "MoveMobs";
+    private static final String TAG_EDGE_WIDTH = "EdgeWidth";
     private static final String TAG_REFUNDS = "PendingRefunds";
     private static final String TAG_GRID_NODE = "gridnode";
 
@@ -235,6 +237,16 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private boolean drainFluids = true;
     /** Build option: move animals and mobs out before a block lands on them, or let them take their chances. */
     private boolean moveMobs = true;
+    /** Build option: shape the terrain this many blocks round the build into a slope (0: leave the box's sharp edges). */
+    private int edgeWidth = 0;
+    /** The edge work found by the survey (see {@link EdgeBlend}); null when there is none. */
+    @Nullable private EdgeBlend.Plan edgePlan = null;
+    /** EDGE_CUT / EDGE_FILL: next index into the plan's cuts / fills. */
+    private int edgeCursor = 0;
+    /** Times the area was swept for fluids that got in during clearing (capped: a spring outside could feed it forever). */
+    private int sweepRounds = 0;
+    private int sweepFound = 0;
+    private static final int MAX_SWEEP_ROUNDS = 3;
     /** Blocks left out of the current build because the player skipped their material. */
     private int skippedBlocks = 0;
     /** Blocks left out because something was in the way ("Build around them"). */
@@ -493,6 +505,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         output.putInt(TAG_OBSTACLES, this.obstacleMode.ordinal());
         output.putBoolean(TAG_DRAIN_FLUIDS, this.drainFluids);
         output.putBoolean(TAG_MOVE_MOBS, this.moveMobs);
+        output.putInt(TAG_EDGE_WIDTH, this.edgeWidth);
         // A build that's running when the chunk saves comes back paused: the player resumes it from where it stopped.
         // (A halted build is only finishing its physics pass, so it isn't resumable.)
         boolean pausedOnDisk = this.paused || (this.isBuilding && this.haltMessage == null);
@@ -620,6 +633,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         if (input.contains(TAG_OBSTACLES)) this.obstacleMode = ObstacleMode.byOrdinal(input.getInt(TAG_OBSTACLES));
         this.drainFluids = !input.contains(TAG_DRAIN_FLUIDS) || input.getBoolean(TAG_DRAIN_FLUIDS);
         this.moveMobs = !input.contains(TAG_MOVE_MOBS) || input.getBoolean(TAG_MOVE_MOBS);
+        this.edgeWidth = input.contains(TAG_EDGE_WIDTH) ? input.getInt(TAG_EDGE_WIDTH) : 0;
         readCodec(input, TAG_REFUNDS, GenericStack.FAULT_TOLERANT_LIST_CODEC, registries).ifPresent(list -> {
             this.pendingRefunds.clear();
             this.pendingRefunds.addAll(list);
@@ -1132,7 +1146,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
      * Nothing is ever held per block except bits, so an 8M-block build stays cheap.
      */
     public enum BuildPhase {
-        NONE, SURVEY, CLEAR, BUILD, PHYSICS;
+        // New ones go last: the client is sent the ordinal
+        NONE, SURVEY, CLEAR, BUILD, PHYSICS, EDGE_CUT, EDGE_FILL, SWEEP;
 
         private static final BuildPhase[] VALUES = values();
 
@@ -1261,10 +1276,16 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
      * Server: the fluid and mob options for the next build (a paused build keeps the ones it started with, so callers
      * skip this when resuming).
      */
-    public void setBuildOptions(boolean drainFluids, boolean moveMobs) {
+    public void setBuildOptions(boolean drainFluids, boolean moveMobs, int edgeWidth) {
         if (this.isBuilding || this.paused) return;
         this.drainFluids = drainFluids;
         this.moveMobs = moveMobs;
+        this.edgeWidth = Math.clamp(edgeWidth, 0, StationConfig.maxEdgeWidth());
+    }
+
+    /** Edges are shaped only when the build clears its area: otherwise the ground inside stays and a slope would trench it. */
+    private int effectiveEdgeWidth() {
+        return this.obstacleMode == ObstacleMode.CLEAR ? Math.min(this.edgeWidth, StationConfig.maxEdgeWidth()) : 0;
     }
 
     public void requestBuild(ServerPlayer player, ObstacleMode mode, boolean creative) {
@@ -1335,6 +1356,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         this.surveyPauseReason = this.pauseReason;
         this.cursor = 0;
         this.surveyPercent = 0;
+        this.sweepRounds = 0;
         this.phase = BuildPhase.SURVEY;
         this.materialsCache = null;
     }
@@ -1483,7 +1505,24 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                 + (first == null ? "" : " (first at " + first.toShortString() + ")") + " and will be skipped.").withStyle(ChatFormatting.YELLOW));
         }
 
-        int total = this.toClear.cardinality() + this.toPlace.cardinality();
+        this.edgePlan = null;
+        this.edgeCursor = 0;
+        int edge = effectiveEdgeWidth();
+        if (edge > 0) {
+            EdgeBlend.Plan plan = EdgeBlend.plan(level, this.buildBlueprint, this.buildPlacement, this.worldPosition, edge);
+            if (!plan.isEmpty()) {
+                this.edgePlan = plan;
+                List<GenericStack> dirt = edgeFillCost();
+                if (dirt != null) {
+                    for (GenericStack stack : dirt) {
+                        this.surveyBill.add(stack.what(), stack.amount() * plan.fills().length);
+                        this.surveyOrder.add(stack.what());
+                    }
+                }
+            }
+        }
+        int total = this.toClear.cardinality() + this.toPlace.cardinality()
+            + (this.edgePlan == null ? 0 : this.edgePlan.cuts().length + this.edgePlan.fills().length);
         if (total == 0) {
             if (builder != null) {
                 builder.sendSystemMessage(Component.literal(this.surveyResuming ? "Nothing left to build - the paused build is already complete."
@@ -1491,6 +1530,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             }
             this.toClear = null;
             this.toPlace = null;
+            this.edgePlan = null;
             this.phase = BuildPhase.NONE;
             this.isBuilding = false;
             this.paused = false;
@@ -1514,7 +1554,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             this.buildTotal = total;
             this.buildLaunched = 0;
         }
-        this.phase = this.toClear.isEmpty() ? BuildPhase.BUILD : BuildPhase.CLEAR;
+        this.phase = !this.toClear.isEmpty() ? BuildPhase.CLEAR : hasEdgeCuts() ? BuildPhase.EDGE_CUT : BuildPhase.BUILD;
         this.cursor = this.phase == BuildPhase.CLEAR ? this.buildBlueprint.volume() - 1 : 0;
         this.materialsCache = null;
         forceSync();
@@ -1532,6 +1572,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         releaseChunks();
         this.toClear = null;
         this.toPlace = null;
+        this.edgePlan = null;
         this.phase = BuildPhase.NONE;
         this.isBuilding = false;
         if (this.surveyResuming) {
@@ -1562,6 +1603,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         boolean surveying = this.phase == BuildPhase.SURVEY;
         this.toClear = null;
         this.toPlace = null;
+        this.edgePlan = null;
         this.phase = BuildPhase.NONE;
         this.logistics.pauseBuild();
         releaseChunks();
@@ -1625,6 +1667,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         this.activeDeliveries.clear();
         this.toClear = null;
         this.toPlace = null;
+        this.edgePlan = null;
         this.placedCells = null;
         this.phase = BuildPhase.NONE;
         this.logistics.endBuild(true);
@@ -1747,7 +1790,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
 
         // Only blocks the drones actually placed get the post-build physics check.
         if (this.placedCells != null) {
-            this.placedCells.set(delivery.cell());
+            if (delivery.cell() >= 0) this.placedCells.set(delivery.cell()); // -1: edge slope, needs no physics pass
             if (withCompanion && delivery.companionCell() >= 0) this.placedCells.set(delivery.companionCell());
         }
         return null;
@@ -1877,7 +1920,14 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             drainIntoNetwork(level, pos, current);
             return null;
         }
-        breakIntoNetwork(level, pos, current, builder);
+        // Next to water, lava...: no neighbour updates, or the fluid pours into the cleared area (and two sources
+        // make more). The block's own water (waterlogged, kelp, seagrass) goes into the network instead of staying.
+        boolean quiet = this.drainFluids && touchesFluid(level, pos);
+        if (this.drainFluids && current.getFluidState().isSource() && !this.creativeBuild) {
+            this.logistics.storeFluid(current.getFluidState().getType());
+        }
+        breakIntoNetwork(level, pos, current, builder, quiet || this.drainFluids && !current.getFluidState().isEmpty());
+        if (this.drainFluids && !level.getFluidState(pos).isEmpty()) level.setBlock(pos, Blocks.AIR.defaultBlockState(), BUILD_FLAGS);
         return null;
     }
 
@@ -1891,6 +1941,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         this.activeDeliveries.clear();
         this.toClear = null;
         this.toPlace = null;
+        this.edgePlan = null;
         this.logistics.endBuild(true);
         this.haltMessage = "Build stopped at " + where.toShortString() + ": " + reason + ".";
         this.phase = BuildPhase.PHYSICS;
@@ -1917,13 +1968,28 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         level.setBlock(pos, Blocks.AIR.defaultBlockState(), BUILD_FLAGS);
     }
 
-    private void breakIntoNetwork(ServerLevel level, BlockPos pos, BlockState state, @Nullable FakePlayer breaker) {
+    private static boolean touchesFluid(ServerLevel level, BlockPos pos) {
+        BlockPos.MutableBlockPos next = new BlockPos.MutableBlockPos();
+        for (Direction side : Direction.values()) {
+            next.setWithOffset(pos, side);
+            if (level.isLoaded(next) && !level.getFluidState(next).isEmpty()) return true;
+        }
+        return false;
+    }
+
+    /** @param quiet replace with air without neighbour updates (and without leaving the block's water behind) */
+    private void breakIntoNetwork(ServerLevel level, BlockPos pos, BlockState state, @Nullable FakePlayer breaker, boolean quiet) {
         List<ItemStack> drops = new ArrayList<>();
         if (!this.creativeBuild && StationConfig.clearedBlocksDrop() && level.getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS)) {
             BlockEntity blockEntity = level.getBlockEntity(pos);
             drops.addAll(Block.getDrops(state, level, pos, blockEntity, breaker, ItemStack.EMPTY));
         }
-        drops.addAll(DropCapture.capture(level, pos, () -> level.destroyBlock(pos, false, breaker)));
+        drops.addAll(DropCapture.capture(level, pos, quiet
+            ? () -> {
+                level.levelEvent(2001, pos, Block.getId(state)); // the breaking particles and sound, as destroyBlock makes
+                level.setBlock(pos, Blocks.AIR.defaultBlockState(), BUILD_FLAGS);
+            }
+            : () -> level.destroyBlock(pos, false, breaker)));
         if (!drops.isEmpty()) this.logistics.storeOrDrop(drops, pos);
     }
 
@@ -1934,6 +2000,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         this.phase = BuildPhase.NONE;
         this.toClear = null;
         this.toPlace = null;
+        this.edgePlan = null;
         this.placedCells = null;
         this.creativeBuild = false;
         this.logistics.endBuild(false);
@@ -2006,7 +2073,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             BlockState state = level.getBlockState(pos);
             if (state.isAir()) continue;
             try {
-                if (!state.canSurvive(level, pos)) breakIntoNetwork(level, pos.immutable(), state, null);
+                if (!state.canSurvive(level, pos)) breakIntoNetwork(level, pos.immutable(), state, null, false);
                 else level.updateNeighborsAt(pos, state.getBlock());
             } catch (RuntimeException e) {
                 Drones.LOGGER.error("Shapewright Drones: another mod threw an error while updating {} at {}", state, pos.toShortString(), e);
@@ -2086,6 +2153,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         try { releaseChunks(); } catch (RuntimeException | LinkageError ignored) {}
         this.toClear = null;
         this.toPlace = null;
+        this.edgePlan = null;
         this.placedCells = null;
         clearBuildData();
         this.phase = BuildPhase.NONE;
@@ -2161,6 +2229,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                 minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
             }
         }
+        int edge = effectiveEdgeWidth(); // the slope round the build is worked on too
+        minX -= edge; minZ -= edge; maxX += edge; maxZ += edge;
         LongOpenHashSet wanted = new LongOpenHashSet();
         wanted.add(chunkKey(this.worldPosition.getX() >> 4, this.worldPosition.getZ() >> 4)); // the station itself first
         this.chunkQueue.add(chunkKey(this.worldPosition.getX() >> 4, this.worldPosition.getZ() >> 4));
@@ -2307,12 +2377,40 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
 
         // 3. Move on when a phase is done. PHYSICS: placed blocks get their neighbour updates at a capped rate.
         if (this.phase == BuildPhase.CLEAR && this.toClear != null && this.toClear.previousSetBit(this.cursor) < 0) {
+            if (this.drainFluids && this.sweepRounds < MAX_SWEEP_ROUNDS) { // look for fluids that ran in meanwhile
+                this.phase = BuildPhase.SWEEP;
+                this.sweepFound = 0;
+            } else {
+                this.phase = hasEdgeCuts() ? BuildPhase.EDGE_CUT : BuildPhase.BUILD;
+                this.edgeCursor = 0;
+            }
+            this.cursor = 0;
+            this.statusDirty = true;
+        }
+        if (this.phase == BuildPhase.SWEEP) {
+            if (this.activeDeliveries.isEmpty()) tickSweep(level); // once the last drones have landed
+            return;
+        }
+        if (this.phase == BuildPhase.EDGE_CUT && (this.edgePlan == null || this.edgeCursor >= this.edgePlan.cuts().length)) {
             this.phase = BuildPhase.BUILD;
             this.cursor = 0;
+            this.statusDirty = true;
         }
         if (this.phase == BuildPhase.BUILD && this.toPlace != null && this.toPlace.nextSetBit(this.cursor) < 0 && this.activeDeliveries.isEmpty()) {
+            if (this.edgePlan != null && this.edgePlan.fills().length > 0) {
+                this.phase = BuildPhase.EDGE_FILL;
+                this.edgeCursor = 0;
+            } else {
+                this.phase = BuildPhase.PHYSICS;
+                this.physicsCursor = 0;
+            }
+            this.statusDirty = true;
+        }
+        if (this.phase == BuildPhase.EDGE_FILL && (this.edgePlan == null || this.edgeCursor >= this.edgePlan.fills().length)
+                && this.activeDeliveries.isEmpty()) {
             this.phase = BuildPhase.PHYSICS;
             this.physicsCursor = 0;
+            this.statusDirty = true;
         }
         if (this.phase == BuildPhase.PHYSICS) {
             if (this.activeDeliveries.isEmpty() && runPhysicsUpdates(level)) finishBuild(level);
@@ -2332,10 +2430,157 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         for (int i = 0; i < perLaunch && this.isBuilding; i++) {
             if (maxInFlight > 0 && this.activeDeliveries.size() >= maxInFlight) break;
             BuildPhase before = this.phase;
-            boolean launched = before == BuildPhase.CLEAR ? launchClear(level, now)
-                : before == BuildPhase.BUILD && launchBuild(level, now);
+            boolean launched = switch (before) {
+                case CLEAR -> launchClear(level, now);
+                case BUILD -> launchBuild(level, now);
+                case EDGE_CUT -> launchEdgeCut(level, now);
+                case EDGE_FILL -> launchEdgeFill(level, now);
+                default -> false;
+            };
             // Stop at the first drone that didn't go (waiting for items, paused, halted) or when the phase moved on.
             if (!launched || this.phase != before) break;
+        }
+    }
+
+    /**
+     * A slice of the sweep: cells holding a fluid the schematic doesn't want there (it ran in from a pocket the drones
+     * opened, or a waterlogged block left its water) go back on the clearing list. Then clearing runs again, or the
+     * build moves on when the area is dry.
+     */
+    private void tickSweep(ServerLevel level) {
+        Blueprint blueprint = this.buildBlueprint;
+        Placement placement = this.buildPlacement;
+        BitSet clear = this.toClear;
+        if (blueprint == null || placement == null || clear == null) { stopBuild(); return; }
+        int volume = blueprint.volume();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        int lookups = StationConfig.surveyLookupsPerTick();
+        while (this.cursor < volume && lookups-- > 0) {
+            int cell = this.cursor++;
+            placement.world(blueprint, cell, this.worldPosition, pos);
+            if (!isInsideWorld(level, pos) || !level.isLoaded(pos)) continue;
+            BlockState existing = level.getBlockState(pos);
+            if (existing.getFluidState().isEmpty()) continue;
+            short p = blueprint.get(cell);
+            BlockState wanted = p >= 0 && !this.paletteNoTarget[p] && !this.paletteForbidden[p] ? this.buildPalette[p] : null;
+            if (BuildGeometry.matches(existing, wanted) || DroneSecurity.isProtectedBlock(level, pos, existing)) continue;
+            if (!clear.get(cell)) {
+                clear.set(cell);
+                this.sweepFound++;
+            }
+        }
+        if (this.cursor < volume) return;
+        this.sweepRounds++;
+        if (this.sweepFound > 0) {
+            this.buildTotal += this.sweepFound;
+            this.phase = BuildPhase.CLEAR;
+            this.cursor = volume - 1;
+        } else {
+            this.phase = hasEdgeCuts() ? BuildPhase.EDGE_CUT : BuildPhase.BUILD;
+            this.cursor = 0;
+            this.edgeCursor = 0;
+        }
+        this.statusDirty = true;
+        setChanged();
+    }
+
+    private boolean hasEdgeCuts() {
+        return this.edgePlan != null && this.edgePlan.cuts().length > 0;
+    }
+
+    /** What one block of edge fill costs (dirt), or null if it has no item form. */
+    @Nullable
+    private static List<GenericStack> edgeFillCost() {
+        return MaterialCost.of(Blocks.DIRT.defaultBlockState());
+    }
+
+    /** Sends a destruction drone to the next spot of the edge slope that still needs cutting. @return true if one went */
+    private boolean launchEdgeCut(ServerLevel level, long now) {
+        EdgeBlend.Plan plan = this.edgePlan;
+        if (plan == null) return false;
+        int skipped = 0;
+        BlockPos.MutableBlockPos target = new BlockPos.MutableBlockPos();
+        while (skipped < MAX_SKIPS_PER_LAUNCH && this.edgeCursor < plan.cuts().length) {
+            target.set(plan.cuts()[this.edgeCursor]);
+            if (!level.isLoaded(target)) {
+                if (waitForChunk(target, now)) break; // being kept loaded: try again next launch
+                this.edgeCursor++; // just the slope: leave that bit as it is
+                this.buildLaunched++;
+                skipped++;
+                continue;
+            }
+            this.chunkWaitStart = NEVER;
+            this.edgeCursor++;
+            BlockState existing = level.getBlockState(target);
+            if (existing.isAir() || !EdgeBlend.natural(level, target, existing)) { // gone already, or something was put there since
+                this.buildLaunched++;
+                skipped++;
+                continue;
+            }
+            launchDrone(level, now, -1, target.immutable(), null, -1, null, null, List.of(), true, existing);
+            return true;
+        }
+        if (skipped > 0) { this.statusDirty = true; setChanged(); }
+        return false;
+    }
+
+    /** Sends a construction drone with dirt (grass on top) to the next spot of the edge slope to fill. @return true if one went */
+    private boolean launchEdgeFill(ServerLevel level, long now) {
+        EdgeBlend.Plan plan = this.edgePlan;
+        if (plan == null) return false;
+        int skipped = 0;
+        BlockPos.MutableBlockPos target = new BlockPos.MutableBlockPos();
+        List<GenericStack> cost = edgeFillCost();
+        try {
+            while (skipped < MAX_SKIPS_PER_LAUNCH && this.edgeCursor < plan.fills().length) {
+                int index = this.edgeCursor;
+                target.set(plan.fills()[index]);
+                if (!level.isLoaded(target)) {
+                    if (waitForChunk(target, now)) return false;
+                    this.edgeCursor++;
+                    this.buildLaunched++;
+                    skipped++;
+                    continue;
+                }
+                this.chunkWaitStart = NEVER;
+                BlockState existing = level.getBlockState(target);
+                if (!existing.isAir() && !(existing.canBeReplaced() && existing.getFluidState().isEmpty())) { // filled since
+                    this.edgeCursor++;
+                    this.buildLaunched++;
+                    skipped++;
+                    continue;
+                }
+                List<GenericStack> cargo = List.of();
+                if (!this.creativeBuild) {
+                    if (cost == null) { this.edgeCursor = plan.fills().length; return false; }
+                    StationLogistics.SupplyResult supply = this.logistics.trySupply(cost);
+                    if (!supply.ok()) {
+                        if (supply.key() != null && this.logistics.isSkipped(supply.key())) { // the player skipped dirt: no fill
+                            this.edgeCursor++;
+                            this.logistics.onSkippedTask(cost);
+                            this.skippedBlocks++;
+                            this.buildLaunched++;
+                            skipped++;
+                            continue;
+                        }
+                        setStatus(supply.status(), supply.key(), supply.amount());
+                        return false;
+                    }
+                    cargo = cost;
+                }
+                this.edgeCursor++;
+                if (cost != null) this.logistics.onLaunched(cost);
+                BlockState state = plan.grassFill().get(index) ? Blocks.GRASS_BLOCK.defaultBlockState() : Blocks.DIRT.defaultBlockState();
+                launchDrone(level, now, -1, target.immutable(), state, -1, null, null, cargo, false, state);
+                return true;
+            }
+            return false;
+        } finally {
+            if (skipped > 0) {
+                this.materialsCache = null;
+                this.statusDirty = true;
+                setChanged();
+            }
         }
     }
 
@@ -2474,7 +2719,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         int nextStateId = -1;
         boolean nextIsDestruction = false;
         Blueprint blueprint = this.buildBlueprint;
-        if (blueprint != null && this.buildPlacement != null) {
+        boolean edgeWork = this.phase == BuildPhase.EDGE_CUT || this.phase == BuildPhase.EDGE_FILL;
+        if (blueprint != null && this.buildPlacement != null && !edgeWork) {
             if (this.phase == BuildPhase.CLEAR && this.toClear != null) {
                 int next = this.toClear.previousSetBit(this.cursor);
                 if (next >= 0) {

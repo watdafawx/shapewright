@@ -221,6 +221,9 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
 
             if (status != StationStatus.OK) lines.add(Component.literal(StationStatusText.headline(status)).withColor(StationStatusText.color(status)));
             else if (finishing) lines.add(Component.literal("FINISHING UP").withColor(COLOR_CYAN));
+            else if (station.getBuildPhase() == DroneStationBlockEntity.BuildPhase.SWEEP) lines.add(Component.literal("CHECKING FOR FLUIDS").withColor(COLOR_CYAN));
+            else if (station.getBuildPhase() == DroneStationBlockEntity.BuildPhase.EDGE_CUT
+                || station.getBuildPhase() == DroneStationBlockEntity.BuildPhase.EDGE_FILL) lines.add(Component.literal("SHAPING EDGES").withColor(COLOR_GREEN));
             else if (next != null && station.isClientNextDestruction()) lines.add(Component.literal("CLEARING AREA").withColor(COLOR_RED));
             else if (station.isCreativeBuild()) lines.add(Component.literal("BUILDING (OP OVERRIDE)").withColor(COLOR_PURPLE));
             else lines.add(Component.literal("BUILDING").withColor(COLOR_GOLD));

@@ -313,7 +313,7 @@ final class DroneFluidsTest {
                     level.addFreshEntity(s);
                     sheep[0] = s;
                     sheepAt[0] = wall;
-                    be.setBuildOptions(false, false);
+                    be.setBuildOptions(false, false, 0);
                     be.requestBuild(p, ObstacleMode.CLEAR, true);
                     SelfTest.log("drone-keep: " + airCells.size() + " air cells flooded, sheep at " + wall.toShortString());
                 })
@@ -360,6 +360,256 @@ final class DroneFluidsTest {
                         walk.sorted(java.util.Comparator.reverseOrder()).forEach(q -> q.toFile().delete());
                     } catch (IOException e) {
                         SelfTest.log("drone-keep: couldn't delete the fixtures: " + e);
+                    }
+                });
+    }
+
+    private static final BlockPos STATION4 = new BlockPos(9800, -60, 9800);
+    private static volatile DroneStationEvent.BuildFinished finished4;
+
+    /**
+     * "Edges: Slope 8": a tall mound of earth beside the build (with a chest standing on it) is cut into a slope down
+     * to the build, the chest keeps the ground under it, the mound beyond 8 blocks is untouched, and the low ground on
+     * the other side is filled up towards the hut's floor.
+     */
+    static SelfTest.Seq edges() {
+        Path[] dir = {null};
+        int[] box = new int[4]; // minX, maxX, minZ, maxZ
+        BlockPos[] chest = {null};
+        int[] result = new int[5]; // mound blocks before, after, top at d=1, top at d=10, fill top at d=1
+        final int moundTop = -45, width = 8;
+        return new SelfTest.Seq("drone-edges")
+                .run(() -> {
+                    dir[0] = Minecraft.getInstance().gameDirectory.toPath().resolve("eb-drone-edges-test");
+                    try {
+                        DronePickerTest.writeFixtures(dir[0]);
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                    finished4 = null;
+                    NeoForge.EVENT_BUS.addListener((DroneStationEvent.BuildFinished e) -> {
+                        if (e.getStation().getBlockPos().equals(STATION4)) finished4 = e;
+                    });
+                })
+                .onServerRun(p -> {
+                    SelfTest.clearPlayer(p);
+                    p.setGameMode(GameType.CREATIVE);
+                    p.teleportTo(p.serverLevel(), STATION4.getX() + 0.5, STATION4.getY() + 14, STATION4.getZ() - 14.5, 0, 35);
+                })
+                .waitTicks(40)
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    level.setBlockAndUpdate(STATION4, DroneBlocks.DRONE_STATION.get().defaultBlockState());
+                    var be = (DroneStationBlockEntity) level.getBlockEntity(STATION4);
+                    try {
+                        be.replaceBlueprint("DroneHut.schem", Files.readAllBytes(dir[0].resolve("Village/DroneHut.schem")));
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                    be.setPreviewOffset(OFFSET);
+                })
+                .waitUntil(() -> SelfTest.onServer(p -> ((DroneStationBlockEntity) p.serverLevel().getBlockEntity(STATION4)).getBlueprint() != null),
+                        200, "the schematic never loaded on the server")
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    var be = (DroneStationBlockEntity) level.getBlockEntity(STATION4);
+                    Blueprint bp = be.getBlueprint();
+                    var placement = new Placement(bp.dimensions(), be.getPreviewOffset(), Rotation.NONE);
+                    box[0] = Integer.MAX_VALUE; box[1] = Integer.MIN_VALUE; box[2] = Integer.MAX_VALUE; box[3] = Integer.MIN_VALUE;
+                    for (int lx : new int[]{0, bp.sizeX() - 1}) for (int lz : new int[]{0, bp.sizeZ() - 1}) {
+                        int x = STATION4.getX() + placement.relX(lx, lz), z = STATION4.getZ() + placement.relZ(lx, lz);
+                        box[0] = Math.min(box[0], x); box[1] = Math.max(box[1], x);
+                        box[2] = Math.min(box[2], z); box[3] = Math.max(box[3], z);
+                    }
+                    // The mound: east of the build, 12 blocks deep, up to moundTop, grass on top
+                    int count = 0;
+                    for (int x = box[1] + 1; x <= box[1] + 12; x++) {
+                        for (int z = box[2] - 2; z <= box[3] + 2; z++) {
+                            for (int y = -61; y <= moundTop; y++) {
+                                level.setBlock(new BlockPos(x, y, z), (y == moundTop ? Blocks.GRASS_BLOCK : Blocks.DIRT).defaultBlockState(), Block.UPDATE_CLIENTS);
+                                count++;
+                            }
+                        }
+                    }
+                    result[0] = count;
+                    chest[0] = new BlockPos(box[1] + 4, moundTop + 1, (box[2] + box[3]) / 2);
+                    level.setBlock(chest[0], Blocks.CHEST.defaultBlockState(), Block.UPDATE_CLIENTS);
+                    be.setBuildOptions(true, true, width);
+                    be.requestBuild(p, ObstacleMode.CLEAR, true);
+                    SelfTest.log("drone-edges: box x " + box[0] + ".." + box[1] + " z " + box[2] + ".." + box[3] + ", mound of " + count
+                            + " blocks, chest at " + chest[0].toShortString());
+                })
+                .waitUntil(() -> finished4 != null, 12000, "the build never finished")
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    int count = 0;
+                    for (int x = box[1] + 1; x <= box[1] + 12; x++) {
+                        for (int z = box[2] - 2; z <= box[3] + 2; z++) {
+                            for (int y = -61; y <= moundTop; y++) {
+                                if (!level.getBlockState(new BlockPos(x, y, z)).isAir()) count++;
+                            }
+                        }
+                    }
+                    result[1] = count;
+                    int midZ = (box[2] + box[3]) / 2 + 3; // off the chest's column
+                    result[2] = top(level, box[1] + 1, midZ);
+                    result[3] = top(level, box[1] + 10, midZ);
+                    result[4] = top(level, box[0] - 1, midZ);
+                })
+                .check("drone-edges", () -> SelfTest.onServer(p -> {
+                    List<String> f = new ArrayList<>();
+                    var level = p.serverLevel();
+                    var done = finished4;
+                    SelfTest.log("drone-edges: outcome " + done.getOutcome() + ", mound " + result[0] + " -> " + result[1] + " blocks, top at d=1 "
+                            + result[2] + ", at d=10 " + result[3] + ", west side top at d=1 " + result[4] + " (flat ground -61)");
+                    if (!done.isCompleted()) f.add("build " + done.getOutcome() + ": " + done.getMessage());
+                    if (result[1] > result[0] - 50) f.add("the mound was hardly cut (" + result[0] + " -> " + result[1] + ")");
+                    if (result[2] >= moundTop - 2) f.add("next to the build the mound still stands at " + result[2]);
+                    if (result[3] != moundTop) f.add("beyond the slope the mound changed: top " + result[3]);
+                    if (result[2] > result[3]) f.add("the slope rises the wrong way");
+                    if (!level.getBlockState(chest[0]).is(Blocks.CHEST)) f.add("the chest on the mound was removed");
+                    else if (level.getBlockState(chest[0].below()).isAir()) f.add("the ground under the chest was cut away");
+                    if (result[4] <= -61) f.add("the low ground west of the build wasn't filled");
+                    return f;
+                }))
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    level.removeBlock(STATION4, false);
+                    for (int x = box[0] - width - 2; x <= box[1] + 14; x++) {
+                        for (int z = box[2] - width - 2; z <= box[3] + width + 2; z++) {
+                            for (int y = -60; y <= moundTop + 2; y++) level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                        }
+                    }
+                })
+                .run(() -> {
+                    try (var walk = Files.walk(dir[0])) {
+                        walk.sorted(java.util.Comparator.reverseOrder()).forEach(q -> q.toFile().delete());
+                    } catch (IOException e) {
+                        SelfTest.log("drone-edges: couldn't delete the fixtures: " + e);
+                    }
+                });
+    }
+
+    private static int top(ServerLevel level, int x, int z) {
+        return level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+    }
+
+    private static final BlockPos STATION5 = new BlockPos(9900, -60, 9900);
+    private static volatile DroneStationEvent.BuildFinished finished5;
+
+    /**
+     * Fluids that turn up while clearing: the box is solid stone hiding a pocket of water sources, some waterlogged
+     * stairs (their water stays behind when they're broken), and a layer of water pressing on one side from outside.
+     * When the build is done, no cell where the schematic has air may hold any fluid.
+     */
+    static SelfTest.Seq leaks() {
+        Path[] dir = {null};
+        List<BlockPos> airCells = new ArrayList<>();
+        int[] wet = {0};
+        return new SelfTest.Seq("drone-leaks")
+                .run(() -> {
+                    dir[0] = Minecraft.getInstance().gameDirectory.toPath().resolve("eb-drone-leaks-test");
+                    try {
+                        DronePickerTest.writeFixtures(dir[0]);
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                    finished5 = null;
+                    NeoForge.EVENT_BUS.addListener((DroneStationEvent.BuildFinished e) -> {
+                        if (e.getStation().getBlockPos().equals(STATION5)) finished5 = e;
+                    });
+                })
+                .onServerRun(p -> {
+                    SelfTest.clearPlayer(p);
+                    p.setGameMode(GameType.CREATIVE);
+                    p.teleportTo(p.serverLevel(), STATION5.getX() + 0.5, STATION5.getY() + 8, STATION5.getZ() - 12.5, 0, 25);
+                })
+                .waitTicks(40)
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    level.setBlockAndUpdate(STATION5, DroneBlocks.DRONE_STATION.get().defaultBlockState());
+                    var be = (DroneStationBlockEntity) level.getBlockEntity(STATION5);
+                    try {
+                        be.replaceBlueprint("DroneHut.schem", Files.readAllBytes(dir[0].resolve("Village/DroneHut.schem")));
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                    be.setPreviewOffset(OFFSET);
+                })
+                .waitUntil(() -> SelfTest.onServer(p -> ((DroneStationBlockEntity) p.serverLevel().getBlockEntity(STATION5)).getBlueprint() != null),
+                        200, "the schematic never loaded on the server")
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    var be = (DroneStationBlockEntity) level.getBlockEntity(STATION5);
+                    Blueprint bp = be.getBlueprint();
+                    var placement = new Placement(bp.dimensions(), be.getPreviewOffset(), Rotation.NONE);
+                    airCells.clear();
+                    int maxX = Integer.MIN_VALUE;
+                    for (int cell = 0; cell < bp.volume(); cell++) {
+                        short pal = bp.get(cell);
+                        BlockPos at = placement.world(bp, cell, STATION5);
+                        maxX = Math.max(maxX, at.getX());
+                        level.setBlock(at, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+                        if (pal < 0 || bp.palette()[pal].isAir()) airCells.add(at);
+                    }
+                    // A pocket of sources and some waterlogged stairs in the air part of the schematic
+                    int pocket = 0, stairs = 0;
+                    for (int i = 0; i < airCells.size(); i++) {
+                        BlockPos at = airCells.get(i);
+                        if (i % 3 == 0 && pocket < 8) {
+                            level.setBlock(at, Blocks.WATER.defaultBlockState(), Block.UPDATE_CLIENTS);
+                            pocket++;
+                        } else if (i % 3 == 1 && stairs < 4) {
+                            level.setBlock(at, Blocks.OAK_STAIRS.defaultBlockState()
+                                    .setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED, true), Block.UPDATE_CLIENTS);
+                            stairs++;
+                        }
+                    }
+                    // Water pressing on the east side, held in by stone
+                    int y0 = STATION5.getY() + OFFSET.getY();
+                    for (BlockPos at : airCells) {
+                        if (at.getX() != maxX) continue;
+                        level.setBlock(at.east(), Blocks.WATER.defaultBlockState(), Block.UPDATE_CLIENTS);
+                        level.setBlock(at.east(2), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+                    }
+                    be.setBuildOptions(true, true, 0);
+                    be.requestBuild(p, ObstacleMode.CLEAR, true);
+                    SelfTest.log("drone-leaks: " + airCells.size() + " air cells, " + pocket + " hidden sources, " + stairs
+                            + " waterlogged stairs, east wall water at x " + (maxX + 1) + " from y " + y0);
+                })
+                .waitUntil(() -> finished5 != null, 6000, "the build never finished")
+                .waitTicks(40) // let anything that was going to flow, flow
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    wet[0] = 0;
+                    for (BlockPos at : airCells) {
+                        if (level.getFluidState(at).isEmpty()) continue;
+                        wet[0]++;
+                        SelfTest.log("drone-leaks: fluid left at " + at.toShortString() + ": " + level.getBlockState(at));
+                    }
+                })
+                .check("drone-leaks", () -> {
+                    List<String> f = new ArrayList<>();
+                    var done = finished5;
+                    SelfTest.log("drone-leaks: outcome " + done.getOutcome() + ", air cells holding fluid " + wet[0]);
+                    if (!done.isCompleted()) f.add("build " + done.getOutcome() + ": " + done.getMessage());
+                    if (wet[0] > 0) f.add(wet[0] + " air cell(s) hold fluid after the build");
+                    return f;
+                })
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    level.removeBlock(STATION5, false);
+                    for (BlockPos at : airCells) {
+                        level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                        level.setBlock(at.east(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                        level.setBlock(at.east(2), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                    }
+                })
+                .run(() -> {
+                    try (var walk = Files.walk(dir[0])) {
+                        walk.sorted(java.util.Comparator.reverseOrder()).forEach(q -> q.toFile().delete());
+                    } catch (IOException e) {
+                        SelfTest.log("drone-leaks: couldn't delete the fixtures: " + e);
                     }
                 });
     }

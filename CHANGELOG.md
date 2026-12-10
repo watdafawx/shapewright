@@ -1,3 +1,12 @@
+## 5.17.8
+
+Update the server too.
+
+- **Natural edges round a build.** A new "Edges" button on the Drone Station screen ("Sharp", or "Slope" 4 / 8 / 16 / 32 blocks; default Slope 8) gets rid of the sheer walls a box-shaped schematic leaves. Within that distance of the build, higher ground is cut down into a slope that meets the build, and lower ground is filled up towards the build's floor with dirt from the network (grass on top where grass was). The slope is slightly bumpy so it doesn't look machine-made. It only works with "Blocks in the way: Clear them".
+- **The slope only touches natural ground**: earth, stone, sand, snow, ores, plants and trees. Your Drone Station, ME cables, chests, machines and anything you built are left alone, along with the ground they stand on, so nothing ends up floating or undermined. Claims and protected blocks are skipped as usual.
+- Server setting `maxEdgeWidth` (default 32, 0 turns edges off).
+- **Fluids no longer flood a cleared area.** With "Fluids: Drain", a block next to water or lava is removed without disturbing it, so the fluid no longer pours into the cleared area. Waterlogged blocks, kelp and seagrass no longer leave their water behind: it goes into the network. After clearing, the drones check the area for fluid that got in anyway and clear it, up to three rounds ("CHECKING FOR FLUIDS" on the station). Water pressing on the build from outside stays where it is; it doesn't spill in.
+
 ## 5.17.7
 
 Update the server too.

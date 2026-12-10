@@ -15,7 +15,7 @@ import net.minecraft.resources.ResourceLocation;
  *                   creative-mode players and operators.
  */
 public record StartBuildPacket(BlockPos stationPos, ObstacleMode obstacles, boolean opOverride, boolean drainFluids,
-                               boolean moveMobs) implements CustomPacketPayload {
+                               boolean moveMobs, int edgeWidth) implements CustomPacketPayload {
 
     public static final CustomPacketPayload.Type<StartBuildPacket> TYPE =
         new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath("shapewright", "start_build"));
@@ -27,9 +27,10 @@ public record StartBuildPacket(BlockPos stationPos, ObstacleMode obstacles, bool
             buf.writeBoolean(packet.opOverride());
             buf.writeBoolean(packet.drainFluids());
             buf.writeBoolean(packet.moveMobs());
+            buf.writeVarInt(packet.edgeWidth());
         },
         buf -> new StartBuildPacket(buf.readBlockPos(), ObstacleMode.byOrdinal(buf.readVarInt()), buf.readBoolean(),
-            buf.readBoolean(), buf.readBoolean())
+            buf.readBoolean(), buf.readBoolean(), buf.readVarInt())
     );
 
     @Override

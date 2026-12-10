@@ -44,7 +44,7 @@ public class StartBuildHandler {
                 // The drones act as this player for the whole build (claims/protection apply to them).
                 // The station surveys the area first and reports back (deployed / resumed / what's in the way) when done.
                 // If the station let go of its parsed schematic while idle, it reads it again and starts right after.
-                if (!resuming) station.setBuildOptions(packet.drainFluids(), packet.moveMobs());
+                if (!resuming) station.setBuildOptions(packet.drainFluids(), packet.moveMobs(), packet.edgeWidth());
                 station.requestBuild(player, packet.obstacles(), override);
             }
         });

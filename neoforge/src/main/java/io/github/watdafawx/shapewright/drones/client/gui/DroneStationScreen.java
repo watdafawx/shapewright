@@ -82,6 +82,9 @@ public class DroneStationScreen extends Screen {
     private static ObstacleMode obstacleChoice = ClientConfig.read(ClientConfig.OBSTACLE_MODE, ObstacleMode.BUILD_AROUND);
     private static boolean drainChoice = ClientConfig.read(ClientConfig.DRAIN_FLUIDS, true);
     private static boolean mobsChoice = ClientConfig.read(ClientConfig.MOVE_MOBS, true);
+    /** Edge slope width; 0 = sharp. Cycles through {@link #EDGE_WIDTHS}. */
+    private static int edgeChoice = ClientConfig.read(ClientConfig.EDGE_WIDTH, 8);
+    private static final int[] EDGE_WIDTHS = {0, 4, 8, 16, 32};
     private static Tab lastTab = Tab.SCHEMATICS;
 
     private final BlockPos stationPos;
@@ -99,6 +102,7 @@ public class DroneStationScreen extends Screen {
     private Button obstacleButton;
     private Button fluidsButton;
     private Button mobsButton;
+    private Button edgesButton;
     private Button previewButton;
     private Button buildButton;
     @Nullable private Button accessButton;
@@ -186,20 +190,28 @@ public class DroneStationScreen extends Screen {
 
         y += 24;
         int buttonWidth = PANEL_WIDTH / 2 - 3;
+        int thirdWidth = (PANEL_WIDTH - 8) / 3;
         this.fluidsButton = this.addRenderableWidget(Button.builder(fluidsLabel(), b -> {
                 drainChoice = !drainChoice;
                 ClientConfig.remember(ClientConfig.DRAIN_FLUIDS, drainChoice);
                 b.setMessage(fluidsLabel());
                 b.setTooltip(fluidsTooltip());
             })
-            .pos(left, y).size(buttonWidth, BUTTON_HEIGHT).tooltip(fluidsTooltip()).build());
+            .pos(left, y).size(thirdWidth, BUTTON_HEIGHT).tooltip(fluidsTooltip()).build());
         this.mobsButton = this.addRenderableWidget(Button.builder(mobsLabel(), b -> {
                 mobsChoice = !mobsChoice;
                 ClientConfig.remember(ClientConfig.MOVE_MOBS, mobsChoice);
                 b.setMessage(mobsLabel());
                 b.setTooltip(mobsTooltip());
             })
-            .pos(left + PANEL_WIDTH - buttonWidth, y).size(buttonWidth, BUTTON_HEIGHT).tooltip(mobsTooltip()).build());
+            .pos(left + thirdWidth + 4, y).size(thirdWidth, BUTTON_HEIGHT).tooltip(mobsTooltip()).build());
+        this.edgesButton = this.addRenderableWidget(Button.builder(edgesLabel(), b -> {
+                edgeChoice = nextEdgeWidth(edgeChoice);
+                ClientConfig.remember(ClientConfig.EDGE_WIDTH, edgeChoice);
+                b.setMessage(edgesLabel());
+                b.setTooltip(edgesTooltip());
+            })
+            .pos(left + PANEL_WIDTH - thirdWidth, y).size(thirdWidth, BUTTON_HEIGHT).tooltip(edgesTooltip()).build());
 
         y += 24;
         this.previewButton = this.addRenderableWidget(Button.builder(Component.literal("Preview"), b -> togglePreview())
@@ -360,6 +372,24 @@ public class DroneStationScreen extends Screen {
             : "Fluids in the build area stay where they are; blocks are still placed over them.") + "\nClick to change."));
     }
 
+    private static int nextEdgeWidth(int current) {
+        for (int w : EDGE_WIDTHS) if (w > current) return w;
+        return 0;
+    }
+
+    private static Component edgesLabel() {
+        return Component.literal("Edges: " + (edgeChoice <= 0 ? "Sharp" : "Slope " + edgeChoice));
+    }
+
+    private static Tooltip edgesTooltip() {
+        return Tooltip.create(Component.literal((edgeChoice <= 0
+            ? "The ground round the build is left as it is: a box-shaped schematic leaves straight walls and steps."
+            : "The natural ground within " + edgeChoice + " blocks of the build is cut down or filled up (dirt from the network) "
+                + "into a slope that meets the build. Stations, cables, chests and anything built are left alone, with the "
+                + "ground under them.")
+            + "\nOnly with \"Blocks in the way: Clear them\".\nClick to change."));
+    }
+
     private static Component mobsLabel() {
         return Component.literal("Mobs: " + (mobsChoice ? "Move out" : "Leave"));
     }
@@ -402,7 +432,7 @@ public class DroneStationScreen extends Screen {
         }
         if (station.getBlueprint() == null) return;
         // A paused build resumes with its own settings; the server ignores the mode we send for it.
-        PacketDistributor.sendToServer(new StartBuildPacket(this.stationPos, obstacleChoice, false, drainChoice, mobsChoice));
+        PacketDistributor.sendToServer(new StartBuildPacket(this.stationPos, obstacleChoice, false, drainChoice, mobsChoice, edgeChoice));
         this.onClose();
     }
 
@@ -410,7 +440,7 @@ public class DroneStationScreen extends Screen {
     private void buildOverride() {
         DroneStationBlockEntity station = getStation();
         if (station == null || station.isBuilding || station.isPaused() || station.getBlueprint() == null) return;
-        PacketDistributor.sendToServer(new StartBuildPacket(this.stationPos, obstacleChoice, true, drainChoice, mobsChoice));
+        PacketDistributor.sendToServer(new StartBuildPacket(this.stationPos, obstacleChoice, true, drainChoice, mobsChoice, edgeChoice));
         this.onClose();
     }
 
@@ -446,6 +476,7 @@ public class DroneStationScreen extends Screen {
         this.obstacleButton.active = allowed && !building && !paused;
         this.fluidsButton.active = this.obstacleButton.active;
         this.mobsButton.active = this.obstacleButton.active;
+        this.edgesButton.active = this.obstacleButton.active && obstacleChoice == ObstacleMode.CLEAR;
         if (this.chooseButton != null) this.chooseButton.active = allowed && !building && !paused;
         if (this.overrideButton != null) this.overrideButton.active = allowed && hasBlueprint && !building && !paused;
         if (this.accessButton != null && station != null) this.accessButton.setMessage(accessLabel(station));

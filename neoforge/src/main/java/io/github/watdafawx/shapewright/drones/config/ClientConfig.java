@@ -27,6 +27,7 @@ public final class ClientConfig {
     public static final ModConfigSpec.EnumValue<io.github.watdafawx.shapewright.drones.construction.ObstacleMode> OBSTACLE_MODE;
     public static final ModConfigSpec.BooleanValue DRAIN_FLUIDS;
     public static final ModConfigSpec.BooleanValue MOVE_MOBS;
+    public static final ModConfigSpec.IntValue EDGE_WIDTH;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -80,6 +81,10 @@ public final class ClientConfig {
         MOVE_MOBS = b
             .comment("Move animals and mobs out of the way before a block lands on them. Off: they may suffocate. Default true.")
             .define("moveMobs", true);
+        EDGE_WIDTH = b
+            .comment("Edges: shape the natural ground this many blocks round a cleared build into a slope; 0 leaves it sharp.",
+                "Only with \"Blocks in the way: Clear them\". Default 8.")
+            .defineInRange("edgeWidth", 8, 0, 64);
         b.pop();
         SPEC = b.build();
     }
