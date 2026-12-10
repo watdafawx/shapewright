@@ -43,28 +43,40 @@ public final class EdgeBlend {
         int sx = blueprint.sizeX(), sy = blueprint.sizeY(), sz = blueprint.sizeZ();
         if (sx <= 0 || sy <= 0 || sz <= 0) return Plan.EMPTY;
 
+        int baseY = station.getY() + placement.relY(0);
+        // The floor: the most solid layer (the lowest of equals). Not "counted up from the bottom": a schematic whose
+        // bottom layers are air, or hold only a cellar, would put the floor at the bottom of the box and the slope
+        // would dig a trench below the real floor.
+        int floorY = baseY - 1, most = 0;
+        for (int ly = 0; ly < sy; ly++) {
+            int count = 0;
+            for (int lx = 0; lx < sx; lx++) for (int lz = 0; lz < sz; lz++) if (solid(blueprint, lx, ly, lz)) count++;
+            if (count > most) {
+                most = count;
+                floorY = baseY + ly;
+            }
+        }
         // The box in the world and the height of the build's ground along its edge
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
         Long2IntOpenHashMap edgeTop = new Long2IntOpenHashMap();
-        int baseY = station.getY() + placement.relY(0);
         for (int lx = 0; lx < sx; lx++) {
             for (int lz = 0; lz < sz; lz++) {
                 if (lx != 0 && lz != 0 && lx != sx - 1 && lz != sz - 1) continue;
                 int x = station.getX() + placement.relX(lx, lz), z = station.getZ() + placement.relZ(lx, lz);
                 minX = Math.min(minX, x); maxX = Math.max(maxX, x);
                 minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
-                int ly = 0;
+                // The top of the first solid stack, after any air at the bottom (the schematic's border, or a floor
+                // standing a few layers up); an empty column (an air border) meets the land at the floor
+                int floorLayer = floorY - baseY;
+                int ly = floorLayer >= 0 && solid(blueprint, lx, floorLayer, lz) ? floorLayer : 0; // the stack with the floor in it
+                while (ly < sy && !solid(blueprint, lx, ly, lz)) ly++;
+                if (ly >= sy) {
+                    edgeTop.put(column(x, z), floorY);
+                    continue;
+                }
                 while (ly < sy && solid(blueprint, lx, ly, lz)) ly++;
-                edgeTop.put(column(x, z), baseY + ly - 1); // the top of the solid stack from the bottom up
+                edgeTop.put(column(x, z), baseY + ly - 1);
             }
-        }
-        // The floor: the highest of the bottom layers that are at least half solid
-        int floorY = baseY - 1;
-        for (int ly = 0; ly < sy; ly++) {
-            int count = 0;
-            for (int lx = 0; lx < sx; lx++) for (int lz = 0; lz < sz; lz++) if (solid(blueprint, lx, ly, lz)) count++;
-            if (count * 2 < sx * sz) break;
-            floorY = baseY + ly;
         }
 
         // Pass 1: what each column would lose or gain, and where a block that must stay stops a cut
@@ -86,7 +98,7 @@ public final class EdgeBlend {
                 if (dist > width) continue;
                 pos.set(x, station.getY(), z);
                 if (!level.isLoaded(pos)) continue;
-                int ground = edgeTop.getOrDefault(column(Math.clamp(x, minX, maxX), Math.clamp(z, minZ, maxZ)), baseY - 1);
+                int ground = edgeTop.getOrDefault(column(Math.clamp(x, minX, maxX), Math.clamp(z, minZ, maxZ)), floorY);
                 int fillGround = Math.min(ground, floorY);
                 int terrain = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
                 int surface = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;

@@ -380,6 +380,192 @@ final class DroneFluidsTest {
                 });
     }
 
+    private static final BlockPos STATION6 = new BlockPos(10000, -60, 10000);
+    private static volatile DroneStationEvent.BuildFinished finished6;
+
+    /**
+     * Build speed: a 32x16x32 cube (16384 blocks, op override) while a pretend time wand ticks the station 10 times per
+     * game tick. The adaptive launcher should build hundreds of blocks a second and keep the server's tick in budget.
+     */
+    static SelfTest.Seq speed() {
+        Path[] dir = {null};
+        long[] t = {0, 0}; // game time at start, at finish
+        double[] mspt = {0, 0, 0}; // sum, samples, worst
+        return new SelfTest.Seq("drone-speed")
+                .run(() -> {
+                    dir[0] = Minecraft.getInstance().gameDirectory.toPath().resolve("eb-drone-speed-test");
+                    var cube = new java.util.HashMap<io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell, net.minecraft.world.level.block.state.BlockState>();
+                    var palette = List.of(Blocks.STONE, Blocks.OAK_PLANKS, Blocks.COBBLESTONE, Blocks.GLASS, Blocks.BRICKS);
+                    for (int x = 0; x < 32; x++) for (int y = 0; y < 16; y++) for (int z = 0; z < 32; z++) {
+                        cube.put(new io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell(x, y, z), palette.get((x + y * 3 + z * 7) % palette.size()).defaultBlockState());
+                    }
+                    try {
+                        Files.createDirectories(dir[0]);
+                        io.github.watdafawx.shapewright.shape.SchematicWriter.write(dir[0].resolve("Cube.schem"), cube);
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                    finished6 = null;
+                    NeoForge.EVENT_BUS.addListener((DroneStationEvent.BuildFinished e) -> {
+                        if (e.getStation().getBlockPos().equals(STATION6)) finished6 = e;
+                    });
+                })
+                .onServerRun(p -> {
+                    SelfTest.clearPlayer(p);
+                    p.setGameMode(GameType.CREATIVE);
+                    p.teleportTo(p.serverLevel(), STATION6.getX() + 0.5, STATION6.getY() + 20, STATION6.getZ() - 20.5, 0, 30);
+                })
+                .waitTicks(40)
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    level.setBlockAndUpdate(STATION6, DroneBlocks.DRONE_STATION.get().defaultBlockState());
+                    var be = (DroneStationBlockEntity) level.getBlockEntity(STATION6);
+                    try {
+                        be.replaceBlueprint("Cube.schem", Files.readAllBytes(dir[0].resolve("Cube.schem")));
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                    be.setPreviewOffset(new BlockPos(-16, 4, 4));
+                })
+                .waitUntil(() -> SelfTest.onServer(p -> ((DroneStationBlockEntity) p.serverLevel().getBlockEntity(STATION6)).getBlueprint() != null),
+                        200, "the schematic never loaded on the server")
+                .onServerRun(p -> {
+                    var be = (DroneStationBlockEntity) p.serverLevel().getBlockEntity(STATION6);
+                    be.setBuildOptions(false, false, 0);
+                    be.requestBuild(p, ObstacleMode.CLEAR, true);
+                    t[0] = p.serverLevel().getGameTime();
+                })
+                .waitUntil(() -> SelfTest.onServer(p -> {
+                    if (finished6 != null) {
+                        if (t[1] == 0) t[1] = p.serverLevel().getGameTime();
+                        return true;
+                    }
+                    double ms = p.getServer().getAverageTickTimeNanos() / 1_000_000.0;
+                    mspt[0] += ms;
+                    mspt[1]++;
+                    mspt[2] = Math.max(mspt[2], ms);
+                    // A time wand: the station ticks 9 more times this game tick
+                    if (p.serverLevel().getBlockEntity(STATION6) instanceof DroneStationBlockEntity be) {
+                        for (int i = 0; i < 9; i++) be.tick();
+                    }
+                    return false;
+                }), 12000, "the build never finished")
+                .check("drone-speed", () -> SelfTest.onServer(p -> {
+                    List<String> f = new ArrayList<>();
+                    var done = finished6;
+                    long ticks = Math.max(1, t[1] - t[0]);
+                    double perSecond = 16384 * 20.0 / ticks;
+                    double mean = mspt[1] == 0 ? 0 : mspt[0] / mspt[1];
+                    SelfTest.log(String.format(java.util.Locale.ROOT,
+                            "drone-speed: %s, 16384 blocks in %d ticks = %.0f blocks/s; server tick average %.1f ms, worst %.1f ms",
+                            done.getOutcome(), ticks, perSecond, mean, mspt[2]));
+                    if (!done.isCompleted()) f.add("build " + done.getOutcome() + ": " + done.getMessage());
+                    if (perSecond < 200) f.add(String.format(java.util.Locale.ROOT, "only %.0f blocks/s", perSecond));
+                    if (mspt[2] > 50) f.add(String.format(java.util.Locale.ROOT, "the server tick reached %.1f ms", mspt[2]));
+                    return f;
+                }))
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    level.removeBlock(STATION6, false);
+                    BlockPos from = STATION6.offset(-16, 4, 4);
+                    for (BlockPos at : BlockPos.betweenClosed(from, from.offset(31, 15, 31))) level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                })
+                .run(() -> {
+                    try (var walk = Files.walk(dir[0])) {
+                        walk.sorted(java.util.Comparator.reverseOrder()).forEach(q -> q.toFile().delete());
+                    } catch (IOException e) {
+                        SelfTest.log("drone-speed: couldn't delete the fixtures: " + e);
+                    }
+                });
+    }
+
+    private static final BlockPos STATION7 = new BlockPos(10100, -60, 10100);
+
+    /**
+     * "Edges" on a schematic whose floor stands a few layers up (air below it, as many schematics are saved): the slope
+     * meets the land at the floor, instead of digging down to the bottom of the box and leaving a trench.
+     */
+    static SelfTest.Seq edgesRaised() {
+        Path[] dir = {null};
+        int[] r = {Integer.MAX_VALUE, Integer.MIN_VALUE, 0, 0}; // lowest cut, highest fill at d=1, cuts, fills
+        final int moundTop = -45, floorY = -57; // offset y 1 from the station at -60: layers 0, 1 air, the floor at layer 2
+        return new SelfTest.Seq("drone-edges-raised")
+                .run(() -> {
+                    dir[0] = Minecraft.getInstance().gameDirectory.toPath().resolve("eb-drone-edges-raised-test");
+                    var cells = new java.util.HashMap<io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell, net.minecraft.world.level.block.state.BlockState>();
+                    for (int x = 0; x < 9; x++) for (int z = 0; z < 9; z++) {
+                        cells.put(new io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell(x, 2, z), Blocks.STONE.defaultBlockState());
+                    }
+                    cells.put(new io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell(4, 3, 4), Blocks.LANTERN.defaultBlockState());
+                    cells.put(new io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell(8, 0, 4), Blocks.COBBLESTONE.defaultBlockState()); // a "cellar" under the edge, on the mound side
+                    try {
+                        Files.createDirectories(dir[0]);
+                        io.github.watdafawx.shapewright.shape.SchematicWriter.write(dir[0].resolve("Raised.schem"), cells);
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                })
+                .onServerRun(p -> {
+                    SelfTest.clearPlayer(p);
+                    p.setGameMode(GameType.CREATIVE);
+                    p.teleportTo(p.serverLevel(), STATION7.getX() + 0.5, STATION7.getY() + 14, STATION7.getZ() - 14.5, 0, 35);
+                })
+                .waitTicks(40)
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    level.setBlockAndUpdate(STATION7, DroneBlocks.DRONE_STATION.get().defaultBlockState());
+                    var be = (DroneStationBlockEntity) level.getBlockEntity(STATION7);
+                    try {
+                        be.replaceBlueprint("Raised.schem", Files.readAllBytes(dir[0].resolve("Raised.schem")));
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                    be.setPreviewOffset(OFFSET);
+                })
+                .waitUntil(() -> SelfTest.onServer(p -> ((DroneStationBlockEntity) p.serverLevel().getBlockEntity(STATION7)).getBlueprint() != null),
+                        200, "the schematic never loaded on the server")
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    var be = (DroneStationBlockEntity) level.getBlockEntity(STATION7);
+                    Blueprint bp = be.getBlueprint();
+                    var placement = new Placement(bp.dimensions(), be.getPreviewOffset(), Rotation.NONE);
+                    int maxX = Integer.MIN_VALUE, minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+                    for (int lx : new int[]{0, bp.sizeX() - 1}) for (int lz : new int[]{0, bp.sizeZ() - 1}) {
+                        int x = STATION7.getX() + placement.relX(lx, lz), z = STATION7.getZ() + placement.relZ(lx, lz);
+                        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                        minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+                    }
+                    // A mound east of the build up to moundTop; flat ground (-61) on the west
+                    for (int x = maxX + 1; x <= maxX + 12; x++) for (int z = minZ - 2; z <= maxZ + 2; z++) {
+                        for (int y = -61; y <= moundTop; y++) level.setBlock(new BlockPos(x, y, z), (y == moundTop ? Blocks.GRASS_BLOCK : Blocks.DIRT).defaultBlockState(), Block.UPDATE_CLIENTS);
+                    }
+                    var plan = io.github.watdafawx.shapewright.drones.construction.EdgeBlend.plan(level, bp, placement, STATION7, 8);
+                    for (long c : plan.cuts()) r[0] = Math.min(r[0], BlockPos.getY(c));
+                    for (long c : plan.fills()) if (BlockPos.getX(c) == minX - 1) r[1] = Math.max(r[1], BlockPos.getY(c));
+                    r[2] = plan.cuts().length;
+                    r[3] = plan.fills().length;
+                    for (int x = maxX + 1; x <= maxX + 12; x++) for (int z = minZ - 2; z <= maxZ + 2; z++) {
+                        for (int y = -61; y <= moundTop; y++) level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                    }
+                    level.removeBlock(STATION7, false);
+                })
+                .check("drone-edges-raised", () -> {
+                    List<String> f = new ArrayList<>();
+                    SelfTest.log("drone-edges-raised: " + r[2] + " cuts, lowest at y " + r[0] + "; " + r[3] + " fills, top at d=1 " + r[1] + " (floor " + floorY + ")");
+                    if (r[2] == 0) f.add("the mound wasn't cut at all");
+                    else if (r[0] <= floorY) f.add("the slope digs down to " + r[0] + ", at or below the floor (" + floorY + ")");
+                    if (r[3] == 0 || r[1] < floorY - 1) f.add("the fill next to the build stops at " + r[1] + ", short of the floor (" + floorY + ")");
+                    return f;
+                })
+                .run(() -> {
+                    try (var walk = Files.walk(dir[0])) {
+                        walk.sorted(java.util.Comparator.reverseOrder()).forEach(q -> q.toFile().delete());
+                    } catch (IOException e) {
+                        SelfTest.log("drone-edges-raised: couldn't delete the fixtures: " + e);
+                    }
+                });
+    }
+
     private static final BlockPos STATION4 = new BlockPos(9800, -60, 9800);
     private static volatile DroneStationEvent.BuildFinished finished4;
 

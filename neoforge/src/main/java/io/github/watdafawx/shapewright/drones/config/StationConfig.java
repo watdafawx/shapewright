@@ -29,6 +29,9 @@ public final class StationConfig {
     public static final ModConfigSpec.IntValue MAX_DRONES_IN_FLIGHT;
     public static final ModConfigSpec.DoubleValue DRONE_SPEED;
     public static final ModConfigSpec.IntValue DRONE_SYNC_RADIUS;
+    public static final ModConfigSpec.DoubleValue TICK_BUDGET_MS;
+    public static final ModConfigSpec.IntValue MAX_DRONES_PER_TICK;
+    public static final ModConfigSpec.DoubleValue LAG_THRESHOLD_MS;
     // power
     public static final ModConfigSpec.DoubleValue IDLE_POWER;
     public static final ModConfigSpec.DoubleValue POWER_PER_DRONE;
@@ -83,6 +86,18 @@ public final class StationConfig {
         DRONE_SYNC_RADIUS = b
             .comment("Players within this many blocks of a station (plus how far the drone flies) see its drones. Only affects the visuals. Default 160.")
             .defineInRange("droneSyncRadius", 160, 16, 512);
+        TICK_BUDGET_MS = b
+            .comment("On top of dronesPerLaunch, a building station sends out as many more drones as fit in this many",
+                "milliseconds of each server tick (a tick has 50), counting the time their blocks take to land. It backs off",
+                "on its own when the server is busy (see lagThresholdMs). 0 turns this off: only dronesPerLaunch go. Default 5.0.")
+            .defineInRange("tickBudgetMs", 5.0, 0.0, 40.0);
+        MAX_DRONES_PER_TICK = b
+            .comment("Most drones one station launches in one tick, however much time is left. Default 128.")
+            .defineInRange("maxDronesPerTick", 128, 1, 4096);
+        LAG_THRESHOLD_MS = b
+            .comment("When the server's average tick takes this long (ms), stations send only dronesPerLaunch; from 10 ms below",
+                "it they use less and less of tickBudgetMs. 50 ms is where the server falls under 20 TPS. Default 40.")
+            .defineInRange("lagThresholdMs", 40.0, 10.0, 1000.0);
         b.pop();
 
         b.comment("AE power use. Drawn from the ME network the station is connected to.").push("power");
@@ -221,6 +236,9 @@ public final class StationConfig {
     public static int maxDronesInFlight() { return get(MAX_DRONES_IN_FLIGHT); }
     public static double droneSpeed() { return get(DRONE_SPEED); }
     public static int droneSyncRadius() { return get(DRONE_SYNC_RADIUS); }
+    public static double tickBudgetMs() { return get(TICK_BUDGET_MS); }
+    public static int maxDronesPerTick() { return get(MAX_DRONES_PER_TICK); }
+    public static double lagThresholdMs() { return get(LAG_THRESHOLD_MS); }
 
     public static double idlePower() { return get(IDLE_POWER); }
     public static double powerPerDrone() { return get(POWER_PER_DRONE); }

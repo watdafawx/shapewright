@@ -232,6 +232,13 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
 
     private final List<ActiveDelivery> activeDeliveries = new ArrayList<>();
     private int buildTimer = 0;
+    // Adaptive launching (see launchBudgetNanos): the game tick being counted, the build time spent in it (a time wand
+    // ticks the station several times per game tick: they all share one budget), drones sent in it, and what landing
+    // one block costs on average.
+    private long budgetTick = NEVER;
+    private long budgetUsedNanos;
+    private int launchedThisTick;
+    private double landNanosPerBlock = 100_000; // 0.1 ms until measured
     private ObstacleMode obstacleMode = ObstacleMode.STOP;
     /** Build option: drain water, lava, oil... from the build area (into ME), or leave fluids where they are. */
     private boolean drainFluids = true;
@@ -2133,7 +2140,14 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         finishPendingUpload(serverLevel);
         tickPendingStart(serverLevel, now);
         if (this.isBuilding) {
-            tickBuild(serverLevel, now);
+            if (now != this.budgetTick) {
+                this.budgetTick = now;
+                this.budgetUsedNanos = 0;
+                this.launchedThisTick = 0;
+            }
+            long start = System.nanoTime();
+            tickBuild(serverLevel, now, start);
+            this.budgetUsedNanos += System.nanoTime() - start;
         } else {
             // Paused or interrupted mid-build: the blocks placed so far still get their physics check.
             if (this.placedCells != null && runPhysicsUpdates(serverLevel) && !this.paused) this.placedCells = null;
@@ -2324,7 +2338,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         }
     }
 
-    private void tickBuild(ServerLevel level, long now) {
+    private void tickBuild(ServerLevel level, long now, long tickStart) {
         if (this.phase == BuildPhase.SURVEY) {
             tickSurvey(level);
             return;
@@ -2336,6 +2350,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         }
 
         // 1. Land drones that have arrived. The first refusal stops the whole build.
+        long landStart = System.nanoTime();
+        int landed = 0;
         Iterator<ActiveDelivery> it = this.activeDeliveries.iterator();
         while (it.hasNext()) {
             ActiveDelivery delivery = it.next();
@@ -2360,6 +2376,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                 continue;
             }
             it.remove();
+            landed++;
             String refusal;
             try {
                 refusal = delivery.stateToPlace() != null
@@ -2397,6 +2414,10 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                 haltBuild(target, refusal);
                 break; // haltBuild already returned everything else in flight
             }
+        }
+        if (landed > 0) { // what a block costs to land, smoothed: the next launches are budgeted with it
+            double perBlock = (double) (System.nanoTime() - landStart) / landed;
+            this.landNanosPerBlock = this.landNanosPerBlock * 0.8 + perBlock * 0.2;
         }
 
         // 2. Keep the drones in the air and plan crafting ahead.
@@ -2445,18 +2466,28 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             return;
         }
 
-        // 4. Every launchInterval ticks, launch up to dronesPerLaunch drones, if the network can supply them.
-        if (++this.buildTimer < StationConfig.launchInterval()) return;
-        this.buildTimer = 0;
+        // 4. Every launchInterval ticks, launch up to dronesPerLaunch drones, if the network can supply them; and every
+        // tick as many more as the time budget allows.
+        boolean due = ++this.buildTimer >= StationConfig.launchInterval();
+        if (due) this.buildTimer = 0;
+        long budget = launchBudgetNanos(level);
+        if (!due && budget <= 0) return;
 
         if (!this.creativeBuild) {
             StationStatus network = this.logistics.networkStatus();
             if (network != StationStatus.OK) { setStatus(network, null, 0); return; }
             if (!powered) { setStatus(StationStatus.LOW_POWER, null, 0); return; }
         }
-        int perLaunch = StationConfig.dronesPerLaunch(), maxInFlight = StationConfig.maxDronesInFlight();
-        for (int i = 0; i < perLaunch && this.isBuilding; i++) {
+        int perLaunch = due ? StationConfig.dronesPerLaunch() : 0, maxInFlight = StationConfig.maxDronesInFlight();
+        int maxPerTick = StationConfig.maxDronesPerTick();
+        for (int i = 0; this.isBuilding; i++) {
             if (maxInFlight > 0 && this.activeDeliveries.size() >= maxInFlight) break;
+            if (i >= perLaunch) { // past the fixed launch: only while the budget lasts
+                if (budget <= 0 || this.launchedThisTick >= maxPerTick) break;
+                long spent = this.budgetUsedNanos + (System.nanoTime() - tickStart);
+                // Each drone sent now lands later, and that costs about the same as a landing now: count it here
+                if (spent + (long) ((this.launchedThisTick + 1) * this.landNanosPerBlock) > budget) break;
+            }
             BuildPhase before = this.phase;
             boolean launched = switch (before) {
                 case CLEAR -> launchClear(level, now);
@@ -2467,7 +2498,20 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             };
             // Stop at the first drone that didn't go (waiting for items, paused, halted) or when the phase moved on.
             if (!launched || this.phase != before) break;
+            this.launchedThisTick++;
         }
+    }
+
+    /**
+     * This game tick's time for extra launches: tickBudgetMs while the server has room, less and less as its average
+     * tick nears lagThresholdMs, none from there on.
+     */
+    private static long launchBudgetNanos(ServerLevel level) {
+        double ms = StationConfig.tickBudgetMs();
+        if (ms <= 0) return 0;
+        double mspt = level.getServer().getAverageTickTimeNanos() / 1_000_000.0;
+        double room = Math.clamp((StationConfig.lagThresholdMs() - mspt) / 10.0, 0.0, 1.0);
+        return (long) (ms * room * 1_000_000.0);
     }
 
     /**

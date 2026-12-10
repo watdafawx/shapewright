@@ -1,3 +1,10 @@
+## 5.18.0
+
+Update the server.
+
+- **Much faster builds without hurting TPS.** A station used to send out 2 drones every 2 ticks (about 20 blocks a second). It now also sends out as many more as fit in a small slice of each server tick, counting the time their blocks take to land, and backs off on its own when the server gets busy. Measured on a 16,384-block build: about 1,870 blocks a second, with the server tick under 9 ms. A time wand on the station no longer drags TPS down: all its extra ticks share the same slice. New server settings in `[drones]`: `tickBudgetMs` (default 5 of a tick's 50 ms; 0 = the old fixed rate), `maxDronesPerTick` (128) and `lagThresholdMs` (40: at this average tick time only `dronesPerLaunch` go).
+- **Edges meet the build's floor.** On a schematic with air under its edges (an air border, or a floor a few layers up) the slope dug down to the bottom of the box and left a trench round the build. The slope now meets the land at the build's floor; an edge with a cellar under it uses the floor, not the cellar.
+
 ## 5.17.9
 
 Update the server.

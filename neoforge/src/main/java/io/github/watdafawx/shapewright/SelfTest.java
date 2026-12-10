@@ -125,6 +125,8 @@ public final class SelfTest {
         if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(DroneFluidsTest.keep());
         if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(DroneFluidsTest.edges());
         if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(DroneFluidsTest.leaks());
+        if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(DroneFluidsTest.speed());
+        if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(DroneFluidsTest.edgesRaised());
         if (net.neoforged.fml.ModList.get().isLoaded("create") && net.neoforged.fml.ModList.get().isLoaded("jei"))
             out.add(MaterialsExportTest.scenario());
         if (io.github.watdafawx.shapewright.compat.FramedCompat.isAvailable()) {
