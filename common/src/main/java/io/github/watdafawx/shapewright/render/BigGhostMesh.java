@@ -11,6 +11,7 @@ import org.joml.Matrix4f;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -38,6 +39,10 @@ final class BigGhostMesh {
         final int sx, sy, sz;
         final List<BlockPos> positions = new ArrayList<>(); // where the blocks are in the built layout
         int[] faces = new int[0];                           // x, y, z, side, relative to the anchor
+        /** Blocks already standing in the world (see {@link #hideBuilt}), left out of the mesh and stand-ins. */
+        final Set<BlockPos> gone = new HashSet<>();
+        boolean dirty;
+        long rebuiltAt;
         GhostMesh mesh;
         final BlockPreviewRenderer.Buf standIn = new BlockPreviewRenderer.Buf();
         boolean built;
@@ -47,7 +52,7 @@ final class BigGhostMesh {
         }
 
         int blocks() {
-            return positions.size();
+            return positions.size() - gone.size();
         }
     }
 
@@ -63,6 +68,17 @@ final class BigGhostMesh {
     private final float size;
     private final int floor;
     private final int total;
+
+    /** Every block with its section, for {@link #scanBuilt}. */
+    private final List<BlockPos> scanPositions = new ArrayList<>();
+    private final List<Section> scanSections = new ArrayList<>();
+    private int scanCursor;
+    private boolean hideBuilt;
+    private final List<Section> dirty = new ArrayList<>();
+    /** Blocks checked against the world per frame while hiding built ones. */
+    private static final int SCAN_PER_FRAME = 16_384;
+    /** A section that changed is remade at most this often (a build lands blocks in the same place for a while). */
+    private static final long REBUILD_NANOS = 250_000_000L;
 
     private double budget;
     private double frameNanos = -1;
@@ -84,7 +100,10 @@ final class BigGhostMesh {
             BlockPos rel = model.ghosts().get(i);
             BlockPos at = origin.offset(rel);
             layout.put(at, model.ghostStates().get(i));
-            section(byKey, rel.getX(), rel.getY(), rel.getZ()).positions.add(at);
+            Section sec = section(byKey, rel.getX(), rel.getY(), rel.getZ());
+            sec.positions.add(at);
+            scanPositions.add(at);
+            scanSections.add(sec);
         }
         int[] faces = model.faces();
         if (faces.length > 0) {
@@ -155,20 +174,96 @@ final class BigGhostMesh {
         return total;
     }
 
-    /** Makes sections for a few milliseconds. Returns whether it did. */
-    private boolean build() {
-        if (done()) return false;
-        long end = Util.getNanos() + BUILD_NANOS;
-        do {
-            Section s = queue.get(next++);
-            if (!s.positions.isEmpty()) {
-                s.mesh = GhostMesh.build(level, builtAt, layout, s.positions, Set.of(), size);
-                if (s.mesh.isEmpty()) s.mesh = null;
+    /**
+     * Leave out blocks the world already has (the same block where the preview puts it), as a build goes up; a block
+     * broken again comes back. Off shows them all again.
+     */
+    void hideBuilt(boolean hide) {
+        if (hide == hideBuilt) return;
+        hideBuilt = hide;
+        if (hide) return;
+        for (Section s : sections) {
+            if (!s.gone.isEmpty()) {
+                s.gone.clear();
+                markDirty(s);
             }
-            if (s.faces.length > 0) s.standIn.set(BlockPreviewRenderer.faceMesh(s.faces, 0, 0, 0, 150));
-            s.built = true;
-        } while (!done() && Util.getNanos() < end);
-        return true;
+        }
+    }
+
+    private void markDirty(Section s) {
+        if (s.dirty) return;
+        s.dirty = true;
+        dirty.add(s);
+    }
+
+    /** Checks the next slice of blocks against the world at {@code origin}. */
+    private void scanBuilt(BlockPos origin) {
+        int n = scanPositions.size();
+        if (n == 0) return;
+        int dx = origin.getX() - builtAt.getX(), dy = origin.getY() - builtAt.getY(), dz = origin.getZ() - builtAt.getZ();
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (int i = 0, count = Math.min(n, SCAN_PER_FRAME); i < count; i++) {
+            if (scanCursor >= n) scanCursor = 0;
+            BlockPos pos = scanPositions.get(scanCursor);
+            Section s = scanSections.get(scanCursor++);
+            at.set(pos.getX() + dx, pos.getY() + dy, pos.getZ() + dz);
+            if (!level.isLoaded(at)) continue;
+            boolean built = level.getBlockState(at).getBlock() == layout.get(pos).getBlock();
+            if (built ? s.gone.add(pos) : s.gone.remove(pos)) markDirty(s);
+        }
+    }
+
+    /** One section's mesh and stand-in, without its gone blocks. */
+    private void make(Section s) {
+        if (s.mesh != null) s.mesh.close();
+        s.mesh = null;
+        List<BlockPos> shown = s.positions;
+        if (!s.gone.isEmpty()) {
+            shown = new ArrayList<>(s.positions.size());
+            for (BlockPos p : s.positions) if (!s.gone.contains(p)) shown.add(p);
+        }
+        if (!shown.isEmpty()) {
+            s.mesh = GhostMesh.build(level, builtAt, layout, shown, Set.of(), size);
+            if (s.mesh.isEmpty()) s.mesh = null;
+        }
+        int[] faces = s.faces;
+        if (!s.gone.isEmpty() && faces.length > 0) {
+            int[] kept = new int[faces.length];
+            int k = 0;
+            for (int i = 0; i < faces.length; i += 4) {
+                if (s.gone.contains(builtAt.offset(faces[i], faces[i + 1], faces[i + 2]))) continue;
+                System.arraycopy(faces, i, kept, k, 4);
+                k += 4;
+            }
+            faces = java.util.Arrays.copyOf(kept, k);
+        }
+        if (faces.length > 0) s.standIn.set(BlockPreviewRenderer.faceMesh(faces, 0, 0, 0, 150));
+        else s.standIn.free();
+        s.built = true;
+        s.rebuiltAt = Util.getNanos();
+    }
+
+    /** Makes sections for a few milliseconds, then remakes changed ones. Returns whether it made new ones. */
+    private boolean build() {
+        long end = Util.getNanos() + BUILD_NANOS;
+        if (!done()) {
+            do {
+                Section s = queue.get(next++);
+                s.dirty = false;
+                dirty.remove(s);
+                make(s);
+            } while (!done() && Util.getNanos() < end);
+            return true;
+        }
+        long now = Util.getNanos();
+        for (int i = 0; i < dirty.size() && Util.getNanos() < end; i++) {
+            Section s = dirty.get(i);
+            if (!s.built || now - s.rebuiltAt < REBUILD_NANOS) continue;
+            s.dirty = false;
+            dirty.remove(i--);
+            make(s);
+        }
+        return false;
     }
 
     /**
@@ -179,6 +274,7 @@ final class BigGhostMesh {
      * @return the stand-in faces of sections in view that are not drawn as blocks (to draw however the caller likes)
      */
     List<BlockPreviewRenderer.Buf> draw(Matrix4f view, float opacity, BlockPos origin, double camX, double camY, double camZ) {
+        if (hideBuilt) scanBuilt(origin);
         boolean built = build();
         long now = Util.getNanos();
         if (lastFrame != 0) {
@@ -211,6 +307,7 @@ final class BigGhostMesh {
         int blocks = 0;
         for (Section s : inView) {
             boolean fits = s.built && s.mesh != null && (drawn.isEmpty() || blocks + s.blocks() <= budget);
+            if (s.built && s.mesh == null && s.blocks() == 0 && !s.positions.isEmpty()) continue; // all built
             if (fits) {
                 drawn.add(s.mesh);
                 blocks += s.blocks();
@@ -235,6 +332,9 @@ final class BigGhostMesh {
         }
         sections.clear();
         queue.clear();
+        dirty.clear();
+        scanPositions.clear();
+        scanSections.clear();
         layout.clear();
         specials.clear();
     }

@@ -21,6 +21,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
+import io.github.watdafawx.shapewright.drones.config.ClientConfig;
 import io.github.watdafawx.shapewright.drones.construction.ObstacleMode;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.screens.Screen;
@@ -64,7 +65,7 @@ public class DroneStationScreen extends Screen {
     private static final int PANEL_WIDTH = 280;
     private static final int ENTRY_HEIGHT = 20;
     private static final int LIST_TOP = 56;
-    private static final int FOOTER_HEIGHT = 104;
+    private static final int FOOTER_HEIGHT = 128;
     private static final int BUTTON_HEIGHT = 20;
     private static final int MATERIALS_REFRESH_TICKS = 20;
     private static final int OVERRIDE_ROW_HEIGHT = 24;
@@ -77,7 +78,10 @@ public class DroneStationScreen extends Screen {
     private enum Tab { SCHEMATICS, MATERIALS }
 
     /** Remembered between openings for convenience. */
-    private static ObstacleMode obstacleChoice = ObstacleMode.BUILD_AROUND;
+    // Remembered in the client config, so they survive a restart
+    private static ObstacleMode obstacleChoice = ClientConfig.read(ClientConfig.OBSTACLE_MODE, ObstacleMode.BUILD_AROUND);
+    private static boolean drainChoice = ClientConfig.read(ClientConfig.DRAIN_FLUIDS, true);
+    private static boolean mobsChoice = ClientConfig.read(ClientConfig.MOVE_MOBS, true);
     private static Tab lastTab = Tab.SCHEMATICS;
 
     private final BlockPos stationPos;
@@ -93,6 +97,8 @@ public class DroneStationScreen extends Screen {
     private int ticksUntilRefresh = 0;
 
     private Button obstacleButton;
+    private Button fluidsButton;
+    private Button mobsButton;
     private Button previewButton;
     private Button buildButton;
     @Nullable private Button accessButton;
@@ -172,6 +178,7 @@ public class DroneStationScreen extends Screen {
         int y = LIST_TOP + listHeight() + 18; // room for the status line
         this.obstacleButton = this.addRenderableWidget(Button.builder(obstacleLabel(obstacleChoice), b -> {
                 obstacleChoice = nextAllowed(obstacleChoice);
+                ClientConfig.remember(ClientConfig.OBSTACLE_MODE, obstacleChoice);
                 b.setMessage(obstacleLabel(obstacleChoice));
                 b.setTooltip(obstacleTooltip(obstacleChoice));
             })
@@ -179,6 +186,22 @@ public class DroneStationScreen extends Screen {
 
         y += 24;
         int buttonWidth = PANEL_WIDTH / 2 - 3;
+        this.fluidsButton = this.addRenderableWidget(Button.builder(fluidsLabel(), b -> {
+                drainChoice = !drainChoice;
+                ClientConfig.remember(ClientConfig.DRAIN_FLUIDS, drainChoice);
+                b.setMessage(fluidsLabel());
+                b.setTooltip(fluidsTooltip());
+            })
+            .pos(left, y).size(buttonWidth, BUTTON_HEIGHT).tooltip(fluidsTooltip()).build());
+        this.mobsButton = this.addRenderableWidget(Button.builder(mobsLabel(), b -> {
+                mobsChoice = !mobsChoice;
+                ClientConfig.remember(ClientConfig.MOVE_MOBS, mobsChoice);
+                b.setMessage(mobsLabel());
+                b.setTooltip(mobsTooltip());
+            })
+            .pos(left + PANEL_WIDTH - buttonWidth, y).size(buttonWidth, BUTTON_HEIGHT).tooltip(mobsTooltip()).build());
+
+        y += 24;
         this.previewButton = this.addRenderableWidget(Button.builder(Component.literal("Preview"), b -> togglePreview())
             .pos(left, y).size(buttonWidth, BUTTON_HEIGHT).build());
         this.buildButton = this.addRenderableWidget(Button.builder(Component.literal("Build with Drones"), b -> buildOrStop())
@@ -327,14 +350,38 @@ public class DroneStationScreen extends Screen {
         return Component.literal("Blocks in the way: " + mode.label());
     }
 
+    private static Component fluidsLabel() {
+        return Component.literal("Fluids: " + (drainChoice ? "Drain" : "Keep"));
+    }
+
+    private static Tooltip fluidsTooltip() {
+        return Tooltip.create(Component.literal((drainChoice
+            ? "Water, lava, oil... where the schematic has air or another block is drained; each source goes into the ME network as a bucket."
+            : "Fluids in the build area stay where they are; blocks are still placed over them.") + "\nClick to change."));
+    }
+
+    private static Component mobsLabel() {
+        return Component.literal("Mobs: " + (mobsChoice ? "Move out" : "Leave"));
+    }
+
+    private static Tooltip mobsTooltip() {
+        return Tooltip.create(Component.literal((mobsChoice
+            ? "Animals, mobs, armor stands and minecarts where a block is about to land are moved just outside the build."
+            : "Mobs are left where they are and may suffocate or be walled in.") + " Drones always wait for players.\nClick to change."));
+    }
+
     private static Tooltip obstacleTooltip(ObstacleMode mode) {
         return Tooltip.create(Component.literal(mode.description() + "\nClick to change."));
     }
 
-    /** Preview button: show/hide the hologram, or cancel a paused build. */
+    /** Preview button: show/hide the hologram, hide it for this build (just for you), or cancel a paused build. */
     private void togglePreview() {
         DroneStationBlockEntity station = getStation();
         if (station == null) return;
+        if (station.isBuilding) {
+            station.clientHideHologram = !station.clientHideHologram;
+            return;
+        }
         if (station.isPaused()) {
             PacketDistributor.sendToServer(new StationActionPacket(this.stationPos, StationActionPacket.Action.STOP_BUILD));
             return;
@@ -355,7 +402,7 @@ public class DroneStationScreen extends Screen {
         }
         if (station.getBlueprint() == null) return;
         // A paused build resumes with its own settings; the server ignores the mode we send for it.
-        PacketDistributor.sendToServer(new StartBuildPacket(this.stationPos, obstacleChoice, false));
+        PacketDistributor.sendToServer(new StartBuildPacket(this.stationPos, obstacleChoice, false, drainChoice, mobsChoice));
         this.onClose();
     }
 
@@ -363,7 +410,7 @@ public class DroneStationScreen extends Screen {
     private void buildOverride() {
         DroneStationBlockEntity station = getStation();
         if (station == null || station.isBuilding || station.isPaused() || station.getBlueprint() == null) return;
-        PacketDistributor.sendToServer(new StartBuildPacket(this.stationPos, obstacleChoice, true));
+        PacketDistributor.sendToServer(new StartBuildPacket(this.stationPos, obstacleChoice, true, drainChoice, mobsChoice));
         this.onClose();
     }
 
@@ -389,12 +436,16 @@ public class DroneStationScreen extends Screen {
         boolean building = station != null && station.isBuilding;
         boolean paused = station != null && station.isPaused();
 
-        this.previewButton.active = allowed && (paused || (hasBlueprint && !building));
+        // While building it only hides the hologram on this screen's client, so anyone may use it
+        this.previewButton.active = building || allowed && (paused || hasBlueprint);
         this.previewButton.setMessage(Component.literal(paused ? "Cancel Build"
+            : building ? (station.clientHideHologram ? "Show Preview" : "Hide Preview")
             : station != null && station.isPreviewing ? "Hide Preview" : "Preview"));
         this.buildButton.active = allowed && (building || hasBlueprint);
         this.buildButton.setMessage(Component.literal(building ? "Stop Build" : paused ? "Resume Build" : "Build with Drones"));
         this.obstacleButton.active = allowed && !building && !paused;
+        this.fluidsButton.active = this.obstacleButton.active;
+        this.mobsButton.active = this.obstacleButton.active;
         if (this.chooseButton != null) this.chooseButton.active = allowed && !building && !paused;
         if (this.overrideButton != null) this.overrideButton.active = allowed && hasBlueprint && !building && !paused;
         if (this.accessButton != null && station != null) this.accessButton.setMessage(accessLabel(station));

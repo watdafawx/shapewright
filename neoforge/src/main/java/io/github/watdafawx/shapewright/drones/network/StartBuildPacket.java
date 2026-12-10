@@ -14,7 +14,8 @@ import net.minecraft.resources.ResourceLocation;
  * @param opOverride build from nothing (no ME network or items). The server only honours it for
  *                   creative-mode players and operators.
  */
-public record StartBuildPacket(BlockPos stationPos, ObstacleMode obstacles, boolean opOverride) implements CustomPacketPayload {
+public record StartBuildPacket(BlockPos stationPos, ObstacleMode obstacles, boolean opOverride, boolean drainFluids,
+                               boolean moveMobs) implements CustomPacketPayload {
 
     public static final CustomPacketPayload.Type<StartBuildPacket> TYPE =
         new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath("shapewright", "start_build"));
@@ -24,8 +25,11 @@ public record StartBuildPacket(BlockPos stationPos, ObstacleMode obstacles, bool
             buf.writeBlockPos(packet.stationPos());
             buf.writeVarInt(packet.obstacles().ordinal());
             buf.writeBoolean(packet.opOverride());
+            buf.writeBoolean(packet.drainFluids());
+            buf.writeBoolean(packet.moveMobs());
         },
-        buf -> new StartBuildPacket(buf.readBlockPos(), ObstacleMode.byOrdinal(buf.readVarInt()), buf.readBoolean())
+        buf -> new StartBuildPacket(buf.readBlockPos(), ObstacleMode.byOrdinal(buf.readVarInt()), buf.readBoolean(),
+            buf.readBoolean(), buf.readBoolean())
     );
 
     @Override

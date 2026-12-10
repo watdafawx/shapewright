@@ -98,6 +98,12 @@ public final class StationGhosts {
         return e == null ? null : e.preview.model();
     }
 
+    /** The preview last drawn for this station, or null (for tests: {@link GhostPreview#stats()}). */
+    public static @Nullable GhostPreview preview(DroneStationBlockEntity station) {
+        Entry e = ENTRIES.get(station);
+        return e == null ? null : e.preview;
+    }
+
     /** Frees the previews of stations not drawn for a while (and of unloaded ones). */
     public static void collect(long now, long idleMillis) {
         var it = ENTRIES.entrySet().iterator();

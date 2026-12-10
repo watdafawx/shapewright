@@ -43,7 +43,7 @@ public final class HologramRenderer {
         if (stations.isEmpty()) return;
 
         Vec3 camera = event.getCamera().getPosition();
-        double range = minecraft.options.getEffectiveRenderDistance() * 16.0 + 32.0;
+        double range = range(minecraft);
         PoseStack poseStack = event.getPoseStack();
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
         boolean drew = false;
@@ -52,8 +52,9 @@ public final class HologramRenderer {
             if (station.isRemoved() || station.getLevel() != minecraft.level) continue;
             // Shows while previewing and stays up, unchanged, for the whole build (and while paused); gone when it ends.
             if (!(station.isPreviewing || station.isBuilding || station.isPaused())) continue;
-            // Before the build the ghost blocks show it instead (see renderGhosts)
-            if (ClientConfig.ghostBlocks() && !station.isBuilding && !station.isPaused()) continue;
+            // The ghost blocks show it instead, before and during the build (see renderGhosts)
+            if (ClientConfig.ghostBlocks()) continue;
+            if (hiddenDuringBuild(station)) continue;
             Hologram.Wireframe wireframe = station.getWireframe(); // also starts/collects the background build
             if (wireframe == null) continue;
             BlockPos origin = station.getBlockPos();
@@ -88,12 +89,14 @@ public final class HologramRenderer {
 
         DroneStationBlockEntity wanded = WandControls.movableStation();
         Vec3 camera = event.getCamera().getPosition();
-        double range = minecraft.options.getEffectiveRenderDistance() * 16.0 + 32.0;
+        double range = range(minecraft);
         PoseStack poseStack = event.getPoseStack();
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
         for (DroneStationBlockEntity station : stations.toArray(DroneStationBlockEntity[]::new)) {
-            if (station.isRemoved() || station.getLevel() != minecraft.level || station.isBuilding || station.isPaused()) continue;
-            if (!station.isPreviewing && station != wanded) continue;
+            if (station.isRemoved() || station.getLevel() != minecraft.level) continue;
+            boolean building = station.isBuilding || station.isPaused();
+            // During a build it stays up (unless hidden from the station screen), the real blocks filling it in
+            if (building ? hiddenDuringBuild(station) : !station.isPreviewing && station != wanded) continue;
             var blueprint = station.getBlueprint();
             if (blueprint == null) continue;
             GhostPreview ghost = StationGhosts.get(station, blueprint, now);
@@ -110,8 +113,28 @@ public final class HologramRenderer {
             }
             if (distanceSqr(bounds, camera) > range * range || !event.getFrustum().isVisible(bounds)) continue;
             // Shapewright's colours for an anchored preview's box
-            ghost.render(poseStack, buffers, camera.x, camera.y, camera.z, origin, 0x68 / 255f, 0x86 / 255f, 0xC5 / 255f);
+            ghost.setHideBuilt(building); // each block disappears as it is built
+            // While building, a little smaller than a block so the placed blocks hide it rather than flicker with it
+            ghost.render(poseStack, buffers, camera.x, camera.y, camera.z, origin, 0x68 / 255f, 0x86 / 255f, 0xC5 / 255f,
+                building ? BUILDING_GHOST_SIZE : 1f);
         }
+    }
+
+    /** Ghost blocks during a build: inside the real blocks as they land. */
+    private static final float BUILDING_GHOST_SIZE = 0.96f;
+
+    /** How far away a hologram is drawn (to its nearest edge): the render distance, or the configured range if further. */
+    static double range(Minecraft minecraft) {
+        return Math.max(minecraft.options.getEffectiveRenderDistance() * 16.0 + 32.0, ClientConfig.hologramRange());
+    }
+
+    /** The player hid this station's hologram for the build; forgotten once the build ends, so the next one shows. */
+    private static boolean hiddenDuringBuild(DroneStationBlockEntity station) {
+        if (!station.isBuilding && !station.isPaused()) {
+            station.clientHideHologram = false;
+            return false;
+        }
+        return station.clientHideHologram;
     }
 
     private static double distanceSqr(AABB box, Vec3 p) {

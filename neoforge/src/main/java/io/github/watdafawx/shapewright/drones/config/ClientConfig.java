@@ -21,6 +21,12 @@ public final class ClientConfig {
     public static final ModConfigSpec.IntValue HOLOGRAM_MAX_LINES;
     public static final ModConfigSpec.BooleanValue HOLOGRAM_GPU_BUFFERS;
     public static final ModConfigSpec.BooleanValue GHOST_BLOCKS;
+    public static final ModConfigSpec.IntValue HOLOGRAM_RANGE;
+    public static final ModConfigSpec.IntValue DRONE_RANGE;
+    public static final ModConfigSpec.IntValue CARGO_RANGE;
+    public static final ModConfigSpec.EnumValue<io.github.watdafawx.shapewright.drones.construction.ObstacleMode> OBSTACLE_MODE;
+    public static final ModConfigSpec.BooleanValue DRAIN_FLUIDS;
+    public static final ModConfigSpec.BooleanValue MOVE_MOBS;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -31,6 +37,14 @@ public final class ClientConfig {
         MAX_VISIBLE_DRONES = b
             .comment("Most drones drawn per station at once; the oldest are dropped first. Default 1024.")
             .defineInRange("maxVisibleDrones", 1024, 16, 16_384);
+        DRONE_RANGE = b
+            .comment("Drones are drawn up to this many blocks from you (the server sends them to players near the station",
+                "or its build). Default 256.")
+            .defineInRange("droneRange", 256, 16, 1024);
+        CARGO_RANGE = b
+            .comment("The block a drone carries is drawn within this many blocks; further away just the drone. Drawing",
+                "every carried block costs the most frames on big builds. Default 48.")
+            .defineInRange("cargoRange", 48, 0, 1024);
         SHOW_STATUS_TEXT = b
             .comment("Show the floating status text in front of a Drone Station. Default true.")
             .define("showStatusText", true);
@@ -47,9 +61,25 @@ public final class ClientConfig {
                 "packs); it's then re-sent every frame and capped at 250000 lines. Default true.")
             .define("hologramGpuBuffers", true);
         GHOST_BLOCKS = b
-            .comment("Show a schematic waiting to be built as Shapewright's ghost blocks (moving and turning smoothly), as an",
-                "anchored shape is shown. Off: the cyan outline instead. The outline always shows during a build. Default true.")
+            .comment("Show a station's schematic as Shapewright's ghost blocks (moving and turning smoothly), as an anchored",
+                "shape is shown; during a build each one disappears as its block is placed. Off: the cyan outline instead.",
+                "Default true.")
             .define("ghostBlocks", true);
+        HOLOGRAM_RANGE = b
+            .comment("A station's preview is drawn up to this many blocks from you (to its nearest edge), or your render",
+                "distance if that is further. Default 512.")
+            .defineInRange("hologramRange", 512, 32, 4096);
+        b.pop();
+        b.comment("The Drone Station screen's build options, remembered between sessions.").push("build");
+        OBSTACLE_MODE = b
+            .comment("Blocks in the way: STOP (don't build), BUILD_AROUND or CLEAR. Default BUILD_AROUND.")
+            .defineEnum("obstacleMode", io.github.watdafawx.shapewright.drones.construction.ObstacleMode.BUILD_AROUND);
+        DRAIN_FLUIDS = b
+            .comment("Drain water, lava, oil... from the build area into the ME network. Off: fluids stay. Default true.")
+            .define("drainFluids", true);
+        MOVE_MOBS = b
+            .comment("Move animals and mobs out of the way before a block lands on them. Off: they may suffocate. Default true.")
+            .define("moveMobs", true);
         b.pop();
         SPEC = b.build();
     }
@@ -69,5 +99,25 @@ public final class ClientConfig {
         return hologramGpuBuffers() ? budget : Math.min(budget, 250_000);
     }
     public static boolean ghostBlocks() { return StationConfig.get(GHOST_BLOCKS); }
+    public static int hologramRange() { return StationConfig.get(HOLOGRAM_RANGE); }
+    public static int droneRange() { return StationConfig.get(DRONE_RANGE); }
+    public static int cargoRange() { return StationConfig.get(CARGO_RANGE); }
     public static boolean hologramGpuBuffers() { return StationConfig.get(HOLOGRAM_GPU_BUFFERS); }
+
+    /** Stores a screen choice; NeoForge writes the file on save. */
+    public static <T> void remember(ModConfigSpec.ConfigValue<T> value, T choice) {
+        try {
+            value.set(choice);
+            SPEC.save();
+        } catch (RuntimeException ignored) { // config not loaded yet: just keep it for this session
+        }
+    }
+
+    public static <T> T read(ModConfigSpec.ConfigValue<T> value, T fallback) {
+        try {
+            return value.get();
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
 }

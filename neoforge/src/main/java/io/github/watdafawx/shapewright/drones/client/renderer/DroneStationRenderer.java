@@ -11,7 +11,6 @@ import io.github.watdafawx.shapewright.drones.block.entity.DroneStationBlockEnti
 import io.github.watdafawx.shapewright.drones.block.entity.DroneStationBlockEntity.ClientDrone;
 import io.github.watdafawx.shapewright.drones.construction.Hologram;
 import io.github.watdafawx.shapewright.drones.config.ClientConfig;
-import io.github.watdafawx.shapewright.drones.config.StationConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.core.Direction;
@@ -118,7 +117,8 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
 
     record Cargo(float x, float y, float z, float spinDeg, int light, BlockState block) {}
 
-    private void extractRenderState(DroneStationBlockEntity station, State state, float partialTicks, Vec3 cameraPosition) {
+    private void extractRenderState(DroneStationBlockEntity station, State state, float partialTicks, Vec3 cameraPosition,
+                                    Vector3f look) {
         state.construction.clear();
         state.destruction.clear();
         state.cargo.clear();
@@ -136,6 +136,10 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
         double now = gameTime + partialTicks;
         BlockPos origin = station.getBlockPos();
         BlockPos.MutableBlockPos lightPos = new BlockPos.MutableBlockPos();
+        // Culled here, per drone: the block entity renderer itself only knows about the station
+        double droneRange = ClientConfig.droneRange(), cargoRange = ClientConfig.cargoRange();
+        double droneRangeSq = droneRange * droneRange, cargoRangeSq = cargoRange * cargoRange;
+        double camX = cameraPosition.x - origin.getX(), camY = cameraPosition.y - origin.getY(), camZ = cameraPosition.z - origin.getZ();
 
         var it = drones.iterator();
         while (it.hasNext()) {
@@ -162,6 +166,11 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
             float y = (float) (sy + dy * e + arc + bob);
             float z = (float) (sz + dz * e);
 
+            double vx = x - camX, vy = y - camY, vz = z - camZ;
+            double distSq = vx * vx + vy * vy + vz * vz;
+            if (distSq > droneRangeSq) continue;
+            if (vx * look.x + vy * look.y + vz * look.z < -1.0) continue; // behind the camera
+
             lightPos.set(origin.getX() + Math.floor(x), origin.getY() + Math.floor(y), origin.getZ() + Math.floor(z));
             int light = LevelRenderer.getLightColor(level, lightPos);
 
@@ -170,7 +179,7 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
 
             // Construction drones carry their block out; destruction drones bring the removed block back.
             boolean carrying = drone.destruction() != outbound;
-            if (carrying && !drone.cargo().isAir() && drone.cargo().getRenderShape() != RenderShape.INVISIBLE) {
+            if (carrying && distSq <= cargoRangeSq && !drone.cargo().isAir() && drone.cargo().getRenderShape() != RenderShape.INVISIBLE) {
                 float cargoCenterY = y - DRONE_HALF_SIZE - CARGO_GAP - CARGO_SCALE * 0.5f;
                 float spin = (float) ((now * CARGO_SPIN_DEG_PER_TICK) % 360.0);
                 state.cargo.add(new Cargo(x, cargoCenterY, z, spin, light, drone.cargo()));
@@ -316,7 +325,7 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
         Minecraft minecraft = Minecraft.getInstance();
         var camera = minecraft.gameRenderer.getMainCamera();
         State state = this.state;
-        extractRenderState(station, state, partialTicks, camera.getPosition());
+        extractRenderState(station, state, partialTicks, camera.getPosition(), camera.getLookVector());
         if (state.isEmpty()) return;
 
         if (!state.statusLines.isEmpty()) drawStatus(state, poseStack, buffers);
@@ -441,7 +450,8 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
 
     @Override
     public int getViewDistance() {
-        return StationConfig.droneSyncRadius();
+        // Big builds put drones far from the station: each one is culled by its own distance instead (droneRange)
+        return 1024;
     }
 
     @Override

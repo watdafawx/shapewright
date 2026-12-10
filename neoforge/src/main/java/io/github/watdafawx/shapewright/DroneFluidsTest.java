@@ -244,4 +244,123 @@ final class DroneFluidsTest {
                     }
                 });
     }
+
+    private static final BlockPos STATION3 = new BlockPos(9700, -60, 9700);
+    private static volatile DroneStationEvent.BuildFinished finished3;
+
+    /**
+     * The station screen's other choices: Fluids "Keep" and Mobs "Leave". The flooded box keeps its water in the
+     * schematic's air, and a sheep in a wall is not moved out. Also the ghost preview during the build: its blocks
+     * go as the real ones land.
+     */
+    static SelfTest.Seq keep() {
+        Path[] dir = {null};
+        List<BlockPos> airCells = new ArrayList<>();
+        net.minecraft.world.entity.Entity[] sheep = {null};
+        BlockPos[] sheepAt = {null};
+        int[] water = {0};
+        int[] ghost = {0, Integer.MAX_VALUE, 0}; // most drawn, fewest drawn after the most, frames seen
+        return new SelfTest.Seq("drone-keep")
+                .run(() -> {
+                    dir[0] = Minecraft.getInstance().gameDirectory.toPath().resolve("eb-drone-keep-test");
+                    try {
+                        DronePickerTest.writeFixtures(dir[0]);
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                    finished3 = null;
+                    NeoForge.EVENT_BUS.addListener((DroneStationEvent.BuildFinished e) -> {
+                        if (e.getStation().getBlockPos().equals(STATION3)) finished3 = e;
+                    });
+                })
+                .onServerRun(p -> {
+                    SelfTest.clearPlayer(p);
+                    p.setGameMode(GameType.CREATIVE);
+                    p.teleportTo(p.serverLevel(), STATION3.getX() + 0.5, STATION3.getY() + 8, STATION3.getZ() - 12.5, 0, 25);
+                })
+                .waitTicks(40)
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    level.setBlockAndUpdate(STATION3, DroneBlocks.DRONE_STATION.get().defaultBlockState());
+                    var be = (DroneStationBlockEntity) level.getBlockEntity(STATION3);
+                    try {
+                        be.replaceBlueprint("DroneHut.schem", Files.readAllBytes(dir[0].resolve("Village/DroneHut.schem")));
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                    be.setPreviewOffset(OFFSET);
+                })
+                .waitUntil(() -> SelfTest.onServer(p -> ((DroneStationBlockEntity) p.serverLevel().getBlockEntity(STATION3)).getBlueprint() != null),
+                        200, "the schematic never loaded on the server")
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    var be = (DroneStationBlockEntity) level.getBlockEntity(STATION3);
+                    Blueprint bp = be.getBlueprint();
+                    var placement = new Placement(bp.dimensions(), be.getPreviewOffset(), Rotation.NONE);
+                    airCells.clear();
+                    BlockPos wall = null;
+                    for (int cell = 0; cell < bp.volume(); cell++) {
+                        short pal = bp.get(cell);
+                        BlockPos at = placement.world(bp, cell, STATION3);
+                        level.setBlock(at, Blocks.WATER.defaultBlockState(), Block.UPDATE_CLIENTS);
+                        if (pal < 0 || bp.palette()[pal].isAir()) airCells.add(at);
+                        else if (wall == null && bp.yOf(cell) == 1 && bp.palette()[pal].isCollisionShapeFullBlock(level, BlockPos.ZERO)) wall = at;
+                    }
+                    var s = net.minecraft.world.entity.EntityType.SHEEP.create(level);
+                    s.moveTo(wall.getX() + 0.5, wall.getY(), wall.getZ() + 0.5, 0, 0);
+                    s.setNoAi(true);
+                    s.setInvulnerable(true); // so "not moved" can be told from "died in the wall"
+                    level.addFreshEntity(s);
+                    sheep[0] = s;
+                    sheepAt[0] = wall;
+                    be.setBuildOptions(false, false);
+                    be.requestBuild(p, ObstacleMode.CLEAR, true);
+                    SelfTest.log("drone-keep: " + airCells.size() + " air cells flooded, sheep at " + wall.toShortString());
+                })
+                .waitUntil(() -> {
+                    // The ghost preview, drawn every frame from the client's station
+                    var mc = Minecraft.getInstance();
+                    if (mc.level != null && mc.level.getBlockEntity(STATION3) instanceof DroneStationBlockEntity cs && cs.isBuilding) {
+                        var preview = io.github.watdafawx.shapewright.drones.client.renderer.StationGhosts.preview(cs);
+                        int[] stats = preview == null ? null : preview.stats();
+                        if (stats != null) {
+                            ghost[2]++;
+                            if (stats[0] > ghost[0]) ghost[0] = stats[0];
+                            else if (ghost[0] > 0) ghost[1] = Math.min(ghost[1], stats[0]);
+                        }
+                    }
+                    return finished3 != null;
+                }, 6000, "the build never finished")
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    water[0] = 0;
+                    for (BlockPos at : airCells) if (!level.getFluidState(at).isEmpty()) water[0]++;
+                })
+                .check("drone-keep", () -> SelfTest.onServer(p -> {
+                    List<String> f = new ArrayList<>();
+                    var done = finished3;
+                    SelfTest.log("drone-keep: outcome " + done.getOutcome() + ", water kept in " + water[0] + "/" + airCells.size()
+                            + " air cells, sheep at " + sheep[0].position() + ", ghost blocks drawn: most " + ghost[0]
+                            + ", fewest after " + ghost[1] + " over " + ghost[2] + " frames");
+                    if (!done.isCompleted()) f.add("build " + done.getOutcome() + ": " + done.getMessage());
+                    if (water[0] < airCells.size() / 2) f.add("only " + water[0] + "/" + airCells.size() + " air cells kept their water");
+                    if (sheep[0].blockPosition().distManhattan(sheepAt[0]) > 1) f.add("the sheep was moved to " + sheep[0].blockPosition().toShortString());
+                    if (ghost[2] == 0 || ghost[0] == 0) f.add("no ghost preview was drawn during the build");
+                    else if (ghost[1] > ghost[0] / 2) f.add("the ghost blocks didn't go as the build went up (" + ghost[0] + " -> " + ghost[1] + ")");
+                    return f;
+                }))
+                .onServerRun(p -> {
+                    if (sheep[0] != null) sheep[0].discard();
+                    var level = p.serverLevel();
+                    level.removeBlock(STATION3, false);
+                    for (BlockPos at : airCells) level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                })
+                .run(() -> {
+                    try (var walk = Files.walk(dir[0])) {
+                        walk.sorted(java.util.Comparator.reverseOrder()).forEach(q -> q.toFile().delete());
+                    } catch (IOException e) {
+                        SelfTest.log("drone-keep: couldn't delete the fixtures: " + e);
+                    }
+                });
+    }
 }

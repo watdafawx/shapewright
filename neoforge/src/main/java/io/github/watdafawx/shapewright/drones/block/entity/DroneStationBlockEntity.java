@@ -157,6 +157,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private static final String TAG_RESUME = "ResumeBuild";
     private static final String TAG_CLEAR_AREA = "ClearArea"; // pre-ObstacleMode saves
     private static final String TAG_OBSTACLES = "Obstacles";
+    private static final String TAG_DRAIN_FLUIDS = "DrainFluids";
+    private static final String TAG_MOVE_MOBS = "MoveMobs";
     private static final String TAG_REFUNDS = "PendingRefunds";
     private static final String TAG_GRID_NODE = "gridnode";
 
@@ -229,6 +231,10 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private final List<ActiveDelivery> activeDeliveries = new ArrayList<>();
     private int buildTimer = 0;
     private ObstacleMode obstacleMode = ObstacleMode.STOP;
+    /** Build option: drain water, lava, oil... from the build area (into ME), or leave fluids where they are. */
+    private boolean drainFluids = true;
+    /** Build option: move animals and mobs out before a block lands on them, or let them take their chances. */
+    private boolean moveMobs = true;
     /** Blocks left out of the current build because the player skipped their material. */
     private int skippedBlocks = 0;
     /** Blocks left out because something was in the way ("Build around them"). */
@@ -312,6 +318,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
 
     /** Synced to clients: the preview wireframe is shown to every nearby player. */
     public boolean isPreviewing = false;
+    /** Client only: the player hid the hologram for this build from the station screen (see HologramRenderer). */
+    public boolean clientHideHologram = false;
     /** Synced to clients. */
     public boolean isBuilding = false;
 
@@ -483,6 +491,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             output.putString(TAG_BUILDER_NAME, this.builderName);
         }
         output.putInt(TAG_OBSTACLES, this.obstacleMode.ordinal());
+        output.putBoolean(TAG_DRAIN_FLUIDS, this.drainFluids);
+        output.putBoolean(TAG_MOVE_MOBS, this.moveMobs);
         // A build that's running when the chunk saves comes back paused: the player resumes it from where it stopped.
         // (A halted build is only finishing its physics pass, so it isn't resumable.)
         boolean pausedOnDisk = this.paused || (this.isBuilding && this.haltMessage == null);
@@ -608,6 +618,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             this.obstacleMode = input.getBoolean(TAG_CLEAR_AREA) ? ObstacleMode.CLEAR : ObstacleMode.STOP;
         }
         if (input.contains(TAG_OBSTACLES)) this.obstacleMode = ObstacleMode.byOrdinal(input.getInt(TAG_OBSTACLES));
+        this.drainFluids = !input.contains(TAG_DRAIN_FLUIDS) || input.getBoolean(TAG_DRAIN_FLUIDS);
+        this.moveMobs = !input.contains(TAG_MOVE_MOBS) || input.getBoolean(TAG_MOVE_MOBS);
         readCodec(input, TAG_REFUNDS, GenericStack.FAULT_TOLERANT_LIST_CODEC, registries).ifPresent(list -> {
             this.pendingRefunds.clear();
             this.pendingRefunds.addAll(list);
@@ -1245,6 +1257,16 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
      * Server: start (or resume) a build for {@code player}. If the schematic is still being read (an idle station lets
      * go of its parsed copy), the build starts by itself as soon as it's ready. Permission checks are the caller's.
      */
+    /**
+     * Server: the fluid and mob options for the next build (a paused build keeps the ones it started with, so callers
+     * skip this when resuming).
+     */
+    public void setBuildOptions(boolean drainFluids, boolean moveMobs) {
+        if (this.isBuilding || this.paused) return;
+        this.drainFluids = drainFluids;
+        this.moveMobs = moveMobs;
+    }
+
     public void requestBuild(ServerPlayer player, ObstacleMode mode, boolean creative) {
         if (this.level == null || this.isBuilding) return;
         if (getBlueprint() != null) {
@@ -1330,6 +1352,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         long now = level.getGameTime();
         int volume = blueprint.volume();
         boolean clearing = this.obstacleMode == ObstacleMode.CLEAR;
+        boolean draining = this.drainFluids;
+        boolean visitAll = clearing || draining; // air in the schematic may hold something to clear or drain
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         int budget = StationConfig.surveyCellsPerTick(), lookups = StationConfig.surveyLookupsPerTick();
         boolean waiting = false;
@@ -1337,18 +1361,18 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         while (this.cursor < volume && budget-- > 0 && lookups > 0) {
             // Clearing visits every cell (air in the schematic may need clearing in the world); building only needs
             // the blocks, so it jumps over empty space a whole 16x16x16 section at a time.
-            int cell = clearing ? this.cursor : blueprint.nextBlock(this.cursor);
+            int cell = visitAll ? this.cursor : blueprint.nextBlock(this.cursor);
             if (cell < 0) { this.cursor = volume; break; }
             this.cursor = cell + 1;
             short p = blueprint.get(cell);
             boolean target = p >= 0 && !this.paletteNoTarget[p];
-            if (!target && !clearing) continue;
+            if (!target && !visitAll) continue;
             placement.world(blueprint, cell, this.worldPosition, pos);
             if (pos.equals(this.worldPosition)) continue; // never build over (or clear) the station itself
             if (target && this.paletteForbidden[p]) {
                 this.surveyForbidden++;
                 target = false;
-                if (!clearing) continue;
+                if (!visitAll) continue;
             }
             if (!isInsideWorld(level, pos)) {
                 // Can never be built. Queued anyway: when its drone's turn comes, the build stops and says why.
@@ -1369,8 +1393,10 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                 if (target && !isRiderHalf(blueprint, cell, p)) this.surveyProtected++;
                 continue;
             }
-            // Fluids too, flowing ones included: with no updates they'd otherwise sit inside the finished build.
-            if (clearing && !existing.isAir() && !right && !BuildGeometry.isSecondaryHalf(existing)) {
+            // Fluids follow their own option (flowing ones included: with no updates they'd sit inside the finished
+            // build), everything else "Blocks in the way".
+            boolean fluid = existing.getBlock() instanceof LiquidBlock;
+            if ((fluid ? draining : clearing) && !existing.isAir() && !right && !BuildGeometry.isSecondaryHalf(existing)) {
                 this.toClear.set(cell); // the other half of a door/bed goes with its primary half
             }
             if (target) surveyPlacement(level, blueprint, placement, cell, p, existing, pos);
@@ -1690,8 +1716,10 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         if (!DroneSecurity.mayAttemptPlace(level, builder, pos)) return SKIP_REFUSED;
         if (withCompanion && !DroneSecurity.mayAttemptPlace(level, builder, delivery.companionPos())) return SKIP_REFUSED;
 
-        pushEntitiesOut(level, pos, delivery.stateToPlace());
-        if (withCompanion) pushEntitiesOut(level, delivery.companionPos(), delivery.companionState());
+        if (this.moveMobs) {
+            pushEntitiesOut(level, pos, delivery.stateToPlace());
+            if (withCompanion) pushEntitiesOut(level, delivery.companionPos(), delivery.companionState());
+        }
 
         BlockSnapshot snapshot = BlockSnapshot.create(level.dimension(), level, pos, BUILD_FLAGS);
         BlockSnapshot companionSnapshot = withCompanion ? BlockSnapshot.create(level.dimension(), level, delivery.companionPos(), BUILD_FLAGS) : null;
@@ -2465,7 +2493,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
 
         PacketDistributor.sendToPlayersNear(level, null,
             this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.5, this.worldPosition.getZ() + 0.5,
-            StationConfig.droneSyncRadius(),
+            // Players near the far side of a big build see the drones too
+            StationConfig.droneSyncRadius() + Math.sqrt(this.worldPosition.distSqr(target)),
             new DroneLaunchPacket(this.worldPosition, target, Block.getId(visualCargo), now, travelTicks, destruction,
                 this.buildLaunched, this.buildTotal, nextStateId, nextIsDestruction));
     }

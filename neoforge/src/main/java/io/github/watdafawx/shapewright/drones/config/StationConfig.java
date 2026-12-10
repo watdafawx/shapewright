@@ -70,16 +70,16 @@ public final class StationConfig {
             .comment("Game ticks between drone launches (20 ticks = 1 second). Lower is faster. Default 2.")
             .defineInRange("launchInterval", 2, 1, 1200);
         DRONES_PER_LAUNCH = b
-            .comment("How many drones a station sends out at each launch. Raise this for faster builds. Default 1.")
-            .defineInRange("dronesPerLaunch", 1, 1, 64);
+            .comment("How many drones a station sends out at each launch. Raise this for faster builds. Default 2.")
+            .defineInRange("dronesPerLaunch", 2, 1, 64);
         MAX_DRONES_IN_FLIGHT = b
             .comment("Most drones one station can have in the air at once. 0 means no limit. Default 0.")
             .defineInRange("maxDronesInFlight", 0, 0, 100_000);
         DRONE_SPEED = b
-            .comment("Drone speed in blocks per tick. A drone needs distance / speed ticks to reach its block. Default 0.8.")
-            .defineInRange("droneSpeed", 0.8, 0.05, 16.0);
+            .comment("Drone speed in blocks per tick. A drone needs distance / speed ticks to reach its block. Default 1.0.")
+            .defineInRange("droneSpeed", 1.0, 0.05, 16.0);
         DRONE_SYNC_RADIUS = b
-            .comment("Players within this many blocks of a station see its drones fly. Only affects the visuals. Default 160.")
+            .comment("Players within this many blocks of a station (plus how far the drone flies) see its drones. Only affects the visuals. Default 160.")
             .defineInRange("droneSyncRadius", 160, 16, 512);
         b.pop();
 

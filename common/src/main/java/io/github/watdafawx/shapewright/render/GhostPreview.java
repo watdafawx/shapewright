@@ -52,6 +52,22 @@ public final class GhostPreview {
      */
     public void render(PoseStack poseStack, MultiBufferSource.BufferSource buffers, double camX, double camY, double camZ,
                        BlockPos origin, float red, float green, float blue) {
+        render(poseStack, buffers, camX, camY, camZ, origin, red, green, blue, 1f);
+    }
+
+    private boolean hideBuilt;
+
+    /** Leave out ghost blocks whose block already stands in the world (a build going up); off shows them all. */
+    public void setHideBuilt(boolean hide) {
+        hideBuilt = hide;
+    }
+
+    /**
+     * As above, with the ghost blocks scaled by {@code sizeScale} on top of the player's preview size: below 1 keeps them
+     * inside real blocks already standing there (a build in progress), so those hide them instead of flickering.
+     */
+    public void render(PoseStack poseStack, MultiBufferSource.BufferSource buffers, double camX, double camY, double camZ,
+                       BlockPos origin, float red, float green, float blue, float sizeScale) {
         BigGhost.Model m = model;
         Minecraft mc = Minecraft.getInstance();
         if (m == null || mc.level == null) return;
@@ -59,7 +75,7 @@ public final class GhostPreview {
             boxOf = m;
             box.set(BlockPreviewRenderer.edgeMesh(BlockPreviewRenderer.boxEdges(m.min(), m.max()), 0, 0, 0));
         }
-        float size = ClientConfig.INSTANCE.getPreviewBlockSize();
+        float size = Math.min(ClientConfig.INSTANCE.getPreviewBlockSize(), sizeScale);
         MeshKey key = new MeshKey(m, size, mc.level, mc.getBlockRenderer().getBlockModel(Blocks.STONE.defaultBlockState()));
         if (mesh == null || !key.equals(meshKey)) {
             if (mesh != null) mesh.close();
@@ -68,6 +84,8 @@ public final class GhostPreview {
                     new double[]{camX - origin.getX(), camY - origin.getY(), camZ - origin.getZ()},
                     ClientConfig.INSTANCE.getMaxBlockPreviews());
         }
+
+        mesh.hideBuilt(hideBuilt);
 
         BlockPos min = origin.offset(m.min()), max = origin.offset(m.max());
         poseStack.pushPose();

@@ -1,3 +1,14 @@
+## 5.17.7
+
+Update the server too.
+
+- **Fluids and mobs are now choices on the Drone Station screen.** "Fluids: Drain / Keep" leaves water, lava and oil where they are when you want them in the build. "Mobs: Move out / Leave" lets blocks land on whatever stands there. Both default to the old behaviour.
+- **The station screen remembers its choices.** "Blocks in the way", Fluids and Mobs are kept across restarts in `shapewright-drones-client.toml`. Before, "Blocks in the way" went back to its default every time.
+- **The ghost preview stays up during a build.** It no longer switches to the cyan outline, and each ghost block disappears as its real block lands (one broken again comes back). "Hide Preview" on the station screen hides it for the rest of that build, for you only.
+- **Bigger schematics and their drones show from further away.** The preview is drawn up to 512 blocks away, or your render distance if that's further (`hologramRange`). Drones are drawn up to 256 blocks from you rather than 160 from the station (`droneRange`). The server also sends them to players near the far side of a big build.
+- **More frames with many drones.** Drones behind you or beyond `droneRange` are skipped, and the block a drone carries is drawn only within 48 blocks (`cargoRange`). Drawing those blocks cost the most.
+- **Faster builds by default.** The defaults are now 2 drones per launch (was 1) and speed 1.0 (was 0.8). An existing server keeps the values in its `shapewright-drones-server.toml`; raise `dronesPerLaunch` and `droneSpeed` there.
+
 ## 5.17.6
 
 Update the server too.
