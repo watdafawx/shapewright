@@ -149,6 +149,11 @@ public class Shapewright {
                     io.github.watdafawx.shapewright.network.RequestAE2CraftC2SPacket.STREAM_CODEC,
                     (payload, context) -> context.enqueueWork(() ->
                             PacketHandler.handleRequestAE2Craft(payload, (ServerPlayer) context.player())));
+            registrar.playToServer(
+                    io.github.watdafawx.shapewright.network.WriteClipboardC2SPacket.TYPE,
+                    io.github.watdafawx.shapewright.network.WriteClipboardC2SPacket.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            PacketHandler.handleWriteClipboard(payload, (ServerPlayer) context.player())));
             registrar.playToClient(
                     io.github.watdafawx.shapewright.network.AE2CraftResultS2CPacket.TYPE,
                     io.github.watdafawx.shapewright.network.AE2CraftResultS2CPacket.STREAM_CODEC,

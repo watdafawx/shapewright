@@ -75,6 +75,9 @@ public class Shapewright implements ModInitializer {
         PayloadTypeRegistry.playC2S().register(
                 io.github.watdafawx.shapewright.network.RequestAE2CraftC2SPacket.TYPE,
                 io.github.watdafawx.shapewright.network.RequestAE2CraftC2SPacket.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(
+                io.github.watdafawx.shapewright.network.WriteClipboardC2SPacket.TYPE,
+                io.github.watdafawx.shapewright.network.WriteClipboardC2SPacket.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(
                 io.github.watdafawx.shapewright.network.AE2CraftResultS2CPacket.TYPE,
                 io.github.watdafawx.shapewright.network.AE2CraftResultS2CPacket.STREAM_CODEC);
@@ -98,6 +101,8 @@ public class Shapewright implements ModInitializer {
                 context.server().execute(() -> PacketHandler.handleQueryAE2Count(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.RequestAE2CraftC2SPacket.TYPE, (payload, context) ->
                 context.server().execute(() -> PacketHandler.handleRequestAE2Craft(payload, context.player())));
+        ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.WriteClipboardC2SPacket.TYPE, (payload, context) ->
+                context.server().execute(() -> PacketHandler.handleWriteClipboard(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(BuildModeHintC2SPacket.TYPE, (payload, context) ->
                 context.server().execute(() -> PacketHandler.handleBuildModeHint(context.player())));
 

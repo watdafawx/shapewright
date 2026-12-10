@@ -1,3 +1,12 @@
+## 5.16.14
+
+Update the server too: it now works out what to craft and writes the clipboard.
+
+- **Bookmark missing** (Materials screen, with JEI): puts every missing block into JEI's bookmarks, so you can see them next to your inventory or terminal. Click again to drop the ones you have gathered. Your own bookmarks are never removed.
+- **To clipboard** (with Create): writes the missing blocks and amounts onto a Create clipboard with tick boxes. It only writes on an empty clipboard or one it made before.
+- **One Craft missing click is enough.** Crafting one block often uses up another the build needs (gravel for concrete powder, planks for stairs), so items kept coming back as missing after every click. Craft missing now orders those replacements too, including for blocks you had enough of before.
+- Craft missing is no longer limited to 64 kinds of block per click.
+
 ## 5.16.12
 
 Update the server too: it reports what is already being crafted.

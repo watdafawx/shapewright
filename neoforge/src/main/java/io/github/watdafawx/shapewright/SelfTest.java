@@ -116,6 +116,8 @@ public final class SelfTest {
         out.add(bigGhostScenario());
         out.add(clearInsideScenario());
         if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(Ae2CraftTest.scenario());
+        if (net.neoforged.fml.ModList.get().isLoaded("create") && net.neoforged.fml.ModList.get().isLoaded("jei"))
+            out.add(MaterialsExportTest.scenario());
         if (io.github.watdafawx.shapewright.compat.FramedCompat.isAvailable()) {
             out.add(framedCamoScenario());
             out.add(framedSlopeScenario());

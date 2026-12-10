@@ -29,6 +29,7 @@ dependencies {
     // Only needed during compilation — the mod gracefully handles AE2 absence at runtime.
     compileOnly("org.appliedenergistics:appliedenergistics2:${ae2_version}")
 //    modRuntimeOnly("org.appliedenergistics:appliedenergistics2:${ae2_version}")
+    compileOnly("mezz.jei:jei-1.21.1-common-api:${jei_version}") { transitive = false }
     // Note: AE2 does not have a 1.21.1 fabric release yet
 }
 

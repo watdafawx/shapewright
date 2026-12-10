@@ -23,6 +23,9 @@
         ],
         "modmenu": [
             "io.github.watdafawx.shapewright.ModMenuIntegration"
+        ],
+        "jei_mod_plugin": [
+            "io.github.watdafawx.shapewright.compat.jei.ShapewrightJeiPlugin"
         ]
     },
     "mixins": [

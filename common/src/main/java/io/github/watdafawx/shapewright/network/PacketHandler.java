@@ -155,19 +155,26 @@ public class PacketHandler {
 
     /** Called on the server when the Materials screen requests AE2 autocrafting for missing items. */
     public static void handleRequestAE2Craft(RequestAE2CraftC2SPacket packet, ServerPlayer player) {
-        AE2Integration.requestCrafts(player, packet.requests(), results -> {
+        java.util.function.Consumer<java.util.List<AE2Integration.CraftResult>> reply = results -> {
             if (player.hasDisconnected()) return;
             // Counts first: once the screen has the results it offers to craft whatever still looks short
             for (AE2Integration.CraftResult r : results) {
                 pushAE2Count(player, r.item());
             }
-            Services.NETWORK.sendPayloadToClient(player, new AE2CraftResultS2CPacket(results));
-        });
+            Services.NETWORK.sendPayloadToClient(player, new AE2CraftResultS2CPacket(results, packet.restock()));
+        };
+        if (packet.restock()) AE2Integration.restock(player, packet.requests(), reply);
+        else AE2Integration.requestCrafts(player, packet.requests(), reply);
     }
 
     /** Called on the client when the server reports the outcome of AE2 craft requests. */
     public static void handleAE2CraftResult(AE2CraftResultS2CPacket packet) {
         io.github.watdafawx.shapewright.screen.MaterialsScreen.receiveCraftResults(packet);
+    }
+
+    /** Called on the server when the Materials screen exports the missing blocks to a Create clipboard. */
+    public static void handleWriteClipboard(WriteClipboardC2SPacket packet, ServerPlayer player) {
+        io.github.watdafawx.shapewright.compat.create.CreateClipboard.write(player, packet.lines());
     }
 
     /** Called after the client selects a non-disabled build mode. */

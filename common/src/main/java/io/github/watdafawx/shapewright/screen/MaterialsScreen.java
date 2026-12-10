@@ -3,6 +3,7 @@ package io.github.watdafawx.shapewright.screen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -14,10 +15,13 @@ import io.github.watdafawx.shapewright.compat.ae2.AE2Integration;
 import io.github.watdafawx.shapewright.compat.ae2.AE2Integration.CraftOutcome;
 import io.github.watdafawx.shapewright.compat.ae2.AE2Integration.CraftRequest;
 import io.github.watdafawx.shapewright.compat.ae2.AE2Integration.CraftResult;
+import io.github.watdafawx.shapewright.compat.create.CreateClipboard;
+import io.github.watdafawx.shapewright.compat.jei.JeiBookmarks;
 import io.github.watdafawx.shapewright.network.AE2CraftResultS2CPacket;
 import io.github.watdafawx.shapewright.network.PacketHandler;
 import io.github.watdafawx.shapewright.network.QueryAE2CountC2SPacket;
 import io.github.watdafawx.shapewright.network.RequestAE2CraftC2SPacket;
+import io.github.watdafawx.shapewright.network.WriteClipboardC2SPacket;
 import io.github.watdafawx.shapewright.platform.Services;
 import io.github.watdafawx.shapewright.utilities.InventoryHelper;
 import org.jetbrains.annotations.Nullable;
@@ -59,6 +63,9 @@ public class MaterialsScreen extends Screen {
     private int refreshRow = 0;
     private @Nullable Button craftAllButton;
     private @Nullable Button resetSwapsButton;
+    private @Nullable Button bookmarkButton;
+    private @Nullable Button clipboardButton;
+    private int ticks = 0;
     private @Nullable String statusText;
     private int statusColor = 0x88DD88;
 
@@ -86,7 +93,7 @@ public class MaterialsScreen extends Screen {
     public static void receiveCraftResults(AE2CraftResultS2CPacket packet) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.screen instanceof MaterialsScreen screen) {
-            screen.onCraftResults(packet.results());
+            screen.onCraftResults(packet.results(), packet.restock());
         }
     }
 
@@ -139,6 +146,93 @@ public class MaterialsScreen extends Screen {
         } else {
             resetSwapsButton = null;
         }
+
+        // The list-export buttons sit in the header, where there is room
+        int hx = panelX() + panelW - 6;
+        if (CreateClipboard.isAvailable()) {
+            hx -= 80;
+            clipboardButton = addRenderableWidget(Button.builder(
+                            Component.translatable("shapewright.screen.materials_clipboard"), b -> writeClipboard())
+                    .bounds(hx, panelY() + 3, 80, 14)
+                    .tooltip(Tooltip.create(Component.translatable("shapewright.screen.materials_clipboard_tip")))
+                    .build());
+            hx -= 4;
+        } else {
+            clipboardButton = null;
+        }
+        if (JeiBookmarks.isAvailable()) {
+            hx -= 128;
+            bookmarkButton = addRenderableWidget(Button.builder(
+                            Component.translatable("shapewright.screen.materials_bookmark_empty"), b -> toggleBookmarks())
+                    .bounds(hx, panelY() + 3, 128, 14).build());
+        } else {
+            bookmarkButton = null;
+        }
+        // Their counts depend on what the network holds
+        if ((clipboardButton != null || bookmarkButton != null) && !showCraft) queryAllRows();
+        updateExportButtons();
+    }
+
+    /** The blocks still to be gathered, biggest first: what the Missing column shows. */
+    private List<CreateClipboard.Line> missing() {
+        if (isCreative() || minecraft == null || minecraft.player == null) return List.of();
+        boolean ae2 = hasAe2();
+        List<CreateClipboard.Line> list = new ArrayList<>();
+        for (var entry : rows) {
+            Item item = entry.getKey();
+            int have = InventoryHelper.findTotalItemsInInventory(minecraft.player, item);
+            int net = ae2 ? Math.max(0, AE2Integration.getCachedCount(item)) : 0;
+            int short_ = entry.getValue() - have - net;
+            if (short_ > 0) list.add(new CreateClipboard.Line(item, short_));
+        }
+        return list;
+    }
+
+    private List<Item> missingItems() {
+        return missing().stream().map(CreateClipboard.Line::item).toList();
+    }
+
+    private void updateExportButtons() {
+        if (clipboardButton != null) clipboardButton.active = !missing().isEmpty();
+        if (bookmarkButton == null) return;
+        JeiBookmarks.Change change = JeiBookmarks.pending(missingItems());
+        int added = JeiBookmarks.added().size();
+        boolean remove = change.isEmpty() && added > 0;
+        bookmarkButton.active = !change.isEmpty() || remove;
+        bookmarkButton.setMessage(remove
+                ? Component.translatable("shapewright.screen.materials_unbookmark", added)
+                : added > 0
+                ? Component.translatable("shapewright.screen.materials_bookmark_update")
+                : change.add().isEmpty()
+                ? Component.translatable("shapewright.screen.materials_bookmark_empty")
+                : Component.translatable("shapewright.screen.materials_bookmark", change.add().size()));
+        bookmarkButton.setTooltip(Tooltip.create(Component.translatable(remove
+                ? "shapewright.screen.materials_unbookmark_tip"
+                : "shapewright.screen.materials_bookmark_tip")));
+    }
+
+    private void toggleBookmarks() {
+        JeiBookmarks.Change change = JeiBookmarks.pending(missingItems());
+        if (change.isEmpty()) change = new JeiBookmarks.Change(List.of(), JeiBookmarks.added());
+        JeiBookmarks.apply(change);
+        statusText = I18n.get("shapewright.screen.materials_bookmarked", change.add().size(), change.remove().size());
+        statusColor = 0x88DD88;
+        updateExportButtons();
+    }
+
+    private void writeClipboard() {
+        if (minecraft == null || minecraft.player == null) return;
+        List<CreateClipboard.Line> lines = missing();
+        if (lines.isEmpty()) return;
+        if (CreateClipboard.findSlot(minecraft.player) < 0) {
+            statusText = I18n.get("shapewright.screen.materials_clipboard_none");
+            statusColor = 0xFF7777;
+            return;
+        }
+        Services.NETWORK.sendPayloadToServer(new WriteClipboardC2SPacket(lines));
+        statusText = I18n.get("shapewright.screen.materials_clipboard_done",
+                Math.min(lines.size(), WriteClipboardC2SPacket.MAX_LINES));
+        statusColor = 0x88DD88;
     }
 
     private void queryAllRows() {
@@ -156,7 +250,8 @@ public class MaterialsScreen extends Screen {
      */
     @Override
     public void tick() {
-        if (craftAllButton == null || !hasAe2()) return;
+        if (++ticks % 10 == 0) updateExportButtons();
+        if ((craftAllButton == null && clipboardButton == null && bookmarkButton == null) || !hasAe2()) return;
         int sent = 0;
         for (int i = 0; i < rows.size() && sent < REFRESH_PER_TICK; i++) {
             refreshRow = (refreshRow + 1) % rows.size();
@@ -240,9 +335,25 @@ public class MaterialsScreen extends Screen {
         return list;
     }
 
+    /**
+     * Asks the server to bring every craftable block of the build up to what it needs, not only the ones
+     * short right now: crafting one often uses up another (gravel for concrete powder).
+     */
     private void requestAllMissing() {
-        List<CraftRequest> batch = craftableMissing();
-        if (!batch.isEmpty()) sendCraftRequests(batch);
+        List<CraftRequest> shortNow = craftableMissing();
+        if (shortNow.isEmpty() || minecraft == null || minecraft.player == null) return;
+        List<CraftRequest> wanted = new ArrayList<>();
+        for (var entry : rows) {
+            Item item = entry.getKey();
+            if (!AE2Integration.isCachedCraftable(item)) continue;
+            int want = entry.getValue() - InventoryHelper.findTotalItemsInInventory(minecraft.player, item);
+            if (want > 0) wanted.add(new CraftRequest(item, want));
+            if (wanted.size() >= RequestAE2CraftC2SPacket.MAX_REQUESTS) break;
+        }
+        for (CraftRequest r : shortNow) pendingCrafts.add(r.item());
+        statusText = I18n.get("shapewright.screen.materials_craft_sending", shortNow.size());
+        statusColor = 0xAACCFF;
+        Services.NETWORK.sendPayloadToServer(new RequestAE2CraftC2SPacket(wanted, true));
     }
 
     private void sendCraftRequests(List<CraftRequest> requests) {
@@ -250,12 +361,17 @@ public class MaterialsScreen extends Screen {
         for (CraftRequest r : requests) pendingCrafts.add(r.item());
         statusText = I18n.get("shapewright.screen.materials_craft_sending", requests.size());
         statusColor = 0xAACCFF;
-        Services.NETWORK.sendPayloadToServer(new RequestAE2CraftC2SPacket(requests));
+        Services.NETWORK.sendPayloadToServer(new RequestAE2CraftC2SPacket(requests, false));
     }
 
-    private void onCraftResults(List<CraftResult> results) {
-        for (CraftResult r : results) pendingCrafts.remove(r.item());
-        if (results.isEmpty()) return;
+    private void onCraftResults(List<CraftResult> results, boolean restock) {
+        // A restock may find some of them already covered and order nothing for them
+        if (restock) pendingCrafts.clear();
+        else for (CraftResult r : results) pendingCrafts.remove(r.item());
+        if (results.isEmpty()) {
+            statusText = null;
+            return;
+        }
         int started = 0;
         CraftResult firstFailure = null;
         for (CraftResult r : results) {

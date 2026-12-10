@@ -11,6 +11,7 @@ import org.jetbrains.annotations.Nullable;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -94,6 +95,14 @@ public class AE2Integration {
 
     public record CraftResult(Item item, int count, CraftOutcome outcome) {}
 
+    /** The crafts to submit, handed out one at a time and told how each went. */
+    private interface Orders {
+        @Nullable
+        CraftRequest next();
+
+        default void done(CraftRequest order, CraftOutcome outcome, Map<Item, Long> used) {}
+    }
+
     /**
      * Queries stored count, craftability, and in-progress crafting amount for {@code item}
      * in a single grid lookup.
@@ -131,6 +140,24 @@ public class AE2Integration {
             List<CraftResult> out = new ArrayList<>(requests.size());
             for (CraftRequest r : requests) out.add(new CraftResult(r.item(), r.count(), CraftOutcome.FAILED));
             onDone.accept(out);
+        }
+    }
+
+    /**
+     * Crafts whatever it takes for the network to hold each request's count, including items that had
+     * enough until another of these crafts used them. Replies like {@link #requestCrafts}, one result
+     * per order; none if nothing was short.
+     */
+    public static void restock(ServerPlayer player, List<CraftRequest> wanted, Consumer<List<CraftResult>> onDone) {
+        if (!available || bridge == null) {
+            onDone.accept(List.of());
+            return;
+        }
+        try {
+            bridge.restock(player, wanted, onDone);
+        } catch (Exception e) {
+            Constants.LOG.warn("[AE2] restock failed", e);
+            onDone.accept(List.of());
         }
     }
 
@@ -556,26 +583,61 @@ public class AE2Integration {
                 onDone.accept(out);
                 return;
             }
-            List<CraftResult> results = new ArrayList<>(requests.size());
-            stepCraft(server, player, requests, 0, results, onDone);
+            var each = requests.iterator();
+            stepCraft(server, player, () -> each.hasNext() ? each.next() : null, new ArrayList<>(), onDone);
         }
 
+        void restock(ServerPlayer player, List<CraftRequest> wanted, Consumer<List<CraftResult>> onDone) {
+            MinecraftServer server = player.getServer();
+            appeng.api.networking.IGrid grid = findGrid(player);
+            if (server == null || grid == null) {
+                CraftOutcome why = server == null ? CraftOutcome.FAILED : CraftOutcome.NO_NETWORK;
+                onDone.accept(wanted.stream().map(r -> new CraftResult(r.item(), r.count(), why)).toList());
+                return;
+            }
+            var crafting = grid.getCraftingService();
+            Map<Item, Long> want = new LinkedHashMap<>();
+            Map<Item, Long> have = new HashMap<>();
+            for (CraftRequest r : wanted) {
+                appeng.api.stacks.AEItemKey key = appeng.api.stacks.AEItemKey.of(r.item());
+                if (!crafting.isCraftable(key)) continue;
+                long stored = getStorage(grid).extract(key, Long.MAX_VALUE,
+                        appeng.api.config.Actionable.SIMULATE, playerSource(player));
+                want.put(r.item(), (long) r.count());
+                have.put(r.item(), stored + amountCrafting(crafting, key));
+            }
+            RestockQueue<Item> queue = new RestockQueue<>(want, have);
+            stepCraft(server, player, new Orders() {
+                @Override
+                public CraftRequest next() {
+                    Item item = queue.next();
+                    return item == null ? null : new CraftRequest(item, (int) Math.min(queue.shortOf(item),
+                            io.github.watdafawx.shapewright.network.RequestAE2CraftC2SPacket.MAX_COUNT_PER_ITEM));
+                }
+
+                @Override
+                public void done(CraftRequest order, CraftOutcome outcome, Map<Item, Long> used) {
+                    if (outcome == CraftOutcome.STARTED) queue.started(order.item(), order.count(), used);
+                    else queue.failed(order.item());
+                }
+            }, new ArrayList<>(), onDone);
+        }
+
+        /** Calculates and submits one order at a time, so each sees the storage the ones before left. */
         private void stepCraft(
                 MinecraftServer server,
                 ServerPlayer player,
-                List<CraftRequest> requests,
-                int index,
+                Orders orders,
                 List<CraftResult> results,
                 Consumer<List<CraftResult>> onDone) {
-            if (index >= requests.size() || player.hasDisconnected()) {
+            CraftRequest req = player.hasDisconnected() ? null : orders.next();
+            if (req == null) {
                 onDone.accept(results);
                 return;
             }
-            CraftRequest req = requests.get(index);
             appeng.api.networking.IGrid grid = findGrid(player);
             if (grid == null) {
-                for (int i = index; i < requests.size(); i++) {
-                    CraftRequest r = requests.get(i);
+                for (CraftRequest r = req; r != null; r = orders.next()) {
                     results.add(new CraftResult(r.item(), r.count(), CraftOutcome.NO_NETWORK));
                 }
                 onDone.accept(results);
@@ -585,7 +647,8 @@ public class AE2Integration {
             appeng.api.stacks.AEItemKey key = appeng.api.stacks.AEItemKey.of(req.item());
             if (!crafting.isCraftable(key)) {
                 results.add(new CraftResult(req.item(), req.count(), CraftOutcome.NOT_CRAFTABLE));
-                stepCraft(server, player, requests, index + 1, results, onDone);
+                orders.done(req, CraftOutcome.NOT_CRAFTABLE, Map.of());
+                stepCraft(server, player, orders, results, onDone);
                 return;
             }
 
@@ -622,9 +685,22 @@ public class AE2Integration {
                     if (player.hasDisconnected()) return;
                     CraftOutcome outcome = submitCalculatedPlan(player, src, finalPlan);
                     results.add(new CraftResult(req.item(), req.count(), outcome));
-                    stepCraft(server, player, requests, index + 1, results, onDone);
+                    orders.done(req, outcome, outcome == CraftOutcome.STARTED ? usedItems(finalPlan) : Map.of());
+                    stepCraft(server, player, orders, results, onDone);
                 });
             });
+        }
+
+        /** What the plan takes out of storage, plain items only. */
+        private Map<Item, Long> usedItems(appeng.api.networking.crafting.ICraftingPlan plan) {
+            Map<Item, Long> used = new HashMap<>();
+            for (var entry : plan.usedItems()) {
+                if (entry.getKey() instanceof appeng.api.stacks.AEItemKey key
+                        && key.equals(appeng.api.stacks.AEItemKey.of(key.getItem()))) {
+                    used.merge(key.getItem(), entry.getLongValue(), Long::sum);
+                }
+            }
+            return used;
         }
 
         private CraftOutcome submitCalculatedPlan(
