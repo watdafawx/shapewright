@@ -1,4 +1,4 @@
-## 5.19.6
+## 5.19.7
 
 Update the server and the client.
 
