@@ -52,6 +52,21 @@ While a preview is locked, `RenderHandler.renderAnchorBar` draws a Create-style 
 - `BlockSet.validEntries()` / `validPositions()` filter to valid entries.
 - Server skips non-valid entries; client renderer shows rejection visuals (red tint + outline via `BlockPreviewRenderer`, item stacks via `BreakDisplayTracker`).
 
+## Living builds (Wright's Hammer)
+
+`common/.../living/`. A build is a `Spec` (kind, control points, height, width, style, material, openings), saved per
+dimension in `server/LivingData`. Blocks are always regenerated from the spec: `Generator` (geometry in `gen/`) ->
+`Plan` of `Piece`s -> `Material` family -> `Blueprint` of block states. The client uses the same code for ghosts.
+
+- `server/LivingServer`: every action is "make this build match this spec". It diffs against the recorded cells, pays
+  the net cost (inventory, then ME), and only then changes the world. A refund is only what was recorded as paid for a
+  block that is still standing, which is what makes duping impossible; keep it that way.
+- `client/LivingClient`: the tool. Its public methods are also what the showcase drives.
+- Packets are in `net/`, registered by both loaders. Claim checks go through `IPlatformHelper.mayBreak/mayPlace`.
+- Tests: `:common:test` (geometry), `runGameTestServer` (`LivingGameTests`: item conservation, ME payment),
+  `runSelftest -Pebonly=living` with AE2 + guideme jars in `neoforge/run/mods` (`LivingShowcase`: plays the whole
+  feature, records `run/living-showcase.mp4`, needs ffmpeg).
+
 ## Gradle Commands
 ```powershell
 .\gradlew.bat :common:compileJava

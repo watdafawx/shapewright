@@ -47,6 +47,14 @@ Shapewright is a building mod for Minecraft 1.21.1 (NeoForge and Fabric). Pick a
 ![Palette preview](docs/shapegen-palette.png)
 *A palette (noisy gradient from deepslate bricks to grass) shown with its real blocks.*
 
+## Wright's Hammer: living builds
+
+Draw walls, railings, stairs and bridges as lines, then keep editing them: bend them, cut doors and windows, swap style
+and material, or take them down for a full refund. Survival friendly, and it pays from your ME network (AE2) too.
+
+Craft it with two iron ingots, a copper ingot and two sticks (iron, copper, iron across the top; sticks down the middle). Hold the menu key (Left Alt) and scroll to switch tools;
+Ctrl+scroll changes style, Shift+scroll changes material.
+
 ## Shape Generator
 Open it from Shape mode in the radial menu (hold ALT). The left side lists Shapes, Designs, and Saved templates; the middle holds settings grouped into Design, Shape, Heights, Rotation, Modifiers, and Build; the right side shows a live 3D/slice preview.
 

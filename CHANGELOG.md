@@ -1,3 +1,13 @@
+## 5.19.0
+
+Update the server and the client.
+
+- **Wright's Hammer: builds you can keep editing.** A new tool (two iron, one copper, two sticks) for drawing walls, railings, stairs and bridges as lines. Whatever you draw stays editable: grab a handle to bend, stretch or raise it, cut doors and windows into walls, flip through styles and materials on the finished thing, or take it down. Ctrl+Z undoes.
+- **Works in survival.** You pay only the difference an edit makes: from your inventory first, then your ME network through a wireless terminal. Taking something down gives back exactly what was paid, to where it came from. Blocks you broke by hand, and anything built in creative, are never refunded. An edit you can't afford changes nothing.
+- **AE2 autocrafting.** When something is missing and your network has a pattern for it, press Enter to craft it.
+- **Walls** (brickwork, battlements, piled stones, colonnade, timber frame), **railings** (post and rail, stone, log, lamp posts, balustrade), **stairs** (solid, floating, red runner, railed, grand) that clear their own headroom, and **bridges** (stone arches, trestle, rope).
+- Respects claim and protection mods, the block limit, and the survival breaking settings. Only the builder (or an operator) can edit a build.
+
 ## 5.18.0
 
 Update the server.
