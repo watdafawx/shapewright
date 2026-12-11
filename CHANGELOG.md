@@ -1,3 +1,19 @@
+## 5.19.3
+
+Update the client.
+
+- **The whole mod now looks like Minecraft.** Menus, settings, the radial menu and the in-world HUD use real Minecraft buttons and panels. The HUD is one short row above the hotbar. The look you pick (Vanilla, Cartographer, Workbench or Bare) applies to all of it.
+- **Tidier radial menu.** The side buttons are grouped under History, Tools and Settings.
+- **Anchored shapes: left-click no longer throws your work away.** Once you have moved, turned or edited a shape, letting go of it takes a second left-click.
+- **Anchored shapes: chests and machines open as usual.** Right-clicking one used to build the shape instead. Sneak to build against it.
+- **Anchored shapes: running out of blocks keeps the shape.** It builds what you can pay for, and the rest stays anchored until you restock.
+- **Anchored shapes: you can see what you need.** The HUD shows the block count and what you are short of, and says which mouse button does what.
+- **The Move tool pushes the top and bottom too**, not only the sides.
+- **Edit and Overview open with a right-click.**
+- Left-click lets go of a shape even when the server has survival breaking turned off.
+- The nudge buttons are named by direction instead of X-, X+ and so on.
+- Fixed: a black bar across the bottom of Functional Settings, and the Gizmo button running off screen when editing a schematic at small window sizes.
+
 ## 5.19.2
 
 Update the server and the client.

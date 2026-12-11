@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.hud.MenuSkin;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -83,7 +84,8 @@ public class BlockPickerScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        g.fill(0, 0, width, height, 170 << 24);
+        MenuSkin.backdrop(g, 0, 0, width, height);
+        MenuSkin.window(g, panelX(), panelY(), panelW, panelH);
     }
 
     @Override

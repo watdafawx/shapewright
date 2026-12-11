@@ -295,7 +295,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
         this.sideW = Math.min(216, Math.max(166, (this.width * 42) / 100));
         this.cardInnerW = this.sideW - 22;
         BlockColorCache.ensureReady();
-        root.surface(Surface.flat(Ui.BG_SCREEN));
+        root.surface(Ui.backdrop());
         root.padding(Insets.of(8));
 
         // Top bar: Brand + Floor/Wall/Ceiling pills + Info badge + Randomize
@@ -308,7 +308,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
         for (Tab t : Tab.values()) {
             boolean active = t == tab;
             Component label = Component.translatable(t.getNameKey())
-                    .withStyle(s -> s.withBold(active).withColor(active ? Ui.ACCENT : 0xB7C0D0));
+                    .withStyle(s -> s.withBold(active).withColor(active ? Ui.ACCENT : 0xE0E0E0));
             ButtonComponent btn = Ui.pillTab(label, active, b -> selectTab(t));
             tabs.child(w(btn).sizing(Sizing.fixed(Math.max(46, font.width(label) + 12)), Sizing.fixed(CONTROL_H)));
         }
@@ -336,7 +336,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
         body.gap(6);
 
         FlowLayout canvasCol = Containers.verticalFlow(Sizing.expand(), Sizing.fill(100));
-        canvasCol.surface(Surface.flat(Ui.BG_PANEL).and(Surface.outline(Ui.BORDER))).padding(Insets.of(6));
+        canvasCol.surface(Ui.inset()).padding(Insets.of(6));
         canvasCol.child(buildCanvasToolbar());
         canvasCol.child(new CanvasComponent().sizing(Sizing.fill(100), Sizing.expand()));
         body.child(canvasCol);
@@ -646,7 +646,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
         head.verticalAlignment(VerticalAlignment.CENTER);
         head.child(Ui.label(Component.literal("PALETTE").withStyle(s -> s.withBold(true)), Ui.MUTED));
         head.child(Ui.hspace());
-        head.child(Ui.label(Component.literal("1–5 · R-click lock"), 0x64748B));
+        head.child(Ui.label(Component.literal("1–5 · R-click lock"), Ui.MUTED));
         card.child(head);
 
         // 5 horizontal swatch tiles
@@ -730,7 +730,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
         for (Tool t : Tool.values()) {
             boolean active = t == activeTool;
             String text = compact ? I18n.get(t.getNameKey()).substring(0, 1) : I18n.get(t.getNameKey());
-            Component lbl = Component.literal(text).withColor(active ? Ui.ACCENT : 0xB7C0D0);
+            Component lbl = Component.literal(text).withColor(active ? Ui.ACCENT : 0xE0E0E0);
             ButtonComponent btn = Ui.pillTab(lbl, active, b -> {
                 activeTool = t;
                 rebuildScreen();
@@ -947,7 +947,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
     private FlowLayout optRow(String labelKey, io.wispforest.owo.ui.core.Component control) {
         FlowLayout line = Containers.horizontalFlow(Sizing.fixed(cardInnerW), Sizing.fixed(16));
         line.verticalAlignment(VerticalAlignment.CENTER);
-        line.child(Ui.label(Component.translatable(labelKey), 0xB7C0D0));
+        line.child(Ui.label(Component.translatable(labelKey), 0xE0E0E0));
         line.child(Ui.hspace());
         line.child(control);
         return line;
@@ -1023,7 +1023,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
                     ctx.fill(ox + c * px, oy + r * px, ox + (c + 1) * px, oy + (r + 1) * px, colors[idx]);
                 }
             }
-            int rim = selected ? Ui.GREEN : (hover ? Ui.BORDER_HOVER : Ui.BORDER);
+            int rim = selected ? Ui.SELECTED_RIM : (hover ? Ui.BORDER_HOVER : Ui.BORDER);
             ctx.renderOutline(x, y, width, height, rim);
         }
 
@@ -1059,10 +1059,10 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
                 ctx.renderItem(new ItemStack(item), x + (width - 16) / 2, y + (height - 16) / 2);
             }
             // Slot number badge (top-left)
-            ctx.drawString(font, String.valueOf(slot + 1), x + 2, y + 2, selected ? Ui.ACCENT : 0x64748B, false);
+            ctx.drawString(font, String.valueOf(slot + 1), x + 2, y + 2, selected ? Ui.ACCENT : Ui.MUTED, false);
             // Gold lock badge (bottom-right)
             if (locked) {
-                ctx.fill(x + width - 9, y + height - 10, x + width - 1, y + height - 1, 0xCC151922);
+                ctx.fill(x + width - 9, y + height - 10, x + width - 1, y + height - 1, 0xCC000000);
                 ctx.drawString(font, "L", x + width - 7, y + height - 9, Ui.ACCENT, false);
             }
             int rim = selected ? 0xFFFFFFFF : (locked ? Ui.AMBER_BORDER : (hover ? Ui.BORDER_HOVER : Ui.BORDER));

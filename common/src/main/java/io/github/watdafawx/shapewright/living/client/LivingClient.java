@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.living.client;
 
+import io.github.watdafawx.shapewright.hud.HudModel;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.watdafawx.shapewright.item.WrightHammerItem;

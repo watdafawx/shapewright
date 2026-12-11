@@ -37,6 +37,42 @@ final class ReadmeShots {
         return screen.isInstance(Minecraft.getInstance().screen) ? List.of() : List.of(screen.getSimpleName() + " closed");
     }
 
+    /** The same three menus in every look, to see that each one skins them and stays readable. */
+    static SelfTest.Seq looksScenario() {
+        var config = io.github.watdafawx.shapewright.config.ClientConfig.INSTANCE;
+        String saved = config.getHudLook();
+        SelfTest.Seq seq = new SelfTest.Seq("menu-looks");
+        seq.run(() -> {
+            window(1920, 1080, 3);
+            BuildModes.CLIENT.setBuildMode(BuildModeEnum.SPHERE);
+            ShapeClientState.setActive(ShapeParams.defaults(ShapeType.PYRAMID));
+        });
+        for (String look : new String[]{"parchment", "workbench", "bare"}) {
+            seq.run(() -> {
+                        config.setHudLook(look);
+                        Minecraft.getInstance().getToasts().clear();
+                        RadialMenu.keepOpen = true;
+                        Minecraft.getInstance().setScreen(RadialMenu.instance);
+                    })
+                    .waitTicks(8)
+                    .check("looks-" + look + "-radial", () -> open(RadialMenu.class))
+                    .run(() -> {
+                        RadialMenu.keepOpen = false;
+                        Minecraft.getInstance().setScreen(new ClientConfigScreen());
+                    })
+                    .waitTicks(10)
+                    .check("looks-" + look + "-settings", () -> open(ClientConfigScreen.class))
+                    .run(() -> Minecraft.getInstance().setScreen(new io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen()))
+                    .waitTicks(10)
+                    .check("looks-" + look + "-editor", () -> open(io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen.class));
+        }
+        seq.run(() -> {
+            config.setHudLook(saved);
+            Minecraft.getInstance().setScreen(null);
+        });
+        return seq;
+    }
+
     static SelfTest.Seq scenario() {
         int[] savedScale = {0};
         return new SelfTest.Seq("readme-shots")

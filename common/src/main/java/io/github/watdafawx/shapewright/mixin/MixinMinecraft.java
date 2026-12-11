@@ -39,11 +39,12 @@ public class MixinMinecraft {
             ci.cancel();
             return;
         }
-        if (!BuildPipelineClient.shouldInterceptPlacing()) return;
+        if (!BuildPipelineClient.shouldInterceptPlacing() || BuildPipelineClient.leavesClickToBlock()) return;
         if (mc.player.isShiftKeyDown()
                 && mc.player.getMainHandItem().getItem() instanceof RandomizerToolItem) return;
         boolean sequenceActive = BuildPipelineClient.getBuildState() != null;
-        if (BuildPipeline.isBuildTriggerItem(mc.player.getMainHandItem()) || sequenceActive) ci.cancel();
+        if (BuildPipeline.isBuildTriggerItem(mc.player.getMainHandItem()) || sequenceActive
+                || BuildPipelineClient.anchorToolWantsClick()) ci.cancel();
     }
 
     // Cancel vanilla block breaking (left-click on block) when the build pipeline should intercept.

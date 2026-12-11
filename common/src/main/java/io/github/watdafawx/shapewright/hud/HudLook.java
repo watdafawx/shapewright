@@ -1,4 +1,4 @@
-package io.github.watdafawx.shapewright.living.client;
+package io.github.watdafawx.shapewright.hud;
 
 import io.github.watdafawx.shapewright.config.ClientConfig;
 import net.minecraft.client.gui.Font;
@@ -8,8 +8,8 @@ import net.minecraft.network.chat.Component;
 import java.util.Locale;
 
 /**
- * The looks the hammer's HUD can wear: same small layout, different materials.
- * Alt + right-click with the hammer goes to the next one.
+ * The looks the mod's HUD and menus can wear: same layout, different materials. Picked in Visual Settings,
+ * or by Alt + right-click with the Wright's Hammer.
  */
 public enum HudLook {
     /** The game's own hotbar, button and text. */
@@ -53,7 +53,7 @@ public enum HudLook {
     }
 
     /** @param clearance how far up from the bottom the hotbar and status bars reach */
-    void draw(GuiGraphics g, Font font, int width, int height, int clearance, HudModel m) {
+    public void draw(GuiGraphics g, Font font, int width, int height, int clearance, HudModel m) {
         int cx = width / 2;
         int top = height - clearance - 25;
         if (m.button() != null) {
@@ -67,7 +67,8 @@ public enum HudLook {
                 if (c.count() != null) g.renderItemDecorations(font, c.stack(), x + 3 + i * CELL, top + 3, c.count());
             }
         }
-        int y = top - 13;
+        // With no row, the text takes its place
+        int y = m.button() == null && m.cells().isEmpty() ? top + 8 : top - 13;
         for (HudModel.Line line : m.lines()) {
             if (line.alpha() > 0.15f) skin.text(g, font, line, cx, y);
             y -= 14;

@@ -1,4 +1,4 @@
-package io.github.watdafawx.shapewright.living.client;
+package io.github.watdafawx.shapewright.hud;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -77,7 +77,7 @@ final class HudSkins {
     private static final int INK = 0xFF3A2A18, INK_RED = 0xFF9E2A1C;
 
     /** The map background with its ragged edge kept at the edge, whatever the size. */
-    private static void paper(GuiGraphics g, int x, int y, int w, int h) {
+    static void paper(GuiGraphics g, int x, int y, int w, int h) {
         int size = 64, b = 4, inner = size - b * 2, far = size - b;
         tile(g, PAPER, x + b, y + b, w - b * 2, h - b * 2, b, b, inner, inner, size);
         tile(g, PAPER, x + b, y, w - b * 2, b, b, 0, inner, b, size);
@@ -90,7 +90,7 @@ final class HudSkins {
         g.blit(PAPER, x + w - b, y + h - b, far, far, b, b, size, size);
     }
 
-    private static void tile(GuiGraphics g, ResourceLocation texture, int x, int y, int w, int h,
+    static void tile(GuiGraphics g, ResourceLocation texture, int x, int y, int w, int h,
                              int u, int v, int uw, int vh, int size) {
         for (int dy = 0; dy < h; dy += vh) {
             for (int dx = 0; dx < w; dx += uw) {
@@ -133,10 +133,10 @@ final class HudSkins {
 
     // ---- workbench ----------------------------------------------------------------------------------
 
-    private static final ResourceLocation DARK = vanilla("textures/block/dark_oak_planks.png"),
+    static final ResourceLocation DARK = vanilla("textures/block/dark_oak_planks.png"),
             OAK = vanilla("textures/block/oak_planks.png"), SPRUCE = vanilla("textures/block/spruce_planks.png");
 
-    private static void board(GuiGraphics g, ResourceLocation wood, int x, int y, int w, int h) {
+    static void board(GuiGraphics g, ResourceLocation wood, int x, int y, int w, int h) {
         g.fill(x - 1, y - 1, x + w + 1, y + h + 1, 0xFF1C1106);
         tile(g, wood, x, y, w, h, 0, 0, 16, 16, 16);
         g.fill(x, y, x + w, y + 1, 0x50FFFFFF);

@@ -18,6 +18,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import io.github.watdafawx.shapewright.AllIcons;
+import io.github.watdafawx.shapewright.hud.MenuSkin;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient;
 import io.github.watdafawx.shapewright.palette.PaletteClientState;
 import io.github.watdafawx.shapewright.buildmode.BuildModeEnum;
@@ -44,15 +45,11 @@ public class RadialMenu extends Screen {
 	public static final RadialMenu instance = new RadialMenu();
 
 	private final Vector4f radialButtonColor = new Vector4f(0f, 0f, 0f, .5f);
-	private final Vector4f sideButtonColor = new Vector4f(.5f, .5f, .5f, .5f);
-	private final Vector4f disabledSideButtonColor = new Vector4f(.25f, .25f, .25f, .45f);
-	private final Vector4f disabledHighlightColor = new Vector4f(.35f, .35f, .35f, .55f);
-	private final Vector4f highlightColor = new Vector4f(.6f, .8f, 1f, .6f);
-	private final Vector4f selectedColor = new Vector4f(0f, .5f, 1f, .5f);
-	private final Vector4f highlightSelectedColor = new Vector4f(0.2f, .7f, 1f, .7f);
+	private final Vector4f highlightColor = new Vector4f(1f, 1f, 1f, .35f);
+	private final Vector4f selectedColor = new Vector4f(.95f, .85f, .3f, .55f);
+	private final Vector4f highlightSelectedColor = new Vector4f(1f, .92f, .45f, .75f);
 
 	private final int whiteTextColor = 0xffffffff;
-	private final int watermarkTextColor = 0x88888888;
 	private final int descriptionTextColor = 0xdd888888;
 	private final int optionTextColor = 0xeeeeeeff;
 
@@ -63,6 +60,7 @@ public class RadialMenu extends Screen {
 	private final double buttonDistance = 105;
 	private final float fadeSpeed = 0.4f;
 	private final int buildModeDescriptionHeight = 100;
+	private static final int HISTORY_Y = -39, OPEN_Y = 0, SETTINGS_Y = 39;
 	private final int actionDescriptionWidth = 200;
 
 	public BuildModeEnum switchTo = null;
@@ -148,34 +146,25 @@ public class RadialMenu extends Screen {
 			modes.add(new MenuRegion(mode));
 		}
 
-		//Add actions
-		buttons.add(new MenuButton(ActionEnum.OPEN_PALETTE, -buttonDistance - 104, -13, Direction.UP));
-		buttons.add(new MenuButton(ActionEnum.OPEN_SHAPE_GENERATOR, -buttonDistance - 78, -13, Direction.UP));
-		buttons.add(new MenuButton(ActionEnum.OPEN_MODIFIER_SETTINGS, -buttonDistance - 52, -13, Direction.UP));
-		buttons.add(new MenuButton(ActionEnum.UNDO, -buttonDistance - 26, -13, Direction.UP));
-		buttons.add(new MenuButton(ActionEnum.REDO, -buttonDistance, -13, Direction.UP));
-
-		// Server config button: enabled in singleplayer or for operators on multiplayer
-		MenuButton serverConfigButton = new MenuButton(ActionEnum.OPEN_SERVER_CONFIG, -buttonDistance - 78, 13, Direction.DOWN);
-		boolean isSingleplayer = minecraft.isSingleplayer();
-		boolean isOp = minecraft.player != null && minecraft.player.hasPermissions(2);
-		serverConfigButton.enabled = isSingleplayer || isOp;
-		buttons.add(serverConfigButton);
-
-		buttons.add(new MenuButton(ActionEnum.OPEN_ANCHOR_VIEW, -buttonDistance - 104, 13, Direction.DOWN));
-		buttons.add(new MenuButton(ActionEnum.OPEN_UNDO_HISTORY, -buttonDistance - 130, -13, Direction.UP));
-		buttons.add(new MenuButton(ActionEnum.OPEN_CLIENT_CONFIG, -buttonDistance - 52, 13, Direction.DOWN));
-		buttons.add(new MenuButton(ActionEnum.PREVIEW_LOCK, -buttonDistance - 26, 13, Direction.DOWN));
-		MenuButton replaceBtn = new MenuButton(ActionEnum.CYCLE_REPLACE_MODE, -buttonDistance, 13, Direction.DOWN);
-		// Show the current replace mode's icon, but use a generic title
-		ActionEnum currentReplaceAction = BuildSettings.CLIENT.getReplaceModeActionEnum();
-		replaceBtn.iconOverride = currentReplaceAction.icon;
-		replaceBtn.name = I18n.get("shapewright.action.replace_mode");
-		// Subtitle: current mode name (rendered white), Description: its description
-		replaceBtn.subtitle = I18n.get(currentReplaceAction.getNameKey());
-		replaceBtn.description = I18n.exists(currentReplaceAction.getDescriptionKey())
-				? I18n.get(currentReplaceAction.getDescriptionKey()) : "";
-		buttons.add(replaceBtn);
+		//Add actions, in three labelled groups that mirror the options on the right
+		addGroup(buttons, HISTORY_Y, ActionEnum.OPEN_UNDO_HISTORY, ActionEnum.UNDO, ActionEnum.REDO);
+		addGroup(buttons, OPEN_Y, ActionEnum.OPEN_SHAPE_GENERATOR, ActionEnum.OPEN_PALETTE,
+				ActionEnum.OPEN_MODIFIER_SETTINGS, ActionEnum.OPEN_ANCHOR_VIEW);
+		addGroup(buttons, SETTINGS_Y, ActionEnum.CYCLE_REPLACE_MODE, ActionEnum.PREVIEW_LOCK,
+				ActionEnum.OPEN_CLIENT_CONFIG, ActionEnum.OPEN_SERVER_CONFIG);
+		for (MenuButton button : buttons) {
+			if (button.action == ActionEnum.OPEN_SERVER_CONFIG) {
+				// Enabled in singleplayer or for operators on multiplayer
+				button.enabled = minecraft.isSingleplayer() || minecraft.player != null && minecraft.player.hasPermissions(2);
+			} else if (button.action == ActionEnum.CYCLE_REPLACE_MODE) {
+				// Show the current replace mode's icon under a generic title, with the mode and what it does below
+				ActionEnum current = BuildSettings.CLIENT.getReplaceModeActionEnum();
+				button.iconOverride = current.icon;
+				button.name = I18n.get("shapewright.action.replace_mode");
+				button.subtitle = I18n.get(current.getNameKey());
+				button.description = I18n.exists(current.getDescriptionKey()) ? I18n.get(current.getDescriptionKey()) : "";
+			}
+		}
 
 		//Add buildmode dependent options
 		OptionEnum[] options = currentBuildMode.options;
@@ -193,20 +182,26 @@ public class RadialMenu extends Screen {
 		drawRadialButtonBackgrounds(currentBuildMode, buffer, middleX, middleY, mouseXCenter, mouseYCenter, mouseRadians,
 				quarterCircle, modes, scale);
 
-		//Draw action backgrounds
-		drawSideButtonBackgrounds(buffer, middleX, middleY, mouseXCenter, mouseYCenter, buttons, scale);
-
 		MeshData meshData = buffer.buildOrThrow();
 		BufferUploader.drawWithShader(meshData);
 		RenderSystem.enableDepthTest();
 		RenderSystem.disableBlend();
 //		RenderSystem.enableTexture();
 
+		drawSideButtons(graphics, middleX, middleY, mouseXCenter, mouseYCenter, buttons, scale);
+
 		drawIcons(graphics, middleX, middleY, modes, buttons, scale);
 
 		drawTexts(graphics, currentBuildMode, middleX, middleY, modes, buttons, options, mouseXX, mouseYY, scale);
 
 		graphics.pose().popPose();
+	}
+
+	/** A row of side buttons whose rightmost one lines up beside the ring. */
+	private void addGroup(ArrayList<MenuButton> buttons, int y, ActionEnum... actions) {
+		for (int i = 0; i < actions.length; i++) {
+			buttons.add(new MenuButton(actions[i], -buttonDistance - (actions.length - 1 - i) * 26, y, Direction.DOWN));
+		}
 	}
 
 	private void drawRadialButtonBackgrounds(BuildModeEnum currentBuildMode, BufferBuilder buffer, double middleX, double middleY,
@@ -276,7 +271,7 @@ public class RadialMenu extends Screen {
 		}
 	}
 
-	private void drawSideButtonBackgrounds(BufferBuilder buffer, double middleX, double middleY, double mouseXCenter, double mouseYCenter, ArrayList<MenuButton> buttons, double scale) {
+	private void drawSideButtons(GuiGraphics graphics, double middleX, double middleY, double mouseXCenter, double mouseYCenter, ArrayList<MenuButton> buttons, double scale) {
 		for (final MenuButton btn : buttons) {
 
 			final double bx1 = btn.x1 * scale, bx2 = btn.x2 * scale, by1 = btn.y1 * scale, by2 = btn.y2 * scale;
@@ -294,27 +289,15 @@ public class RadialMenu extends Screen {
 					(btn.action == ActionEnum.PREVIEW_LOCK && BuildPipelineClient.previewLocked) ||
 					(btn.action == ActionEnum.OPEN_PALETTE && PaletteClientState.isEnabled()));
 
-
-
-			Vector4f color;
-			if (!btn.enabled) {
-				color = isHighlighted ? disabledHighlightColor : disabledSideButtonColor;
-			} else {
-				color = sideButtonColor;
-				if (isSelected) color = selectedColor;
-				if (isHighlighted) color = highlightColor;
-				if (isSelected && isHighlighted) color = highlightSelectedColor;
-			}
-
 			if (isHighlighted) {
 				btn.highlighted = true;
 				doAction = btn.action;
 			}
 
-			buffer.addVertex((float)(middleX + bx1), (float)(middleY + by1), (float)getBlitOffset()).setColor(color.x(), color.y(), color.z(), color.w());
-			buffer.addVertex((float)(middleX + bx1), (float)(middleY + by2), (float)getBlitOffset()).setColor(color.x(), color.y(), color.z(), color.w());
-			buffer.addVertex((float)(middleX + bx2), (float)(middleY + by2), (float)getBlitOffset()).setColor(color.x(), color.y(), color.z(), color.w());
-			buffer.addVertex((float)(middleX + bx2), (float)(middleY + by1), (float)getBlitOffset()).setColor(color.x(), color.y(), color.z(), color.w());
+			MenuSkin.button(graphics, (int) Math.round(middleX + bx1), (int) Math.round(middleY + by1),
+					(int) Math.round(bx2 - bx1), (int) Math.round(by2 - by1),
+					!btn.enabled ? MenuSkin.State.DISABLED : isSelected ? MenuSkin.State.SELECTED
+							: isHighlighted ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL);
 		}
 	}
 
@@ -372,8 +355,6 @@ public class RadialMenu extends Screen {
 	}
 
 	private void drawTexts(GuiGraphics graphics, BuildModeEnum currentBuildMode, double middleX, double middleY, ArrayList<MenuRegion> modes, ArrayList<MenuButton> buttons, OptionEnum[] options, int mouseX, int mouseY, double scale) {
-		//font.drawStringWithShadow("Actions", (int) (middleX - buttonDistance - 13) - font.getStringWidth("Actions") * 0.5f, (int) middleY - 38, 0xffffffff);
-
 		//Draw option strings
 		for (int i = 0; i < currentBuildMode.options.length; i++) {
 			OptionEnum option = options[i];
@@ -382,8 +363,11 @@ public class RadialMenu extends Screen {
 
 		drawSelectedShape(graphics, currentBuildMode, middleX, middleY, scale);
 
-		String credits = "Shapewright";
-		graphics.drawString(font, credits, width - font.width(credits) - 4, height - 10, watermarkTextColor, true);
+		// Left group names, ending where their buttons end
+		int groupRight = (int) (middleX - buttonDistance * scale + 9);
+		drawGroupName(graphics, "shapewright.radial.history", groupRight, (int) middleY + HISTORY_Y - 22);
+		drawGroupName(graphics, "shapewright.radial.open", groupRight, (int) middleY + OPEN_Y - 22);
+		drawGroupName(graphics, "shapewright.radial.settings", groupRight, (int) middleY + SETTINGS_Y - 22);
 
 		// AE2 integration status (sanity check for the player)
 		if (minecraft.player != null) {
@@ -454,6 +438,11 @@ public class RadialMenu extends Screen {
 	}
 
 
+
+	private void drawGroupName(GuiGraphics graphics, String key, int right, int y) {
+		String text = I18n.get(key);
+		graphics.drawString(font, text, right - font.width(text), y, optionTextColor, true);
+	}
 
 	private boolean inTriangle(final double x1, final double y1, final double x2, final double y2,
 							   final double x3, final double y3, final double x, final double y) {

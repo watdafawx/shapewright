@@ -105,6 +105,13 @@ public class BuildPipelineClient {
 
     @Nullable private static Anchor anchor = null;
 
+    /** Moved, turned or edited since it was locked: letting go of it then takes a second left-click. */
+    private static boolean anchorAdjusted = false;
+    private static long releaseAskedUntil = 0;
+    private static final long RELEASE_MILLIS = 3_000;
+    /** Only part of it could be built; what stands already is dropped from the preview. */
+    private static boolean anchorPartial = false;
+
     /** A preview too big to work out per frame: its prepared state and where its anchor block is. */
     public record BigView(BigGhost.State state, BlockPos origin) {}
 
@@ -165,6 +172,9 @@ public class BuildPipelineClient {
                 ModeOptions.getFill(), ModeOptions.getCubeFill(),
                 ModeOptions.getRaisedEdge(), ModeOptions.getCircleStart(), shape, PaletteClientState.getActive(), big != null);
         previewLocked = true;
+        anchorAdjusted = false;
+        anchorPartial = false;
+        releaseAskedUntil = 0;
 
         // The click sequence is captured; start over so the next right-click places the anchor
         mode.instance.initialize();
@@ -172,15 +182,46 @@ public class BuildPipelineClient {
         firstClickHit = null;
     }
 
-    /** Toggles the lock and tells the player the new state on the action bar. */
+    /** Toggles the lock; unlocking says so on the action bar (while locked the tool bar says it all). */
     public static void togglePreviewLockWithMessage() {
+        boolean was = previewLocked;
         togglePreviewLock();
         Player player = Minecraft.getInstance().player;
-        if (player != null) {
-            player.displayClientMessage(Component.translatable(previewLocked
-                    ? "shapewright.message.preview_locked"
-                    : "shapewright.message.preview_unlocked"), true);
+        if (player != null && was) {
+            player.displayClientMessage(Component.translatable("shapewright.message.preview_unlocked"), true);
         }
+    }
+
+    /** Whether one more left-click lets go of the anchored preview. */
+    public static boolean isReleaseAsked() {
+        return previewLocked && Util.getMillis() <= releaseAskedUntil;
+    }
+
+    /** Whether the tool that is out gives right-click a job that needs nothing in hand. */
+    public static boolean anchorToolWantsClick() {
+        return previewLocked && anchor != null && (anchorTool == AnchorTool.POSITION
+                || anchorTool == AnchorTool.EDIT || anchorTool == AnchorTool.VIEW);
+    }
+
+    /** How many blocks the anchored preview would place, 0 while a big one is still being worked out. */
+    public static int anchorBlockCount() {
+        Anchor a = anchor;
+        if (a == null) return 0;
+        if (!a.big()) return a.blocks().validPositions().size();
+        return bigView != null && bigView.state().model() != null ? bigView.state().model().count() : 0;
+    }
+
+    /**
+     * Whether a right-click now belongs to the block under the crosshair: while anchored, a chest, furnace or
+     * anything else with its own screen opens as usual. Sneak to build against it.
+     */
+    public static boolean leavesClickToBlock() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!previewLocked || mc.player == null || mc.level == null || mc.player.isShiftKeyDown()
+                || !(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return false;
+        BlockPos pos = hit.getBlockPos();
+        return mc.level.getBlockState(pos).getMenuProvider(mc.level, pos) != null
+                || mc.level.getBlockEntity(pos) instanceof net.minecraft.world.MenuProvider;
     }
 
     /** Drops the anchored preview, e.g. when the build mode changes. */
@@ -188,6 +229,8 @@ public class BuildPipelineClient {
         previewLocked = false;
         anchor = null;
         anchorTool = AnchorTool.MOVE;
+        releaseAskedUntil = 0;
+        anchorPartial = false;
     }
 
     /** The build mode the anchor was locked in, or null when nothing is anchored. */
@@ -209,6 +252,8 @@ public class BuildPipelineClient {
         if (a == null || (dx == 0 && dy == 0 && dz == 0)) return;
         BlockPos first = a.firstPos().offset(dx, dy, dz), second = a.secondPos().offset(dx, dy, dz);
         BlockPos third = a.thirdPos() != null ? a.thirdPos().offset(dx, dy, dz) : null;
+        anchorAdjusted = true;
+        anchorPartial = false;
         reanchor(a, first, second, third, a.hitLocation().add(dx, dy, dz), a.shape());
     }
 
@@ -230,6 +275,10 @@ public class BuildPipelineClient {
         if (a.firstPos().equals(a.secondPos()) && updated.sizing() != ShapeParams.Sizing.SCREEN) {
             updated = updated.withSizing(ShapeParams.Sizing.SCREEN);
         }
+        if (!updated.equals(a.shape())) {
+            anchorAdjusted = true;
+            anchorPartial = false;
+        }
         reanchor(a, a.firstPos(), a.secondPos(), a.thirdPos(), a.hitLocation(), updated);
     }
 
@@ -239,6 +288,8 @@ public class BuildPipelineClient {
         if (a == null || a.shape() == null || quarterTurns == 0) return;
         double turned = a.shape().get(ShapeType.ROTATE_Y) + 90.0 * quarterTurns;
         double wrapped = Math.floorMod((long) turned + 180, 360L) - 180; // the angle is kept in -180..179
+        anchorAdjusted = true;
+        anchorPartial = false;
         reanchor(a, a.firstPos(), a.secondPos(), a.thirdPos(), a.hitLocation(), a.shape().with(ShapeType.ROTATE_Y, wrapped));
         if (anchor != a) PreviewMotion.turn(quarterTurns);
     }
@@ -352,13 +403,13 @@ public class BuildPipelineClient {
         }
     }
 
-    /** Pushes the side being looked at (positive moves it away); with no side under the crosshair, goes forward. */
+    /** Pushes the face being looked at (positive moves it away); with no face under the crosshair, goes forward. */
     private static void pushAnchor(int blocks) {
         Player player = Minecraft.getInstance().player;
         if (player == null) return;
         Direction face = getPointedFace();
         Direction push = face != null ? face.getOpposite() : player.getDirection();
-        nudgeAnchor(push.getStepX() * blocks, 0, push.getStepZ() * blocks);
+        nudgeAnchor(push.getStepX() * blocks, push.getStepY() * blocks, push.getStepZ() * blocks);
     }
 
     private static Object boundsOf;
@@ -396,7 +447,7 @@ public class BuildPipelineClient {
         return new AABB(min.getX(), min.getY(), min.getZ(), max.getX() + 1, max.getY() + 1, max.getZ() + 1);
     }
 
-    /** The upright side of the anchored preview under the crosshair while the Move tool is out, else null. */
+    /** The face of the anchored preview's box under the crosshair while the Move tool is out, else null. */
     public static @Nullable Direction getPointedFace() {
         Player player = Minecraft.getInstance().player;
         if (!previewLocked || anchorTool != AnchorTool.MOVE || player == null) return null;
@@ -404,7 +455,7 @@ public class BuildPipelineClient {
         Vec3 eye = player.getEyePosition();
         if (box == null || box.contains(eye)) return null;
         BlockHitResult hit = AABB.clip(java.util.List.of(box), eye, eye.add(player.getLookAngle().scale(POINT_RANGE)), BlockPos.ZERO);
-        return hit != null && hit.getDirection().getAxis().isHorizontal() ? hit.getDirection() : null;
+        return hit != null ? hit.getDirection() : null;
     }
 
     /** How far the Position tool would move the anchored preview right now, or null if it would not. */
@@ -481,6 +532,8 @@ public class BuildPipelineClient {
         Minecraft mc = Minecraft.getInstance();
         Player player = mc.player;
         if (player == null) return false;
+        // Letting go of an anchored preview is not breaking: it works whatever the server allows
+        if (previewLocked && anchor != null) return true;
         if (!player.getAbilities().instabuild && !ServerConfig.INSTANCE.survivalAllowBreaking) {
             return false;
         }
@@ -551,17 +604,24 @@ public class BuildPipelineClient {
             return;
         }
 
-        // While anchored, right-click builds the anchored shape (or moves it, with the Position tool out)
-        // and left-click releases it
+        // While anchored, right-click builds the anchored shape (or does what the tool that is out says)
+        // and left-click releases it, asking first if it has been adjusted
         if (previewLocked && anchor != null) {
-            if (action == BuildPipeline.BuildState.PLACING && anchorTool == AnchorTool.POSITION) {
+            if (action == BuildPipeline.BuildState.BREAKING) {
+                if (anchorAdjusted && !isReleaseAsked()) {
+                    releaseAskedUntil = Util.getMillis() + RELEASE_MILLIS;
+                } else {
+                    clearAnchor();
+                    player.displayClientMessage(Component.translatable("shapewright.message.preview_unlocked"), true);
+                }
+            } else if (anchorTool == AnchorTool.POSITION) {
                 BlockPos delta = getPositionOffset();
                 if (delta != null) nudgeAnchor(delta.getX(), delta.getY(), delta.getZ());
-            } else if (action == BuildPipeline.BuildState.PLACING) {
-                sendLockedPlacement(mc, player);
+            } else if (anchorTool == AnchorTool.EDIT || anchorTool == AnchorTool.VIEW) {
+                useAnchorTool(1, false);
+                anchorTool = AnchorTool.MOVE; // so the next right-click builds
             } else {
-                clearAnchor();
-                player.displayClientMessage(Component.translatable("shapewright.message.preview_unlocked"), true);
+                sendLockedPlacement(mc, player);
             }
             return;
         }
@@ -730,7 +790,11 @@ public class BuildPipelineClient {
         // If preview is locked, return the frozen block set (released when leaving its dimension)
         if (previewLocked && anchor != null) {
             if (anchor.dimension() == mc.level.dimension()) {
-                if (!anchor.big()) return anchor.blocks();
+                if (!anchor.big()) {
+                    if (anchorPartial && !dropBuilt(mc.level)) return null;
+                    updateDisplayTrackers(player, anchor.blocks());
+                    return anchor.blocks();
+                }
                 BigGhost.State state = bigState(player, anchor.shape());
                 if (state != null) {
                     bigView = new BigView(state, anchor.firstPos());
@@ -831,11 +895,33 @@ public class BuildPipelineClient {
     // Sequence cancellation
     // -------------------------------------------------------------------------
 
-    /** Builds the anchored shape with the settings captured when it was locked, then releases it. */
+    /** Takes what already stands out of a half-built preview. False, and released, once nothing is left. */
+    private static boolean dropBuilt(Level level) {
+        if (BuildSettings.CLIENT.getReplaceMode() != BuildSettings.ReplaceMode.ONLY_AIR) return true;
+        anchor.blocks().keySet().removeIf(pos -> !level.getBlockState(pos).canBeReplaced());
+        if (!anchor.blocks().isEmpty()) return true;
+        clearAnchor();
+        return false;
+    }
+
+    /**
+     * Builds the anchored shape with the settings captured when it was locked, then releases it. In survival
+     * without enough blocks it stays anchored, so the rest can be built after restocking.
+     */
     private static void sendLockedPlacement(Minecraft mc, Player player) {
         Anchor a = anchor;
-        clearAnchor();
         if (a == null) return;
+        boolean limited = !player.getAbilities().instabuild && !a.big();
+        if (limited && ITEM_USAGE.total.isEmpty() && !BuildPipeline.isBuildTriggerItem(player.getMainHandItem())) {
+            // Nothing to build with: keep the anchor
+            player.displayClientMessage(Component.translatable("shapewright.hud.anchor_hold"), true);
+            return;
+        }
+        if (limited && !ITEM_USAGE.missingPositions.isEmpty()) {
+            anchorPartial = true;
+        } else {
+            clearAnchor();
+        }
 
         SoundType soundType = player.getMainHandItem().getItem() instanceof BlockItem blockItem
                 ? blockItem.getBlock().defaultBlockState().getSoundType()

@@ -67,7 +67,7 @@ public class AnchorViewScreen extends BaseOwoScreen<FlowLayout> {
 
     @Override
     protected void build(FlowLayout root) {
-        root.surface(Surface.flat(BACKGROUND));
+        root.surface(Ui.backdrop());
         root.padding(Insets.of(8));
 
         FlowLayout top = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
@@ -85,14 +85,14 @@ public class AnchorViewScreen extends BaseOwoScreen<FlowLayout> {
 
         FlowLayout bottom = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
         bottom.gap(4).verticalAlignment(VerticalAlignment.CENTER).margins(Insets.top(6));
-        String[][] moves = {{"X-", "-1,0,0"}, {"X+", "1,0,0"}, {"Y-", "0,-1,0"}, {"Y+", "0,1,0"}, {"Z-", "0,0,-1"}, {"Z+", "0,0,1"}};
+        String[][] moves = {{"West", "-1,0,0"}, {"East", "1,0,0"}, {"North", "0,0,-1"}, {"South", "0,0,1"}, {"Down", "0,-1,0"}, {"Up", "0,1,0"}};
         for (String[] m : moves) {
             String[] d = m[1].split(",");
             bottom.child(w(Ui.flatBtn(Component.literal(m[0]), b -> {
                         int step = Screen.hasShiftDown() ? 5 : 1;
                         BuildPipelineClient.nudgeAnchor(Integer.parseInt(d[0]) * step, Integer.parseInt(d[1]) * step,
                                 Integer.parseInt(d[2]) * step);
-                    })).horizontalSizing(Sizing.fixed(28))
+                    })).horizontalSizing(Sizing.fixed(34))
                     .tooltip(Component.translatable("shapewright.screen.anchor_move.description")));
         }
         terrainButton = Ui.flatBtn(Component.empty(), b -> {
@@ -193,7 +193,7 @@ public class AnchorViewScreen extends BaseOwoScreen<FlowLayout> {
 
         @Override
         public void draw(OwoUIDrawContext context, int mouseX, int mouseY, float partialTicks, float delta) {
-            context.fill(x, y, x + width, y + height, 0xFF1B1D22);
+            context.fill(x, y, x + width, y + height, 0xFF141414);
             BlockSet blocks = BuildPipelineClient.getAnchorBlocks();
             if (blocks == null || blocks.isEmpty()) {
                 context.drawCenteredString(font, I18n.get("shapewright.screen.anchor_none"), x + width / 2, y + height / 2, 0x888888);

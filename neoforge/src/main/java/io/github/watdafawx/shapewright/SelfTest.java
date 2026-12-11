@@ -148,6 +148,8 @@ public final class SelfTest {
         out.add(BigBuildTest.tooBig());
         out.add(WebBridgeTest.scenario());
         out.add(ReadmeShots.scenario());
+        out.add(AnchorUxTest.scenario());
+        out.add(ReadmeShots.looksScenario());
         if (GhostBridgeTest.present()) out.add(GhostBridgeTest.scenario());
         // EB_SELFTEST_ONLY=shape-ui (comma separated) runs just those scenarios, for quick iteration
         String env = System.getenv("EB_SELFTEST_ONLY");
@@ -893,11 +895,11 @@ public final class SelfTest {
                 })
                 .run(() -> {
                     anchorBefore = BuildPipelineClient.getAnchorBlocks();
-                    BuildPipelineClient.handleAnchorScroll(false, true, true, -1);              // Ctrl+Shift: 5 blocks
+                    BuildPipelineClient.handleAnchorScroll(false, true, true, 1);               // Ctrl+Shift: 5 blocks
                 })
                 .check("ctrl-shift-scroll-moves-five", () -> {
                     int dy = bounds(BuildPipelineClient.getAnchorBlocks())[1] - bounds(anchorBefore)[1];
-                    return dy == -5 ? List.of() : List.of("lifted " + dy + " blocks, expected -5");
+                    return dy == 5 ? List.of() : List.of("lifted " + dy + " blocks, expected 5");
                 })
                 .run(BuildPipelineClient::clearAnchor);
     }

@@ -1,56 +1,32 @@
 package io.github.watdafawx.shapewright.render;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.SoundType;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipeline;
-import io.github.watdafawx.shapewright.utilities.KeyBindings;
-import io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient;
-import io.github.watdafawx.shapewright.utilities.ItemUsageTracker;
+import io.github.watdafawx.shapewright.hud.BuildHud;
+import io.github.watdafawx.shapewright.living.client.LivingClient;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
-import java.util.Map;
 
 /**
  * Top-level render orchestrator.
  * Routes into {@link BlockPreviewRenderer} for block visuals and
  * {@link ModifierRenderer} for modifier overlays, while owning the
- * non-visual feedback (sound effects, action-bar messages, subtitle).
+ * non-visual feedback (sound effects, the HUD's size readout).
  */
 public class RenderHandler {
 
     private static int lastPreviewSize = 0;
-
-    private static final Component PLACING_TEXT = Component.literal("Left-click to ")
-            .withStyle(ChatFormatting.WHITE)
-            .append(Component.literal("cancel").withStyle(ChatFormatting.DARK_AQUA))
-            .append(Component.literal(", Right-click to ").withStyle(ChatFormatting.WHITE))
-            .append(Component.literal("place").withStyle(ChatFormatting.DARK_AQUA));
-
-    private static final Component INTERACTING_TEXT = Component.literal("Left-click to ")
-            .withStyle(ChatFormatting.WHITE)
-            .append(Component.literal("cancel").withStyle(ChatFormatting.DARK_AQUA))
-            .append(Component.literal(", Right-click to ").withStyle(ChatFormatting.WHITE))
-            .append(Component.literal("interact").withStyle(ChatFormatting.DARK_AQUA));
-
-    private static final Component BREAKING_TEXT = Component.literal("Left-click to ")
-            .withStyle(ChatFormatting.WHITE)
-            .append(Component.literal("break").withStyle(ChatFormatting.RED))
-            .append(Component.literal(", Right-click to ").withStyle(ChatFormatting.WHITE))
-            .append(Component.literal("cancel").withStyle(ChatFormatting.RED));
+    /** Block count and size of the shape being drawn, for the HUD. */
+    private static @Nullable Component readout;
 
     // =========================================================================
     // World rendering entry point (called from loader hooks)
@@ -74,10 +50,9 @@ public class RenderHandler {
     // =========================================================================
 
     public static void onRenderGui(GuiGraphics graphics) {
-        io.github.watdafawx.shapewright.living.client.LivingClient.renderHud(graphics);
-        renderSubtitle(graphics);
-        renderAnchorBar(graphics);
-        drawStacks(graphics);
+        // One thing above the hotbar at a time: the hammer's HUD, or the build modes'
+        if (LivingClient.isHoldingHammer()) LivingClient.renderHud(graphics);
+        else BuildHud.render(graphics, readout);
     }
 
     // =========================================================================
@@ -108,293 +83,29 @@ public class RenderHandler {
         }
         lastPreviewSize = positions.size();
 
-        // Action bar: block count + bounding-box dimensions.
-        if (sequenceActive) {
-            int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
-            int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
-            for (BlockPos pos : positions) {
-                if (pos.getX() < minX) minX = pos.getX();
-                if (pos.getX() > maxX) maxX = pos.getX();
-                if (pos.getY() < minY) minY = pos.getY();
-                if (pos.getY() > maxY) maxY = pos.getY();
-                if (pos.getZ() < minZ) minZ = pos.getZ();
-                if (pos.getZ() > maxZ) maxZ = pos.getZ();
-            }
-            int dx = maxX - minX + 1, dy = maxY - minY + 1, dz = maxZ - minZ + 1;
-            int[] dims = java.util.Arrays.stream(new int[]{dx, dy, dz}).filter(d -> d > 1).toArray();
-            String msg;
-            if (dims.length <= 1) {
-                msg = String.valueOf(positions.size());
-            } else {
-                StringBuilder sb = new StringBuilder().append(positions.size()).append(" (");
-                for (int i = 0; i < dims.length; i++) {
-                    if (i > 0) sb.append('×');
-                    sb.append(dims[i]);
-                }
-                sb.append(')');
-                msg = sb.toString();
-            }
+        readout = sequenceActive && !positions.isEmpty() ? describe(positions) : null;
+    }
 
-            mc.player.displayClientMessage(Component.literal(msg), true);
+    private static Component describe(List<BlockPos> positions) {
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (BlockPos pos : positions) {
+            if (pos.getX() < minX) minX = pos.getX();
+            if (pos.getX() > maxX) maxX = pos.getX();
+            if (pos.getY() < minY) minY = pos.getY();
+            if (pos.getY() > maxY) maxY = pos.getY();
+            if (pos.getZ() < minZ) minZ = pos.getZ();
+            if (pos.getZ() > maxZ) maxZ = pos.getZ();
         }
+        String size = java.util.stream.IntStream.of(maxX - minX + 1, maxY - minY + 1, maxZ - minZ + 1)
+                .filter(d -> d > 1).mapToObj(Integer::toString).collect(java.util.stream.Collectors.joining("×"));
+        if (positions.size() == 1) return Component.translatable("shapewright.hud.one_block");
+        return size.contains("×") ? Component.translatable("shapewright.hud.blocks_size", positions.size(), size)
+                : Component.translatable("shapewright.hud.blocks", positions.size());
     }
 
     static void resetPreviewSize() {
         lastPreviewSize = 0;
-    }
-
-    // =========================================================================
-    // Item stacks overlay near cursor
-    // =========================================================================
-
-    /**
-     * Draws item stacks at the crosshair showing what will be used/obtained and what is missing/rejected.
-     * For placing: shows items consumed and missing items in red.
-     * For breaking: shows blocks that will be broken, rejected blocks in red, and missing tool icons.
-     */
-    private static void drawStacks(GuiGraphics guiGraphics) {
-        var state = BuildPipelineClient.getBuildState();
-        if (state == null) return;
-
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null) return;
-
-        int screenWidth = mc.getWindow().getGuiScaledWidth();
-        int screenHeight = mc.getWindow().getGuiScaledHeight();
-        int x = screenWidth / 2 + 10;
-        int y = screenHeight / 2 - 8;
-
-        if (state == BuildPipeline.BuildState.PLACING) {
-            drawPlacingStacks(guiGraphics, mc, x, y);
-        } else {
-            drawBreakingStacks(guiGraphics, mc, x, y);
-        }
-    }
-
-    private static void drawPlacingStacks(GuiGraphics guiGraphics, Minecraft mc, int x, int y) {
-        ItemUsageTracker tracker = BuildPipelineClient.ITEM_USAGE;
-        var stacks = tracker.total;
-
-        // Show if we are in survival or we are using multiple types of items
-        if (mc.player.getAbilities().instabuild && stacks.size() <= 1) {
-            return;
-        }
-
-        int i = 0;
-        for (Map.Entry<Item, Integer> entry : stacks.entrySet()) {
-            int total = entry.getValue();
-            int have = tracker.inInventory.getOrDefault(entry.getKey(), 0);
-            int networkCount = tracker.fromNetwork.getOrDefault(entry.getKey(), 0);
-            int missing = tracker.getMissingCount(entry.getKey());
-
-            int available = Math.min(total - missing, total);
-            boolean usingAE2 = networkCount > 0 && have < total && missing == 0;
-            if (available > 0) {
-                if (usingAE2) {
-                    // Single icon: combined count, green, with "AE2" suffix
-                    drawItemStack(guiGraphics, new ItemStack(entry.getKey(), available),
-                            x + i * 20, y, false, ChatFormatting.GREEN.getColor(), "AE2");
-                } else {
-                    // Single icon: plain inventory count, white
-                    drawItemStack(guiGraphics, new ItemStack(entry.getKey(), available),
-                            x + i * 20, y, false);
-                }
-                i++;
-            }
-
-            // Truly missing items (red) — only shown when inventory + AE2 isn't enough
-            if (missing > 0) {
-                drawItemStack(guiGraphics, new ItemStack(entry.getKey(), missing),
-                        x + i * 20, y, true);
-                i++;
-            }
-        }
-    }
-
-    // Overload with network indicator
-    private static void drawItemStack(GuiGraphics guiGraphics, ItemStack stack, int x, int y,
-                                       boolean missing, int textColor, @Nullable String suffix) {
-        guiGraphics.renderItem(stack, x, y);
-
-        Font font = Minecraft.getInstance().font;
-        String count = String.valueOf(stack.getCount());
-        String text = suffix != null ? count + suffix : count;
-        int color = missing ? ChatFormatting.RED.getColor() : textColor;
-        int textX = x + 19 - 2 - font.width(text);
-        int textY = y + 6 + 3;
-
-        guiGraphics.pose().pushPose();
-        guiGraphics.pose().translate(0, 0, 200);
-        guiGraphics.drawString(font, text, textX, textY, color, true);
-        guiGraphics.pose().popPose();
-    }
-
-    private static void drawBreakingStacks(GuiGraphics guiGraphics, Minecraft mc, int x, int y) {
-        var tracker = BuildPipelineClient.BREAK_DISPLAY;
-
-        // Nothing to show if no blocks
-        if (tracker.breakable.isEmpty() && tracker.rejected.isEmpty()) return;
-
-        // In creative, only show if there are rejected entries (shouldn't happen, but safety)
-        if (mc.player.getAbilities().instabuild && tracker.rejected.isEmpty()) return;
-
-        int i = 0;
-
-        // Draw breakable blocks (white count)
-        for (Map.Entry<Item, Integer> entry : tracker.breakable.entrySet()) {
-            drawItemStack(guiGraphics, new ItemStack(entry.getKey(), entry.getValue()), x + i * 20, y, false);
-            i++;
-        }
-
-        // Draw rejected/unbreakable blocks (red count)
-        for (Map.Entry<Item, Integer> entry : tracker.rejected.entrySet()) {
-            drawItemStack(guiGraphics, new ItemStack(entry.getKey(), entry.getValue()), x + i * 20, y, true);
-            i++;
-        }
-
-        // Draw missing tool icons
-        if (tracker.hasMissingTools()) {
-            for (Item tool : tracker.missingTools) {
-                drawItemStack(guiGraphics, new ItemStack(tool), x + i * 20, y, true);
-                i++;
-            }
-        }
-    }
-
-    private static void drawItemStack(GuiGraphics guiGraphics, ItemStack stack, int x, int y, boolean missing) {
-        guiGraphics.renderItem(stack, x, y);
-
-        // Draw count text, red if missing
-        Font font = Minecraft.getInstance().font;
-        String text = String.valueOf(stack.getCount());
-        int color = missing ? ChatFormatting.RED.getColor() : ChatFormatting.WHITE.getColor();
-        int textX = x + 19 - 2 - font.width(text);
-        int textY = y + 6 + 3;
-
-        // Push above the item icon's z-level (items render at z ~150)
-        guiGraphics.pose().pushPose();
-        guiGraphics.pose().translate(0, 0, 200);
-        guiGraphics.drawString(font, text, textX, textY, color, true);
-        guiGraphics.pose().popPose();
-    }
-
-    // =========================================================================
-    // Subtitle
-    // =========================================================================
-
-    // =========================================================================
-    // Anchor toolbar (Create schematic style), shown in the world while a preview is locked
-    // =========================================================================
-
-    private static ItemStack toolIcon(BuildPipelineClient.AnchorTool tool) {
-        return new ItemStack(switch (tool) {
-            case MOVE -> Items.PISTON;
-            case LIFT -> Items.LADDER;
-            case POSITION -> Items.COMPASS;
-            case ROTATE -> Items.REPEATER;
-            case EDIT -> Items.CRAFTING_TABLE;
-            case VIEW -> Items.SPYGLASS;
-        });
-    }
-
-    /**
-     * Top of the anchor tool bar. The bar, its tool name above and key hint below stack in the free space over
-     * the vanilla action bar message (which sits just above the hearts), so nothing overlaps.
-     */
-    private static int anchorBarY(int screenHeight) {
-        return screenHeight - 144;
-    }
-
-    private static void renderAnchorBar(GuiGraphics graphics) {
-        if (!BuildPipelineClient.previewLocked) return;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.screen != null || mc.options.hideGui) return;
-        var tools = BuildPipelineClient.availableAnchorTools();
-        BuildPipelineClient.AnchorTool selected = BuildPipelineClient.getAnchorTool();
-        boolean focused = BuildPipelineClient.isToolMenuHeld();
-        Component key = KeyBindings.openRadialMenu.getTranslatedKeyMessage();
-        Component hint = Component.translatable(focused ? "shapewright.anchor_tool.hint_focused"
-                : selected == BuildPipelineClient.AnchorTool.POSITION ? "shapewright.anchor_tool.hint_position"
-                : "shapewright.anchor_tool.hint", key);
-        drawToolBar(graphics, tools.stream().map(RenderHandler::toolIcon).toList(), tools.indexOf(selected), focused,
-                Component.translatable(selected.getNameKey()), Component.translatable(selected.getDescriptionKey()), hint);
-    }
-
-    /**
-     * The Create-style tool bar, for the anchored preview and for other things moved the same way (the Drone Station's
-     * schematic with the Architect's Wand). Dim until the menu key is held, as Create's schematic tool bar is.
-     *
-     * @param description shown above while focused
-     * @param hint        the keys that matter right now, below
-     */
-    public static void drawToolBar(GuiGraphics graphics, List<ItemStack> icons, int selected, boolean focused,
-                                   Component name, Component description, Component hint) {
-        Minecraft mc = Minecraft.getInstance();
-        var font = mc.font;
-        int slot = 24, gap = 2;
-        int width = icons.size() * slot + (icons.size() - 1) * gap;
-        int x0 = mc.getWindow().getGuiScaledWidth() / 2 - width / 2;
-        int y0 = anchorBarY(mc.getWindow().getGuiScaledHeight());
-        int center = x0 + width / 2;
-
-        // Backing panel
-        graphics.fill(x0 - 4, y0 - 4, x0 + width + 4, y0 + slot + 4, focused ? 0xD0101010 : 0x60101010);
-        for (int i = 0; i < icons.size(); i++) {
-            int x = x0 + i * (slot + gap);
-            boolean on = i == selected;
-            int y = on && focused ? y0 - 3 : y0;
-            graphics.fill(x, y, x + slot, y + slot, on ? 0xC0806A10 : focused ? 0x80404040 : 0x40404040);
-            if (on) {
-                graphics.renderOutline(x - 1, y - 1, slot + 2, slot + 2, 0xFFFFD700);
-            }
-            graphics.renderItem(icons.get(i), x + 4, y + 4);
-        }
-
-        if (focused) {
-            graphics.drawString(font, description, center - font.width(description) / 2, y0 - 30, 0xFFCCDDFF, true);
-        }
-        graphics.drawString(font, name, center - font.width(name) / 2, y0 - 16, 0xFFFFD700, true);
-        graphics.drawString(font, hint, center - font.width(hint) / 2, y0 + slot + 8, 0xFFFFFFFF, true);
-    }
-
-    /** The anchor tool icons, for tool bars that offer some of the same tools. */
-    public static ItemStack anchorToolIcon(BuildPipelineClient.AnchorTool tool) {
-        return toolIcon(tool);
-    }
-
-    private static void renderSubtitle(GuiGraphics graphics) {
-        boolean locked = BuildPipelineClient.previewLocked;
-        BuildPipeline.BuildState pendingAction = BuildPipelineClient.getBuildState();
-        if (pendingAction == null && !locked) return;
-        // The focused tool bar puts the tool's description where "preview locked" sits
-        if (locked && BuildPipelineClient.isToolMenuHeld()) return;
-
-        Minecraft mc = Minecraft.getInstance();
-        boolean isToolInteraction = pendingAction == BuildPipeline.BuildState.PLACING
-                && mc.player != null
-                && BuildPipeline.isToolInteractionItem(mc.player.getMainHandItem());
-        Component text;
-        if (locked) {
-            text = Component.translatable("shapewright.message.preview_locked_subtitle");
-        } else {
-            text = pendingAction == BuildPipeline.BuildState.BREAKING
-                    ? BREAKING_TEXT
-                    : (isToolInteraction ? INTERACTING_TEXT : PLACING_TEXT);
-        }
-
-        int screenWidth = mc.getWindow().getGuiScaledWidth();
-        int screenHeight = mc.getWindow().getGuiScaledHeight();
-        var font = mc.font;
-
-        graphics.pose().pushPose();
-        // "Preview locked" goes at the top of the anchor bar's stack; other states keep their spot above the hearts
-        graphics.pose().translate(screenWidth / 2.0, locked ? anchorBarY(screenHeight) - 30 : screenHeight - 54, 0.0);
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        int w = font.width(text);
-        graphics.drawString(font, text, -w / 2, -4, 0xffffffff, true);
-        RenderSystem.disableBlend();
-        graphics.pose().popPose();
+        readout = null;
     }
 }
-

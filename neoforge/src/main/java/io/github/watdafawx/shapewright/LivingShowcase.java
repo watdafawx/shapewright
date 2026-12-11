@@ -20,7 +20,7 @@ import io.github.watdafawx.shapewright.living.Kind;
 import io.github.watdafawx.shapewright.living.LivingPath;
 import io.github.watdafawx.shapewright.living.Opening;
 import io.github.watdafawx.shapewright.living.Spec;
-import io.github.watdafawx.shapewright.living.client.HudLook;
+import io.github.watdafawx.shapewright.hud.HudLook;
 import io.github.watdafawx.shapewright.living.client.LivingClient;
 import io.github.watdafawx.shapewright.living.client.Tool;
 import io.github.watdafawx.shapewright.living.net.LivingActionC2S;

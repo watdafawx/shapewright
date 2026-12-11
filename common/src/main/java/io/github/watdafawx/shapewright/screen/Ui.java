@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.hud.MenuSkin;
 import io.wispforest.owo.ui.component.Components;
 import io.wispforest.owo.ui.component.LabelComponent;
 import io.wispforest.owo.ui.container.FlowLayout;
@@ -13,85 +14,104 @@ import net.minecraft.network.chat.Component;
 /** Shared look and helpers for the mod's owo-ui screens. */
 public final class Ui {
 
-    public static final int TEXT = 0xE4E7EE, MUTED = 0x8B95A8, ACCENT = 0xFBBF24, SECTION = 0xE8A33D;
+    public static final int TEXT = 0xFFFFFF, MUTED = 0xA8A8A8, ACCENT = 0xFFFF55, SECTION = 0xFFFF55;
     /** Screen background, and panels on it. */
-    public static final int BACKGROUND = 0xEE0F1218;
+    public static final int BACKGROUND = 0xC0000000;
 
-    // Modern flat dark kit tokens
-    public static final int BG_SCREEN = 0xEE0F1218;
-    public static final int BG_PANEL = 0xFF151922;
-    public static final int BG_CARD = 0xFF1A1F2B;
-    public static final int BG_BTN = 0xFF1E2430;
-    public static final int BG_BTN_HOVER = 0xFF283042;
-    public static final int BORDER = 0xFF2A3142;
-    public static final int BORDER_HOVER = 0xFF44506B;
-    public static final int GREEN = 0xFF22C55E;
-    public static final int GREEN_HOVER = 0xFF34D399;
-    public static final int GREEN_SURFACE = 0x2622C55E;
-    public static final int AMBER_SURFACE = 0x24FBBF24;
-    public static final int AMBER_BORDER = 0x88FBBF24;
+    // Neutral fills for what is drawn by hand; frames and buttons come from {@link MenuSkin}
+    public static final int BG_SCREEN = 0xC0000000;
+    public static final int BG_PANEL = 0xD0141414;
+    public static final int BG_CARD = 0x80000000;
+    public static final int BG_BTN = 0xFF3A3A3A;
+    public static final int BG_BTN_HOVER = 0xFF555555;
+    public static final int BORDER = 0xFF4A4A4A;
+    public static final int BORDER_HOVER = 0xFFC0C0C0;
+    /** Rim and wash of the picked item in a grid. */
+    public static final int SELECTED_RIM = 0xFFFFFFFF;
+    public static final int SELECTED_SURFACE = 0x30FFFFFF;
+    public static final int AMBER_SURFACE = 0x30FFFF55;
+    public static final int AMBER_BORDER = 0xFFFFFF55;
 
     private Ui() {}
 
-    /** Flat dark card container with crisp 1px border. */
+    /** A sunken group of controls. */
     public static FlowLayout card(FlowLayout flow) {
-        flow.surface(Surface.flat(BG_CARD).and(Surface.outline(BORDER)));
+        flow.surface(inset());
         flow.padding(Insets.of(6));
         return flow;
     }
 
-    /** Flat dark button (no chunky vanilla stone texture). */
+    /** Dims the world behind a screen. */
+    public static Surface backdrop() {
+        return (ctx, c) -> MenuSkin.backdrop(ctx, c.x(), c.y(), c.width(), c.height());
+    }
+
+    /** A sunken area: a list, a preview, a group of settings. */
+    public static Surface inset() {
+        return (ctx, c) -> MenuSkin.inset(ctx, c.x(), c.y(), c.width(), c.height());
+    }
+
+    /** A framed window. */
+    public static Surface window() {
+        return (ctx, c) -> MenuSkin.window(ctx, c.x() + 2, c.y() + 2, c.width() - 4, c.height() - 4);
+    }
+
+    /** The face of a button, for rows and cards that are clicked like one. */
+    public static Surface face(MenuSkin.State state) {
+        return (ctx, c) -> MenuSkin.button(ctx, c.x(), c.y(), c.width(), c.height(), state);
+    }
+
+    /** Behind a dropdown: solid, so what is under it does not read through. */
+    public static Surface menuSurface() {
+        return Surface.flat(0xF8101010).and(Surface.outline(BORDER_HOVER));
+    }
+
+    /** A button. */
     public static io.wispforest.owo.ui.component.ButtonComponent flatBtn(
             Component text, java.util.function.Consumer<io.wispforest.owo.ui.component.ButtonComponent> onPress) {
         var btn = Components.button(text, onPress);
-        btn.renderer(flatRenderer(BG_BTN, BG_BTN_HOVER, BORDER, BORDER_HOVER));
+        btn.renderer(renderer(false));
         return btn;
     }
 
-    /** Flat pill tab with active accent highlight. */
+    /** A tab; the open one is marked. */
     public static io.wispforest.owo.ui.component.ButtonComponent pillTab(
             Component text, boolean active,
             java.util.function.Consumer<io.wispforest.owo.ui.component.ButtonComponent> onPress) {
         var btn = Components.button(text, onPress);
-        if (active) {
-            btn.renderer(flatRenderer(AMBER_SURFACE, 0x36FBBF24, AMBER_BORDER, 0xCCFBBF24));
-        } else {
-            btn.renderer(flatRenderer(0xFF141821, BG_BTN_HOVER, BORDER, BORDER_HOVER));
-        }
+        btn.renderer(renderer(active));
         return btn;
     }
 
-    /** Primary green CTA button. */
+    /** The screen's main action. */
     public static io.wispforest.owo.ui.component.ButtonComponent primaryBtn(
             Component text, java.util.function.Consumer<io.wispforest.owo.ui.component.ButtonComponent> onPress) {
         var btn = Components.button(text, onPress);
-        btn.renderer(flatRenderer(0xFF1F8A4C, 0xFF26A65B, 0xFF34D399, 0xFF6EE7B7));
+        btn.renderer(renderer(true));
         return btn;
     }
 
-    public static io.wispforest.owo.ui.component.ButtonComponent.Renderer flatRenderer(
-            int bg, int bgHover, int border, int borderHover) {
-        return (ctx, button, delta) -> {
-            boolean hover = button.isHovered() && button.active;
-            int x = button.getX(), y = button.getY(), w = button.getWidth(), h = button.getHeight();
-            ctx.fill(x, y, x + w, y + h, hover ? bgHover : bg);
-            ctx.renderOutline(x, y, w, h, hover ? borderHover : border);
-        };
+    private static io.wispforest.owo.ui.component.ButtonComponent.Renderer renderer(boolean selected) {
+        return (ctx, button, delta) -> MenuSkin.button(ctx, button.getX(), button.getY(), button.getWidth(),
+                button.getHeight(), state(button.active, button.isHovered(), selected));
     }
 
-    /** Compact modern pill toggle switch (28x14px). */
+    static MenuSkin.State state(boolean active, boolean hovered, boolean selected) {
+        return !active ? MenuSkin.State.DISABLED : selected ? MenuSkin.State.SELECTED
+                : hovered ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL;
+    }
+
+    /** A small on/off switch (28x14px). */
     public static io.wispforest.owo.ui.core.Component toggleSwitch(boolean on, Runnable flip) {
         return new io.wispforest.owo.ui.base.BaseComponent() {
             { sizing(Sizing.fixed(28), Sizing.fixed(14)); }
 
             @Override
             public void draw(io.wispforest.owo.ui.core.OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
-                int track = on ? 0xFF1F9D55 : 0xFF283042;
-                int rim = on ? 0xFF34D399 : (isInBoundingBox(mouseX, mouseY) ? BORDER_HOVER : BORDER);
-                ctx.fill(x, y, x + width, y + height, track);
-                ctx.renderOutline(x, y, width, height, rim);
-                int knobX = on ? (x + width - 12) : (x + 2);
-                ctx.fill(knobX, y + 2, knobX + 10, y + height - 2, 0xFFF1F5F9);
+                MenuSkin.button(ctx, x, y, width, height, MenuSkin.State.DISABLED);
+                if (on) ctx.fill(x + 2, y + 2, x + width - 2, y + height - 2, 0xFF3C8527);
+                MenuSkin.button(ctx, on ? x + width - 10 : x, y, 10, height,
+                        isInBoundingBox(mouseX, mouseY) ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL);
             }
 
             @Override
@@ -117,7 +137,7 @@ public final class Ui {
         return label(text).color(Color.ofRgb(color));
     }
 
-    /** A bold orange heading. */
+    /** A bold yellow heading. */
     public static LabelComponent heading(String text) {
         return (LabelComponent) label(Component.literal(text).withStyle(s -> s.withBold(true)), SECTION).margins(Insets.bottom(2));
     }
@@ -133,9 +153,9 @@ public final class Ui {
         return Components.spacer().verticalSizing(Sizing.fixed(0));
     }
 
-    /** A dark panel with an outline and padding. */
+    /** A sunken panel with padding. */
     public static FlowLayout panel(FlowLayout flow) {
-        flow.surface(Surface.flat(BG_PANEL).and(Surface.outline(BORDER)));
+        flow.surface(inset());
         flow.padding(Insets.of(6));
         return flow;
     }
@@ -166,7 +186,7 @@ public final class Ui {
         }
         int menuY = b.getY() + b.getHeight() + menuH <= screen.height - 4 ? b.getY() + b.getHeight() : Math.max(4, b.getY() - menuH);
         var opened = io.wispforest.owo.ui.component.DropdownComponent.openContextMenu(screen, root, FlowLayout::child, b.getX(), menuY, menu -> {
-            menu.surface(Surface.flat(0xF5151922).and(Surface.outline(BORDER_HOVER)));
+            menu.surface(menuSurface());
             for (T option : options) {
                 String text = name.apply(option);
                 menu.button(Component.literal(text.equals(current) ? "» " + text : "   " + text), m -> {
@@ -211,7 +231,7 @@ public final class Ui {
 
         io.wispforest.owo.ui.core.Component selected = null;
         FlowLayout menu = io.wispforest.owo.ui.container.Containers.horizontalFlow(Sizing.content(), Sizing.content());
-        menu.surface(Surface.flat(0xF5151922).and(Surface.outline(BORDER_HOVER)));
+        menu.surface(menuSurface());
         menu.padding(Insets.of(2));
         menu.positioning(io.wispforest.owo.ui.core.Positioning.absolute(x - root.x(), y - root.y()));
         // A clear sheet behind the menu: a click anywhere outside it closes the menu

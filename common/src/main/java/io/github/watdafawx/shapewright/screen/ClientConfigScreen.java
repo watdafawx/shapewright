@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.hud.MenuSkin;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
@@ -7,7 +8,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import io.github.watdafawx.shapewright.config.ClientConfig;
-import io.github.watdafawx.shapewright.living.client.HudLook;
+import io.github.watdafawx.shapewright.hud.HudLook;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -195,16 +196,8 @@ public class ClientConfigScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        guiGraphics.fill(0, 0, this.width, this.height, Ui.BG_SCREEN);
-        int left = cardLeft(), top = cardTop(), h = cardH();
-        ScreenWidgets.drawDarkPanel(guiGraphics, left, top, PANEL_W, h);
-        // Header bar
-        guiGraphics.fill(left + 1, top + 1, left + PANEL_W - 1, top + HEADER_H, Ui.BG_CARD);
-        guiGraphics.fill(left + 1, top + HEADER_H, left + PANEL_W - 1, top + HEADER_H + 1, Ui.BORDER);
-        // Footer bar
-        int fy = top + h - FOOTER_H;
-        guiGraphics.fill(left + 1, fy, left + PANEL_W - 1, top + h - 1, Ui.BG_CARD);
-        guiGraphics.fill(left + 1, fy, left + PANEL_W - 1, fy + 1, Ui.BORDER);
+        MenuSkin.backdrop(guiGraphics, 0, 0, this.width, this.height);
+        MenuSkin.window(guiGraphics, cardLeft(), cardTop(), PANEL_W, cardH(), HEADER_H, FOOTER_H);
     }
 
     @Override
@@ -222,7 +215,7 @@ public class ClientConfigScreen extends Screen {
         // Labels
         int rowY = top;
         for (String key : LABEL_KEYS) {
-            graphics.drawString(font, Component.translatable(key), labelX, rowY + 5, 0xD0D6E2);
+            graphics.drawString(font, Component.translatable(key), labelX, rowY + 5, 0xFFFFFF);
             rowY += ROW_H;
         }
 
@@ -231,8 +224,8 @@ public class ClientConfigScreen extends Screen {
         Component status = port > 0
                 ? Component.translatable("shapewright.config.web_bridge_status_on", port)
                 : Component.translatable("shapewright.config.web_bridge_status_off");
-        graphics.drawString(font, status, labelX, rowY + FIELD_H + 6, port > 0 ? 0x6FCF97 : 0x8A93A6);
-        graphics.drawString(font, Component.translatable("shapewright.config.web_bridge_origins"), labelX, rowY + 40, 0xD0D6E2);
+        graphics.drawString(font, status, labelX, rowY + FIELD_H + 6, port > 0 ? 0x6FCF97 : Ui.MUTED);
+        graphics.drawString(font, Component.translatable("shapewright.config.web_bridge_origins"), labelX, rowY + 40, 0xFFFFFF);
 
         // Tooltips — render last so they appear on top
         renderRowTooltips(graphics, mouseX, mouseY);
@@ -270,14 +263,14 @@ public class ClientConfigScreen extends Screen {
 
         @Override
         public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            if (HudLook.current() == HudLook.VANILLA) {
+                super.renderWidget(g, mouseX, mouseY, partialTick);
+                return;
+            }
             int x = getX(), y = getY(), w = getWidth(), h = getHeight();
-            boolean hover = isHoveredOrFocused();
-            g.fill(x, y, x + w, y + h, Ui.BG_BTN);
-            int fillW = (int) Math.round((w - 2) * this.value);
-            if (fillW > 0) g.fill(x + 1, y + 1, x + 1 + fillW, y + h - 1, 0xFF1F8A4C);
-            g.renderOutline(x, y, w, h, hover ? Ui.BORDER_HOVER : Ui.BORDER);
-            int knobX = x + 1 + (int) Math.round((w - 6) * this.value);
-            g.fill(knobX, y + 2, knobX + 4, y + h - 2, 0xFFF1F5F9);
+            MenuSkin.button(g, x, y, w, h, MenuSkin.State.DISABLED);
+            MenuSkin.button(g, x + (int) Math.round((w - 8) * this.value), y, 8, h,
+                    isHoveredOrFocused() ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL);
             g.drawCenteredString(net.minecraft.client.Minecraft.getInstance().font, getMessage(), x + w / 2, y + (h - 8) / 2, 0xFFFFFF);
         }
     }

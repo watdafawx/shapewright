@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.hud.MenuSkin;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -457,7 +458,8 @@ public class MaterialsScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        g.fill(0, 0, width, height, 170 << 24);
+        MenuSkin.backdrop(g, 0, 0, width, height);
+        MenuSkin.window(g, panelX(), panelY(), panelW, panelH);
     }
 
     @Override
@@ -540,8 +542,8 @@ public class MaterialsScreen extends Screen {
                 String blockId = BuiltInRegistries.BLOCK.getKey(bi.getBlock()).toString();
                 boolean isSwapped = activeSubs.containsValue(blockId);
                 boolean overSwap = mouseX >= cSwap && mouseX < cSwap + SWAP_BTN_W && mouseY >= by && mouseY < by + BTN_H;
-                g.fill(cSwap, by, cSwap + SWAP_BTN_W, by + BTN_H, overSwap ? Ui.BG_BTN_HOVER : Ui.BG_BTN);
-                g.renderOutline(cSwap, by, SWAP_BTN_W, BTN_H, overSwap ? Ui.BORDER_HOVER : isSwapped ? Ui.ACCENT : Ui.BORDER);
+                MenuSkin.button(g, cSwap, by, SWAP_BTN_W, BTN_H,
+                        overSwap ? MenuSkin.State.HOVER : isSwapped ? MenuSkin.State.SELECTED : MenuSkin.State.NORMAL);
                 String label = I18n.get("shapewright.screen.materials_swap");
                 g.drawString(font, label, cSwap + (SWAP_BTN_W - font.width(label)) / 2, by + 3,
                         overSwap ? 0xFFFFFF : isSwapped ? Ui.ACCENT : 0xCCCCCC, false);
@@ -559,8 +561,7 @@ public class MaterialsScreen extends Screen {
                 } else if (missing > 0 && craftable) {
                     int toCraft = missing - crafting;
                     if (toCraft > 0) {
-                        g.fill(cCraft, by, cCraft + CRAFT_BTN_W, by + BTN_H, overBtn ? Ui.BG_BTN_HOVER : Ui.BG_BTN);
-                        g.renderOutline(cCraft, by, CRAFT_BTN_W, BTN_H, overBtn ? Ui.BORDER_HOVER : Ui.BORDER);
+                        MenuSkin.button(g, cCraft, by, CRAFT_BTN_W, BTN_H, overBtn ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL);
                         String label = I18n.get("shapewright.screen.materials_craft");
                         g.drawString(font, label, cCraft + (CRAFT_BTN_W - font.width(label)) / 2, by + 3, overBtn ? 0xFFFFFF : 0xAACCFF, false);
                         if (overBtn) {

@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.drones.client.gui;
 
+import io.github.watdafawx.shapewright.hud.MenuSkin;
 import io.github.watdafawx.shapewright.drones.BlueprintParser;
 import io.github.watdafawx.shapewright.drones.schematic.SchematicFormat;
 import appeng.api.stacks.AEKey;
@@ -541,11 +542,11 @@ public class DroneStationScreen extends Screen {
     /** The Schematics tab: a card for the loaded schematic above the Choose button. */
     private void renderCurrentSchematic(GuiGraphics g, @Nullable DroneStationBlockEntity station, int left) {
         int top = LIST_TOP, height = listHeight() - BUTTON_HEIGHT - 4;
-        g.fill(left, top, left + PANEL_WIDTH, top + height, 0xC0101318);
-        g.renderOutline(left, top, PANEL_WIDTH, height, 0xFF3A4150);
+        MenuSkin.inset(g, left, top, PANEL_WIDTH, height);
+
         int side = Math.max(32, Math.min(height - 8, 160));
         int px = left + 4, py = top + 4;
-        g.fill(px, py, px + side, py + side, 0xFF0D1016);
+        g.fill(px, py, px + side, py + side, 0xFF101010);
 
         Path file = currentFile();
         SchematicThumbs.Thumb thumb = file == null || this.currentThumb == null ? null : this.currentThumb.get(file);

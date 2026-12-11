@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.hud.MenuSkin;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -304,18 +305,9 @@ public class ServerConfigScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        guiGraphics.fill(0, 0, this.width, this.height, Ui.BG_SCREEN);
-        int left = (width - PANEL_W) / 2;
-        int cardTop = CARD_MARGIN_Y;
-        int cardH = height - CARD_MARGIN_Y * 2;
-        ScreenWidgets.drawDarkPanel(guiGraphics, left, cardTop, PANEL_W, cardH);
-        // Header bar
-        guiGraphics.fill(left + 1, cardTop + 1, left + PANEL_W - 1, cardTop + HEADER_H, Ui.BG_CARD);
-        guiGraphics.fill(left + 1, cardTop + HEADER_H, left + PANEL_W - 1, cardTop + HEADER_H + 1, Ui.BORDER);
-        // Footer bar
-        int fy = cardTop + cardH - BOTTOM_BAR_H;
-        guiGraphics.fill(left + 1, fy, left + PANEL_W - 1, cardTop + cardH - 1, Ui.BG_CARD);
-        guiGraphics.fill(left + 1, fy, left + PANEL_W - 1, fy + 1, Ui.BORDER);
+        MenuSkin.backdrop(guiGraphics, 0, 0, this.width, this.height);
+        MenuSkin.window(guiGraphics, (width - PANEL_W) / 2, CARD_MARGIN_Y, PANEL_W, height - CARD_MARGIN_Y * 2,
+                HEADER_H, BOTTOM_BAR_H);
     }
 
     @Override
@@ -345,7 +337,7 @@ public class ServerConfigScreen extends Screen {
         int y = top + 24;
 
         // --- Survival ---
-        graphics.drawString(font, Component.translatable("shapewright.config.section_survival"), labelX, y + 5, 0x55FF55);
+        graphics.drawString(font, Component.translatable("shapewright.config.section_survival"), labelX, y + 5, 0xFFFF55);
         y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.reach"); y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.max_blocks_placed"); y += ROW_H;
@@ -380,14 +372,9 @@ public class ServerConfigScreen extends Screen {
 
         graphics.disableScissor();
 
-        // Render fixed footer buttons on top of footer bar
+        // Footer buttons are drawn after the scissor so they are never clipped
         if (cancelBtn != null) cancelBtn.render(graphics, mouseX, mouseY, partialTick);
         if (saveBtn != null) saveBtn.render(graphics, mouseX, mouseY, partialTick);
-
-        // Bottom bar — drawn AFTER scissor is disabled so it's never clipped
-        graphics.fill(0, height - BOTTOM_BAR_H, width, height, 0xFF000000);
-        saveBtn.render(graphics, mouseX, mouseY, partialTick);
-        cancelBtn.render(graphics, mouseX, mouseY, partialTick);
 
         // Tooltips — render last so they appear on top of everything
         renderRowTooltips(graphics, mouseX, mouseY);

@@ -111,7 +111,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
     protected void build(FlowLayout root) {
         this.root = root;
         BlockColorCache.ensureReady();
-        root.surface(Surface.flat(BACKGROUND));
+        root.surface(Ui.backdrop());
         root.padding(Insets.of(8));
 
         FlowLayout top = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
@@ -376,9 +376,9 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
     private FlowLayout paletteRow(String name, List<Item> blocks, Runnable load, @Nullable Runnable delete) {
         FlowLayout row = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(SLOT + 2));
         row.gap(6).verticalAlignment(VerticalAlignment.CENTER).padding(Insets.horizontal(4));
-        row.surface(Surface.flat(0x14FFFFFF));
-        row.mouseEnter().subscribe(() -> row.surface(Surface.flat(0x30FFFFFF)));
-        row.mouseLeave().subscribe(() -> row.surface(Surface.flat(0x14FFFFFF)));
+        row.surface(Ui.inset());
+        row.mouseEnter().subscribe(() -> row.surface(Surface.flat(0x40FFFFFF).and(Surface.outline(Ui.BORDER_HOVER))));
+        row.mouseLeave().subscribe(() -> row.surface(Ui.inset()));
         row.mouseDown().subscribe((x, y, button) -> {
             if (button != 0) return false;
             load.run();
@@ -659,7 +659,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
     private class PreviewComponent extends BaseComponent {
         @Override
         public void draw(OwoUIDrawContext g, int mouseX, int mouseY, float partialTicks, float delta) {
-            g.fill(x, y, x + width, y + height, 0xFF1B1D22);
+            g.fill(x, y, x + width, y + height, 0xFF141414);
             List<Item> blocks = currentBlocks();
             if (showShape) {
                 // Follow the palette being edited here, even while it is switched off

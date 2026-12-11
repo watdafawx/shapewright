@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.hud.MenuSkin;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -50,10 +51,9 @@ public class ScreenWidgets {
         this.widgetAdder = widgetAdder;
     }
 
-    /** Draws a dark card panel matching {@link Ui#BG_PANEL} + {@link Ui#BORDER}. */
+    /** A dialog in the picked look. */
     public static void drawDarkPanel(GuiGraphics g, int x, int y, int w, int h) {
-        g.fill(x, y, x + w, y + h, Ui.BG_PANEL);
-        g.renderOutline(x, y, w, h, Ui.BORDER);
+        MenuSkin.window(g, x, y, w, h);
     }
 
     /** Flat dark vanilla {@link Button} matching {@link Ui#flatBtn}. */
@@ -121,17 +121,9 @@ public class ScreenWidgets {
 
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            boolean hover = this.isHoveredOrFocused() && this.active;
-            int bg = primary ? (hover ? 0xFF26A65B : 0xFF1F8A4C) : (hover ? Ui.BG_BTN_HOVER : Ui.BG_BTN);
-            int rim = primary ? (hover ? 0xFF6EE7B7 : 0xFF34D399) : (hover ? Ui.BORDER_HOVER : Ui.BORDER);
-            if (!this.active) {
-                bg = 0xFF141821;
-                rim = 0xFF202634;
-            }
-            g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), bg);
-            g.renderOutline(getX(), getY(), getWidth(), getHeight(), rim);
-            int textColor = this.active ? 0xFFFFFF : 0x64748B;
-            renderString(g, net.minecraft.client.Minecraft.getInstance().font, textColor);
+            MenuSkin.button(g, getX(), getY(), getWidth(), getHeight(),
+                    Ui.state(active, isHoveredOrFocused(), primary));
+            renderString(g, net.minecraft.client.Minecraft.getInstance().font, active ? 0xFFFFFF : 0xA0A0A0);
         }
     }
 

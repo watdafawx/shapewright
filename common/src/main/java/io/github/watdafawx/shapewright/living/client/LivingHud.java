@@ -1,5 +1,7 @@
 package io.github.watdafawx.shapewright.living.client;
 
+import io.github.watdafawx.shapewright.hud.HudLook;
+import io.github.watdafawx.shapewright.hud.HudModel;
 import io.github.watdafawx.shapewright.config.ClientConfig;
 import io.github.watdafawx.shapewright.living.Kind;
 import io.github.watdafawx.shapewright.living.Material;

@@ -114,10 +114,13 @@ public class NeoForgeClientSetup {
                         if (mc.player.isShiftKeyDown()
                                 && mc.player.getMainHandItem().getItem() instanceof RandomizerToolItem) {
                             // Vanilla item use opens the server-backed randomizer menu.
+                        } else if (BuildPipelineClient.leavesClickToBlock()) {
+                            // Vanilla opens the block's screen.
                         } else if (BuildPipelineClient.getBuildState() == BuildPipeline.BuildState.BREAKING) {
                             BuildPipelineClient.cancelCurrentSequence();
                         } else if (BuildPipeline.isBuildTriggerItem(mc.player.getMainHandItem())
-                                || BuildPipelineClient.getBuildState() == BuildPipeline.BuildState.PLACING) {
+                                || BuildPipelineClient.getBuildState() == BuildPipeline.BuildState.PLACING
+                                || BuildPipelineClient.anchorToolWantsClick()) {
                             BuildPipelineClient.handleRightClick(mc);
                         }
                     }

@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.hud.MenuSkin;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
@@ -252,7 +253,8 @@ public class PixelArtScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        g.fill(0, 0, width, height, 170 << 24);
+        MenuSkin.backdrop(g, 0, 0, width, height);
+        MenuSkin.window(g, panelX(), panelY(), panelW, panelH);
     }
 
     @Override
@@ -269,7 +271,7 @@ public class PixelArtScreen extends Screen {
 
         // Result preview, block colors per pixel
         int px0 = x, py0 = y + 6 * 22, pw = panelW - 12, ph = panelY() + panelH - 26 - py0;
-        g.fill(px0, py0, px0 + pw, py0 + ph, 0xFF1B1D22);
+        g.fill(px0, py0, px0 + pw, py0 + ph, 0xFF141414);
         Item[][] art = result();
         if (art == null) {
             g.drawString(font, error.isEmpty() ? I18n.get("shapewright.screen.pixel_art_no_images") : error, px0 + 4, py0 + 4, 0xFF8888);

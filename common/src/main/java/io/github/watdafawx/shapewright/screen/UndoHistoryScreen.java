@@ -66,7 +66,7 @@ public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> {
 
     @Override
     protected void build(FlowLayout root) {
-        root.surface(Surface.flat(BACKGROUND));
+        root.surface(Ui.backdrop());
         root.horizontalAlignment(HorizontalAlignment.CENTER).verticalAlignment(VerticalAlignment.CENTER);
 
         FlowLayout box = panel(Containers.verticalFlow(Sizing.fixed(Math.min(width - 16, 440)), Sizing.fixed(Math.min(height - 16, 380))));

@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.hud.MenuSkin;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary.Entry;
 import io.github.watdafawx.shapewright.screen.SchematicLibraryFilter.FolderCount;
@@ -385,12 +386,10 @@ public class SchematicLibraryScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        g.fill(0, 0, width, height, 170 << 24);
+        MenuSkin.backdrop(g, 0, 0, width, height);
         int px = panelX(), py = panelY();
-        g.fill(px, py, px + panelW, py + panelH, Ui.BG_PANEL);
-        g.renderOutline(px, py, panelW, panelH, Ui.BORDER);
-        int barY = py + panelH - 42;
-        g.fill(px + 6, barY, px + panelW - 6, barY + 1, Ui.BORDER);
+        MenuSkin.window(g, px, py, panelW, panelH);
+        MenuSkin.divider(g, px + 6, py + panelH - 42, panelW - 12);
     }
 
     @Override
@@ -433,7 +432,7 @@ public class SchematicLibraryScreen extends Screen {
         int max = maxScroll();
         if (max > 0) {
             int bx = gx + gw - BAR, thumbH = barThumbH();
-            g.fill(bx, gy, bx + BAR, gy + gh, 0xFF0D1016);
+            g.fill(bx, gy, bx + BAR, gy + gh, 0xFF101010);
             int ty = barThumbY(thumbH);
             g.fill(bx, ty, bx + BAR, ty + thumbH, draggingBar ? Ui.BORDER_HOVER : Ui.BORDER);
         }
@@ -444,11 +443,11 @@ public class SchematicLibraryScreen extends Screen {
         int w = cardW(), h = cardH(), size = thumbSize();
         boolean isSelected = entry.name().equalsIgnoreCase(selected);
         g.fill(x, y, x + w, y + h, Ui.BG_CARD);
-        if (isSelected) g.fill(x, y, x + w, y + h, Ui.GREEN_SURFACE);
-        g.renderOutline(x, y, w, h, isSelected ? Ui.GREEN : hover ? Ui.BORDER_HOVER : Ui.BORDER);
+        if (isSelected) g.fill(x, y, x + w, y + h, Ui.SELECTED_SURFACE);
+        g.renderOutline(x, y, w, h, isSelected ? Ui.SELECTED_RIM : hover ? Ui.BORDER_HOVER : Ui.BORDER);
 
         int tx = x + (w - size) / 2, ty = y + 4;
-        g.fill(tx, ty, tx + size, ty + size, 0xFF0D1016);
+        g.fill(tx, ty, tx + size, ty + size, 0xFF101010);
         Path thumbSource = entry.preview() != null ? entry.preview() : entry.file();
         SchematicThumbs.Thumb thumb = thumbSource == null ? null : thumbs.get(thumbSource);
         if (thumb != null && thumb.state == SchematicThumbs.State.READY) {
@@ -509,7 +508,7 @@ public class SchematicLibraryScreen extends Screen {
         g.fill(x, y, x + w, y + h, 0xF0101318);
         g.renderOutline(x, y, w, h, Ui.BORDER_HOVER);
         int tx = x + 6, ty = y + 6;
-        g.fill(tx, ty, tx + side, ty + side, 0xFF0D1016);
+        g.fill(tx, ty, tx + side, ty + side, 0xFF101010);
 
         Path thumbSource = entry.preview() != null ? entry.preview() : entry.file();
         SchematicThumbs.Thumb big = thumbSource == null ? null : large.get(thumbSource);
@@ -576,7 +575,7 @@ public class SchematicLibraryScreen extends Screen {
         g.pose().translate(0, 0, 400);
         List<String> values = menuValues();
         int x = menuX(), y = menuY(), w = menuW(), rows = menuVisibleRows();
-        g.fill(x, y, x + w, y + rows * MENU_ROW + 2, 0xFF0D1016);
+        g.fill(x, y, x + w, y + rows * MENU_ROW + 2, 0xFF101010);
         g.renderOutline(x, y, w, rows * MENU_ROW + 2, Ui.BORDER_HOVER);
         for (int r = 0; r < rows; r++) {
             int i = menuScroll + r;

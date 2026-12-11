@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.hud.MenuSkin;
 import io.wispforest.owo.ui.base.BaseComponent;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
 import io.wispforest.owo.ui.component.ButtonComponent;
@@ -86,9 +87,9 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
 
     private static final int TEXT = Ui.TEXT, MUTED = Ui.MUTED, ACCENT = Ui.ACCENT, LABEL = 0xCCCCCC, DESIGN = 0x9FD7FF;
     private static final Surface SELECTED = Surface.flat(0x50FFFFFF), HOVER = Surface.flat(0x22FFFFFF);
-    private static final Surface PILL = Surface.flat(0xFF262626).and(Surface.outline(0xFF3C3C3C));
-    private static final Surface PILL_HOVER = Surface.flat(0xFF333333).and(Surface.outline(0xFF5A5A5A));
-    private static final Surface PILL_ON = Surface.flat(0xFF3A3326).and(Surface.outline(0xFFE8A33D));
+    private static final Surface PILL = Ui.face(MenuSkin.State.NORMAL);
+    private static final Surface PILL_HOVER = Ui.face(MenuSkin.State.HOVER);
+    private static final Surface PILL_ON = Ui.face(MenuSkin.State.SELECTED);
 
     /** Settings are grouped under these headings; the closed ones fold away until clicked. */
     private enum Section {
@@ -147,7 +148,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
 
     // ---- components refreshed on change ----
     private FlowLayout root;
-    private @Nullable FlowLayout sidebarList, settings, viewTabs, librarySections;
+    private @Nullable FlowLayout sidebarList, settings, viewTabs, gizmoTab, librarySections;
     private LibrarySection librarySection = LibrarySection.SHAPES;
     private int libraryW = 150;
     /** Pixels the library list moves per wheel notch (owo's default is about one pixel row). */
@@ -256,6 +257,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         settingsScroll = null;
         settings = null;
         viewTabs = null;
+        gizmoTab = null;
         layerLabel = null;
         nameBox = null;
         search = null;
@@ -351,7 +353,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         settingsMaxW = dockW - SETTINGS_CHROME;
 
         FlowLayout panel = Containers.verticalFlow(Sizing.fixed(dockW), Sizing.fill(100));
-        panel.surface(Surface.flat(0xCC121212).and(Surface.outline(0xFF3C3C3C)));
+        panel.surface(Ui.window());
         panel.padding(Insets.of(5));
         panel.gap(4);
 
@@ -379,7 +381,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         // Quick nudge + rotate row right in the docked panel (Shift = 5 blocks)
         FlowLayout nudgeRow = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
         nudgeRow.gap(2).verticalAlignment(VerticalAlignment.CENTER);
-        String[][] moves = {{"X-", "-1,0,0"}, {"X+", "1,0,0"}, {"Y-", "0,-1,0"}, {"Y+", "0,1,0"}, {"Z-", "0,0,-1"}, {"Z+", "0,0,1"}};
+        String[][] moves = {{"W", "-1,0,0"}, {"E", "1,0,0"}, {"N", "0,0,-1"}, {"S", "0,0,1"}, {"▼", "0,-1,0"}, {"▲", "0,1,0"}};
         for (String[] m : moves) {
             String[] d = m[1].split(",");
             nudgeRow.child(w(Ui.flatBtn(Component.literal(m[0]), b -> {
@@ -389,7 +391,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
                     .tooltip(Component.translatable("shapewright.screen.anchor_move.description")));
         }
         nudgeRow.child(Ui.hspace());
-        nudgeRow.child(w(Ui.flatBtn(Component.literal("↻"), b -> {
+        nudgeRow.child(w(Ui.flatBtn(Component.literal("90°"), b -> {
             BuildPipelineClient.rotateAnchor(1);
             ShapeParams updated = BuildPipelineClient.getAnchorShape();
             if (updated != null) {
@@ -397,7 +399,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
                 lastSeen = params;
                 refresh();
             }
-        })).sizing(Sizing.fixed(20), Sizing.fixed(CONTROL_H))
+        })).sizing(Sizing.fixed(24), Sizing.fixed(CONTROL_H))
                 .tooltip(Component.translatable("shapewright.anchor_tool.rotate")));
         panel.child(nudgeRow);
 
@@ -476,6 +478,9 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         viewTabs = Containers.horizontalFlow(Sizing.content(), Sizing.content());
         viewTabs.gap(2);
         tools.child(viewTabs);
+        // On its own so it can drop to the next line when the view tabs fill this one
+        gizmoTab = Containers.horizontalFlow(Sizing.content(), Sizing.content());
+        tools.child(gizmoTab);
 
         FlowLayout layers = Containers.horizontalFlow(Sizing.content(), Sizing.content());
         layers.gap(2).verticalAlignment(VerticalAlignment.CENTER);
@@ -570,11 +575,12 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         }
         // The axis gizmo at the anchor, in this preview and in the world
         boolean gizmo = ClientConfig.INSTANCE.shouldShowGizmo();
-        viewTabs.child(pill(I18n.get("shapewright.screen.gizmo"), gizmo, "shapewright.screen.gizmo.description", () -> {
+        gizmoTab.clearChildren();
+        gizmoTab.child(pill(I18n.get("shapewright.screen.gizmo"), gizmo, "shapewright.screen.gizmo.description", () -> {
             ClientConfig.INSTANCE.setShowGizmo(!gizmo);
             ClientConfig.INSTANCE.save();
             refresh();
-        }).margins(Insets.left(4)));
+        }));
     }
 
     // =========================================================================

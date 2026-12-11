@@ -9,7 +9,7 @@ import io.github.watdafawx.shapewright.drones.client.renderer.StationGhosts;
 import io.github.watdafawx.shapewright.drones.config.StationConfig;
 import io.github.watdafawx.shapewright.drones.item.ArchitectsWandItem;
 import io.github.watdafawx.shapewright.drones.network.PlaceBlueprintPacket;
-import io.github.watdafawx.shapewright.render.RenderHandler;
+import io.github.watdafawx.shapewright.hud.BuildHud;
 import io.github.watdafawx.shapewright.utilities.KeyBindings;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -252,8 +252,8 @@ public final class WandControls implements ExternalAnchor {
         Component key = KeyBindings.openRadialMenu.getTranslatedKeyMessage();
         Component hint = Component.translatable(focused ? "shapewright.anchor_tool.hint_focused"
             : tool == AnchorTool.POSITION ? "shapewright.drone_wand.hint_position" : "shapewright.drone_wand.hint", key);
-        RenderHandler.drawToolBar(event.getGuiGraphics(), TOOLS.stream().map(RenderHandler::anchorToolIcon).toList(),
+        BuildHud.toolBar(event.getGuiGraphics(), TOOLS.stream().map(BuildHud::icon).toList(),
             TOOLS.indexOf(tool), focused, Component.translatable(tool.getNameKey()),
-            Component.translatable(tool.getDescriptionKey()), hint);
+            Component.translatable(tool.getDescriptionKey()), hint, java.util.List.of());
     }
 }

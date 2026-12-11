@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.hud.MenuSkin;
 import io.wispforest.owo.ui.base.BaseComponent;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
 import io.wispforest.owo.ui.component.ButtonComponent;
@@ -103,7 +104,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
     @Override
     protected void build(FlowLayout root) {
         BlockColorCache.ensureReady();
-        root.surface(Surface.flat(Ui.BG_SCREEN));
+        root.surface(Ui.backdrop());
         root.padding(Insets.of(8));
         root.gap(GAP);
 
@@ -232,7 +233,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
                 ? Surface.flat(Ui.AMBER_SURFACE).and(Surface.outline(Ui.AMBER_BORDER))
                 : Surface.flat(Ui.BG_CARD).and(Surface.outline(Ui.BORDER));
         Surface hover = selected
-                ? Surface.flat(0x36FBBF24).and(Surface.outline(0xCCFBBF24))
+                ? Surface.flat(0x48FFFF55).and(Surface.outline(Ui.AMBER_BORDER))
                 : Surface.flat(Ui.BG_BTN_HOVER).and(Surface.outline(Ui.BORDER_HOVER));
         card.surface(normal);
         card.cursorStyle(CursorStyle.HAND);
@@ -359,7 +360,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
         formulaHead.child(Ui.hspace());
         FlowLayout helpBadge = Containers.horizontalFlow(Sizing.fixed(13), Sizing.fixed(13));
         helpBadge.horizontalAlignment(HorizontalAlignment.CENTER).verticalAlignment(VerticalAlignment.CENTER);
-        helpBadge.surface(Surface.flat(Ui.BG_BTN).and(Surface.outline(Ui.BORDER)));
+        helpBadge.surface(Ui.face(MenuSkin.State.NORMAL));
         helpBadge.child(Ui.label(Component.literal("?"), Ui.ACCENT));
         helpBadge.tooltip(wrapped(I18n.get("shapewright.equation.help.description")));
         formulaHead.child(helpBadge);
@@ -662,11 +663,11 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
         @Override
         public void draw(OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
             boolean hover = isInBoundingBox(mouseX, mouseY) || dragging;
-            ctx.fill(x, y, x + width, y + height, Ui.BG_BTN);
+            MenuSkin.button(ctx, x, y, width, height, MenuSkin.State.DISABLED);
             double frac = (value - spec.min()) / Math.max(1e-9, spec.max() - spec.min());
             int fillW = (int) Math.round(Math.max(0, Math.min(1, frac)) * (width - 2));
-            if (fillW > 0) ctx.fill(x + 1, y + 1, x + 1 + fillW, y + height - 1, 0x55FBBF24);
-            ctx.renderOutline(x, y, width, height, hover ? Ui.AMBER_BORDER : Ui.BORDER);
+            if (fillW > 0) ctx.fill(x + 1, y + 1, x + 1 + fillW, y + height - 1, 0x50FFFF55);
+            if (hover) ctx.renderOutline(x, y, width, height, Ui.BORDER_HOVER);
             // Handle bar
             int hx = x + 1 + Math.max(0, Math.min(width - 4, fillW - 1));
             ctx.fill(hx, y + 2, hx + 2, y + height - 2, Ui.ACCENT);

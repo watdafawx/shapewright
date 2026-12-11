@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.hud.MenuSkin;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -209,16 +210,8 @@ public class ModifiersScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        guiGraphics.fill(0, 0, this.width, this.height, Ui.BG_SCREEN);
-        int px = panelX(), py = panelY();
-        ScreenWidgets.drawDarkPanel(guiGraphics, px, py, PANEL_W, PANEL_H);
-        // Header bar
-        guiGraphics.fill(px + 1, py + 1, px + PANEL_W - 1, py + HEADER_H, Ui.BG_CARD);
-        guiGraphics.fill(px + 1, py + HEADER_H, px + PANEL_W - 1, py + HEADER_H + 1, Ui.BORDER);
-        // Footer bar
-        int fy = py + PANEL_H - FOOTER_H;
-        guiGraphics.fill(px + 1, fy, px + PANEL_W - 1, py + PANEL_H - 1, Ui.BG_CARD);
-        guiGraphics.fill(px + 1, fy, px + PANEL_W - 1, fy + 1, Ui.BORDER);
+        MenuSkin.backdrop(guiGraphics, 0, 0, this.width, this.height);
+        MenuSkin.window(guiGraphics, panelX(), panelY(), PANEL_W, PANEL_H, HEADER_H, FOOTER_H);
     }
 
     @Override
@@ -247,11 +240,10 @@ public class ModifiersScreen extends Screen {
             for (int i = 0; i < filteredModifiers.size(); i++) {
                 int ry = rowBase + i * ROW_H;
                 if (i == selectedIndex) {
-                    graphics.fill(lx, ry, lx + LIST_W, ry + ROW_H - 1, Ui.AMBER_SURFACE);
-                    graphics.renderOutline(lx, ry, LIST_W, ROW_H - 1, Ui.AMBER_BORDER);
+                    MenuSkin.button(graphics, lx, ry, LIST_W, ROW_H - 1, MenuSkin.State.SELECTED);
                 }
                 graphics.drawString(font, filteredModifiers.get(i).getDisplayName().getString(),
-                        lx + 20, ry + 7, i == selectedIndex ? Ui.ACCENT : 0xE4E7EE);
+                        lx + 20, ry + 7, i == selectedIndex ? Ui.ACCENT : Ui.TEXT);
             }
         }
 
