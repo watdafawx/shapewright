@@ -1,18 +1,5 @@
 ## 5.19.2
 
-Update the client.
-
-- **Pick the hammer's HUD look in Visual Settings**, as well as with Alt + right-click. Modpacks can set it with `hudLook` in `config/shapewright-client.json` (`vanilla`, `parchment`, `workbench` or `bare`).
-
-## 5.19.1
-
-Update the client.
-
-- **Smaller hammer HUD that stays out of your other mods' way.** One short row above the hotbar (above any extra rows of hearts or armour), nothing at the top or sides. It shows only what you are doing: switching tools, picking a style or material, what a shape costs, or what you are short of. Hold Alt for help.
-- **Four looks.** Alt + right-click with the hammer switches between Vanilla, Cartographer, Workbench and Bare.
-
-## 5.19.0
-
 Update the server and the client.
 
 - **Wright's Hammer: builds you can keep editing.** A new tool (two iron, one copper, two sticks) for drawing walls, railings, stairs and bridges as lines. Whatever you draw stays editable: grab a handle to bend, stretch or raise it, cut doors and windows into walls, flip through styles and materials on the finished thing, or take it down. Ctrl+Z undoes.
@@ -20,6 +7,8 @@ Update the server and the client.
 - **AE2 autocrafting.** When something is missing and your network has a pattern for it, press Enter to craft it.
 - **Walls** (brickwork, battlements, piled stones, colonnade, timber frame), **railings** (post and rail, stone, log, lamp posts, balustrade), **stairs** (solid, floating, red runner, railed, grand) that clear their own headroom, and **bridges** (stone arches, trestle, rope).
 - Respects claim and protection mods, the block limit, and the survival breaking settings. Only the builder (or an operator) can edit a build.
+- **Small HUD that stays out of your other mods' way.** One short row above the hotbar (above any extra rows of hearts or armour), nothing at the top or sides. It shows only what you are doing: switching tools, picking a style or material, what a shape costs, or what you are short of. Hold Alt for help.
+- **Four HUD looks:** Vanilla (default), Cartographer, Workbench and Bare. Switch with Alt + right-click, or in Visual Settings. Modpacks can set `hudLook` in `config/shapewright-client.json` (`vanilla`, `parchment`, `workbench` or `bare`).
 
 ## 5.18.0
 
