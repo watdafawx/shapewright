@@ -2,31 +2,15 @@
 
 Update the server and the client.
 
-- **Every message now shows in the HUD, not the action bar.** Undo and redo results, "Break N blocks? Left-click again to confirm", why blocks were skipped (world border, not placed by you, too hard, protected), the big-preview size and limit, "Preview unlocked" and the rest used to print over the tool row. They are now one line in the HUD's own text, in the hammer's HUD too.
-- **No more giant axis gizmo in the world.** The red/green/blue arrows (and the yellow modifier cross) drawn over a shape being placed, sometimes dozens of blocks long, are gone. The Gizmo tab in the Shape Generator still shows them in its preview.
-
-## 5.19.5
-
-Update the client.
-
-- **Clear icons for the anchored shape tools.** Move, Lift, Position, Rotate, Flip, Copy / Move, Edit and View now have their own pictures (arrows, a target, a turning arrow, a mirror, a pencil on a plan, a magnifier) instead of a piston, ladder, compass and so on. They are in the mod's icon sheet, so a resource pack can restyle them.
-- **Copy / Paste messages no longer sit on top of the HUD.** "Pasted 5 blocks", "Moved 5 blocks" and the reasons a paste was refused now show in the HUD's own text above the tool row instead of the action bar.
-
-## 5.19.4
-
-Update the server and the client.
-
 - **Copy / Paste.** A new mode on the radial menu. Right-click one corner of a box, then the opposite corner (Ctrl + scroll makes it taller). The copy follows where you right-click, and a second right-click pastes it. Paste as many as you like; left-click lets go.
 - **Turn and mirror before pasting.** Hold Alt and scroll to pick Rotate or Flip, then Ctrl + scroll to use it.
 - **Move instead of copy.** Switch the Copy / Move tool to move the real blocks, chest and machine contents included.
-- **Works in survival.** A copy costs its blocks, from your inventory first and then your ME network, and chests come out empty. Moving costs nothing but only takes blocks you are allowed to break (by default, ones you placed). Undo and redo work on both.
-- **Fixed: missing block icons.** In big modpacks (seen in All the Mods 10) the HUD slots for blocks, such as the hammer's Wall, Fence, Stairs and Bridge tools, were empty.
-
-## 5.19.3
-
-Update the client.
-
+- **Copy / Paste works in survival.** A copy costs its blocks, from your inventory first and then your ME network, and chests come out empty. Moving costs nothing but only takes blocks you are allowed to break (by default, ones you placed). Undo and redo work on both.
 - **The whole mod now looks like Minecraft.** Menus, settings, the radial menu and the in-world HUD use real Minecraft buttons and panels. The HUD is one short row above the hotbar. The look you pick (Vanilla, Cartographer, Workbench or Bare) applies to all of it.
+- **Clear icons for the anchored shape tools.** Move, Lift, Position, Rotate, Flip, Copy / Move, Edit and View now have their own pictures (arrows, a target, a turning arrow, a mirror, a pencil on a plan, a magnifier) instead of a piston, ladder, compass and so on. They are in the mod's icon sheet, so a resource pack can restyle them.
+- **Every message now shows in the HUD, not the action bar.** Undo and redo results, "Break N blocks? Left-click again to confirm", why blocks were skipped (world border, not placed by you, too hard, protected), the big-preview size and limit, "Preview unlocked", and the copy and paste results used to print over the tool row. They are now one line in the HUD's own text, in the hammer's HUD too.
+- **No more giant axis gizmo in the world.** The red/green/blue arrows (and the yellow modifier cross) drawn over a shape being placed, sometimes dozens of blocks long, are gone. The Gizmo tab in the Shape Generator still shows them in its preview.
+- **Fixed: missing block icons.** In big modpacks (seen in All the Mods 10) the HUD slots for blocks, such as the hammer's Wall, Fence, Stairs and Bridge tools, were empty.
 - **Tidier radial menu.** The side buttons are grouped under History, Tools and Settings.
 - **Anchored shapes: left-click no longer throws your work away.** Once you have moved, turned or edited a shape, letting go of it takes a second left-click.
 - **Anchored shapes: chests and machines open as usual.** Right-clicking one used to build the shape instead. Sneak to build against it.
