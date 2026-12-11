@@ -177,6 +177,28 @@ public class AE2Integration {
         }
     }
 
+    /** Whether a wireless terminal of this player reaches an ME network right now. Server side. */
+    public static boolean hasNetwork(Player player) {
+        if (!available || bridge == null) return false;
+        try {
+            return bridge.findGrid(player) != null;
+        } catch (Exception e) {
+            Constants.LOG.warn("[AE2] hasNetwork failed", e);
+            return false;
+        }
+    }
+
+    /** Every plain item (no components) stored on the player's ME network, with its amount. Server side. */
+    public static Map<Item, Long> listNetwork(Player player) {
+        if (!available || bridge == null) return Map.of();
+        try {
+            return bridge.listItems(player);
+        } catch (Exception e) {
+            Constants.LOG.warn("[AE2] listNetwork failed", e);
+            return Map.of();
+        }
+    }
+
     /**
      * Extracts up to {@code count} of {@code item} from the player's ME network.
      * The items are removed from the digital storage — no physical ItemStack is
@@ -734,6 +756,19 @@ public class AE2Integration {
                     appeng.api.config.Actionable.SIMULATE, playerSource(player));
             return (int) Math.min(available,
                     io.github.watdafawx.shapewright.config.ServerConfig.INSTANCE.getMaxBlocksPlaced(player));
+        }
+
+        Map<Item, Long> listItems(Player player) {
+            appeng.api.networking.IGrid grid = findGrid(player);
+            if (grid == null) return Map.of();
+            Map<Item, Long> out = new HashMap<>();
+            for (var entry : getStorage(grid).getAvailableStacks()) {
+                if (entry.getLongValue() > 0 && entry.getKey() instanceof appeng.api.stacks.AEItemKey key
+                        && key.equals(appeng.api.stacks.AEItemKey.of(key.getItem()))) {
+                    out.merge(key.getItem(), entry.getLongValue(), Long::sum);
+                }
+            }
+            return out;
         }
 
         // ---- extraction (for building — items are consumed, not spawned) ----

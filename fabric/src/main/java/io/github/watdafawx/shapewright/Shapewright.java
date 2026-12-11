@@ -160,6 +160,7 @@ public class Shapewright implements ModInitializer {
         // Clear all cached data when the server stops
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             io.github.watdafawx.shapewright.utilities.BuildQueue.clear();
+            io.github.watdafawx.shapewright.living.server.LivingServer.clear();
             ModifierServerStorage.clearAll();
             ServerConfigStorage.clear();
             WelcomeMessageStorage.clear();

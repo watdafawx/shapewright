@@ -1,5 +1,9 @@
 package io.github.watdafawx.shapewright.platform.services;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.state.BlockState;
+
 public interface IPlatformHelper {
 
     /**
@@ -23,6 +27,16 @@ public interface IPlatformHelper {
      * @return True if in a development environment, false otherwise.
      */
     boolean isDevelopmentEnvironment();
+
+    /** Whether the player may break this block here: spawn protection, plus whatever claim mods say. */
+    default boolean mayBreak(ServerPlayer player, BlockPos pos, BlockState state) {
+        return player.serverLevel().mayInteract(player, pos);
+    }
+
+    /** Whether the player may place a block here. */
+    default boolean mayPlace(ServerPlayer player, BlockPos pos) {
+        return player.serverLevel().mayInteract(player, pos);
+    }
 
     /**
      * Gets the name of the environment type as a string.

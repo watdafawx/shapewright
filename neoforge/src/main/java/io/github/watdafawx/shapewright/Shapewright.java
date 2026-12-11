@@ -224,6 +224,7 @@ public class Shapewright {
         // Clear all cached data when the server stops (singleplayer world changes)
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> {
             io.github.watdafawx.shapewright.utilities.BuildQueue.clear();
+            io.github.watdafawx.shapewright.living.server.LivingServer.clear();
             ModifierServerStorage.clearAll();
             ServerConfigStorage.clear();
             WelcomeMessageStorage.clear();
