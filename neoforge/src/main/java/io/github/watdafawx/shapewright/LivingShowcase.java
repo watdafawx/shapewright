@@ -20,11 +20,14 @@ import io.github.watdafawx.shapewright.living.Kind;
 import io.github.watdafawx.shapewright.living.LivingPath;
 import io.github.watdafawx.shapewright.living.Opening;
 import io.github.watdafawx.shapewright.living.Spec;
+import io.github.watdafawx.shapewright.living.client.HudLook;
 import io.github.watdafawx.shapewright.living.client.LivingClient;
 import io.github.watdafawx.shapewright.living.client.Tool;
 import io.github.watdafawx.shapewright.living.net.LivingActionC2S;
 import io.github.watdafawx.shapewright.living.server.LivingData;
 import io.github.watdafawx.shapewright.platform.Services;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.player.LocalPlayer;
@@ -409,6 +412,90 @@ final class LivingShowcase {
         });
         s.onServerRun(p -> p.setGameMode(GameType.CREATIVE));
         return s;
+    }
+
+    /** Every HUD look in each thing it can show, at 1440p and GUI scale 3. */
+    static SelfTest.Seq looksScenario() {
+        SelfTest.Seq s = new SelfTest.Seq("hudlooks");
+        Consumer<RenderFrameEvent.Pre> camera = LivingShowcase::onFrame;
+        setUp(s);
+        s.run(() -> {
+            Minecraft game = Minecraft.getInstance();
+            game.getWindow().setWindowed(2560, 1440);
+            game.options.guiScale().set(3);
+            game.options.bobView().set(false);
+            game.options.fov().set(70);
+            game.resizeDisplay();
+            game.player.getInventory().selected = 0;
+            NeoForge.EVENT_BUS.addListener(RenderFrameEvent.Pre.class, camera);
+            directing = true;
+            LivingClient.selectTool(Tool.WALL);
+        }).waitTicks(60);
+        wallScene(s);
+
+        s.run(() -> {
+            LivingClient.selectTool(Tool.FENCE);
+            LivingClient.selectMaterial(mc("spruce_planks"));
+        });
+        fly(s, () -> at(8, 7, 14), () -> at(-1.5, 0, 4.5), 30);
+        s.waitTicks(100);
+        each(s, "idle", () -> {});
+        each(s, "tools", () -> LivingClient.selectTool(Tool.GRAB), () -> LivingClient.selectTool(Tool.FENCE));
+        each(s, "style", () -> {}, () -> LivingClient.cycleStyle(1));
+        each(s, "material", () -> LivingClient.selectMaterial(mc("spruce_planks")),
+                () -> LivingClient.selectMaterial(mc("oak_planks")));
+        s.run(() -> LivingClient.selectMaterial(mc("spruce_planks"))).waitTicks(40);
+        use(s);
+        s.waitTicks(10);
+        aim(s, () -> at(7.5, 0, 6.5), 20);
+        s.waitTicks(60);
+        each(s, "cost", () -> {});
+        for (HudLook skin : HudLook.values()) {
+            s.run(() -> HudLook.select(skin));
+            use(s);
+            s.waitTicks(20);
+            s.run(() -> SelfTest.screenshot("hud-" + skin.id() + "-short")).waitTicks(70);
+        }
+        // A modpack's screen: extra rows of hearts and armour, and a block tooltip up top
+        s.run(() -> HudLook.select(HudLook.VANILLA));
+        s.onServerRun(p -> {
+            p.getAttribute(Attributes.MAX_HEALTH).setBaseValue(60);
+            p.setHealth(60);
+            p.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+        });
+        s.run(() -> LivingClient.selectTool(Tool.STYLE));
+        fly(s, () -> at(0.5, 2.5, -6), () -> at(0.5, 1.5, -9.5), 30);
+        s.waitTicks(60);
+        s.run(() -> SelfTest.screenshot("hud-crowded-rest")).waitTicks(5);
+        s.run(() -> LivingClient.selectTool(Tool.GRAB)).waitTicks(4);
+        s.run(() -> LivingClient.selectTool(Tool.STYLE)).waitTicks(8);
+        s.run(() -> SelfTest.screenshot("hud-crowded-tools")).waitTicks(5);
+        s.run(() -> {
+            directing = false;
+            NeoForge.EVENT_BUS.unregister(camera);
+        });
+        s.onServerRun(p -> {
+            p.getAttribute(Attributes.MAX_HEALTH).setBaseValue(20);
+            p.setItemSlot(EquipmentSlot.CHEST, ItemStack.EMPTY);
+            p.setGameMode(GameType.CREATIVE);
+        });
+        return s;
+    }
+
+    private static void each(SelfTest.Seq s, String name, Runnable shot) {
+        each(s, name, shot, () -> {});
+    }
+
+    /** Per look: set the stage, do the thing, photograph it while it is still up. */
+    private static void each(SelfTest.Seq s, String name, Runnable before, Runnable action) {
+        for (HudLook skin : HudLook.values()) {
+            s.run(() -> {
+                HudLook.select(skin);
+                before.run();
+            }).waitTicks(4);
+            s.run(action::run).waitTicks(8);
+            s.run(() -> SelfTest.screenshot("hud-" + skin.id() + "-" + name)).waitTicks(45);
+        }
     }
 
     private static void setUp(SelfTest.Seq s) {

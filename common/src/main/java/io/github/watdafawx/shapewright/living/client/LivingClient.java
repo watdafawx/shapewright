@@ -23,7 +23,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
@@ -184,7 +183,7 @@ public final class LivingClient {
         if (step == 0) return;
         List<Stock.Choice> list = Stock.choices();
         if (list.isEmpty()) {
-            LivingHud.toast(Component.translatable("shapewright.living.ui.toast.no_materials"), ItemStack.EMPTY, LivingHud.RED);
+            LivingHud.toast(Component.translatable("shapewright.living.ui.toast.no_materials"), HudModel.Tone.BAD);
             Sfx.error();
             return;
         }
@@ -253,7 +252,7 @@ public final class LivingClient {
         }
         if (!drawPoints.isEmpty() && drawPoints.getLast().equals(cursor)) return;
         if (drawPoints.size() >= Spec.MAX_POINTS - 1) {
-            LivingHud.toast(Component.translatable("shapewright.living.ui.toast.too_many_points", Spec.MAX_POINTS), ItemStack.EMPTY, LivingHud.RED);
+            LivingHud.toast(Component.translatable("shapewright.living.ui.toast.too_many_points", Spec.MAX_POINTS), HudModel.Tone.BAD);
             Sfx.error();
             return;
         }
@@ -289,6 +288,11 @@ public final class LivingClient {
     public static void onUse() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
+        if (menuHeld() && !Screen.hasShiftDown()) {
+            LivingHud.nextLook();
+            Sfx.tool();
+            return;
+        }
         refresh(1f);
         switch (tool) {
             case WALL, FENCE, STAIRS, BRIDGE -> useDraw(mc.player.isShiftKeyDown());
@@ -427,7 +431,6 @@ public final class LivingClient {
         pending.values().removeIf(p -> now - p.sentAt() > PENDING_NANOS);
         if (styleSpec != null && !styleSent && now - styleChangedAt >= STYLE_DEBOUNCE_NANOS) sendStyle();
         if (craftOffer != null && now - craftOffer.at() > 20_000_000_000L) craftOffer = null;
-        LivingHud.tick();
         if (!holding) return;
 
         ticksHeld++;
@@ -793,7 +796,7 @@ public final class LivingClient {
     private static void useDraw(boolean sneaking) {
         if (cursor == null) {
             Sfx.error();
-            LivingHud.toast(Component.translatable("shapewright.living.ui.toast.no_target"), ItemStack.EMPTY, LivingHud.RED);
+            LivingHud.toast(Component.translatable("shapewright.living.ui.toast.no_target"), HudModel.Tone.BAD);
             return;
         }
         if (drawPoints.isEmpty() || sneaking) {
@@ -803,7 +806,7 @@ public final class LivingClient {
         Spec spec = drawSpec();
         if (spec == null) return;
         if (!spec.isBuildable()) {
-            LivingHud.toast(Component.translatable("shapewright.living.ui.toast.too_long", (int) Spec.MAX_LENGTH), ItemStack.EMPTY, LivingHud.RED);
+            LivingHud.toast(Component.translatable("shapewright.living.ui.toast.too_long", (int) Spec.MAX_LENGTH), HudModel.Tone.BAD);
             Sfx.error();
             return;
         }
@@ -824,7 +827,7 @@ public final class LivingClient {
         }
         Handle h = hoverHandle;
         if (h == null) {
-            LivingHud.toast(Component.translatable("shapewright.living.ui.toast.no_handle"), ItemStack.EMPTY, LivingHud.MUTED);
+            LivingHud.toast(Component.translatable("shapewright.living.ui.toast.no_handle"), HudModel.Tone.QUIET);
             Sfx.error();
             return;
         }
@@ -835,7 +838,7 @@ public final class LivingClient {
         if (h.index() >= 100) {
             // Grabbing the middle of a segment puts a new point there: that is how a straight wall gets bent
             if (start.points().size() >= Spec.MAX_POINTS) {
-                LivingHud.toast(Component.translatable("shapewright.living.ui.toast.too_many_points", Spec.MAX_POINTS), ItemStack.EMPTY, LivingHud.RED);
+                LivingHud.toast(Component.translatable("shapewright.living.ui.toast.too_many_points", Spec.MAX_POINTS), HudModel.Tone.BAD);
                 Sfx.error();
                 return;
             }
@@ -911,7 +914,7 @@ public final class LivingClient {
             return;
         }
         if (!next.isBuildable()) {
-            LivingHud.toast(Component.translatable("shapewright.living.ui.toast.too_long", (int) Spec.MAX_LENGTH), ItemStack.EMPTY, LivingHud.RED);
+            LivingHud.toast(Component.translatable("shapewright.living.ui.toast.too_long", (int) Spec.MAX_LENGTH), HudModel.Tone.BAD);
             Sfx.error();
             return;
         }
@@ -968,7 +971,7 @@ public final class LivingClient {
         }
         if (b == null) {
             if (aimed() != null) {
-                LivingHud.toast(Component.translatable("shapewright.living.ui.toast.not_yours"), ItemStack.EMPTY, LivingHud.RED);
+                LivingHud.toast(Component.translatable("shapewright.living.ui.toast.not_yours"), HudModel.Tone.BAD);
                 Sfx.error();
             } else {
                 hintNoTarget();
@@ -983,7 +986,6 @@ public final class LivingClient {
         styleSent = false;
         styleChangedAt = System.nanoTime();
         Sfx.restyle();
-        LivingHud.bumpCarousel();
     }
 
     private static Spec resized(Spec s, int step) {
@@ -1010,7 +1012,7 @@ public final class LivingClient {
     }
 
     private static void hintNoTarget() {
-        LivingHud.toast(Component.translatable("shapewright.living.ui.toast.aim_at_build"), ItemStack.EMPTY, LivingHud.MUTED);
+        LivingHud.toast(Component.translatable("shapewright.living.ui.toast.aim_at_build"), HudModel.Tone.QUIET);
         Sfx.error();
     }
 
@@ -1053,7 +1055,7 @@ public final class LivingClient {
             boolean any = craftOffer.missing().stream().anyMatch(LivingStatusS2C.Missing::craftable);
             if (any) {
                 request(LivingActionC2S.Action.CRAFT_MISSING);
-                LivingHud.toast(Component.translatable("shapewright.living.ui.toast.crafting"), new ItemStack(Items.CRAFTING_TABLE), LivingHud.GREEN);
+                LivingHud.toast(Component.translatable("shapewright.living.ui.toast.crafting"), HudModel.Tone.GOOD);
                 Sfx.ok();
                 craftOffer = null;
             }

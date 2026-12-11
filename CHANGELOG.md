@@ -1,3 +1,10 @@
+## 5.19.1
+
+Update the client.
+
+- **Smaller hammer HUD that stays out of your other mods' way.** One short row above the hotbar (above any extra rows of hearts or armour), nothing at the top or sides. It shows only what you are doing: switching tools, picking a style or material, what a shape costs, or what you are short of. Hold Alt for help.
+- **Four looks.** Alt + right-click with the hammer switches between Vanilla, Cartographer, Workbench and Bare.
+
 ## 5.19.0
 
 Update the server and the client.

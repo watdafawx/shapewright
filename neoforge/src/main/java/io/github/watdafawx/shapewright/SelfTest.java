@@ -134,6 +134,7 @@ public final class SelfTest {
             out.add(framedSlopeScenario());
         }
         if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(LivingShowcase.scenario());
+        if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(LivingShowcase.looksScenario());
         out.add(ShapeUiShots.scenario());
         out.add(ShapeUiShots.gizmoScenario());
         out.add(surfaceDesignerScenario());

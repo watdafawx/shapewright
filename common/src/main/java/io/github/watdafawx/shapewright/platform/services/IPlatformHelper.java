@@ -47,4 +47,12 @@ public interface IPlatformHelper {
 
         return isDevelopmentEnvironment() ? "development" : "production";
     }
+
+    /**
+     * How far up from the bottom of the screen the hotbar and the status bars over it reach, where the loader
+     * knows; {@code usual} where it does not. Client only.
+     */
+    default int statusBarsHeight(int usual) {
+        return usual;
+    }
 }

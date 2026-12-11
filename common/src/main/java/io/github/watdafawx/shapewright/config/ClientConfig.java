@@ -45,6 +45,8 @@ public class ClientConfig {
     private boolean protectTileEntities = DEFAULT_PROTECT_TILE_ENTITIES;
     private int maxBlockPreviews = DEFAULT_MAX_BLOCK_PREVIEWS;
     private boolean showGizmo = true;
+    /** Which look the Wright's Hammer HUD wears, by id. */
+    private String hudLook = "vanilla";
 
     // --- Web bridge (local HTTP server the Shapewright web app talks to) ---
     public static final boolean DEFAULT_WEB_BRIDGE_ENABLED = true;
@@ -118,6 +120,14 @@ public class ClientConfig {
 
     // --- Getters ---
 
+    public String getHudLook() {
+        return hudLook;
+    }
+
+    public void setHudLook(String value) {
+        this.hudLook = value;
+    }
+
     /** Whether the axis gizmo shows at a shape's anchor, in the shape screen's preview and in the world. */
     public boolean shouldShowGizmo() {
         return showGizmo;
@@ -174,6 +184,7 @@ public class ClientConfig {
         obj.addProperty("protectTileEntities", protectTileEntities);
         obj.addProperty("maxBlockPreviews", maxBlockPreviews);
         obj.addProperty("showGizmo", showGizmo);
+        obj.addProperty("hudLook", hudLook);
         obj.addProperty("webBridgeEnabled", webBridgeEnabled);
         obj.addProperty("webBridgePort", webBridgePort);
         obj.addProperty("webBridgeToken", webBridgeToken);
@@ -194,6 +205,7 @@ public class ClientConfig {
             if (obj.has("protectTileEntities")) setProtectTileEntities(obj.get("protectTileEntities").getAsBoolean());
             if (obj.has("maxBlockPreviews")) setMaxBlockPreviews(obj.get("maxBlockPreviews").getAsInt());
             if (obj.has("showGizmo")) setShowGizmo(obj.get("showGizmo").getAsBoolean());
+            if (obj.has("hudLook")) setHudLook(obj.get("hudLook").getAsString());
             if (!obj.has("previewStyle")) dropOldPreviewDefaults();
             if (obj.has("webBridgeEnabled")) setWebBridgeEnabled(obj.get("webBridgeEnabled").getAsBoolean());
             if (obj.has("webBridgePort")) setWebBridgePort(obj.get("webBridgePort").getAsInt());

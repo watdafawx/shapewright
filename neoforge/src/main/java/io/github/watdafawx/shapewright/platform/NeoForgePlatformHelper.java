@@ -19,6 +19,12 @@ public class NeoForgePlatformHelper implements IPlatformHelper {
     }
 
     @Override
+    public int statusBarsHeight(int usual) {
+        var gui = net.minecraft.client.Minecraft.getInstance().gui;
+        return Math.max(usual, Math.max(gui.leftHeight, gui.rightHeight));
+    }
+
+    @Override
     public boolean isModLoaded(String modId) {
 
         return ModList.get().isLoaded(modId);

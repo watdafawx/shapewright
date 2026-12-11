@@ -53,7 +53,7 @@ Draw walls, railings, stairs and bridges as lines, then keep editing them: bend 
 and material, or take them down for a full refund. Survival friendly, and it pays from your ME network (AE2) too.
 
 Craft it with two iron ingots, a copper ingot and two sticks (iron, copper, iron across the top; sticks down the middle). Hold the menu key (Left Alt) and scroll to switch tools;
-Ctrl+scroll changes style, Shift+scroll changes material.
+Ctrl+scroll changes style, Shift+scroll changes material, Alt+right-click changes how the HUD looks.
 
 ## Shape Generator
 Open it from Shape mode in the radial menu (hold ALT). The left side lists Shapes, Designs, and Saved templates; the middle holds settings grouped into Design, Shape, Heights, Rotation, Modifiers, and Build; the right side shows a live 3D/slice preview.

@@ -1,0 +1,76 @@
+package io.github.watdafawx.shapewright.living.client;
+
+import io.github.watdafawx.shapewright.config.ClientConfig;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
+
+import java.util.Locale;
+
+/**
+ * The looks the hammer's HUD can wear: same small layout, different materials.
+ * Alt + right-click with the hammer goes to the next one.
+ */
+public enum HudLook {
+    /** The game's own hotbar, button and text. */
+    VANILLA(HudSkins.VANILLA),
+    /** Map paper and ink. */
+    PARCHMENT(HudSkins.PARCHMENT),
+    /** Nailed-together planks. */
+    WORKBENCH(HudSkins.WORKBENCH),
+    /** Just the icons and text. */
+    BARE(HudSkins.BARE);
+
+    /** Width of one cell in the row; the row is this times the cells, plus 2. */
+    static final int CELL = 20;
+
+    private final HudSkins.Skin skin;
+
+    HudLook(HudSkins.Skin skin) {
+        this.skin = skin;
+    }
+
+    public String id() {
+        return name().toLowerCase(Locale.ROOT);
+    }
+
+    public Component displayName() {
+        return Component.translatable("shapewright.living.ui.look." + id());
+    }
+
+    public static HudLook current() {
+        String id = ClientConfig.INSTANCE.getHudLook();
+        for (HudLook l : values()) if (l.id().equals(id)) return l;
+        return VANILLA;
+    }
+
+    public static void select(HudLook look) {
+        ClientConfig.INSTANCE.setHudLook(look.id());
+    }
+
+    HudLook next() {
+        return values()[(ordinal() + 1) % values().length];
+    }
+
+    /** @param clearance how far up from the bottom the hotbar and status bars reach */
+    void draw(GuiGraphics g, Font font, int width, int height, int clearance, HudModel m) {
+        int cx = width / 2;
+        int top = height - clearance - 25;
+        if (m.button() != null) {
+            skin.button(g, font, m.button(), cx, top + 1);
+        } else if (!m.cells().isEmpty()) {
+            int x = cx - (m.cells().size() * CELL + 2) / 2;
+            skin.row(g, x, top, m.cells().size(), m.selected());
+            for (int i = 0; i < m.cells().size(); i++) {
+                HudModel.Cell c = m.cells().get(i);
+                g.renderItem(c.stack(), x + 3 + i * CELL, top + 3);
+                if (c.count() != null) g.renderItemDecorations(font, c.stack(), x + 3 + i * CELL, top + 3, c.count());
+            }
+        }
+        int y = top - 13;
+        for (HudModel.Line line : m.lines()) {
+            if (line.alpha() > 0.15f) skin.text(g, font, line, cx, y);
+            y -= 14;
+        }
+    }
+}
