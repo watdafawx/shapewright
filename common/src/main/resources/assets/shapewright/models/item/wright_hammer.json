@@ -2,5 +2,9 @@
   "parent": "minecraft:item/handheld",
   "textures": {
     "layer0": "shapewright:item/wright_hammer"
+  },
+  "display": {
+    "firstperson_righthand": { "rotation": [0, -90, 25], "translation": [2.2, 1.6, 0.6], "scale": [0.42, 0.42, 0.42] },
+    "firstperson_lefthand": { "rotation": [0, 90, -25], "translation": [2.2, 1.6, 0.6], "scale": [0.42, 0.42, 0.42] }
   }
 }

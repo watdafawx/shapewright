@@ -350,7 +350,7 @@ final class LivingHud {
         } else {
             current = LivingClient.material();
         }
-        int rowH = 20, panelW = 132, rows = 7;
+        int rowH = 20, panelW = 164, rows = 7;
         int x = w - panelW - 6;
         int top = h / 2 - (rows * rowH) / 2;
         g.fill(x - 3, top - 15, x + panelW + 3, top + rows * rowH + 3, PANEL);
@@ -374,11 +374,17 @@ final class LivingHud {
             String count = creative ? "∞" : c.have() < 0 ? "?" : compact(c.have());
             int countColor = creative ? MUTED : c.have() <= 0 ? RED : TEXT;
             int countW = font.width(count);
-            int nameW = panelW - 24 - countW - 6 - (c.network() > 0 && !creative ? 18 : 0);
+            int tagW = c.network() > 0 && !creative ? font.width("AE2") + 8 : 0;
+            int nameW = panelW - 24 - countW - 8 - tagW;
             String name = font.plainSubstrByWidth(c.block().getName().getString(), nameW);
             g.drawString(font, name, x + 21, y + 6, on ? 0xFFFFFFFF : 0xFFC3CAD6, true);
             g.drawString(font, count, x + panelW - countW - 3, y + 6, countColor, true);
-            if (c.network() > 0 && !creative) g.drawString(font, "AE2", x + panelW - countW - 21, y + 6, CYAN, false);
+            if (tagW > 0) {
+                // A chip, so it never reads as part of the number
+                int tx = x + panelW - countW - 3 - tagW;
+                g.fill(tx, y + 4, tx + tagW - 4, y + 15, 0xFF123640);
+                g.drawString(font, "AE2", tx + 2, y + 6, CYAN, false);
+            }
         }
         if (first > 0) g.drawString(font, "▲", x + panelW / 2 - 3, top - 11, MUTED, false);
         if (first + rows < list.size()) g.drawString(font, "▼", x + panelW / 2 - 3, top + rows * rowH - 4, MUTED, false);
@@ -472,11 +478,12 @@ final class LivingHud {
             float life = TOAST_NANOS / 1e9f;
             float alpha = Math.min(1f, Math.min(age / 0.12f, (life - age) / 0.4f));
             if (alpha <= 0.02f) continue;
-            int slideIn = Math.round((1 - Math.min(1f, age / 0.15f)) * -8);
+            int slideIn = Math.round((1 - Math.min(1f, age / 0.15f)) * -12);
             boolean icon = !t.icon().isEmpty();
             int tw = font.width(t.text()) + (icon ? 20 : 0) + 12;
-            int x = w / 2 - tw / 2;
-            int yy = y + slideIn;
+            // Top left: clear of boss bars and of whatever a pack puts in the middle
+            int x = 6 + slideIn;
+            int yy = y;
             int a = Math.round(alpha * 0xD0) << 24;
             g.fill(x, yy, x + tw, yy + 18, a | 0x101318);
             g.fill(x, yy, x + 2, yy + 18, (Math.round(alpha * 255) << 24) | (t.color() & 0xFFFFFF));
