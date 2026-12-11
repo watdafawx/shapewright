@@ -29,6 +29,7 @@ import io.github.watdafawx.shapewright.item.RandomizerToolItem;
 import io.github.watdafawx.shapewright.item.RandomizerTooltipData;
 import io.github.watdafawx.shapewright.menu.ModMenus;
 import org.lwjgl.glfw.GLFW;
+import io.github.watdafawx.shapewright.living.client.LivingClient;
 
 public class NeoForgeClientSetup {
 
@@ -85,7 +86,9 @@ public class NeoForgeClientSetup {
             while (KeyBindings.undo.consumeClick()) {
                 if (InputConstants.isKeyDown(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_CONTROL)
                         || InputConstants.isKeyDown(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_CONTROL)) {
-                    PacketHandler.sendToServer(new UndoPacket());
+                    if (!(LivingClient.isHoldingHammer() && LivingClient.onUndo())) {
+                        PacketHandler.sendToServer(new UndoPacket());
+                    }
                 }
             }
             while (KeyBindings.redo.consumeClick()) {
@@ -100,7 +103,8 @@ public class NeoForgeClientSetup {
                     mc.setScreen(RadialMenu.instance);
                 }
 
-                if (mc.player != null && mc.level != null && BuildPipelineClient.shouldInterceptPlacing()) {
+                if (mc.player != null && mc.level != null && !LivingClient.isHoldingHammer()
+                        && BuildPipelineClient.shouldInterceptPlacing()) {
                     boolean rightDown = mc.options.keyUse.isDown();
                     boolean leftDown = mc.options.keyAttack.isDown();
                     boolean rightJustPressed = rightDown && !prevRightDown;

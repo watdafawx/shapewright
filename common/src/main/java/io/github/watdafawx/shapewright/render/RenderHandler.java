@@ -58,6 +58,7 @@ public class RenderHandler {
 
     public static void onRenderLevel(PoseStack poseStack, MultiBufferSource.BufferSource bufferSource,
                                       double camX, double camY, double camZ) {
+        io.github.watdafawx.shapewright.living.client.LivingClient.renderWorld(poseStack, bufferSource, camX, camY, camZ);
         // Always render modifier overlays (mirrors, radial boundaries).
         ModifierRenderer.render(poseStack, bufferSource, camX, camY, camZ);
 
@@ -73,6 +74,7 @@ public class RenderHandler {
     // =========================================================================
 
     public static void onRenderGui(GuiGraphics graphics) {
+        io.github.watdafawx.shapewright.living.client.LivingClient.renderHud(graphics);
         renderSubtitle(graphics);
         renderAnchorBar(graphics);
         drawStacks(graphics);

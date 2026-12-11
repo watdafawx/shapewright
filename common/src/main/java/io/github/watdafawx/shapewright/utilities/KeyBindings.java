@@ -124,6 +124,7 @@ public class KeyBindings {
      */
     public static boolean wantsRadialMenu() {
         boolean toolBar = BuildPipelineClient.previewLocked
+                || io.github.watdafawx.shapewright.living.client.LivingClient.isHoldingHammer()
                 || io.github.watdafawx.shapewright.buildpipeline.ExternalAnchor.Holder.active() != null;
         return isKeyDown(openRadialMenu) && (!toolBar || net.minecraft.client.gui.screens.Screen.hasShiftDown());
     }

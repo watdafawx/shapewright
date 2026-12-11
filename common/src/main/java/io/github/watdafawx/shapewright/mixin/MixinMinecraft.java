@@ -5,7 +5,9 @@ import net.minecraft.world.phys.HitResult;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipeline;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient;
 import io.github.watdafawx.shapewright.item.RandomizerToolItem;
+import io.github.watdafawx.shapewright.living.client.LivingClient;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -14,11 +16,29 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(Minecraft.class)
 public class MixinMinecraft {
 
+    /** startUseItem repeats while the button is held; the hammer acts once per press. */
+    @Unique private boolean shapewright$hammerUseHeld;
+
+    @Inject(method = "tick", at = @At("TAIL"))
+    private void shapewright$livingTick(CallbackInfo ci) {
+        Minecraft mc = (Minecraft) (Object) this;
+        if (!mc.options.keyUse.isDown()) shapewright$hammerUseHeld = false;
+        if (mc.player != null && mc.level != null) LivingClient.tick();
+    }
+
     // Cancel vanilla item use (right-click) when the build pipeline should intercept.
     @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
     private void onStartUseItem(CallbackInfo ci) {
         Minecraft mc = (Minecraft) (Object) this;
         if (mc.player == null || mc.level == null) return;
+        if (LivingClient.isHoldingHammer()) {
+            if (!shapewright$hammerUseHeld) {
+                shapewright$hammerUseHeld = true;
+                LivingClient.onUse();
+            }
+            ci.cancel();
+            return;
+        }
         if (!BuildPipelineClient.shouldInterceptPlacing()) return;
         if (mc.player.isShiftKeyDown()
                 && mc.player.getMainHandItem().getItem() instanceof RandomizerToolItem) return;
@@ -31,6 +51,11 @@ public class MixinMinecraft {
     private void onStartAttack(CallbackInfoReturnable<Boolean> cir) {
         Minecraft mc = (Minecraft) (Object) this;
         if (mc.player == null || mc.level == null) return;
+        if (LivingClient.isHoldingHammer()) {
+            LivingClient.onAttack();
+            cir.setReturnValue(false);
+            return;
+        }
         if (!BuildPipelineClient.shouldInterceptBreaking()) return;
         boolean sequenceActive = BuildPipelineClient.getBuildState() != null;
         if (!sequenceActive && !BuildPipeline.isBuildTriggerItem(mc.player.getMainHandItem())) return;
@@ -46,6 +71,10 @@ public class MixinMinecraft {
         if (!leftClick) return;
         Minecraft mc = (Minecraft) (Object) this;
         if (mc.player == null || mc.level == null) return;
+        if (LivingClient.isHoldingHammer()) {
+            ci.cancel();
+            return;
+        }
         if (!BuildPipelineClient.shouldInterceptBreaking()) return;
         boolean sequenceActive = BuildPipelineClient.getBuildState() != null;
         if (!sequenceActive && !BuildPipeline.isBuildTriggerItem(mc.player.getMainHandItem())) return;

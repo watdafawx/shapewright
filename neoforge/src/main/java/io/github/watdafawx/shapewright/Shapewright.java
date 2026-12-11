@@ -38,6 +38,14 @@ import io.github.watdafawx.shapewright.config.BuildModeHintStorage;
 import io.github.watdafawx.shapewright.utilities.PlacedBlockTracker;
 import io.github.watdafawx.shapewright.utilities.UndoManager;
 import io.github.watdafawx.shapewright.item.RandomizerToolItem;
+import io.github.watdafawx.shapewright.item.WrightHammerItem;
+import io.github.watdafawx.shapewright.living.client.LivingClient;
+import io.github.watdafawx.shapewright.living.net.LivingActionC2S;
+import io.github.watdafawx.shapewright.living.net.LivingCrumbleS2C;
+import io.github.watdafawx.shapewright.living.net.LivingStatusS2C;
+import io.github.watdafawx.shapewright.living.net.LivingStockS2C;
+import io.github.watdafawx.shapewright.living.net.LivingSyncS2C;
+import io.github.watdafawx.shapewright.living.server.LivingServer;
 
 @Mod(Constants.MOD_ID)
 public class Shapewright {
@@ -45,6 +53,8 @@ public class Shapewright {
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(Constants.MOD_ID);
     private static final DeferredItem<Item> RANDOMIZER_TOOL = ITEMS.register(
             "randomizer_tool", () -> new RandomizerToolItem(new Item.Properties().stacksTo(1)));
+    private static final DeferredItem<Item> WRIGHT_HAMMER = ITEMS.register(
+            "wright_hammer", () -> new WrightHammerItem(new Item.Properties().stacksTo(1)));
     private static final DeferredRegister<MenuType<?>> MENUS =
             DeferredRegister.create(Registries.MENU, Constants.MOD_ID);
 
@@ -63,6 +73,7 @@ public class Shapewright {
         }
         eventBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) event.accept(RANDOMIZER_TOOL);
+            if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) event.accept(WRIGHT_HAMMER);
         });
 
         if (FMLEnvironment.dist.isClient()) {
@@ -73,6 +84,18 @@ public class Shapewright {
             // Versioned with the shape wire format: a client and server with different layouts refuse each other
             var registrar = event.registrar(Constants.MOD_ID)
                     .versioned(io.github.watdafawx.shapewright.network.ShapeParamsCodec.WIRE_VERSION);
+            // Living builds (the Wright's Hammer)
+            registrar.playToServer(LivingActionC2S.TYPE, LivingActionC2S.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            LivingServer.handle(payload, (ServerPlayer) context.player())));
+            registrar.playToClient(LivingSyncS2C.TYPE, LivingSyncS2C.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() -> LivingClient.onSync(payload)));
+            registrar.playToClient(LivingStatusS2C.TYPE, LivingStatusS2C.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() -> LivingClient.onStatus(payload)));
+            registrar.playToClient(LivingStockS2C.TYPE, LivingStockS2C.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() -> LivingClient.onStock(payload)));
+            registrar.playToClient(LivingCrumbleS2C.TYPE, LivingCrumbleS2C.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() -> LivingClient.onCrumble(payload)));
             registrar.playToServer(
                     PlaceBuildModePacket.TYPE,
                     PlaceBuildModePacket.STREAM_CODEC,

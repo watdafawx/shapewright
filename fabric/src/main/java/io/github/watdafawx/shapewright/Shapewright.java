@@ -33,6 +33,13 @@ import io.github.watdafawx.shapewright.config.BuildModeHintStorage;
 import io.github.watdafawx.shapewright.utilities.PlacedBlockTracker;
 import io.github.watdafawx.shapewright.utilities.UndoManager;
 import io.github.watdafawx.shapewright.item.RandomizerToolItem;
+import io.github.watdafawx.shapewright.item.WrightHammerItem;
+import io.github.watdafawx.shapewright.living.net.LivingActionC2S;
+import io.github.watdafawx.shapewright.living.net.LivingCrumbleS2C;
+import io.github.watdafawx.shapewright.living.net.LivingStatusS2C;
+import io.github.watdafawx.shapewright.living.net.LivingStockS2C;
+import io.github.watdafawx.shapewright.living.net.LivingSyncS2C;
+import io.github.watdafawx.shapewright.living.server.LivingServer;
 
 public class Shapewright implements ModInitializer {
 
@@ -45,6 +52,11 @@ public class Shapewright implements ModInitializer {
                 new RandomizerToolItem(new Item.Properties().stacksTo(1)));
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.TOOLS_AND_UTILITIES)
                 .register(entries -> entries.accept(randomizerTool));
+        Item wrightHammer = Registry.register(BuiltInRegistries.ITEM,
+                ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "wright_hammer"),
+                new WrightHammerItem(new Item.Properties().stacksTo(1)));
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.TOOLS_AND_UTILITIES)
+                .register(entries -> entries.accept(wrightHammer));
         Registry.register(BuiltInRegistries.MENU,
                 ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "randomizer"), ModMenus.RANDOMIZER);
 
@@ -81,6 +93,15 @@ public class Shapewright implements ModInitializer {
         PayloadTypeRegistry.playS2C().register(
                 io.github.watdafawx.shapewright.network.AE2CraftResultS2CPacket.TYPE,
                 io.github.watdafawx.shapewright.network.AE2CraftResultS2CPacket.STREAM_CODEC);
+
+        // Living builds (the Wright's Hammer)
+        PayloadTypeRegistry.playC2S().register(LivingActionC2S.TYPE, LivingActionC2S.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(LivingSyncS2C.TYPE, LivingSyncS2C.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(LivingStatusS2C.TYPE, LivingStatusS2C.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(LivingStockS2C.TYPE, LivingStockS2C.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(LivingCrumbleS2C.TYPE, LivingCrumbleS2C.STREAM_CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(LivingActionC2S.TYPE, (payload, context) ->
+                context.server().execute(() -> LivingServer.handle(payload, context.player())));
 
         // Register server-side handlers
         ServerPlayNetworking.registerGlobalReceiver(PlaceBuildModePacket.TYPE, (payload, context) ->

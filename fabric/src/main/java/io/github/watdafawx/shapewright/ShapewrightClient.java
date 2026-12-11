@@ -30,6 +30,7 @@ import io.github.watdafawx.shapewright.screen.RadialMenu;
 import io.github.watdafawx.shapewright.screen.RandomizerScreen;
 import io.github.watdafawx.shapewright.screen.RandomizerTooltipComponent;
 import io.github.watdafawx.shapewright.item.RandomizerToolItem;
+import io.github.watdafawx.shapewright.living.client.LivingClient;
 import io.github.watdafawx.shapewright.item.RandomizerTooltipData;
 import io.github.watdafawx.shapewright.menu.ModMenus;
 import org.lwjgl.glfw.GLFW;
@@ -77,6 +78,15 @@ public class ShapewrightClient implements ClientModInitializer {
                 context.client().execute(() -> PacketHandler.handleUndoHistoryList(payload)));
 
 
+        ClientPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.living.net.LivingSyncS2C.TYPE, (payload, context) ->
+                context.client().execute(() -> LivingClient.onSync(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.living.net.LivingStatusS2C.TYPE, (payload, context) ->
+                context.client().execute(() -> LivingClient.onStatus(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.living.net.LivingStockS2C.TYPE, (payload, context) ->
+                context.client().execute(() -> LivingClient.onStock(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.living.net.LivingCrumbleS2C.TYPE, (payload, context) ->
+                context.client().execute(() -> LivingClient.onCrumble(payload)));
+
         HudRenderCallback.EVENT.register((graphics, tickCounter) ->
                 RenderHandler.onRenderGui(graphics));
 
@@ -110,7 +120,9 @@ public class ShapewrightClient implements ClientModInitializer {
             while (KeyBindings.undo.consumeClick()) {
                 if (InputConstants.isKeyDown(client.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_CONTROL)
                         || InputConstants.isKeyDown(client.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_CONTROL)) {
-                    PacketHandler.sendToServer(new UndoPacket());
+                    if (!(LivingClient.isHoldingHammer() && LivingClient.onUndo())) {
+                        PacketHandler.sendToServer(new UndoPacket());
+                    }
                 }
             }
             while (KeyBindings.redo.consumeClick()) {
@@ -125,7 +137,8 @@ public class ShapewrightClient implements ClientModInitializer {
                     Minecraft.getInstance().setScreen(RadialMenu.instance);
                 }
 
-                if (client.player != null && client.level != null && BuildPipelineClient.shouldInterceptPlacing()) {
+                if (client.player != null && client.level != null && !LivingClient.isHoldingHammer()
+                        && BuildPipelineClient.shouldInterceptPlacing()) {
                     boolean rightDown = client.options.keyUse.isDown();
                     boolean leftDown = client.options.keyAttack.isDown();
                     boolean rightJustPressed = rightDown && !prevRightDown;
