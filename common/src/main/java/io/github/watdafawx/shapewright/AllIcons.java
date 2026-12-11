@@ -94,6 +94,9 @@ public class AllIcons {
     I_LOCK = next(),
     I_LOCKED = next();
 
+    public static final AllIcons
+    I_COPY = newRow();
+
 
     public AllIcons(int x, int y) {
         iconX = x * 16;

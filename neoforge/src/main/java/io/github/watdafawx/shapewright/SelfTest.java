@@ -149,6 +149,7 @@ public final class SelfTest {
         out.add(WebBridgeTest.scenario());
         out.add(ReadmeShots.scenario());
         out.add(AnchorUxTest.scenario());
+        out.add(CopyPasteTest.scenario());
         out.add(ReadmeShots.looksScenario());
         if (GhostBridgeTest.present()) out.add(GhostBridgeTest.scenario());
         // EB_SELFTEST_ONLY=shape-ui (comma separated) runs just those scenarios, for quick iteration
@@ -1836,7 +1837,10 @@ public final class SelfTest {
             mc.options.pauseOnLostFocus = false; // unattended: the window is rarely focused
             // A fresh game directory (no options.txt) opens the accessibility onboarding screen instead
             // of the title screen on first launch - accept either, or an unattended run waits forever.
-            if (!worldRequested && (mc.screen instanceof TitleScreen || mc.screen instanceof AccessibilityOnboardingScreen)) {
+            // The title screen exists while the loading overlay still covers it; a big modpack never
+            // finishes that overlay if a world load starts underneath it.
+            if (!worldRequested && mc.getOverlay() == null
+                    && (mc.screen instanceof TitleScreen || mc.screen instanceof AccessibilityOnboardingScreen)) {
                 worldRequested = true;
                 createScratchWorld(mc);
             }

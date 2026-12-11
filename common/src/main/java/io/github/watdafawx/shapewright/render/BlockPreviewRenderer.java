@@ -96,7 +96,7 @@ public class BlockPreviewRenderer {
 
         // Don't show preview for a single block (the cursor target itself).
         // Only render when modifiers or the build mode produced additional copies.
-        if (blockSet.size() <= 1 && !sequenceActive) {
+        if (blockSet.size() <= 1 && !sequenceActive && !BuildPipelineClient.previewLocked) {
             RenderHandler.resetPreviewSize();
             return;
         }
@@ -234,7 +234,7 @@ public class BlockPreviewRenderer {
             }
             // Randomizer tool, palette, or positions with their own block (a shape's center block):
             // those blocks show their own item, the rest the held block
-            boolean randomized = blockSet.values().stream().anyMatch(e -> e.item != null)
+            boolean randomized = blockSet.values().stream().anyMatch(e -> e.item != null || e.exactState)
                     || held.getItem() instanceof RandomizerToolItem
                     || PaletteClientState.isActiveFor(mc.player);
             return base != null || randomized ? new States(mc, base, new HashMap<>()) : null;

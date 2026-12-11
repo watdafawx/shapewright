@@ -64,6 +64,7 @@ Open it from Shape mode in the radial menu (hold ALT). The left side lists Shape
 * **Architectural & curve shapes**: **Roof** (Gable, Hip, Shed, Gambrel), **Frustum**, **Catenary Cable**, **Ring / Circle**, **Quarter Pipe**, **Ellipse**, and **Bezier Tube**.
 * **Smooth Fit** (`Fit: Off / Slabs / Slabs + stairs`): replaces blocky curved edges with matching slabs and stairs of your held block (works on spheres, ellipsoids, tori, domes, cones, capsules, ramps, ellipses, tubes, and equations).
 * **Anchor toolbar & docked side panel**: lock a preview in the world, then hold `Left Alt` and scroll to pick a tool and `Ctrl+scroll` to use it (add `Shift` for 5 blocks): push the side you look at, raise it, put it where you right-click, or turn it. Right-click builds, left-click lets go. Or dock the settings to a side panel with quick nudge buttons.
+* **Copy / Paste**: pick the mode on the radial menu, right-click two corners, then right-click where it should go and again to paste. Rotate, flip or switch to **Move** from the anchor toolbar. Survival pays for the blocks (inventory, then ME network).
 * **JSON-extensible Designs & Themes**: drop `.json` files in `config/shapewright/designs/` or edit `config/shapewright/floor_themes.json` (hot-reloaded when opening the screen).
 
 **Modifiers** reshape any shape (and every part of it) while keeping its layers, so walls stay solid:

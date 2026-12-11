@@ -187,6 +187,17 @@ public class Shapewright {
                     io.github.watdafawx.shapewright.network.AE2CraftResultS2CPacket.STREAM_CODEC,
                     (payload, context) -> context.enqueueWork(() ->
                             PacketHandler.handleAE2CraftResult(payload)));
+            // Copy mode
+            registrar.playToServer(
+                    io.github.watdafawx.shapewright.network.ClipboardC2SPacket.TYPE,
+                    io.github.watdafawx.shapewright.network.ClipboardC2SPacket.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            io.github.watdafawx.shapewright.clipboard.ClipboardServer.handle(payload, (ServerPlayer) context.player())));
+            registrar.playToClient(
+                    io.github.watdafawx.shapewright.network.ClipboardResultS2CPacket.TYPE,
+                    io.github.watdafawx.shapewright.network.ClipboardResultS2CPacket.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            io.github.watdafawx.shapewright.clipboard.ClipboardClient.onResult(payload)));
         });
 
         // Load + send modifiers and config on player join
@@ -210,6 +221,7 @@ public class Shapewright {
             io.github.watdafawx.shapewright.utilities.BuildQueue.finish(event.getEntity().getUUID());
             io.github.watdafawx.shapewright.shape.SchematicUploads.clear(event.getEntity().getUUID());
             UndoManager.clearPlayer(event.getEntity().getUUID());
+            io.github.watdafawx.shapewright.clipboard.ClipboardServer.forget(event.getEntity().getUUID());
             PlacedBlockTracker.clearPlayer(event.getEntity().getUUID());
         });
 

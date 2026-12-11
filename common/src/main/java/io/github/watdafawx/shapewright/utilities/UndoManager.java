@@ -85,7 +85,18 @@ public class UndoManager {
      *                     updated as undo refunds them and redo pays again
      */
     public record UndoEntry(ResourceKey<Level> dimension, Map<BlockPos, BlockChange> changes,
-                            boolean free, Map<Item, Integer> networkDebit, long time) {}
+                            boolean free, Map<Item, Integer> networkDebit, long time, @Nullable Reversal reversal) {}
+
+    /**
+     * An operation that takes itself back and does itself again, for those the block-by-block accounting
+     * does not fit: pasting a copy (a door is one item, a double slab two) and moving blocks.
+     * Both return how many blocks changed.
+     */
+    public interface Reversal {
+        int undo(ServerPlayer player, ServerLevel level);
+
+        int redo(ServerPlayer player, ServerLevel level);
+    }
 
     /**
      * One line of the history screen: the operation's main block, how many blocks it changed,
@@ -149,7 +160,16 @@ public class UndoManager {
      */
     public static void recordOperation(ServerPlayer player, ResourceKey<Level> dimension,
                                        Map<BlockPos, BlockChange> changes, Map<Item, Integer> networkDebit) {
-        record(player, new UndoEntry(dimension, changes, player.isCreative(), new HashMap<>(networkDebit), System.currentTimeMillis()));
+        record(player, new UndoEntry(dimension, changes, player.isCreative(), new HashMap<>(networkDebit), System.currentTimeMillis(), null));
+    }
+
+    /**
+     * Record an operation that reverts itself. {@code changes} is only what the history shows.
+     * Clears the redo stack.
+     */
+    public static void recordReversible(ServerPlayer player, ResourceKey<Level> dimension,
+                                        Map<BlockPos, BlockChange> changes, Reversal reversal) {
+        record(player, new UndoEntry(dimension, changes, player.isCreative(), new HashMap<>(), System.currentTimeMillis(), reversal));
     }
 
     /**
@@ -158,7 +178,7 @@ public class UndoManager {
      */
     public static void recordFreeOperation(ServerPlayer player, ResourceKey<Level> dimension,
                                            Map<BlockPos, BlockChange> changes) {
-        record(player, new UndoEntry(dimension, changes, true, new HashMap<>(), System.currentTimeMillis()));
+        record(player, new UndoEntry(dimension, changes, true, new HashMap<>(), System.currentTimeMillis(), null));
     }
 
     private static void record(ServerPlayer player, UndoEntry entry) {
@@ -223,6 +243,13 @@ public class UndoManager {
         if (level == null) {
             Constants.LOG.warn("[Shapewright] Cannot undo: dimension {} no longer loaded", entry.dimension());
             return -1;
+        }
+
+        if (entry.reversal() != null) {
+            int count = entry.reversal().undo(player, level);
+            CreateGlue.removeWithin(level, entry.changes().keySet());
+            push(redoStacks.computeIfAbsent(id, k -> new ArrayDeque<>()), entry);
+            return count;
         }
 
         // Keep positions that are still as we left them
@@ -307,6 +334,12 @@ public class UndoManager {
         if (level == null) {
             Constants.LOG.warn("[Shapewright] Cannot redo: dimension {} no longer loaded", entry.dimension());
             return -1;
+        }
+
+        if (entry.reversal() != null) {
+            int count = entry.reversal().redo(player, level);
+            push(undoStacks.computeIfAbsent(id, k -> new ArrayDeque<>()), entry);
+            return count;
         }
 
         List<Map.Entry<BlockPos, BlockChange>> todo = new ArrayList<>();

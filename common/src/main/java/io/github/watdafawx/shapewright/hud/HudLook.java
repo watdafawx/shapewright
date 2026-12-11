@@ -56,11 +56,15 @@ public enum HudLook {
     public void draw(GuiGraphics g, Font font, int width, int height, int clearance, HudModel m) {
         int cx = width / 2;
         int top = height - clearance - 25;
+        // Big modpacks batch HUD drawing (seen in ATM10), and block icons then end up underneath the slots.
+        // Draw whatever is pending first, and the slots before their items.
+        g.flush();
         if (m.button() != null) {
             skin.button(g, font, m.button(), cx, top + 1);
         } else if (!m.cells().isEmpty()) {
             int x = cx - (m.cells().size() * CELL + 2) / 2;
             skin.row(g, x, top, m.cells().size(), m.selected());
+            g.flush();
             for (int i = 0; i < m.cells().size(); i++) {
                 HudModel.Cell c = m.cells().get(i);
                 g.renderItem(c.stack(), x + 3 + i * CELL, top + 3);

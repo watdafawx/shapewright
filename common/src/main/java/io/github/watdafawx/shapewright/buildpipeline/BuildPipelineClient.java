@@ -6,6 +6,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Vec3i;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.sounds.SoundEvents;
@@ -26,6 +27,7 @@ import io.github.watdafawx.shapewright.buildmode.BuildSettings;
 import io.github.watdafawx.shapewright.buildmode.ModeOptions;
 import io.github.watdafawx.shapewright.buildmode.ThreeClicksBuildMode;
 import io.github.watdafawx.shapewright.buildmode.buildmodes.ShapeMode;
+import io.github.watdafawx.shapewright.clipboard.ClipboardClient;
 import io.github.watdafawx.shapewright.shape.ShapeClientState;
 import io.github.watdafawx.shapewright.palette.BlockPalette;
 import io.github.watdafawx.shapewright.palette.PaletteClientState;
@@ -147,6 +149,8 @@ public class BuildPipelineClient {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
+        // A copy anchors itself when its second corner is clicked
+        if (BuildModes.CLIENT.getBuildMode() == BuildModeEnum.COPY) return;
         BigView big = bigView;
         BlockSet preview = big != null ? onlyAnchorBlock(big.origin()) : lastPreviewBlocks;
         if (mc.level == null || preview == null || preview.isEmpty()
@@ -197,10 +201,62 @@ public class BuildPipelineClient {
         return previewLocked && Util.getMillis() <= releaseAskedUntil;
     }
 
-    /** Whether the tool that is out gives right-click a job that needs nothing in hand. */
+    /** Whether right-click has a job that needs nothing in hand: Copy mode, or the anchor tool that is out. */
     public static boolean anchorToolWantsClick() {
+        if (BuildModes.CLIENT.getBuildMode() == BuildModeEnum.COPY || isCopyAnchored()) return true;
         return previewLocked && anchor != null && (anchorTool == AnchorTool.POSITION
                 || anchorTool == AnchorTool.EDIT || anchorTool == AnchorTool.VIEW);
+    }
+
+    /** Whether left-click belongs to Copy mode whatever is in hand: dropping the copy or the box being picked. */
+    public static boolean copyWantsLeftClick() {
+        return isCopyAnchored() || BuildModes.CLIENT.getBuildMode() == BuildModeEnum.COPY && ClipboardClient.isSelecting();
+    }
+
+    /** Whether the anchored preview is a copy waiting to be pasted. */
+    public static boolean isCopyAnchored() {
+        return previewLocked && anchor != null && anchor.mode() == BuildModeEnum.COPY;
+    }
+
+    /** Holds a fresh copy as an anchored preview where it was taken, ready to be put somewhere else. */
+    public static void anchorCopy(BlockPos origin) {
+        Player player = Minecraft.getInstance().player;
+        if (player == null) return;
+        Vec3i size = ClipboardClient.size();
+        anchor = new Anchor(ClipboardClient.preview(player, origin), player.level().dimension(), BuildModeEnum.COPY,
+                origin, origin.offset(size.getX() - 1, size.getY() - 1, size.getZ() - 1), null, Direction.UP,
+                Vec3.atCenterOf(origin), ModeOptions.getFill(), ModeOptions.getCubeFill(), ModeOptions.getRaisedEdge(),
+                ModeOptions.getCircleStart(), null, null, false);
+        previewLocked = true;
+        anchorTool = AnchorTool.POSITION;
+        anchorAdjusted = false;
+        anchorPartial = false;
+        releaseAskedUntil = 0;
+        copyCheckedAt = Util.getMillis();
+    }
+
+    /** Lets go of a held copy (it was moved, or the server would not take it). */
+    public static void dropCopy() {
+        if (isCopyAnchored()) clearAnchor();
+        else ClipboardClient.reset();
+    }
+
+    /** After a paste: the next right-click picks the next spot, and one left-click lets go. */
+    public static void readyNextPaste() {
+        if (!isCopyAnchored()) return;
+        anchorTool = AnchorTool.POSITION;
+        anchorAdjusted = false;
+    }
+
+    private static long copyCheckedAt;
+
+    /** Looks again at what is in the way of the held copy; the world changes under it, not least by pasting. */
+    private static void refreshCopy(Player player) {
+        if (Util.getMillis() - copyCheckedAt < 500) return;
+        copyCheckedAt = Util.getMillis();
+        Anchor a = anchor;
+        BlockSet now = ClipboardClient.preview(player, a.firstPos());
+        if (!now.validPositions().equals(a.blocks().validPositions())) reanchor(a, a.firstPos(), a.secondPos(), null, a.hitLocation(), null);
     }
 
     /** How many blocks the anchored preview would place, 0 while a big one is still being worked out. */
@@ -226,6 +282,7 @@ public class BuildPipelineClient {
 
     /** Drops the anchored preview, e.g. when the build mode changes. */
     public static void clearAnchor() {
+        if (anchor != null && anchor.mode() == BuildModeEnum.COPY) ClipboardClient.reset();
         previewLocked = false;
         anchor = null;
         anchorTool = AnchorTool.MOVE;
@@ -285,7 +342,18 @@ public class BuildPipelineClient {
     /** Turns an anchored generator shape a quarter turn around its vertical axis. */
     public static void rotateAnchor(int quarterTurns) {
         Anchor a = anchor;
-        if (a == null || a.shape() == null || quarterTurns == 0) return;
+        if (a == null || quarterTurns == 0) return;
+        if (a.mode() == BuildModeEnum.COPY) {
+            Vec3i before = ClipboardClient.size();
+            ClipboardClient.turn(quarterTurns);
+            Vec3i after = ClipboardClient.size();
+            // Turn about the middle, not the corner
+            BlockPos origin = a.firstPos().offset((before.getX() - after.getX()) / 2, 0, (before.getZ() - after.getZ()) / 2);
+            changeCopy(a, origin);
+            PreviewMotion.turn(quarterTurns);
+            return;
+        }
+        if (a.shape() == null) return;
         double turned = a.shape().get(ShapeType.ROTATE_Y) + 90.0 * quarterTurns;
         double wrapped = Math.floorMod((long) turned + 180, 360L) - 180; // the angle is kept in -180..179
         anchorAdjusted = true;
@@ -294,11 +362,25 @@ public class BuildPipelineClient {
         if (anchor != a) PreviewMotion.turn(quarterTurns);
     }
 
+    private static void changeCopy(Anchor a, BlockPos origin) {
+        anchorAdjusted = true;
+        reanchor(a, origin, origin, null, a.hitLocation(), null);
+    }
+
     /** Works the anchor out again for new clicks/shape, the way the server will (modifiers included). */
     private static void reanchor(Anchor a, BlockPos first, BlockPos second, @Nullable BlockPos third,
                                  Vec3 hitLocation, @Nullable ShapeParams shape) {
         Player player = Minecraft.getInstance().player;
         if (player == null) return;
+
+        if (a.mode() == BuildModeEnum.COPY) {
+            Vec3i size = ClipboardClient.size();
+            anchor = new Anchor(ClipboardClient.preview(player, first), a.dimension(), a.mode(), first,
+                    first.offset(size.getX() - 1, size.getY() - 1, size.getZ() - 1), null, a.hitFace(), hitLocation,
+                    a.fill(), a.cubeFill(), a.raisedEdge(), a.circleStart(), null, null, false);
+            copyCheckedAt = Util.getMillis();
+            return;
+        }
 
         if (bigState(player, shape) != null) {
             anchor = new Anchor(onlyAnchorBlock(first), a.dimension(), a.mode(), first, second, third, a.hitFace(),
@@ -335,7 +417,8 @@ public class BuildPipelineClient {
 
     /** What the controls do to the anchored preview. */
     public enum AnchorTool {
-        MOVE("move"), LIFT("lift"), POSITION("position"), ROTATE("rotate"), EDIT("edit"), VIEW("view");
+        MOVE("move"), LIFT("lift"), POSITION("position"), ROTATE("rotate"), FLIP("flip"), CUT("cut"),
+        EDIT("edit"), VIEW("view");
 
         public final String key;
         AnchorTool(String key) { this.key = key; }
@@ -352,9 +435,18 @@ public class BuildPipelineClient {
 
     public static AnchorTool getAnchorTool() { return anchorTool; }
 
-    /** Tools on offer for the current anchor (rotating and editing need a generator shape). */
+    /**
+     * Tools on offer for the current anchor. Rotating needs a generator shape or a copy, editing a shape,
+     * flipping and moving a copy.
+     */
     public static java.util.List<AnchorTool> availableAnchorTools() {
+        if (isCopyAnchored()) {
+            return java.util.List.of(AnchorTool.MOVE, AnchorTool.LIFT, AnchorTool.POSITION, AnchorTool.ROTATE,
+                    AnchorTool.FLIP, AnchorTool.CUT);
+        }
         java.util.List<AnchorTool> tools = new java.util.ArrayList<>(java.util.List.of(AnchorTool.values()));
+        tools.remove(AnchorTool.FLIP);
+        tools.remove(AnchorTool.CUT);
         if (!canRotateAnchor()) {
             tools.remove(AnchorTool.ROTATE);
             tools.remove(AnchorTool.EDIT);
@@ -382,8 +474,13 @@ public class BuildPipelineClient {
      * @return true when the scroll was taken
      */
     public static boolean handleAnchorScroll(boolean menu, boolean ctrl, boolean shift, double scrollY) {
-        if (!previewLocked || anchor == null || scrollY == 0 || (!menu && !ctrl)) return false;
+        if (scrollY == 0 || (!menu && !ctrl)) return false;
         int direction = scrollY > 0 ? 1 : -1;
+        if (!previewLocked && ctrl && BuildModes.CLIENT.getBuildMode() == BuildModeEnum.COPY && ClipboardClient.isSelecting()) {
+            ClipboardClient.raise(direction * (shift ? 5 : 1));
+            return true;
+        }
+        if (!previewLocked || anchor == null) return false;
         if (menu) cycleAnchorTool(direction);
         else useAnchorTool(direction, shift);
         return true;
@@ -398,6 +495,14 @@ public class BuildPipelineClient {
             case LIFT -> nudgeAnchorRelative(0, 0, n);
             case POSITION -> positionDistance = Math.max(1, Math.min(100, positionDistance + n));
             case ROTATE -> rotateAnchor(direction);
+            case FLIP -> {
+                ClipboardClient.flip(getPointedFace());
+                changeCopy(anchor, anchor.firstPos());
+            }
+            case CUT -> {
+                ClipboardClient.toggleCut();
+                changeCopy(anchor, anchor.firstPos());
+            }
             case EDIT -> Minecraft.getInstance().setScreen(new io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen(true));
             case VIEW -> Minecraft.getInstance().setScreen(new io.github.watdafawx.shapewright.screen.AnchorViewScreen());
         }
@@ -447,10 +552,10 @@ public class BuildPipelineClient {
         return new AABB(min.getX(), min.getY(), min.getZ(), max.getX() + 1, max.getY() + 1, max.getZ() + 1);
     }
 
-    /** The face of the anchored preview's box under the crosshair while the Move tool is out, else null. */
+    /** The face of the anchored preview's box under the crosshair while Move or Flip is out, else null. */
     public static @Nullable Direction getPointedFace() {
         Player player = Minecraft.getInstance().player;
-        if (!previewLocked || anchorTool != AnchorTool.MOVE || player == null) return null;
+        if (!previewLocked || anchorTool != AnchorTool.MOVE && anchorTool != AnchorTool.FLIP || player == null) return null;
         AABB box = anchorBounds();
         Vec3 eye = player.getEyePosition();
         if (box == null || box.contains(eye)) return null;
@@ -476,7 +581,13 @@ public class BuildPipelineClient {
             if (hit.getType() != HitResult.Type.BLOCK) return null;
             target = resolveFirstClickPos(hit, BuildPipeline.BuildState.PLACING, mc.level);
         }
-        BlockPos delta = target.subtract(anchor.firstPos());
+        BlockPos handle = anchor.firstPos();
+        if (anchor.mode() == BuildModeEnum.COPY) {
+            // A copy is held by the middle of its floor
+            Vec3i size = ClipboardClient.size();
+            handle = handle.offset(size.getX() / 2, 0, size.getZ() / 2);
+        }
+        BlockPos delta = target.subtract(handle);
         return delta.equals(BlockPos.ZERO) ? null : delta;
     }
 
@@ -534,6 +645,8 @@ public class BuildPipelineClient {
         if (player == null) return false;
         // Letting go of an anchored preview is not breaking: it works whatever the server allows
         if (previewLocked && anchor != null) return true;
+        // Copy mode only takes the click to give up a box being picked; otherwise mining stays vanilla
+        if (BuildModes.CLIENT.getBuildMode() == BuildModeEnum.COPY) return ClipboardClient.isSelecting();
         if (!player.getAbilities().instabuild && !ServerConfig.INSTANCE.survivalAllowBreaking) {
             return false;
         }
@@ -616,13 +729,22 @@ public class BuildPipelineClient {
                 }
             } else if (anchorTool == AnchorTool.POSITION) {
                 BlockPos delta = getPositionOffset();
-                if (delta != null) nudgeAnchor(delta.getX(), delta.getY(), delta.getZ());
+                if (delta != null) {
+                    nudgeAnchor(delta.getX(), delta.getY(), delta.getZ());
+                    // A copy is put down in two clicks: here, then paste
+                    if (isCopyAnchored()) anchorTool = AnchorTool.MOVE;
+                }
             } else if (anchorTool == AnchorTool.EDIT || anchorTool == AnchorTool.VIEW) {
                 useAnchorTool(1, false);
                 anchorTool = AnchorTool.MOVE; // so the next right-click builds
             } else {
                 sendLockedPlacement(mc, player);
             }
+            return;
+        }
+
+        if (mode == BuildModeEnum.COPY) {
+            ClipboardClient.click(mc, action == BuildPipeline.BuildState.BREAKING);
             return;
         }
 
@@ -790,6 +912,11 @@ public class BuildPipelineClient {
         // If preview is locked, return the frozen block set (released when leaving its dimension)
         if (previewLocked && anchor != null) {
             if (anchor.dimension() == mc.level.dimension()) {
+                if (anchor.mode() == BuildModeEnum.COPY) {
+                    refreshCopy(player);
+                    updateDisplayTrackers(player, anchor.blocks());
+                    return anchor.blocks();
+                }
                 if (!anchor.big()) {
                     if (anchorPartial && !dropBuilt(mc.level)) return null;
                     updateDisplayTrackers(player, anchor.blocks());
@@ -809,6 +936,13 @@ public class BuildPipelineClient {
         }
 
         BuildModeEnum mode = BuildModes.CLIENT.getBuildMode();
+        if (mode == BuildModeEnum.COPY) {
+            // The box being picked is drawn by ClipboardRenderer; there are no blocks to show yet
+            lastPreviewBlocks = null;
+            ITEM_USAGE.initialize();
+            BREAK_DISPLAY.initialize();
+            return null;
+        }
 
         BlockSet result;
         if (!mode.instance.isFirstClick()) {
@@ -864,7 +998,12 @@ public class BuildPipelineClient {
     private static void updateDisplayTrackers(Player player, BlockSet blockSet) {
         BuildPipeline.BuildState action = buildState != null ? buildState : BuildPipeline.BuildState.PLACING;
 
-        if (action == BuildPipeline.BuildState.BREAKING) {
+        if (isCopyAnchored()) {
+            // Moving and creative pasting cost nothing; otherwise each block says what it takes
+            if (ClipboardClient.isCut() || player.getAbilities().instabuild) ITEM_USAGE.initialize();
+            else ITEM_USAGE.compute(player, blockSet, null, false);
+            BREAK_DISPLAY.initialize();
+        } else if (action == BuildPipeline.BuildState.BREAKING) {
             BREAK_DISPLAY.compute(player, blockSet);
             ITEM_USAGE.initialize();
         } else {
@@ -911,6 +1050,10 @@ public class BuildPipelineClient {
     private static void sendLockedPlacement(Minecraft mc, Player player) {
         Anchor a = anchor;
         if (a == null) return;
+        if (a.mode() == BuildModeEnum.COPY) {
+            ClipboardClient.paste(a.firstPos()); // the server's answer decides what happens to the anchor
+            return;
+        }
         boolean limited = !player.getAbilities().instabuild && !a.big();
         if (limited && ITEM_USAGE.total.isEmpty() && !BuildPipeline.isBuildTriggerItem(player.getMainHandItem())) {
             // Nothing to build with: keep the anchor
@@ -945,6 +1088,7 @@ public class BuildPipelineClient {
                     SimpleSoundInstance.forUI(SoundEvents.UI_TOAST_OUT, 1f));
         }
         BuildModes.CLIENT.getBuildMode().instance.initialize();
+        ClipboardClient.cancelSelection();
         buildState = null;
         firstClickHit = null;
         pendingBreak = null;

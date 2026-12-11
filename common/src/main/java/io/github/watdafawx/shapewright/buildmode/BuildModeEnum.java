@@ -19,7 +19,9 @@ public enum BuildModeEnum {
 //		PYRAMID("pyramid", new Pyramid(), BuildModeCategoryEnum.ROOF),
 //		CONE("cone", new Cone(), BuildModeCategoryEnum.ROOF),
     DOME("dome", new Dome(), BuildModeCategoryEnum.ROOF, AllIcons.I_DOME, ModeOptions.OptionEnum.CIRCLE_START, ModeOptions.OptionEnum.FILL),
-    SHAPE("shape", new ShapeMode(), BuildModeCategoryEnum.SHAPES, AllIcons.I_SHAPE, ModeOptions.OptionEnum.SHAPE_TEMPLATE, ModeOptions.OptionEnum.SHAPE_SIZING);
+    SHAPE("shape", new ShapeMode(), BuildModeCategoryEnum.SHAPES, AllIcons.I_SHAPE, ModeOptions.OptionEnum.SHAPE_TEMPLATE, ModeOptions.OptionEnum.SHAPE_SIZING),
+    // New modes go at the end: packets send the ordinal
+    COPY("copy", new Copy(), BuildModeCategoryEnum.EDIT, AllIcons.I_COPY);
 
     private final String name;
     public final IBuildMode instance;

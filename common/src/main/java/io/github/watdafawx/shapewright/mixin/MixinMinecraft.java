@@ -59,7 +59,8 @@ public class MixinMinecraft {
         }
         if (!BuildPipelineClient.shouldInterceptBreaking()) return;
         boolean sequenceActive = BuildPipelineClient.getBuildState() != null;
-        if (!sequenceActive && !BuildPipeline.isBuildTriggerItem(mc.player.getMainHandItem())) return;
+        if (!sequenceActive && !BuildPipelineClient.copyWantsLeftClick()
+                && !BuildPipeline.isBuildTriggerItem(mc.player.getMainHandItem())) return;
         if (mc.hitResult != null && mc.hitResult.getType() == HitResult.Type.BLOCK) {
             cir.setReturnValue(false);
             cir.cancel();
@@ -78,7 +79,8 @@ public class MixinMinecraft {
         }
         if (!BuildPipelineClient.shouldInterceptBreaking()) return;
         boolean sequenceActive = BuildPipelineClient.getBuildState() != null;
-        if (!sequenceActive && !BuildPipeline.isBuildTriggerItem(mc.player.getMainHandItem())) return;
+        if (!sequenceActive && !BuildPipelineClient.copyWantsLeftClick()
+                && !BuildPipeline.isBuildTriggerItem(mc.player.getMainHandItem())) return;
         if (mc.hitResult != null && mc.hitResult.getType() == HitResult.Type.BLOCK) {
             ci.cancel();
         }

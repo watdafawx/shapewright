@@ -1,3 +1,13 @@
+## 5.19.4
+
+Update the server and the client.
+
+- **Copy / Paste.** A new mode on the radial menu. Right-click one corner of a box, then the opposite corner (Ctrl + scroll makes it taller). The copy follows where you right-click, and a second right-click pastes it. Paste as many as you like; left-click lets go.
+- **Turn and mirror before pasting.** Hold Alt and scroll to pick Rotate or Flip, then Ctrl + scroll to use it.
+- **Move instead of copy.** Switch the Copy / Move tool to move the real blocks, chest and machine contents included.
+- **Works in survival.** A copy costs its blocks, from your inventory first and then your ME network, and chests come out empty. Moving costs nothing but only takes blocks you are allowed to break (by default, ones you placed). Undo and redo work on both.
+- **Fixed: missing block icons.** In big modpacks (seen in All the Mods 10) the HUD slots for blocks, such as the hammer's Wall, Fence, Stairs and Bridge tools, were empty.
+
 ## 5.19.3
 
 Update the client.

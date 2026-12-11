@@ -30,7 +30,11 @@ public enum BlockStatus {
     /** Survival: player doesn't have enough items. */
     INSUFFICIENT_ITEMS,
     /** Survival: breaking is disabled in server config. */
-    BREAKING_DISABLED;
+    BREAKING_DISABLED,
+    /** Paste: something already stands there. */
+    OCCUPIED,
+    /** Survival paste: no item places this block. */
+    NOT_COPYABLE;
 
     public boolean isValid() {
         return this == VALID;

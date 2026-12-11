@@ -43,6 +43,7 @@ public class RenderHandler {
 
         // Block preview + feedback
         BlockPreviewRenderer.render(poseStack, bufferSource, camX, camY, camZ);
+        ClipboardRenderer.render(poseStack, camX, camY, camZ);
     }
 
     // =========================================================================

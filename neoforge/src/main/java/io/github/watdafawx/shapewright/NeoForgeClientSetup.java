@@ -129,7 +129,8 @@ public class NeoForgeClientSetup {
                             BuildPipelineClient.cancelCurrentSequence();
                         } else if (mc.player.getMainHandItem().isEmpty()
                                 || BuildPipeline.isBuildTriggerItem(mc.player.getMainHandItem())
-                                || BuildPipelineClient.getBuildState() != null) {
+                                || BuildPipelineClient.getBuildState() != null
+                                || BuildPipelineClient.copyWantsLeftClick()) {
                             BuildPipelineClient.handleLeftClick(mc);
                         }
                     }
@@ -161,9 +162,13 @@ public class NeoForgeClientSetup {
             if (!event.getEntity().level().isClientSide()) return;
             if (!BuildPipelineClient.shouldInterceptPlacing()) return;
             var player = event.getEntity();
+            // Copy mode with nothing picked leaves mining alone
+            if (io.github.watdafawx.shapewright.buildmode.BuildModes.CLIENT.getBuildMode()
+                    == io.github.watdafawx.shapewright.buildmode.BuildModeEnum.COPY && !BuildPipelineClient.copyWantsLeftClick()) return;
             if (player.getMainHandItem().isEmpty()
                     || BuildPipeline.isBuildTriggerItem(player.getMainHandItem())
-                    || BuildPipelineClient.getBuildState() != null) {
+                    || BuildPipelineClient.getBuildState() != null
+                    || BuildPipelineClient.copyWantsLeftClick()) {
                 event.setCanceled(true);
             }
         }

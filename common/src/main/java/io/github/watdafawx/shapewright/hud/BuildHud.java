@@ -1,7 +1,10 @@
 package io.github.watdafawx.shapewright.hud;
 
+import io.github.watdafawx.shapewright.buildmode.BuildModeEnum;
+import io.github.watdafawx.shapewright.buildmode.BuildModes;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipeline;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient;
+import io.github.watdafawx.shapewright.clipboard.ClipboardClient;
 import io.github.watdafawx.shapewright.platform.Services;
 import io.github.watdafawx.shapewright.utilities.ItemUsageTracker;
 import io.github.watdafawx.shapewright.utilities.KeyBindings;
@@ -41,6 +44,10 @@ public final class BuildHud {
             anchorTools(g);
             return;
         }
+        if (BuildModes.CLIENT.getBuildMode() == BuildModeEnum.COPY) {
+            copyHint(g);
+            return;
+        }
         BuildPipeline.BuildState state = BuildPipelineClient.getBuildState();
         long now = System.nanoTime();
         if (state != lastState) {
@@ -59,6 +66,21 @@ public final class BuildHud {
             lines.add(new HudModel.Line(Component.translatable(key), HudModel.Tone.QUIET));
         }
         draw(g, new HudModel(cells, -1, null, lines));
+    }
+
+    /** Copy mode with nothing copied yet: what to click next, and how big the box is. */
+    private static void copyHint(GuiGraphics g) {
+        List<HudModel.Line> lines = new ArrayList<>();
+        ClipboardClient.Box box = ClipboardClient.selection();
+        if (ClipboardClient.isSelecting() && box != null) {
+            lines.add(new HudModel.Line(Component.translatable("shapewright.hud.copy_height"), HudModel.Tone.QUIET));
+            lines.add(new HudModel.Line(Component.translatable("shapewright.hud.copy_corner"), HudModel.Tone.QUIET));
+            lines.add(new HudModel.Line(Component.translatable("shapewright.hud.copy_size",
+                    box.width(), box.height(), box.depth()), HudModel.Tone.PLAIN));
+        } else {
+            lines.add(new HudModel.Line(Component.translatable("shapewright.hud.copy_start"), HudModel.Tone.QUIET));
+        }
+        draw(g, new HudModel(List.of(), -1, null, lines));
     }
 
     private static List<HudModel.Cell> placing(Minecraft mc) {
@@ -102,6 +124,8 @@ public final class BuildHud {
             case LIFT -> Items.LADDER;
             case POSITION -> Items.COMPASS;
             case ROTATE -> Items.REPEATER;
+            case FLIP -> Items.GLASS_PANE;
+            case CUT -> ClipboardClient.isCut() ? Items.SHEARS : Items.PAPER;
             case EDIT -> Items.CRAFTING_TABLE;
             case VIEW -> Items.SPYGLASS;
         });
@@ -112,10 +136,11 @@ public final class BuildHud {
         BuildPipelineClient.AnchorTool selected = BuildPipelineClient.getAnchorTool();
         boolean focused = BuildPipelineClient.isToolMenuHeld();
         Component key = KeyBindings.openRadialMenu.getTranslatedKeyMessage();
+        boolean copy = BuildPipelineClient.isCopyAnchored();
         Component help = Component.translatable(focused ? "shapewright.anchor_tool.hint_focused" : switch (selected) {
             case POSITION -> "shapewright.anchor_tool.hint_position";
             case EDIT, VIEW -> "shapewright.anchor_tool.hint_open";
-            default -> "shapewright.anchor_tool.hint";
+            default -> copy ? "shapewright.anchor_tool.hint_paste" : "shapewright.anchor_tool.hint";
         }, key);
         toolBar(g, tools.stream().map(BuildHud::icon).toList(), tools.indexOf(selected), focused,
                 Component.translatable(selected.getNameKey()), Component.translatable(selected.getDescriptionKey()), help,
@@ -129,14 +154,24 @@ public final class BuildHud {
         }
         List<HudModel.Line> lines = new ArrayList<>();
         int blocks = BuildPipelineClient.anchorBlockCount();
-        if (blocks > 0) {
+        boolean copy = BuildPipelineClient.isCopyAnchored();
+        if (copy) {
+            lines.add(new HudModel.Line(Component.translatable(ClipboardClient.isCut() ? "shapewright.hud.moving"
+                    : "shapewright.hud.copying", blocks), HudModel.Tone.PLAIN));
+            var anchored = BuildPipelineClient.getAnchorBlocks();
+            int blocked = anchored == null ? 0 : anchored.size() - blocks;
+            if (blocked > 0) {
+                lines.add(new HudModel.Line(Component.translatable(ClipboardClient.isCut() ? "shapewright.hud.copy_blocked_move"
+                        : "shapewright.hud.copy_blocked", blocked), HudModel.Tone.BAD));
+            }
+        } else if (blocks > 0) {
             lines.add(new HudModel.Line(blocks == 1 ? Component.translatable("shapewright.hud.one_block")
                     : Component.translatable("shapewright.hud.blocks", blocks), HudModel.Tone.PLAIN));
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player.getAbilities().instabuild) return lines;
+        if (mc.player.getAbilities().instabuild || copy && ClipboardClient.isCut()) return lines;
         ItemUsageTracker tracker = BuildPipelineClient.ITEM_USAGE;
-        if (tracker.total.isEmpty() && !BuildPipeline.isBuildTriggerItem(mc.player.getMainHandItem())) {
+        if (!copy && tracker.total.isEmpty() && !BuildPipeline.isBuildTriggerItem(mc.player.getMainHandItem())) {
             lines.add(new HudModel.Line(Component.translatable("shapewright.hud.anchor_hold"), HudModel.Tone.BAD));
             return lines;
         }

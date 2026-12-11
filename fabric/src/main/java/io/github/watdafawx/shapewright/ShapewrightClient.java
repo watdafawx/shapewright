@@ -74,6 +74,8 @@ public class ShapewrightClient implements ClientModInitializer {
                 context.client().execute(() -> PacketHandler.handleSyncAE2Count(payload)));
         ClientPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.AE2CraftResultS2CPacket.TYPE, (payload, context) ->
                 context.client().execute(() -> PacketHandler.handleAE2CraftResult(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.ClipboardResultS2CPacket.TYPE, (payload, context) ->
+                context.client().execute(() -> io.github.watdafawx.shapewright.clipboard.ClipboardClient.onResult(payload)));
         ClientPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.UndoHistoryS2CPacket.TYPE, (payload, context) ->
                 context.client().execute(() -> PacketHandler.handleUndoHistoryList(payload)));
 
@@ -105,7 +107,8 @@ public class ShapewrightClient implements ClientModInitializer {
             if (!BuildPipelineClient.shouldInterceptBreaking()) return InteractionResult.PASS;
             if (player.getMainHandItem().isEmpty()
                     || BuildPipeline.isBuildTriggerItem(player.getMainHandItem())
-                    || BuildPipelineClient.getBuildState() != null) {
+                    || BuildPipelineClient.getBuildState() != null
+                    || BuildPipelineClient.copyWantsLeftClick()) {
                 return InteractionResult.FAIL;
             }
             return InteractionResult.PASS;
@@ -163,7 +166,8 @@ public class ShapewrightClient implements ClientModInitializer {
                             BuildPipelineClient.cancelCurrentSequence();
                         } else if (client.player.getMainHandItem().isEmpty()
                                 || BuildPipeline.isBuildTriggerItem(client.player.getMainHandItem())
-                                || BuildPipelineClient.getBuildState() != null) {
+                                || BuildPipelineClient.getBuildState() != null
+                                || BuildPipelineClient.copyWantsLeftClick()) {
                             BuildPipelineClient.handleLeftClick(Minecraft.getInstance());
                         }
                     }
