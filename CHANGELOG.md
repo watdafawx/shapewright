@@ -1,3 +1,9 @@
+## 5.19.2
+
+Update the client.
+
+- **Pick the hammer's HUD look in Visual Settings**, as well as with Alt + right-click. Modpacks can set it with `hudLook` in `config/shapewright-client.json` (`vanilla`, `parchment`, `workbench` or `bare`).
+
 ## 5.19.1
 
 Update the client.

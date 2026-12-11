@@ -103,6 +103,8 @@
   "shapewright.message.build_mode_hint": "You have activated a build mode! With a block in hand, right-click to pick the starting position. Aim somewhere else, then right-click again to build the shape. To deactivate, hold %s and select Disable.",
   "shapewright.config.section_survival": "Survival",
   "shapewright.config.section_creative": "Creative",
+  "shapewright.config.hud_look": "Hammer HUD",
+  "shapewright.config.hud_look.tooltip": "How the Wright's Hammer row above the hotbar looks.\nAlt + right-click with the hammer also switches.",
   "shapewright.config.reach": "Reach",
   "shapewright.config.reach.tooltip": "How far away you can place and break blocks with build modes.",
   "shapewright.config.max_blocks_placed": "Max Blocks Placed At Once",

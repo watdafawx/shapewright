@@ -48,7 +48,7 @@ public enum HudLook {
         ClientConfig.INSTANCE.setHudLook(look.id());
     }
 
-    HudLook next() {
+    public HudLook next() {
         return values()[(ordinal() + 1) % values().length];
     }
 

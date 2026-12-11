@@ -7,6 +7,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import io.github.watdafawx.shapewright.config.ClientConfig;
+import io.github.watdafawx.shapewright.living.client.HudLook;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,6 +37,7 @@ public class ClientConfigScreen extends Screen {
         "shapewright.config.preview_block_transparency",
         "shapewright.config.max_block_previews",
         "shapewright.config.protect_tile_entities",
+        "shapewright.config.hud_look",
         "shapewright.config.web_bridge",
         "shapewright.config.web_bridge_token",
     };
@@ -45,6 +47,7 @@ public class ClientConfigScreen extends Screen {
     private int maxBlockPreviews;
     private boolean protectTileEntities;
     private boolean webBridgeEnabled;
+    private HudLook hudLook;
 
     private EditBox maxPreviewsField;
     private EditBox originsBox;
@@ -63,6 +66,7 @@ public class ClientConfigScreen extends Screen {
         maxBlockPreviews = cfg.getMaxBlockPreviews();
         protectTileEntities = cfg.shouldProtectTileEntities();
         webBridgeEnabled = cfg.isWebBridgeEnabled();
+        hudLook = HudLook.current();
 
         int left = cardLeft();
         int top = cardTop() + HEADER_H + PAD_Y;
@@ -113,7 +117,16 @@ public class ClientConfigScreen extends Screen {
                         })
                 .bounds(fieldX, rowY, FIELD_W, FIELD_H).build());
 
-        // Row 5: Web bridge (toggle)
+        // Row 5: Wright's Hammer HUD look (click for the next one)
+        rowY += ROW_H;
+        addRenderableWidget(ScreenWidgets.flatBuilder(hudLook.displayName(),
+                        btn -> {
+                            hudLook = hudLook.next();
+                            btn.setMessage(hudLook.displayName());
+                        })
+                .bounds(fieldX, rowY, FIELD_W, FIELD_H).build());
+
+        // Row 6: Web bridge (toggle)
         rowY += ROW_H;
         addRenderableWidget(ScreenWidgets.flatBuilder(
                         Component.literal(onOff(webBridgeEnabled)),
@@ -123,7 +136,7 @@ public class ClientConfigScreen extends Screen {
                         })
                 .bounds(fieldX, rowY, FIELD_W, FIELD_H).build());
 
-        // Row 6: Copy the web bridge token
+        // Row 7: Copy the web bridge token
         rowY += ROW_H;
         addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("shapewright.config.web_bridge_copy"),
                         btn -> {
@@ -167,6 +180,7 @@ public class ClientConfigScreen extends Screen {
         cfg.setMaxBlockPreviews(maxBlockPreviews);
         cfg.setProtectTileEntities(protectTileEntities);
         cfg.setWebBridgeEnabled(webBridgeEnabled);
+        HudLook.select(hudLook);
         java.util.List<String> origins = new java.util.ArrayList<>();
         for (String part : originsBox.getValue().split("[,\\s]+")) if (!part.isBlank()) origins.add(part.strip());
         cfg.setWebBridgeOrigins(origins);
