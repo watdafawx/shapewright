@@ -1,5 +1,7 @@
 package io.github.watdafawx.shapewright.render;
 
+import io.github.watdafawx.shapewright.hud.HudModel;
+import io.github.watdafawx.shapewright.hud.BuildHud;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -161,8 +163,6 @@ public class BlockPreviewRenderer {
         // Same shape moved (or an anchored one): glide there. A shape being dragged out just changes.
         boolean sameShape = shapeKey == GEOMETRY.key;
         PreviewMotion.PREVIEW.apply(poseStack, middle(min, max), isLocked || sameShape, new Vec3(camX, camY, camZ), Util.getMillis());
-
-        GizmoRenderer.render(poseStack, bufferSource, camX, camY, camZ, blockSet);
 
         Geometry geo = geometryFor(shapeKey, min, max, breakablePositions, unbreakablePositions, missingSet, models, allModelled);
 
@@ -417,16 +417,18 @@ public class BlockPreviewRenderer {
         Minecraft mc = Minecraft.getInstance();
         BigGhost.Model model = big.state().model();
         if (model == null) {
-            mc.player.displayClientMessage(Component.translatable("shapewright.message.preview_loading"), true);
+            BuildHud.toast(Component.translatable("shapewright.message.preview_loading"), HudModel.Tone.QUIET);
             return;
         }
         int max = ServerConfig.INSTANCE.getMaxBlocksPlaced(mc.player);
         boolean overLimit = model.count() > max;
         if (announcedBig != model) {
             announcedBig = model;
-            mc.player.displayClientMessage(overLimit
-                    ? Component.translatable("shapewright.message.preview_over_limit", model.count(), max)
-                    : Component.translatable("shapewright.message.preview_big", model.count()), true);
+            if (overLimit) {
+                BuildHud.toast(Component.translatable("shapewright.message.preview_over_limit", model.count(), max), HudModel.Tone.BAD);
+            } else {
+                BuildHud.toast(Component.translatable("shapewright.message.preview_big", model.count()), HudModel.Tone.PLAIN);
+            }
         }
         if (uploadedBig != model) {
             uploadedBig = model;
@@ -446,7 +448,6 @@ public class BlockPreviewRenderer {
         boolean locked = BuildPipelineClient.previewLocked;
         poseStack.pushPose();
         PreviewMotion.PREVIEW.apply(poseStack, middle(min, maxPos), true, new Vec3(camX, camY, camZ), Util.getMillis());
-        GizmoRenderer.render(poseStack, bufferSource, camX, camY, camZ, bigCorners);
 
         // Every outer block, made a little each frame; what is drawn follows the frame rate (see BigGhostMesh)
         float size = ClientConfig.INSTANCE.getPreviewBlockSize();

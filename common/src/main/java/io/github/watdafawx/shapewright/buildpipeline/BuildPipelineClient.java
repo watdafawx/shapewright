@@ -1,5 +1,7 @@
 package io.github.watdafawx.shapewright.buildpipeline;
 
+import io.github.watdafawx.shapewright.hud.HudModel;
+import io.github.watdafawx.shapewright.hud.BuildHud;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -192,7 +194,7 @@ public class BuildPipelineClient {
         togglePreviewLock();
         Player player = Minecraft.getInstance().player;
         if (player != null && was) {
-            player.displayClientMessage(Component.translatable("shapewright.message.preview_unlocked"), true);
+            BuildHud.toast(Component.translatable("shapewright.message.preview_unlocked"), HudModel.Tone.QUIET);
         }
     }
 
@@ -698,7 +700,7 @@ public class BuildPipelineClient {
     private static void askToBreak(Player player, int blocks, Runnable send) {
         pendingBreak = new PendingBreak(targetedBlock(player), BuildModes.CLIENT.getBuildMode(),
                 ShapeClientState.getActive(), Util.getMillis() + CONFIRM_MILLIS, send);
-        player.displayClientMessage(Component.translatable("shapewright.message.confirm_break", blocks), true);
+        BuildHud.toast(Component.translatable("shapewright.message.confirm_break", blocks), HudModel.Tone.BAD);
     }
 
     private static void handleClick(Minecraft mc, BuildPipeline.BuildState action) {
@@ -725,7 +727,7 @@ public class BuildPipelineClient {
                     releaseAskedUntil = Util.getMillis() + RELEASE_MILLIS;
                 } else {
                     clearAnchor();
-                    player.displayClientMessage(Component.translatable("shapewright.message.preview_unlocked"), true);
+                    BuildHud.toast(Component.translatable("shapewright.message.preview_unlocked"), HudModel.Tone.QUIET);
                 }
             } else if (anchorTool == AnchorTool.POSITION) {
                 BlockPos delta = getPositionOffset();
@@ -800,18 +802,14 @@ public class BuildPipelineClient {
                     if (!blocks.rejectedEntries().isEmpty()) {
                         BlockStatus firstRejection = blocks.rejectedEntries().getFirst().getValue().getStatus();
                         if (firstRejection == BlockStatus.WORLD_BORDER) {
-                            player.displayClientMessage(
-                                    Component.translatable("shapewright.message.world_border"), true);
+                            BuildHud.toast(Component.translatable("shapewright.message.world_border"), HudModel.Tone.BAD);
                         } else if (!player.getAbilities().instabuild) {
                             if (firstRejection == BlockStatus.NOT_PLACED_BY_PLAYER) {
-                                player.displayClientMessage(
-                                        Component.translatable("shapewright.message.only_replace_placed"), true);
+                                BuildHud.toast(Component.translatable("shapewright.message.only_replace_placed"), HudModel.Tone.BAD);
                             } else if (firstRejection == BlockStatus.TOO_HARD) {
-                                player.displayClientMessage(
-                                        Component.translatable("shapewright.message.too_hard"), true);
+                                BuildHud.toast(Component.translatable("shapewright.message.too_hard"), HudModel.Tone.BAD);
                             } else if (firstRejection == BlockStatus.PROTECTED_TILE_ENTITY) {
-                                player.displayClientMessage(
-                                        Component.translatable("shapewright.message.protected_tile_entity"), true);
+                                BuildHud.toast(Component.translatable("shapewright.message.protected_tile_entity"), HudModel.Tone.BAD);
                             }
                         }
                     }
@@ -832,18 +830,14 @@ public class BuildPipelineClient {
                     if (!blocks.rejectedEntries().isEmpty()) {
                         BlockStatus firstRejection = blocks.rejectedEntries().getFirst().getValue().getStatus();
                         if (firstRejection == BlockStatus.WORLD_BORDER) {
-                            player.displayClientMessage(
-                                    Component.translatable("shapewright.message.world_border"), true);
+                            BuildHud.toast(Component.translatable("shapewright.message.world_border"), HudModel.Tone.BAD);
                         } else if (!player.getAbilities().instabuild) {
                             if (firstRejection == BlockStatus.NOT_PLACED_BY_PLAYER) {
-                                player.displayClientMessage(
-                                        Component.translatable("shapewright.message.only_break_placed"), true);
+                                BuildHud.toast(Component.translatable("shapewright.message.only_break_placed"), HudModel.Tone.BAD);
                             } else if (firstRejection == BlockStatus.TOO_HARD) {
-                                player.displayClientMessage(
-                                        Component.translatable("shapewright.message.too_hard"), true);
+                                BuildHud.toast(Component.translatable("shapewright.message.too_hard"), HudModel.Tone.BAD);
                             } else if (firstRejection == BlockStatus.PROTECTED_TILE_ENTITY) {
-                                player.displayClientMessage(
-                                        Component.translatable("shapewright.message.protected_tile_entity"), true);
+                                BuildHud.toast(Component.translatable("shapewright.message.protected_tile_entity"), HudModel.Tone.BAD);
                             }
                         }
                     }
@@ -886,7 +880,7 @@ public class BuildPipelineClient {
                     BuildSettings.CLIENT.getReplaceMode(), ClientConfig.INSTANCE.shouldProtectTileEntities(),
                     shapeFor(mode), PaletteClientState.getActive()));
         } else if (big.model() == null) {
-            mc.player.displayClientMessage(Component.translatable("shapewright.message.preview_loading"), true);
+            BuildHud.toast(Component.translatable("shapewright.message.preview_loading"), HudModel.Tone.QUIET);
         } else {
             BreakBuildModePacket packet = new BreakBuildModePacket(mode, pos, pos, null,
                     ModeOptions.getFill(), ModeOptions.getCubeFill(), ModeOptions.getRaisedEdge(), ModeOptions.getCircleStart(),
@@ -1057,7 +1051,7 @@ public class BuildPipelineClient {
         boolean limited = !player.getAbilities().instabuild && !a.big();
         if (limited && ITEM_USAGE.total.isEmpty() && !BuildPipeline.isBuildTriggerItem(player.getMainHandItem())) {
             // Nothing to build with: keep the anchor
-            player.displayClientMessage(Component.translatable("shapewright.hud.anchor_hold"), true);
+            BuildHud.toast(Component.translatable("shapewright.hud.anchor_hold"), HudModel.Tone.BAD);
             return;
         }
         if (limited && !ITEM_USAGE.missingPositions.isEmpty()) {

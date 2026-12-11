@@ -76,6 +76,8 @@ public class ShapewrightClient implements ClientModInitializer {
                 context.client().execute(() -> PacketHandler.handleAE2CraftResult(payload)));
         ClientPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.ClipboardResultS2CPacket.TYPE, (payload, context) ->
                 context.client().execute(() -> io.github.watdafawx.shapewright.clipboard.ClipboardClient.onResult(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.HudMessageS2CPacket.TYPE, (payload, context) ->
+                context.client().execute(() -> io.github.watdafawx.shapewright.hud.BuildHud.onServerMessage(payload)));
         ClientPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.UndoHistoryS2CPacket.TYPE, (payload, context) ->
                 context.client().execute(() -> PacketHandler.handleUndoHistoryList(payload)));
 

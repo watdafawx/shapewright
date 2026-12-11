@@ -1,5 +1,7 @@
 package io.github.watdafawx.shapewright.hud;
 
+import io.github.watdafawx.shapewright.network.HudMessageS2CPacket;
+import io.github.watdafawx.shapewright.living.client.LivingClient;
 import io.github.watdafawx.shapewright.AllIcons;
 import io.github.watdafawx.shapewright.buildmode.BuildModeEnum;
 import io.github.watdafawx.shapewright.buildmode.BuildModes;
@@ -47,6 +49,17 @@ public final class BuildHud {
     public static void toast(Component text, HudModel.Tone tone) {
         toast = new HudModel.Line(text, tone);
         toastAt = System.nanoTime();
+        LivingClient.toast(text, tone); // the hammer has its own HUD
+    }
+
+    /** A line sent by the server. */
+    public static void onServerMessage(HudMessageS2CPacket packet) {
+        toast(packet.message(), switch (packet.tone()) {
+            case GOOD -> HudModel.Tone.GOOD;
+            case BAD -> HudModel.Tone.BAD;
+            case QUIET -> HudModel.Tone.QUIET;
+            case PLAIN -> HudModel.Tone.PLAIN;
+        });
     }
 
     private static void addToast(List<HudModel.Line> lines) {

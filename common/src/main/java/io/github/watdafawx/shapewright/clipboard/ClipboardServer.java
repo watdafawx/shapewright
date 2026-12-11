@@ -6,6 +6,7 @@ import io.github.watdafawx.shapewright.buildpipeline.ConstraintSystem;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.network.ClipboardC2SPacket;
 import io.github.watdafawx.shapewright.network.ClipboardResultS2CPacket;
+import io.github.watdafawx.shapewright.network.HudMessageS2CPacket;
 import io.github.watdafawx.shapewright.platform.Services;
 import io.github.watdafawx.shapewright.utilities.BlockEntry;
 import io.github.watdafawx.shapewright.utilities.BlockSet;
@@ -81,7 +82,7 @@ public final class ClipboardServer {
     public static void handle(ClipboardC2SPacket packet, ServerPlayer player) {
         boolean ok = player.getAbilities().mayBuild
                 && (packet.paste() ? paste(player, packet) : copy(player, packet.a(), packet.b()));
-        Services.NETWORK.sendPayloadToClient(player, ClipboardResultS2CPacket.answer(packet.paste(), packet.cut(), ok));
+        Services.NETWORK.sendPayloadToClient(player, new ClipboardResultS2CPacket(packet.paste(), packet.cut(), ok));
     }
 
     private static boolean copy(ServerPlayer player, BlockPos a, BlockPos b) {
@@ -129,7 +130,7 @@ public final class ClipboardServer {
 
     /** A line on the player's HUD; the action bar would land on top of it. */
     private static void say(ServerPlayer player, Component message, boolean good) {
-        Services.NETWORK.sendPayloadToClient(player, ClipboardResultS2CPacket.say(message, good));
+        HudMessageS2CPacket.send(player, message, good ? HudMessageS2CPacket.Tone.GOOD : HudMessageS2CPacket.Tone.BAD);
     }
 
     private static boolean inWorld(Level level, BlockPos pos) {

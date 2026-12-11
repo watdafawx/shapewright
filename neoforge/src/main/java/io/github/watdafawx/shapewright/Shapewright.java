@@ -198,6 +198,11 @@ public class Shapewright {
                     io.github.watdafawx.shapewright.network.ClipboardResultS2CPacket.STREAM_CODEC,
                     (payload, context) -> context.enqueueWork(() ->
                             io.github.watdafawx.shapewright.clipboard.ClipboardClient.onResult(payload)));
+            registrar.playToClient(
+                    io.github.watdafawx.shapewright.network.HudMessageS2CPacket.TYPE,
+                    io.github.watdafawx.shapewright.network.HudMessageS2CPacket.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            io.github.watdafawx.shapewright.hud.BuildHud.onServerMessage(payload)));
         });
 
         // Load + send modifiers and config on player join

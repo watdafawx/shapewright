@@ -9,7 +9,7 @@ Shapewright is a building mod for Minecraft 1.21.1 (NeoForge and Fabric). Pick a
 * **Unified Surface Designer (Floor / Wall / Ceiling)**: procedural multi-block patterns with 1–3 layer 3D relief depth, Smart Palette Generator (`Random Palette` & `Match Locked`), canvas paint tools, and JSON-extensible themes
 * **Smooth Fit**: automatically fits curved shapes with slabs and stairs of your held block (sampled 8×8×8 per block)
 * **Modifiers**: twist, taper, shear, wave, bend, grow/shrink, noise, decimate, with a movable origin
-* **Docked live-world editing**: lock a preview in the world, nudge/rotate with the anchor toolbar or docked side panel, and see real block textures + 3D gizmo
+* **Docked live-world editing**: lock a preview in the world, nudge/rotate with the anchor toolbar or docked side panel, and see real block textures
 * **Place and break** many blocks at once, mirror, array, radial mirror, undo and redo
 * **Block palettes**, schematics, pixel art, JSON-extensible designs/themes, randomizer bag
 * **Fully supported in survival mode** (with optional AE2 ME network integration)
@@ -75,7 +75,7 @@ Open it from Shape mode in the radial menu (hold ALT). The left side lists Shape
 * **Grow / Shrink**: add or remove a shell of blocks
 * **Noise** and **Decimate**: rough up or thin out the surface (stable for a given seed)
 
-Choose the deform axis and an origin (start, center, end plus x/y/z offsets). The **Gizmo** tab toggles the red/green/blue axis gizmo at the anchor and a yellow cross at the modifier origin.
+Choose the deform axis and an origin (start, center, end plus x/y/z offsets). The **Gizmo** tab toggles the red/green/blue axis gizmo at the anchor and a yellow cross at the modifier origin, in the Shape Generator preview.
 
 ## Build Modes
 

@@ -1,3 +1,10 @@
+## 5.19.6
+
+Update the server and the client.
+
+- **Every message now shows in the HUD, not the action bar.** Undo and redo results, "Break N blocks? Left-click again to confirm", why blocks were skipped (world border, not placed by you, too hard, protected), the big-preview size and limit, "Preview unlocked" and the rest used to print over the tool row. They are now one line in the HUD's own text, in the hammer's HUD too.
+- **No more giant axis gizmo in the world.** The red/green/blue arrows (and the yellow modifier cross) drawn over a shape being placed, sometimes dozens of blocks long, are gone. The Gizmo tab in the Shape Generator still shows them in its preview.
+
 ## 5.19.5
 
 Update the client.

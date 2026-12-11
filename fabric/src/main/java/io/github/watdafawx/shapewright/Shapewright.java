@@ -73,6 +73,8 @@ public class Shapewright implements ModInitializer {
                 io.github.watdafawx.shapewright.network.ClipboardC2SPacket.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(io.github.watdafawx.shapewright.network.ClipboardResultS2CPacket.TYPE,
                 io.github.watdafawx.shapewright.network.ClipboardResultS2CPacket.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(io.github.watdafawx.shapewright.network.HudMessageS2CPacket.TYPE,
+                io.github.watdafawx.shapewright.network.HudMessageS2CPacket.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.UndoHistoryC2SPacket.TYPE,
                 io.github.watdafawx.shapewright.network.UndoHistoryC2SPacket.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(io.github.watdafawx.shapewright.network.UndoHistoryS2CPacket.TYPE,

@@ -73,7 +73,8 @@ public final class CreateGlue {
         int count = 0;
         for (GlueBoxes.Box box : GlueBoxes.cover(cells)) {
             if (!free && !useGlue(player, level)) {
-                player.displayClientMessage(Component.translatable("shapewright.message.out_of_super_glue"), true);
+                io.github.watdafawx.shapewright.network.HudMessageS2CPacket.send(player, Component.translatable("shapewright.message.out_of_super_glue"),
+                        io.github.watdafawx.shapewright.network.HudMessageS2CPacket.Tone.BAD);
                 break;
             }
             try {

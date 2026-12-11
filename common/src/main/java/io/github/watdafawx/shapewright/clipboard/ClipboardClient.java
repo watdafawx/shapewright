@@ -247,10 +247,6 @@ public final class ClipboardClient {
     }
 
     public static void onResult(ClipboardResultS2CPacket result) {
-        if (result.message() != null) {
-            BuildHud.toast(result.message(), result.good() ? HudModel.Tone.GOOD : HudModel.Tone.BAD);
-            if (!result.paste() && !result.cut() && result.ok()) return; // only a line
-        }
         if (!result.paste()) {
             if (!result.ok()) BuildPipelineClient.dropCopy();
             return;

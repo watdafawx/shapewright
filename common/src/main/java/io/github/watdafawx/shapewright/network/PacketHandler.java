@@ -551,8 +551,7 @@ public class PacketHandler {
 
         // Enforce survivalAllowBreaking (early exit before running pipeline)
         if (!creative && !ServerConfig.INSTANCE.survivalAllowBreaking) {
-            player.displayClientMessage(
-                    Component.translatable("shapewright.message.breaking_disabled"), true);
+            HudMessageS2CPacket.send(player, Component.translatable("shapewright.message.breaking_disabled"), HudMessageS2CPacket.Tone.BAD);
             return;
         }
 
@@ -620,7 +619,7 @@ public class PacketHandler {
     /** Undoes the last {@code steps} operations (the history screen can go back several at once). */
     public static void handleUndo(ServerPlayer player, int steps) {
         if (BuildQueue.isRestoring(player.getUUID())) {
-            player.displayClientMessage(Component.translatable("shapewright.message.still_undoing"), true);
+            HudMessageS2CPacket.send(player, Component.translatable("shapewright.message.still_undoing"), HudMessageS2CPacket.Tone.QUIET);
             return;
         }
         // A build in progress: when undoing it moves no items, what is left is simply dropped; otherwise it
@@ -637,11 +636,9 @@ public class PacketHandler {
         }
         pushAE2Count(player, player.getMainHandItem().getItem());
         if (count >= 0) {
-            player.displayClientMessage(
-                    Component.translatable("shapewright.message.undo", count), true);
+            HudMessageS2CPacket.send(player, Component.translatable("shapewright.message.undo", count), HudMessageS2CPacket.Tone.GOOD);
         } else {
-            player.displayClientMessage(
-                    Component.translatable("shapewright.message.nothing_to_undo"), true);
+            HudMessageS2CPacket.send(player, Component.translatable("shapewright.message.nothing_to_undo"), HudMessageS2CPacket.Tone.PLAIN);
         }
     }
 
@@ -655,7 +652,7 @@ public class PacketHandler {
     /** Redoes the next {@code steps} undone operations. */
     public static void handleRedo(ServerPlayer player, int steps) {
         if (BuildQueue.isRestoring(player.getUUID())) {
-            player.displayClientMessage(Component.translatable("shapewright.message.still_undoing"), true);
+            HudMessageS2CPacket.send(player, Component.translatable("shapewright.message.still_undoing"), HudMessageS2CPacket.Tone.QUIET);
             return;
         }
         BuildQueue.finish(player.getUUID());
@@ -669,11 +666,9 @@ public class PacketHandler {
         }
         pushAE2Count(player, player.getMainHandItem().getItem());
         if (count >= 0) {
-            player.displayClientMessage(
-                    Component.translatable("shapewright.message.redo", count), true);
+            HudMessageS2CPacket.send(player, Component.translatable("shapewright.message.redo", count), HudMessageS2CPacket.Tone.GOOD);
         } else {
-            player.displayClientMessage(
-                    Component.translatable("shapewright.message.nothing_to_redo"), true);
+            HudMessageS2CPacket.send(player, Component.translatable("shapewright.message.nothing_to_redo"), HudMessageS2CPacket.Tone.PLAIN);
         }
     }
 

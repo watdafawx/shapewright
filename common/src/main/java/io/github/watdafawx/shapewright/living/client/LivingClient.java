@@ -135,6 +135,11 @@ public final class LivingClient {
     private static final Map<Integer, Integer> keyHeld = new HashMap<>();
     private static boolean enterWasDown;
 
+    /** One line on the hammer's HUD, for messages that belong to the mod as a whole. */
+    public static void toast(Component text, HudModel.Tone tone) {
+        LivingHud.toast(text, tone);
+    }
+
     public static boolean isHoldingHammer() {
         Minecraft mc = Minecraft.getInstance();
         return mc.player != null && !mc.player.isSpectator()
