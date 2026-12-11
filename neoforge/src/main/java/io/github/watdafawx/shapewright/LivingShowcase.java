@@ -32,7 +32,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -247,7 +246,10 @@ final class LivingShowcase {
         level.setBlockAndUpdate(ME.east(), AEBlocks.DRIVE.block().defaultBlockState());
         level.setBlockAndUpdate(ME.west(), AEBlocks.PATTERN_PROVIDER.block().defaultBlockState());
         level.setBlockAndUpdate(ME.west(2), AEBlocks.MOLECULAR_ASSEMBLER.block().defaultBlockState());
-        level.setBlockAndUpdate(ME.south(), AEBlocks.CRAFTING_STORAGE_4K.block().defaultBlockState());
+        // One crafting CPU per job the fence needs (they must not touch, or they merge into one)
+        for (BlockPos cpu : List.of(ME.south(), ME.north(), ME.below())) {
+            level.setBlockAndUpdate(cpu, AEBlocks.CRAFTING_STORAGE_4K.block().defaultBlockState());
+        }
         level.setBlockAndUpdate(ME.above(), AEBlocks.WIRELESS_ACCESS_POINT.block().defaultBlockState()
                 .setValue(BlockStateProperties.FACING, Direction.UP));
     }
@@ -340,10 +342,13 @@ final class LivingShowcase {
             var data = LivingData.get(p.serverLevel()).all().stream().filter(b -> b.spec().kind() == kind).findFirst();
             if (data.isEmpty()) return List.of("the server has no " + kind);
             Blueprint plan = Blueprint.of(data.get().spec());
-            long there = plan.blocks().entrySet().stream()
-                    .filter(e -> p.serverLevel().getBlockState(e.getKey()).is(e.getValue().getBlock())).count();
-            return there >= plan.blocks().size() * 0.9 ? List.of()
-                    : List.of(kind + ": only " + there + " of " + plan.blocks().size() + " blocks are in the world");
+            ServerLevel level = p.serverLevel();
+            long placed = plan.blocks().entrySet().stream()
+                    .filter(e -> level.getBlockState(e.getKey()).is(e.getValue().getBlock())).count();
+            // A bridge's ends sit inside the banks: those cells are rightly left to the terrain
+            long empty = plan.blocks().keySet().stream().filter(pos -> level.getBlockState(pos).canBeReplaced()).count();
+            return placed >= plan.blocks().size() / 2 && empty <= plan.blocks().size() / 20 ? List.of()
+                    : List.of(kind + ": " + placed + " of " + plan.blocks().size() + " placed, " + empty + " cells empty");
         });
     }
 
@@ -427,6 +432,8 @@ final class LivingShowcase {
             patterns.addItems(pattern(level, "spruce_slab", new ItemStack(Items.SPRUCE_SLAB, 6), Map.of(0, plank, 1, plank, 2, plank)));
             patterns.addItems(pattern(level, "spruce_stairs", new ItemStack(Items.SPRUCE_STAIRS, 4),
                     Map.of(0, plank, 3, plank, 4, plank, 6, plank, 7, plank, 8, plank)));
+            patterns.addItems(pattern(level, "spruce_fence_gate", new ItemStack(Items.SPRUCE_FENCE_GATE),
+                    Map.of(0, Items.STICK, 1, plank, 2, Items.STICK, 3, Items.STICK, 4, plank, 5, Items.STICK)));
             ((PatternProviderBlockEntity) level.getBlockEntity(ME.west())).getLogic().updatePatterns();
             var upgrades = ((MolecularAssemblerBlockEntity) level.getBlockEntity(ME.west(2))).getUpgrades();
             for (int i = 0; i < 5; i++) upgrades.addItems(AEItems.SPEED_CARD.stack());
@@ -548,7 +555,7 @@ final class LivingShowcase {
             LivingClient.selectTool(Tool.STAIRS);
             LivingClient.selectMaterial(mc("dark_oak_planks"));
         });
-        fly(s, () -> at(30, 12, 8), () -> at(18.5, 0, 6.5), 60);
+        fly(s, () -> at(28, 15, 9), () -> at(18.5, 0, 6.5), 60);
         s.waitTicks(8);
         use(s);
         s.waitTicks(10);
@@ -633,6 +640,8 @@ final class LivingShowcase {
             if (now <= beforeRemoval.get(Items.STONE_BRICKS)) f.add("no stone bricks came back");
             return f;
         }));
-        s.run(() -> Minecraft.getInstance().player.displayClientMessage(Component.empty(), true));
+        say(s, "Changed your mind?", "Ctrl+Z builds it again");
+        s.waitTicks(15).run(LivingClient::onUndo).waitTicks(90);
+        s.check("living-undo", () -> standing(Kind.WALL));
     }
 }
