@@ -134,18 +134,19 @@ final class LivingShowcase {
         if (!directing || caption.isEmpty()) return;
         var g = event.getGuiGraphics();
         var font = Minecraft.getInstance().font;
-        int mid = g.guiWidth() / 2;
-        g.pose().pushPose();
-        g.pose().translate(mid, 10, 500);
-        g.pose().scale(1.5f, 1.5f, 1);
+        // Top right: the mod's own messages stack up top left
+        int right = g.guiWidth() - 6;
         int half = font.width(caption) / 2 + 8;
+        g.pose().pushPose();
+        g.pose().translate(right - half * 1.5f, 10, 500);
+        g.pose().scale(1.5f, 1.5f, 1);
         g.fill(-half, -4, half, 12, 0xB0101014);
         g.drawCenteredString(font, caption, 0, 0, 0xFFF5D372);
         g.pose().popPose();
         if (!subCaption.isEmpty()) {
             int w = font.width(subCaption) / 2 + 5;
             g.pose().pushPose();
-            g.pose().translate(mid, 34, 500);
+            g.pose().translate(right - w, 34, 500);
             g.fill(-w, -3, w, 11, 0x90101014);
             g.drawCenteredString(font, subCaption, 0, 0, 0xFFE8E8E8);
             g.pose().popPose();
@@ -395,6 +396,8 @@ final class LivingShowcase {
         removeScene(s);
 
         say(s, "Wright's Hammer", "Survival friendly · pays from your inventory and ME network · full refunds");
+        // Hammer away, so the last shot is just what was built
+        s.run(() -> Minecraft.getInstance().player.getInventory().selected = 6);
         fly(s, () -> at(2, 17, 26), () -> at(-4, 1, -7), 100);
         s.waitTicks(40);
         s.run(() -> {
@@ -641,6 +644,7 @@ final class LivingShowcase {
             return f;
         }));
         say(s, "Changed your mind?", "Ctrl+Z builds it again");
+        s.run(() -> LivingClient.selectTool(Tool.WALL));
         s.waitTicks(15).run(LivingClient::onUndo).waitTicks(90);
         s.check("living-undo", () -> standing(Kind.WALL));
     }

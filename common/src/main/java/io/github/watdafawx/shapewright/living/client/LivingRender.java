@@ -127,7 +127,9 @@ final class LivingRender {
             if (b != null) {
                 boolean mine = b.editable();
                 int color = !mine ? 0x888888 : tool == Tool.REMOVE ? RED : CYAN;
-                float alpha = tool == Tool.REMOVE ? 0.28f + 0.18f * pulse : 0.12f + 0.08f * pulse;
+                // Restyling is about seeing the new look, so its skin is barely there
+                float alpha = tool == Tool.REMOVE ? 0.28f + 0.18f * pulse
+                        : tool == Tool.STYLE ? 0.025f + 0.025f * pulse : 0.12f + 0.08f * pulse;
                 Fx fx = Fx.begin(pose, camX, camY, camZ);
                 if (b.blueprint().blocks().size() <= SHELL_LIMIT) shell(fx, b.blueprint().blocks().keySet(), Fx.argb(color, alpha));
                 else boxOutline(fx, b.box().minX, b.box().minY, b.box().minZ, b.box().maxX, b.box().maxY, b.box().maxZ, Fx.argb(color, 0.9f));
