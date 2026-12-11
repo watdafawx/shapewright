@@ -97,6 +97,18 @@ public class AllIcons {
     public static final AllIcons
     I_COPY = newRow();
 
+    /** The anchored preview's tools, as drawn in the HUD. */
+    public static final AllIcons
+    I_TOOL_MOVE = newRow(),
+    I_TOOL_LIFT = next(),
+    I_TOOL_POSITION = next(),
+    I_TOOL_ROTATE = next(),
+    I_TOOL_FLIP = next(),
+    I_TOOL_COPY = next(),
+    I_TOOL_CUT = next(),
+    I_TOOL_EDIT = next(),
+    I_TOOL_VIEW = next();
+
 
     public AllIcons(int x, int y) {
         iconX = x * 16;

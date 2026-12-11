@@ -67,6 +67,10 @@ public enum HudLook {
             g.flush();
             for (int i = 0; i < m.cells().size(); i++) {
                 HudModel.Cell c = m.cells().get(i);
+                if (c.icon() != null) {
+                    c.icon().render(g, x + 3 + i * CELL, top + 3);
+                    continue;
+                }
                 g.renderItem(c.stack(), x + 3 + i * CELL, top + 3);
                 if (c.count() != null) g.renderItemDecorations(font, c.stack(), x + 3 + i * CELL, top + 3, c.count());
             }

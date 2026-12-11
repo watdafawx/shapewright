@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.hud;
 
+import io.github.watdafawx.shapewright.AllIcons;
 import io.github.watdafawx.shapewright.buildmode.BuildModeEnum;
 import io.github.watdafawx.shapewright.buildmode.BuildModes;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipeline;
@@ -13,7 +14,6 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -33,8 +33,28 @@ public final class BuildHud {
     private static @Nullable BuildPipeline.BuildState lastState;
     private static String lastTool = "";
     private static long stateSince, toolSince, barDrawnAt;
+    /** How long a message stays up. */
+    private static final float TOAST_SECONDS = 2.5f;
+    private static @Nullable HudModel.Line toast;
+    private static long toastAt;
 
     private BuildHud() {}
+
+    /**
+     * One line of news over the row, in place of the vanilla action bar (which is drawn where this HUD is).
+     * The newest replaces the last.
+     */
+    public static void toast(Component text, HudModel.Tone tone) {
+        toast = new HudModel.Line(text, tone);
+        toastAt = System.nanoTime();
+    }
+
+    private static void addToast(List<HudModel.Line> lines) {
+        if (toast == null) return;
+        float age = (System.nanoTime() - toastAt) / 1e9f;
+        if (age >= TOAST_SECONDS) return;
+        lines.add(new HudModel.Line(toast.text(), toast.tone(), Math.clamp((TOAST_SECONDS - age) * 2f, 0f, 1f)));
+    }
 
     /** @param size block count and dimensions of the shape being drawn, null when there is none */
     public static void render(GuiGraphics g, @Nullable Component size) {
@@ -54,7 +74,13 @@ public final class BuildHud {
             lastState = state;
             stateSince = now;
         }
-        if (state == null) return;
+        if (state == null) {
+            // Nothing being drawn, but there may still be news (an undo that could not put something back)
+            List<HudModel.Line> news = new ArrayList<>();
+            addToast(news);
+            if (!news.isEmpty()) draw(g, new HudModel(List.of(), -1, null, news));
+            return;
+        }
         boolean breaking = state == BuildPipeline.BuildState.BREAKING;
         List<HudModel.Cell> cells = breaking ? breaking(mc) : placing(mc);
         List<HudModel.Line> lines = new ArrayList<>();
@@ -65,6 +91,7 @@ public final class BuildHud {
                     : "shapewright.hud.help_place";
             lines.add(new HudModel.Line(Component.translatable(key), HudModel.Tone.QUIET));
         }
+        addToast(lines);
         draw(g, new HudModel(cells, -1, null, lines));
     }
 
@@ -80,6 +107,7 @@ public final class BuildHud {
         } else {
             lines.add(new HudModel.Line(Component.translatable("shapewright.hud.copy_start"), HudModel.Tone.QUIET));
         }
+        addToast(lines);
         draw(g, new HudModel(List.of(), -1, null, lines));
     }
 
@@ -118,16 +146,16 @@ public final class BuildHud {
         return n >= 10_000 ? n / 1000 + "k" : Integer.toString(n);
     }
 
-    public static ItemStack icon(BuildPipelineClient.AnchorTool tool) {
-        return new ItemStack(switch (tool) {
-            case MOVE -> Items.PISTON;
-            case LIFT -> Items.LADDER;
-            case POSITION -> Items.COMPASS;
-            case ROTATE -> Items.REPEATER;
-            case FLIP -> Items.GLASS_PANE;
-            case CUT -> ClipboardClient.isCut() ? Items.SHEARS : Items.PAPER;
-            case EDIT -> Items.CRAFTING_TABLE;
-            case VIEW -> Items.SPYGLASS;
+    public static HudModel.Cell icon(BuildPipelineClient.AnchorTool tool) {
+        return new HudModel.Cell(switch (tool) {
+            case MOVE -> AllIcons.I_TOOL_MOVE;
+            case LIFT -> AllIcons.I_TOOL_LIFT;
+            case POSITION -> AllIcons.I_TOOL_POSITION;
+            case ROTATE -> AllIcons.I_TOOL_ROTATE;
+            case FLIP -> AllIcons.I_TOOL_FLIP;
+            case CUT -> ClipboardClient.isCut() ? AllIcons.I_TOOL_CUT : AllIcons.I_TOOL_COPY;
+            case EDIT -> AllIcons.I_TOOL_EDIT;
+            case VIEW -> AllIcons.I_TOOL_VIEW;
         });
     }
 
@@ -149,6 +177,12 @@ public final class BuildHud {
 
     /** The size of the anchored shape and, in survival, what is still needed for it. */
     private static List<HudModel.Line> anchorStatus() {
+        List<HudModel.Line> lines = anchorStatusLines();
+        addToast(lines);
+        return lines;
+    }
+
+    private static List<HudModel.Line> anchorStatusLines() {
         if (BuildPipelineClient.isReleaseAsked()) {
             return List.of(new HudModel.Line(Component.translatable("shapewright.hud.confirm_release"), HudModel.Tone.BAD));
         }
@@ -156,10 +190,13 @@ public final class BuildHud {
         int blocks = BuildPipelineClient.anchorBlockCount();
         boolean copy = BuildPipelineClient.isCopyAnchored();
         if (copy) {
-            lines.add(new HudModel.Line(Component.translatable(ClipboardClient.isCut() ? "shapewright.hud.moving"
-                    : "shapewright.hud.copying", blocks), HudModel.Tone.PLAIN));
             var anchored = BuildPipelineClient.getAnchorBlocks();
             int blocked = anchored == null ? 0 : anchored.size() - blocks;
+            // "Copy of 0 blocks" over "5 blocks have no room" says the same thing twice
+            if (blocks > 0 || blocked <= 0) {
+                lines.add(new HudModel.Line(Component.translatable(ClipboardClient.isCut() ? "shapewright.hud.moving"
+                        : "shapewright.hud.copying", blocks), HudModel.Tone.PLAIN));
+            }
             if (blocked > 0) {
                 lines.add(new HudModel.Line(Component.translatable(ClipboardClient.isCut() ? "shapewright.hud.copy_blocked_move"
                         : "shapewright.hud.copy_blocked", blocked), HudModel.Tone.BAD));
@@ -201,7 +238,7 @@ public final class BuildHud {
      * @param help        the keys that matter, shown at the same times
      * @param status      shown all the time, under those
      */
-    public static void toolBar(GuiGraphics g, List<ItemStack> icons, int selected, boolean focused,
+    public static void toolBar(GuiGraphics g, List<HudModel.Cell> icons, int selected, boolean focused,
                                Component name, Component description, Component help, List<HudModel.Line> status) {
         long now = System.nanoTime();
         String tool = name.getString();
@@ -216,7 +253,7 @@ public final class BuildHud {
             lines.add(new HudModel.Line(description, HudModel.Tone.NETWORK));
             lines.add(new HudModel.Line(help, HudModel.Tone.QUIET));
         }
-        draw(g, new HudModel(icons.stream().map(i -> new HudModel.Cell(i, null)).toList(), selected, null, lines));
+        draw(g, new HudModel(icons, selected, null, lines));
     }
 
     private static void draw(GuiGraphics g, HudModel model) {

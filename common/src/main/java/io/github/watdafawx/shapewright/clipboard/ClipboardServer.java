@@ -81,7 +81,7 @@ public final class ClipboardServer {
     public static void handle(ClipboardC2SPacket packet, ServerPlayer player) {
         boolean ok = player.getAbilities().mayBuild
                 && (packet.paste() ? paste(player, packet) : copy(player, packet.a(), packet.b()));
-        Services.NETWORK.sendPayloadToClient(player, new ClipboardResultS2CPacket(packet.paste(), packet.cut(), ok));
+        Services.NETWORK.sendPayloadToClient(player, ClipboardResultS2CPacket.answer(packet.paste(), packet.cut(), ok));
     }
 
     private static boolean copy(ServerPlayer player, BlockPos a, BlockPos b) {
@@ -123,8 +123,13 @@ public final class ClipboardServer {
     }
 
     private static boolean refuse(ServerPlayer player, String key, Object... args) {
-        player.displayClientMessage(Component.translatable("shapewright.clipboard." + key, args), true);
+        say(player, Component.translatable("shapewright.clipboard." + key, args), false);
         return false;
+    }
+
+    /** A line on the player's HUD; the action bar would land on top of it. */
+    private static void say(ServerPlayer player, Component message, boolean good) {
+        Services.NETWORK.sendPayloadToClient(player, ClipboardResultS2CPacket.say(message, good));
     }
 
     private static boolean inWorld(Level level, BlockPos pos) {
@@ -178,7 +183,7 @@ public final class ClipboardServer {
         PlacedBlockTracker.trackAll(player.getUUID(), level.dimension(), wanted.keySet());
 
         int skipped = cells.size() - pieces.size();
-        player.displayClientMessage(skipped == 0
+        say(player, skipped == 0
                 ? Component.translatable("shapewright.clipboard.pasted", pieces.size())
                 : Component.translatable("shapewright.clipboard.pasted_skipped", pieces.size(), skipped), true);
         return true;
@@ -330,7 +335,7 @@ public final class ClipboardServer {
         }
         UndoManager.recordReversible(player, level.dimension(), shown, moved);
         PlacedBlockTracker.trackAll(player.getUUID(), level.dimension(), moved.shifts.stream().map(Shift::away).toList());
-        player.displayClientMessage(Component.translatable("shapewright.clipboard.moved", shifts.size()), true);
+        say(player, Component.translatable("shapewright.clipboard.moved", shifts.size()), true);
         return true;
     }
 

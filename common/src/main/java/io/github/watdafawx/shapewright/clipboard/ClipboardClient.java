@@ -5,6 +5,8 @@ import io.github.watdafawx.shapewright.buildmode.buildmodes.Floor;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.network.ClipboardC2SPacket;
+import io.github.watdafawx.shapewright.hud.BuildHud;
+import io.github.watdafawx.shapewright.hud.HudModel;
 import io.github.watdafawx.shapewright.network.ClipboardResultS2CPacket;
 import io.github.watdafawx.shapewright.platform.Services;
 import io.github.watdafawx.shapewright.utilities.BlockEntry;
@@ -131,11 +133,11 @@ public final class ClipboardClient {
         int limit = ClipboardServer.limit(player);
         Clip taken = Clip.fits(box.min(), box.max()) ? Clip.capture(player.level(), box.min(), box.max(), limit, false) : null;
         if (taken == null) {
-            player.displayClientMessage(Component.translatable("shapewright.clipboard.too_big", limit), true);
+            BuildHud.toast(Component.translatable("shapewright.clipboard.too_big", limit), HudModel.Tone.BAD);
             return;
         }
         if (taken.cells().isEmpty()) {
-            player.displayClientMessage(Component.translatable("shapewright.clipboard.empty"), true);
+            BuildHud.toast(Component.translatable("shapewright.clipboard.empty"), HudModel.Tone.BAD);
             return;
         }
         Services.NETWORK.sendPayloadToServer(ClipboardC2SPacket.copy(box.min(), box.max()));
@@ -245,6 +247,10 @@ public final class ClipboardClient {
     }
 
     public static void onResult(ClipboardResultS2CPacket result) {
+        if (result.message() != null) {
+            BuildHud.toast(result.message(), result.good() ? HudModel.Tone.GOOD : HudModel.Tone.BAD);
+            if (!result.paste() && !result.cut() && result.ok()) return; // only a line
+        }
         if (!result.paste()) {
             if (!result.ok()) BuildPipelineClient.dropCopy();
             return;

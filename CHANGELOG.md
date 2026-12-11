@@ -1,3 +1,10 @@
+## 5.19.5
+
+Update the client.
+
+- **Clear icons for the anchored shape tools.** Move, Lift, Position, Rotate, Flip, Copy / Move, Edit and View now have their own pictures (arrows, a target, a turning arrow, a mirror, a pencil on a plan, a magnifier) instead of a piston, ladder, compass and so on. They are in the mod's icon sheet, so a resource pack can restyle them.
+- **Copy / Paste messages no longer sit on top of the HUD.** "Pasted 5 blocks", "Moved 5 blocks" and the reasons a paste was refused now show in the HUD's own text above the tool row instead of the action bar.
+
 ## 5.19.4
 
 Update the server and the client.
