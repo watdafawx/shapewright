@@ -49,4 +49,4 @@ items.sort(compareItems);
 writeFileSync(out, JSON.stringify({ version: 1, generated: new Date().toISOString(), items }, null, 1));
 const creators = new Set(items.map((i) => i.creator));
 console.log(`${items.length} schematics, ${creators.size} creators, ${items.filter((i) => i.preview).length} with preview (${items.filter((i) => i.preview?.startsWith(THUMBS_DIR + '/')).length} rendered) -> ${out}`);
-for (const s of skipped) console.log(`skipped (> 40 MB): ${s.file} (${(s.bytes / 1048576).toFixed(1)} MB)`);
+for (const s of skipped) console.log(`skipped (> 128 MB): ${s.file} (${(s.bytes / 1048576).toFixed(1)} MB)`);

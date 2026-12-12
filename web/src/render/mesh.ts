@@ -60,7 +60,7 @@ export interface FaceTable {
   tileRows?: number;
 }
 
-export const MAX_VOLUME_DEFAULT = 1 << 27;
+export const MAX_VOLUME_DEFAULT = 1 << 29;
 
 /** Fake lighting per face: +X, -X, +Y(top), -Y(bottom), +Z, -Z. */
 export const FACE_SHADE = [0.72, 0.72, 1.0, 0.5, 0.86, 0.86];

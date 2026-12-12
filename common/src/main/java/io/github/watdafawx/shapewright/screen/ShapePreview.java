@@ -88,7 +88,7 @@ public final class ShapePreview {
      * Everything worked out from a design, off the render thread when it reads schematics.
      *
      * @param cells   the blocks that would be built (none when the schematic is too big to build)
-     * @param drawn   the blocks to draw: {@code cells}, or a too-big schematic's coarse voxels
+     * @param drawn   the blocks to draw: {@code cells}, a whole schematic even past the size limit, or a too-big one's coarse voxels
      * @param unit    blocks along one side of a {@code drawn} cell (1 unless coarse)
      * @param lod     {@code drawn} cells along one side of a drawn cube
      * @param voxels  for each drawn cube (all layers) the cell that gives it its block
@@ -226,15 +226,18 @@ public final class ShapePreview {
             min = new int[]{-(big.width() / 2), 0, -(big.length() / 2)};
             max = new int[]{min[0] + big.width() - 1, big.height() - 1, min[2] + big.length() - 1};
         } else {
-            labels = ShapeGenerator.generateLabeled(params, maxAxis, SchematicLibrary::cells);
+            // A schematic is shown whole; only what gets built is held to the player's size limit
+            boolean whole = !SchematicLibrary.namesIn(params).isEmpty();
+            labels = ShapeGenerator.generateLabeled(params, whole ? Integer.MAX_VALUE : maxAxis, SchematicLibrary::cells);
             List<Cell> generated = new ArrayList<>(labels.keySet());
             if (!params.centerBlock().isEmpty()) axle = new HashSet<>(ShapeGenerator.centerAxis(params.orientation(), generated));
             materials = ShapeMaterials.of(params);
             Set<Cell> all = new LinkedHashSet<>(generated);
             all.addAll(axle);
-            cells = drawn = List.copyOf(all);
+            drawn = List.copyOf(all);
+            cells = whole ? drawn.stream().filter(c -> ShapeGenerator.within(c, maxAxis)).toList() : drawn;
             origin = ShapeGenerator.modifierOrigin(params, SchematicLibrary::cells);
-            for (Cell c : cells) {
+            for (Cell c : drawn) {
                 int[] v = {c.x(), c.y(), c.z()};
                 for (int a = 0; a < 3; a++) { min[a] = Math.min(min[a], v[a]); max[a] = Math.max(max[a], v[a]); }
             }
@@ -245,7 +248,7 @@ public final class ShapePreview {
         Model built = new Model(params, maxAxis, cells, drawn, unit, lod, voxels, axle, materials, labels, min, max,
                 origin, big == null ? 0 : big.blocks());
         // Not the very big ones: keeping those after the screen closes would hold hundreds of MB
-        if (!SchematicLibrary.namesIn(params).isEmpty() && cells.size() <= 500_000) {
+        if (!SchematicLibrary.namesIn(params).isEmpty() && drawn.size() <= 500_000) {
             synchronized (ShapePreview.class) {
                 RECENT[1] = RECENT[0];
                 RECENT[0] = new Cached(built, versions);
@@ -461,7 +464,7 @@ public final class ShapePreview {
             int key = Arrays.hashCode(b);
             if (cropStatModel != m || cropStatKey != key) {
                 long kept = 0;
-                for (Cell c : m.cells()) if (inBox(c.x(), c.y(), c.z())) kept++;
+                for (Cell c : m.drawn()) if (inBox(c.x(), c.y(), c.z())) kept++;
                 cropStat = I18n.get("shapewright.screen.block_count", kept) + "  ·  " + (b[3] - b[0] + 1) + " × " + (b[4] - b[1] + 1)
                         + " × " + (b[5] - b[2] + 1) + " " + I18n.get("shapewright.screen.dimensions") + "  ·  " + I18n.get("shapewright.screen.crop_kept");
                 cropStatModel = m;
@@ -471,10 +474,12 @@ public final class ShapePreview {
         }
         if (modelText != m) {
             int[] min = m.min(), max = m.max();
-            statText = I18n.get("shapewright.screen.block_count", m.tooBig() > 0 ? m.tooBig() : m.cells().size()) + "  ·  "
+            statText = I18n.get("shapewright.screen.block_count", m.tooBig() > 0 ? m.tooBig() : m.drawn().size()) + "  ·  "
                     + (max[0] - min[0] + 1) + " × " + (max[1] - min[1] + 1) + " × " + (max[2] - min[2] + 1)
                     + " " + I18n.get("shapewright.screen.dimensions")
-                    + (m.tooBig() > 0 ? "  ·  " + I18n.get("shapewright.screen.too_big_to_build") : "");
+                    + (m.tooBig() > 0 ? "  ·  " + I18n.get("shapewright.screen.too_big_to_build")
+                    : m.cells().size() < m.drawn().size()
+                    ? "  ·  " + I18n.get("shapewright.screen.over_axis_limit", m.cells().size(), m.maxAxis()) : "");
             modelText = m;
         }
         return statText;

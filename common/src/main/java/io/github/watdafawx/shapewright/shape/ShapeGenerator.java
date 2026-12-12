@@ -1655,12 +1655,17 @@ public final class ShapeGenerator {
         }
     }
 
+    /** Whether a cell is inside the size limit: a span of at most maxAxis blocks, centered on the anchor. */
+    public static boolean within(Cell c, int maxAxis) {
+        int half = (maxAxis - 1) / 2;
+        return Math.abs(c.x()) <= half && c.y() >= -half && c.y() < maxAxis && Math.abs(c.z()) <= half;
+    }
+
     /** Drops cells outside the size limit (a span of at most maxAxis blocks, centered on the anchor) and sorts bottom up. */
     private static LinkedHashMap<Cell, Integer> clip(Map<Cell, Integer> cells, int maxAxis) {
-        int half = (maxAxis - 1) / 2;
         List<Cell> kept = new ArrayList<>(cells.size());
         for (Cell c : cells.keySet()) {
-            if (Math.abs(c.x()) <= half && c.y() >= -half && c.y() < maxAxis && Math.abs(c.z()) <= half) kept.add(c);
+            if (within(c, maxAxis)) kept.add(c);
         }
         kept.sort(Comparator.comparingInt(Cell::y).thenComparingInt(Cell::z).thenComparingInt(Cell::x));
         LinkedHashMap<Cell, Integer> out = new LinkedHashMap<>(kept.size() * 2);

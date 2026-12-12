@@ -4,7 +4,7 @@ export const SCHEMATIC_EXTS = ['.schem', '.litematic', '.nbt', '.schematic'];
 export const PREVIEW_EXTS = ['.png', '.jpg', '.jpeg', '.webp'];
 /** Folder (at the library root) holding the rendered thumbnails; never walked as a build. */
 export const THUMBS_DIR = 'thumbs';
-export const MAX_BYTES = 40 * 1024 * 1024;
+export const MAX_BYTES = 128 * 1024 * 1024;
 export const LOOSE_CREATOR = 'Loose files';
 
 export const extOf = (file) => { const m = /\.[^./\\]+$/.exec(file); return m ? m[0].toLowerCase() : ''; };

@@ -1,3 +1,10 @@
+## 5.19.8
+
+Only the client needs updating.
+
+- Web: schematics up to 268M cells (air included) open; the old limit was 16.7M.
+- A schematic wider or taller than your build size limit now previews whole. Only the part inside the limit is built, and the preview says how many blocks that is.
+
 ## 5.19.7
 
 Update the server and the client.

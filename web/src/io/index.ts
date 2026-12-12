@@ -7,7 +7,8 @@ export { SCHEMA_VERSION, checkProjectVersion } from './schema';
 export * from './nbt';
 
 const DATA_VERSION = 3955;
-const MAX_VOXELS = 256 ** 3;
+/** A memory bound (512 MB of voxels), not a build limit: viewing a schematic costs about this much. */
+const MAX_VOXELS = 1 << 28;
 /** Voxel cap in force; the offline thumbnail script raises it (withVoxelLimit) for huge builds. The app always uses MAX_VOXELS. */
 let voxelLimit = MAX_VOXELS;
 export function withVoxelLimit<T>(limit: number, fn: () => T): T {
@@ -174,7 +175,7 @@ export function exportSpongeSchem(grid: BlockGrid): Uint8Array {
 /** Consume vanilla blocks into packed x,y,z,state tuples; no per-voxel objects. */
 function readBlocks(name: string, type: TagType, n: number, r: NbtReader): NbtTag | undefined {
   if (name !== 'blocks' || type !== TagType.Compound) return undefined;
-  if (n > MAX_VOXELS) throw new Error('Too many structure blocks');
+  if (n > voxelLimit) throw new Error('Too many structure blocks');
   const packed = new Int32Array(n * 4);
   for (let i = 0; i < n; i++) {
     let hasPos = false, hasState = false;

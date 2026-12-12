@@ -68,7 +68,7 @@ describe('itemsForFolder', () => {
   it('builds items for a creator build folder with meta', () => {
     const { items, skipped } = lib.itemsForFolder({
       dir: 'Benjimin/Self Reflection [Java Download]',
-      files: [{ name: 'Self Reflection.schem', bytes: 100 }, { name: 'cover.png', bytes: 5 }, { name: '_build.json', bytes: 9 }, { name: 'big.schem', bytes: 50 * 1024 * 1024 }],
+      files: [{ name: 'Self Reflection.schem', bytes: 100 }, { name: 'cover.png', bytes: 5 }, { name: '_build.json', bytes: 9 }, { name: 'big.schem', bytes: lib.MAX_BYTES + 1 }],
       meta: { creator: 'Benjimin', build: 'Self Reflection [Java Download]', post_url: 'https://x/y' },
     });
     expect(skipped.map((s: { file: string }) => s.file)).toEqual(['Benjimin/Self Reflection [Java Download]/big.schem']);
