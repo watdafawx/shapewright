@@ -28,6 +28,7 @@ public record EditorMoveC2SPacket(MoveRequest request) implements CustomPacketPa
                 buf.writeBoolean(r.copy());
                 buf.writeBoolean(r.air());
                 buf.writeVarInt(r.copies());
+                buf.writeBoolean(r.entities());
             },
             buf -> {
                 BlockBox box = new BlockBox(buf.readBlockPos(), buf.readBlockPos());
@@ -35,7 +36,7 @@ public record EditorMoveC2SPacket(MoveRequest request) implements CustomPacketPa
                 Clip.Transform transform = new Clip.Transform(Math.floorMod(buf.readVarInt(), 4), buf.readBoolean(),
                         buf.readBoolean());
                 return new EditorMoveC2SPacket(new MoveRequest(box, selection, transform, buf.readBlockPos(),
-                        buf.readBoolean(), buf.readBoolean(), buf.readVarInt()));
+                        buf.readBoolean(), buf.readBoolean(), buf.readVarInt(), buf.readBoolean()));
             }
     );
 

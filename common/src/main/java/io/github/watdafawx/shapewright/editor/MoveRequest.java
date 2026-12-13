@@ -13,9 +13,10 @@ import net.minecraft.core.Vec3i;
  * @param copy      leave the originals
  * @param air       move the selected air too, clearing what is where it lands
  * @param copies    how many to put down, each as far on from the last as the first is from where it was
+ * @param entities  take the frames, paintings and armour stands along
  */
 public record MoveRequest(BlockBox box, int selection, Clip.Transform transform, BlockPos to, boolean copy, boolean air,
-                          int copies) {
+                          int copies, boolean entities) {
 
     public static final int MOST_COPIES = 64;
 
@@ -28,7 +29,17 @@ public record MoveRequest(BlockBox box, int selection, Clip.Transform transform,
     }
 
     public MoveRequest(BlockBox box, int selection, Clip.Transform transform, BlockPos to, boolean copy, boolean air) {
-        this(box, selection, transform, to, copy, air, 1);
+        this(box, selection, transform, to, copy, air, 1, true);
+    }
+
+    public MoveRequest(BlockBox box, int selection, Clip.Transform transform, BlockPos to, boolean copy, boolean air,
+                       int copies) {
+        this(box, selection, transform, to, copy, air, copies, true);
+    }
+
+    /** Where the first copy takes each block, and the entities with them. */
+    public GridMotion motion() {
+        return GridMotion.of(box.min(), size(box), transform, to);
     }
 
     /** From one copy to the next. */

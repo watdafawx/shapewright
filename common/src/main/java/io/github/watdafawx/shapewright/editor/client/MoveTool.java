@@ -109,9 +109,9 @@ final class MoveTool {
                 false, false).destination();
     }
 
-    static MoveRequest request(int selection, boolean copy, boolean air) {
+    static MoveRequest request(int selection, boolean copy, boolean air, boolean entities) {
         return new MoveRequest(source.box(), selection, transform, MoveRequest.corner(source.box(), transform, dx, dy, dz),
-                copy, air, pasting == null ? copies : 1);
+                copy, air, pasting == null ? copies : 1, entities);
     }
 
     /** Sets the offset to the selection's own length one way, so copies stand side by side. */
@@ -127,7 +127,7 @@ final class MoveTool {
     static java.util.List<BlockBox> destinations() {
         BlockBox first = destination();
         if (first == null) return java.util.List.of();
-        MoveRequest request = request(0, false, false);
+        MoveRequest request = request(0, false, false, false);
         java.util.List<BlockBox> all = new java.util.ArrayList<>();
         for (int i = 0; i < request.copies(); i++) {
             all.add(new BlockBox(request.further(first.min(), i), request.further(first.max(), i)));

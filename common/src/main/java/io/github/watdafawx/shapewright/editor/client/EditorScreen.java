@@ -89,7 +89,7 @@ public final class EditorScreen extends Screen {
     private @Nullable BlockBox pending;
     private @Nullable MoveTool.Handle handle;
     private @Nullable Button matchButton, reachButton, surfaceButton, combineButton;
-    private @Nullable Button turnLeft, turnRight, flip, flipUp, copy, moveAir, apply, resetMove;
+    private @Nullable Button turnLeft, turnRight, flip, flipUp, copy, moveAir, moveEntities, apply, resetMove;
     private @Nullable Button copySelection, cutSelection, pasteCopy, saveSelection;
     private @Nullable Button regenHeader, regenArea, regenSeed, regenFill, regenerate;
     private @Nullable Button adjustHeader, lassoDraw;
@@ -209,7 +209,7 @@ public final class EditorScreen extends Screen {
         pathPlants = pathNatural = buildPath = clearPath = null;
         fit = fill = fillMode = replace = keepShape = delete = null;
         matchButton = reachButton = surfaceButton = combineButton = null;
-        turnLeft = turnRight = flip = flipUp = copy = moveAir = apply = resetMove = null;
+        turnLeft = turnRight = flip = flipUp = copy = moveAir = moveEntities = apply = resetMove = null;
         copiesSlider = null;
         copySelection = cutSelection = pasteCopy = saveSelection = null;
         regenHeader = regenArea = regenSeed = regenFill = regenerate = null;
@@ -492,11 +492,13 @@ public final class EditorScreen extends Screen {
             copy.setTooltip(Tooltip.create(text("copy.tooltip")));
             y += 18;
         }
-        moveAir = button(px, y, w, 16, Component.empty(), b -> {
+        moveAir = button(px, y, half, 16, Component.empty(), b -> {
             if (pasting) EditorSession.pasteAir = !EditorSession.pasteAir;
             else EditorSession.moveAir = !EditorSession.moveAir;
         });
         moveAir.setTooltip(Tooltip.create(text(pasting ? "paste.air.tooltip" : "move_air.tooltip")));
+        moveEntities = button(px + half + 2, y, half, 16, Component.empty(), b -> EditorSession.entities = !EditorSession.entities);
+        moveEntities.setTooltip(Tooltip.create(text("entities.tooltip")));
         y += 22;
         apply = button(px, y, half, 16, text(pasting ? "paste" : "apply"), b -> {
             if (pasting) paste();
@@ -1079,6 +1081,7 @@ public final class EditorScreen extends Screen {
             copy.active = MoveTool.copies == 1;
         }
         moveAir.setMessage(pasting ? toggle("paste.air", EditorSession.pasteAir) : toggle("move_air", EditorSession.moveAir));
+        moveEntities.setMessage(toggle("entities", EditorSession.entities));
         apply.active = MoveTool.pending() && !EditorSession.running();
         resetMove.active = pasting || MoveTool.pending();
     }

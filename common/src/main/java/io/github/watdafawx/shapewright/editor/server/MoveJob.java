@@ -2,6 +2,7 @@ package io.github.watdafawx.shapewright.editor.server;
 
 import io.github.watdafawx.shapewright.clipboard.Clip;
 import io.github.watdafawx.shapewright.editor.EditorClip;
+import io.github.watdafawx.shapewright.editor.GridMotion;
 import io.github.watdafawx.shapewright.editor.MoveRequest;
 import io.github.watdafawx.shapewright.editor.Region;
 import io.github.watdafawx.shapewright.editor.Symmetry;
@@ -18,6 +19,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FenceBlock;
@@ -26,12 +29,16 @@ import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 /**
  * Moves or copies a selection, or pastes one copied earlier: first everything is read, then the originals
  * are taken away, then the blocks are put down, so the two places may overlap. One undo step.
+ * <p>
+ * Frames, paintings and armour stands come along: picked up before any block goes (or a frame would fall off
+ * its wall), put down after the last block lands.
  */
 final class MoveJob implements EditJob {
 
@@ -45,7 +52,17 @@ final class MoveJob implements EditJob {
     private final MoveRequest move;
     private final Runnable done;
     private final EditRecord record = new EditRecord(true);
+    private final EntityRecord entities = new EntityRecord();
     private final List<Symmetry.Image> images;
+    /** A move: what is selected, for the entities in it. */
+    private final Region selection;
+    /** The entities to take along, found when reading starts. */
+    private final List<Entity> carried = new ArrayList<>();
+    /** Taken up by a move, with where each lands. */
+    private final List<EntityRecord.Entry> lifted = new ArrayList<>();
+    private final List<CompoundTag> liftedTo = new ArrayList<>();
+    /** A paste: the copied entities as they land. */
+    private final List<CompoundTag> pasted = new ArrayList<>();
 
     /** The selected positions, plus the other halves of doors and beds cut by the selection. */
     private final LongArrayList positions = new LongArrayList();
@@ -58,7 +75,7 @@ final class MoveJob implements EditJob {
     private Stage stage = Stage.READ;
     private int next;
     private int skipped, moved, ticks;
-    private boolean recorded, cancelled, finished;
+    private boolean recorded, cancelled, finished, gathered;
 
     MoveJob(ServerPlayer player, ServerLevel level, MoveRequest move, Region selection, Symmetry symmetry,
             Runnable done) {
@@ -67,6 +84,7 @@ final class MoveJob implements EditJob {
         this.level = level;
         this.move = move;
         this.done = done;
+        this.selection = selection;
         selection.forEach((x, y, z) -> {
             long key = BlockPos.asLong(x, y, z);
             positions.add(key);
@@ -76,12 +94,21 @@ final class MoveJob implements EditJob {
 
     /** Pastes a copy: nothing to read or take away, only to put down. */
     MoveJob(ServerPlayer player, ServerLevel level, Copied copied, BlockPos at, Clip.Transform transform, boolean air,
-            Symmetry symmetry, Runnable done) {
+            boolean withEntities, Symmetry symmetry, Runnable done) {
         this.images = symmetry.images();
         this.player = player;
         this.level = level;
         this.move = null;
         this.done = done;
+        this.selection = null;
+        gathered = true;
+        if (withEntities) {
+            GridMotion motion = GridMotion.of(copied.corner(), copied.clip().size(), transform, at);
+            for (CompoundTag data : copied.entities()) {
+                Entity shape = EditorEntities.make(level, data);
+                if (shape != null) pasted.add(EditorEntities.fresh(EditorEntities.moved(shape, data, motion)));
+            }
+        }
         EditorClip clip = copied.clip();
         for (int i = 0; i < clip.positions().size(); i++) {
             BlockState state = Block.stateById(clip.states().getInt(i));
@@ -100,8 +127,11 @@ final class MoveJob implements EditJob {
         stage = Stage.PLACE;
     }
 
-    /** What the server keeps of a copy: the blocks, and by the same index what the chests among them hold. */
-    record Copied(EditorClip clip, Int2ObjectOpenHashMap<CompoundTag> data) {}
+    /**
+     * What the server keeps of a copy: the blocks, by the same index what the chests among them hold, and the
+     * entities as they were, with the corner the copy was taken from.
+     */
+    record Copied(EditorClip clip, Int2ObjectOpenHashMap<CompoundTag> data, List<CompoundTag> entities, BlockPos corner) {}
 
     @Override
     public boolean recorded() {
@@ -125,18 +155,21 @@ final class MoveJob implements EditJob {
         // Claim checks ask about the player's own dimension. Only while reading: once blocks are lifted they
         // must be put down again, wherever the player has gone
         if (stage == Stage.READ && player.serverLevel() != level) cancelled = true;
+        if (!cancelled && !gathered) gather();
         int spent = 0;
         while (!cancelled && spent < budget && ((spent & 63) != 63 || System.nanoTime() < deadline)) {
             if (next >= (stage == Stage.READ ? positions.size() : from.size())) {
                 if (stage == Stage.JOIN) break;
                 stage = Stage.values()[stage.ordinal() + 1];
                 next = 0;
+                if (stage == Stage.REMOVE) lift();
                 continue;
             }
             step(next++);
             spent++;
         }
         boolean complete = cancelled || stage == Stage.JOIN && next >= from.size();
+        if (complete && !cancelled) land();
         if (complete) finish();
         else if (ticks++ % REPORT_EVERY == 0) {
             long all = Math.max(1, Math.max(positions.size(), from.size()));
@@ -201,6 +234,78 @@ final class MoveJob implements EditJob {
         }
     }
 
+    /** Finds the entities to take along: theirs to take, and where they land loaded and theirs to build on. */
+    private void gather() {
+        gathered = true;
+        if (!move.entities()) return;
+        GridMotion motion = move.motion();
+        for (Entity e : EditorEntities.inside(level, selection)) {
+            if (!EditorEntities.mayTake(player, level, e) || !move.copy()
+                    && !EditorEntities.mayPut(player, level, EditorEntities.moved(e, new CompoundTag(), motion))) {
+                skipped++;
+                continue;
+            }
+            carried.add(e);
+        }
+    }
+
+    /** A move picks its entities up before the first block goes. */
+    private void lift() {
+        if (move == null || move.copy()) return;
+        GridMotion motion = move.motion();
+        for (Entity e : carried) {
+            if (e.isRemoved()) continue;
+            CompoundTag data = EditorEntities.save(e);
+            if (data == null) continue;
+            CompoundTag to = EditorEntities.moved(e, data, motion);
+            mark(Items.ITEM_FRAME);
+            EntityRecord.Entry entry = entities.take(e);
+            if (entry == null) continue;
+            lifted.add(entry);
+            liftedTo.add(to);
+        }
+    }
+
+    /** Puts the entities down once every block has landed. */
+    private void land() {
+        if (move == null) {
+            for (CompoundTag data : pasted) put(data);
+        } else if (move.copy()) {
+            GridMotion first = move.motion();
+            for (Entity e : carried) {
+                CompoundTag data = e.isRemoved() ? null : EditorEntities.save(e);
+                if (data == null) continue;
+                for (int copy = 0; copy < move.copies(); copy++) {
+                    GridMotion motion = first.then(move.further(BlockPos.ZERO, copy));
+                    put(EditorEntities.fresh(EditorEntities.moved(e, data, motion)));
+                }
+            }
+        } else {
+            for (int i = 0; i < lifted.size(); i++) {
+                EntityRecord.Entry entry = lifted.get(i);
+                Entity e = EditorEntities.add(level, liftedTo.get(i));
+                if (e != null) {
+                    entities.landed(entry, e, move.motion());
+                } else if (EditorEntities.add(level, entry.before) != null) {
+                    // Could not go there after all: back where it was
+                    entities.forget(entry);
+                    skipped++;
+                }
+            }
+        }
+    }
+
+    /** Puts down a copy of an entity, if it may go there. */
+    private void put(CompoundTag data) {
+        if (!EditorEntities.mayPut(player, level, data)) {
+            skipped++;
+            return;
+        }
+        mark(Items.ITEM_FRAME);
+        Entity e = EditorEntities.add(level, data);
+        if (e != null) entities.made(e);
+    }
+
     /** Changes a block, and its like on the other sides. */
     private void set(BlockPos pos, BlockState target, CompoundTag contents) {
         setOne(pos, target, contents);
@@ -219,14 +324,17 @@ final class MoveJob implements EditJob {
         BlockState old = level.getBlockState(pos);
         if (old == target && contents == null) return;
         CompoundTag before = old.hasBlockEntity() ? QuietBlocks.save(level, pos) : null;
-        if (!recorded) {
-            recorded = true;
-            BlockState shown = target.isAir() ? old : target;
-            UndoManager.recordEdit(player, level.dimension(),
-                    new EditReversal(record, shown.getBlock().asItem(), UndoManager.Summary.Kind.CHANGED));
-        }
+        mark((target.isAir() ? old : target).getBlock().asItem());
         record.add(pos, Block.getId(old), Block.getId(target), before);
         QuietBlocks.put(level, pos, target, contents);
+    }
+
+    /** Gives the edit its place in the history, with what it shows there, before its first change. */
+    private void mark(net.minecraft.world.item.Item icon) {
+        if (recorded) return;
+        recorded = true;
+        UndoManager.recordEdit(player, level.dimension(),
+                new EditReversal(record, entities, icon, UndoManager.Summary.Kind.CHANGED));
     }
 
     /** Lets a moved fence, wall, pane or stair join what is around it now. */

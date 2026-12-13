@@ -44,11 +44,13 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -312,7 +314,13 @@ public final class EditorServer {
             CompoundTag held = QuietBlocks.save(level, pos);
             if (held != null) data.put(i, held);
         }
-        COPIES.put(player.getUUID(), new MoveJob.Copied(taken.clip(), data));
+        // Entities only of what may be taken, for the same reason
+        List<CompoundTag> entities = new ArrayList<>();
+        for (Entity e : EditorEntities.inside(level, region)) {
+            CompoundTag saved = EditorEntities.mayTake(player, level, e) ? EditorEntities.save(e) : null;
+            if (saved != null) entities.add(saved);
+        }
+        COPIES.put(player.getUUID(), new MoveJob.Copied(taken.clip(), data, entities, taken.corner()));
         EditorStatusS2CPacket.send(player, Component.translatable("shapewright.editor.clipped",
                 String.format(Locale.ROOT, "%,d", taken.clip().positions().size())), HudMessageS2CPacket.Tone.GOOD, 0, 0);
     }
@@ -339,7 +347,7 @@ public final class EditorServer {
         UUID id = player.getUUID();
         MoveJob[] made = new MoveJob[1];
         MoveJob job = made[0] = new MoveJob(player, level, copied, packet.to(), packet.transform(), packet.air(),
-                symmetry(player),
+                packet.entities(), symmetry(player),
                 () -> RUNNING.remove(id, made[0]));
         RUNNING.put(id, job);
         BuildQueue.begin();

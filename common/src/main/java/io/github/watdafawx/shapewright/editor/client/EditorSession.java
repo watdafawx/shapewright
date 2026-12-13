@@ -80,6 +80,8 @@ public final class EditorSession {
     static boolean surfaceOnly;
     static int lassoDepth = 1;
     static boolean moveCopy, moveAir, pasteAir;
+    /** Moves and pastes take frames, paintings and armour stands along. */
+    static boolean entities = true;
     /** The Regenerate section: unfolded, and what it is set to. */
     static boolean regenOpen, regenChunks, regenNewSeed, regenGaps;
     /** The section of buttons that change the selection itself. */
@@ -472,7 +474,7 @@ public final class EditorSession {
         }
         int id = upload(region);
         if (id < 0) return;
-        MoveRequest request = MoveTool.request(id, moveCopy, moveAir);
+        MoveRequest request = MoveTool.request(id, moveCopy, moveAir, entities);
         Services.NETWORK.sendPayloadToServer(new EditorMoveC2SPacket(request));
         selectRegion(request.moved(region));
         MoveTool.follow(region());
@@ -531,7 +533,7 @@ public final class EditorSession {
             say(Component.translatable("shapewright.editor.outside_world"), HudModel.Tone.BAD);
             return false;
         }
-        Services.NETWORK.sendPayloadToServer(new EditorPasteC2SPacket(lands.min(), MoveTool.transform, pasteAir));
+        Services.NETWORK.sendPayloadToServer(new EditorPasteC2SPacket(lands.min(), MoveTool.transform, pasteAir, entities));
         selectRegion(clip.placedAt(MoveTool.transform, lands.min()));
         return true;
     }

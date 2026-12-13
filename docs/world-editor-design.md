@@ -260,6 +260,31 @@ Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is 
 - **Melt** scores each solid block's 26-neighbour weighted occupancy against the live surface so flat faces and 45° slopes stay untouched while edges, corners, bumps and spikes wear away.
 - **Per-tick budget**: scanning, the 3D EDT passes, and applying are all sliced across ticks against `BuildQueue`'s block budget and 15 ms deadline, and identical consecutive dabs coalesce. Claim checks, mask (evaluated on pre-stroke state), natural ground only, 3D selection bounds, symmetry and single-step undo all apply. Preview draws a 3D sphere outline.
 
+## Entities (built)
+
+- **Which:** item frames, paintings and armour stands, the decoration of a build. Players, mobs, dropped items,
+  minecarts and anything riding or ridden stay: they move about on their own, so which of them belongs to a
+  selection, and where an undo should put one that has walked off, has no good answer. Display entities are left
+  out too, as mirroring one needs its transformation turned inside out.
+- **In the selection** by one block: what a picture hangs on, else the block an entity stands in. So a frame goes
+  with its wall, and a wand selection of only the wall still takes it.
+- **Move** picks them up (all of them, saved from the server's world) before the first block goes, as a frame left
+  on a removed wall falls off, and puts them down after the last block lands. A moved one keeps its id.
+  `GridMotion` (unit tested) takes points, faces and headings along: a picture's block, facing and, for an even
+  size, the edge its middle is on; a stand turns about its middle and stays upright. Copy, stacking and Paste
+  make new ones. **Delete** (so **Cut**) takes the same ones that Copy takes, before any block goes; with a mask,
+  those on and in the blocks that match. Symmetry does not repeat any of this on its other sides.
+- **Claims:** an entity is taken only if the player may break the blocks it stands in and hangs on, and put down
+  only where they may build; a copy leaves a claimed frame out, as it leaves a claimed chest empty.
+- **Undo** (`EntityRecord`): each entity is in the world on one side only. Undo and redo first find the side that
+  is there by its id and take it away, saved as it is now, before the blocks change; then the other side is put
+  down on the blocks. A moved frame goes back with what it holds now, so an item taken out in between stays out;
+  one that has not moved since goes back exactly where it was. One that is gone (broken, killed) is not made
+  again, since what it held went with it. If an entity's chunk is not loaded, the undo holds it with a ticket and
+  waits up to 5 s for its entities; whatever is still not there is left as it is, both sides of it, never doubled.
+- **Toggle:** **Entities** in the Move and Paste panel. Copy always keeps them, so a paste can still choose.
+- Not built: the ghost does not show entities; armour stand poses and items in frames are not mirrored.
+
 ## Decisions to confirm
 
 1. **Hotkey** Right Shift, as in Axiom. It would clash if Axiom itself were installed.

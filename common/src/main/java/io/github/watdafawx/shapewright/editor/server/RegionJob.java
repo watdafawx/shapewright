@@ -22,6 +22,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
@@ -70,6 +71,7 @@ final class RegionJob implements EditJob {
     private final @Nullable Voxels replaced;
     private final @Nullable SelectionInterior interior;
     private final EditRecord record;
+    private final EntityRecord entities = new EntityRecord();
     private final List<Symmetry.Image> images;
     private Slices slices;
     private final Runnable done;
@@ -82,6 +84,8 @@ final class RegionJob implements EditJob {
     private int ticks;
     private boolean recorded;
     private boolean cancelled;
+    /** Whether the entities to delete have been taken. */
+    private boolean gathered;
 
     RegionJob(ServerPlayer player, ServerLevel level, EditRequest request, Region region, Symmetry symmetry,
               Runnable done) {
@@ -126,6 +130,7 @@ final class RegionJob implements EditJob {
         long spent = 0;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         while (!cancelled && matched != null && spent < budget && System.nanoTime() < deadline) spent += match();
+        if (!cancelled && matched == null && !gathered) takeEntities();
         while (!cancelled && interior != null && !interior.ready() && spent < budget && System.nanoTime() < deadline) {
             spent += interior.work();
         }
@@ -166,12 +171,31 @@ final class RegionJob implements EditJob {
         matched = null;
         if (narrowed == null) {
             nextSlice = slices.count();
+            gathered = true;
         } else {
             region = narrowed;
             box = narrowed.box();
             slices = new Slices(box, topDown());
         }
         return 1;
+    }
+
+    /**
+     * Delete takes the frames, paintings and armour stands of the blocks it deletes, as Copy takes them, before
+     * any block goes: a frame left on a deleted wall would fall off and drop. With a mask those are the
+     * pictures on matching blocks and the stands in them. The other sides of a symmetry keep theirs.
+     */
+    private void takeEntities() {
+        gathered = true;
+        if (request.op() != EditOp.DELETE) return;
+        for (Entity e : EditorEntities.inside(level, region)) {
+            if (!EditorEntities.mayTake(player, level, e)) {
+                skipped++;
+                continue;
+            }
+            mark(Items.ITEM_FRAME);
+            entities.take(e);
+        }
     }
 
     /** @return what the slice cost: a changed block counts as one, a block only looked at as an eighth */
@@ -328,14 +352,18 @@ final class RegionJob implements EditJob {
                 && (request.op() == EditOp.PALETTE || request.op() == EditOp.FAMILY) && entity.getType().isValid(target)
                 // A command keeps its block only for who may edit it: a swap can make it run every tick
                 && (!(target.getBlock() instanceof GameMasterBlock) || player.canUseGameMasterBlocks());
-        if (!recorded) {
-            recorded = true;
-            UndoManager.recordEdit(player, level.dimension(), new EditReversal(record, icon(old), kind()));
-        }
+        mark(icon(old));
         record.add(pos, Block.getId(old), Block.getId(target), data);
         if (replaced != null) replaced.add(pos.getX(), pos.getY(), pos.getZ());
         // Waterlogged containers and family-swapped signs keep their contents.
         QuietBlocks.put(level, pos, target, keepData ? data : null);
+    }
+
+    /** Gives the edit its place in the history before its first change. */
+    private void mark(Item icon) {
+        if (recorded) return;
+        recorded = true;
+        UndoManager.recordEdit(player, level.dimension(), new EditReversal(record, entities, icon, kind()));
     }
 
     /** Lets a placed fence, wall, pane or stair join what is around it. @return what that cost */

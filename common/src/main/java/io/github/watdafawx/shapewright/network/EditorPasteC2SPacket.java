@@ -11,10 +11,12 @@ import net.minecraft.resources.ResourceLocation;
 /**
  * C2S: put down what the editor copied.
  *
- * @param to  where the low corner of the turned copy goes
- * @param air paste the copied air too
+ * @param to       where the low corner of the turned copy goes
+ * @param air      paste the copied air too
+ * @param entities paste the copied frames, paintings and armour stands too
  */
-public record EditorPasteC2SPacket(BlockPos to, Clip.Transform transform, boolean air) implements CustomPacketPayload {
+public record EditorPasteC2SPacket(BlockPos to, Clip.Transform transform, boolean air, boolean entities)
+        implements CustomPacketPayload {
 
     public static final Type<EditorPasteC2SPacket> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "editor_paste"));
@@ -26,11 +28,16 @@ public record EditorPasteC2SPacket(BlockPos to, Clip.Transform transform, boolea
                 buf.writeBoolean(p.transform.mirrored());
                 buf.writeBoolean(p.transform.upsideDown());
                 buf.writeBoolean(p.air);
+                buf.writeBoolean(p.entities);
             },
             buf -> new EditorPasteC2SPacket(buf.readBlockPos(),
                     new Clip.Transform(Math.floorMod(buf.readVarInt(), 4), buf.readBoolean(), buf.readBoolean()),
-                    buf.readBoolean())
+                    buf.readBoolean(), buf.readBoolean())
     );
+
+    public EditorPasteC2SPacket(BlockPos to, Clip.Transform transform, boolean air) {
+        this(to, transform, air, true);
+    }
 
     @Override
     public Type<? extends CustomPacketPayload> type() {
