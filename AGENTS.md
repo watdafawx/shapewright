@@ -64,6 +64,7 @@ Design and phases: `docs/world-editor-design.md`; feature reference: `docs/axiom
 - `SelectionShapes` (grow, shrink, parts; unit tested) and `client/SelectBrush` (freehand) only change the client's selection.
 - Stacking is `MoveRequest.copies` (a copy move, `MoveJob` reads each source once and places it per copy). Drain is `EditOp.DRAIN`, a `RegionJob` operation that dries waterlogged blocks in place.
 - `client/AnalyzeScreen` counts a selection on the client (loaded chunks only) and hands a block to Replace.
+- Biomes (`editor/server/BiomeJob`) are not block changes: the job has its own `UndoManager.Reversal`, per cube of 4. Symmetry and the mask do not apply.
 - Symmetry (`editor/Symmetry`, unit tested): the client sends it on change and on opening, the server keeps it per player and each job's `set` repeats the change on the other sides (`RegionJob` repeats the operation). Records must allow revisits when it is on. Regenerate ignores it.
 - Masks and mixes (`Mask`, `Mix`, `Noise`) are evaluated by the same code on both sides over `Mask.World` (`LevelView.of`). A mask must see the world as before the edit: `RegionJob` gathers matching blocks before changing any, `Stroke` caches per column, `Mask.Heights` caches ground.
 - Paths (`editor/path/PathPlan`): the client preview (`client/PathTool`) and the server (`PlanJob`) run the same plan from points + `PathSettings`.

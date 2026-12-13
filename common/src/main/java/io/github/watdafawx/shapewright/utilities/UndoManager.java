@@ -123,7 +123,7 @@ public class UndoManager {
      * what it did and how long ago.
      */
     public record Summary(Item item, int blocks, Kind kind, long ageSeconds, boolean free) {
-        public enum Kind { PLACED, BROKEN, CHANGED }
+        public enum Kind { PLACED, BROKEN, CHANGED, BIOME }
     }
 
     /** The undo stack (newest first) or the redo stack (next redo first), summarized. */

@@ -20,6 +20,7 @@ import io.github.watdafawx.shapewright.editor.brush.Stroke;
 import io.github.watdafawx.shapewright.network.EditorCopyC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorMoveC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorPasteC2SPacket;
+import io.github.watdafawx.shapewright.network.EditorBiomeC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorRegenC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorSymmetryC2SPacket;
 import io.github.watdafawx.shapewright.utilities.QuietBlocks;
@@ -35,6 +36,8 @@ import io.github.watdafawx.shapewright.utilities.BuildQueue;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.util.Locale;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -191,6 +194,36 @@ public final class EditorServer {
         UUID id = player.getUUID();
         MoveJob[] made = new MoveJob[1];
         MoveJob job = made[0] = new MoveJob(player, level, move, region, symmetry(player), () -> RUNNING.remove(id, made[0]));
+        RUNNING.put(id, job);
+        BuildQueue.begin();
+        BuildQueue.submitBulk(player, job);
+    }
+
+    public static void handleBiome(EditorBiomeC2SPacket packet, ServerPlayer player) {
+        ServerLevel level = player.serverLevel();
+        if (!allowed(player)) {
+            refuse(player, "not_allowed");
+            return;
+        }
+        if (RUNNING.containsKey(player.getUUID())) {
+            refuse(player, "busy");
+            return;
+        }
+        var biome = level.registryAccess().registryOrThrow(Registries.BIOME)
+                .getHolder(ResourceKey.create(Registries.BIOME, packet.biome()));
+        if (biome.isEmpty()) {
+            refuse(player, "no_biome");
+            return;
+        }
+        Region region = region(level, player, packet.box(), packet.selection());
+        if (region == null) return;
+        if (region.size() > ServerConfig.INSTANCE.editorMaxBlocks) {
+            refuse(player, "too_big", ServerConfig.INSTANCE.editorMaxBlocks);
+            return;
+        }
+        UUID id = player.getUUID();
+        BiomeJob[] made = new BiomeJob[1];
+        BiomeJob job = made[0] = new BiomeJob(player, level, region, biome.get(), () -> RUNNING.remove(id, made[0]));
         RUNNING.put(id, job);
         BuildQueue.begin();
         BuildQueue.submitBulk(player, job);

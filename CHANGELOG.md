@@ -1,3 +1,9 @@
+## 5.19.22
+
+Update the server and the client.
+
+- **World editor: biomes.** Give a selection another biome, from a searchable list.
+
 ## 5.19.21
 
 Update the server and the client.

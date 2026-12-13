@@ -148,7 +148,8 @@ Press Right Shift (or the radial menu button) to edit the world from a free came
 * **Symmetry** (**Sym** in the top bar): edits are made on the other sides too, mirrored east-west, north-south or both, or turned by a half or by quarters about a line (**Centre** moves it to the selection or what you look at). It works with Fill, Replace, Delete, brushes, paths, Move and Paste, and one undo takes all sides back. The other sides get the same blocks, so on uneven ground a brush's copy does not follow the land there.
 * **Stack** (in **Move**): set **Copies** to put down several in a row, each as far on as the first. **Beside** and **Above** step by the selection's own width or height.
 * **Slopes**: set **Flatten**'s shape to **slope**, click where the ramp should lead, then drag from the other end.
-* **Count blocks** (in **Adjust**): lists what the selection is made of. Click a block to set it up for **Replace**.
+* **Biome** (in **Adjust**): gives the selection another biome. It changes in cubes of 4 blocks.
+* **Count** (in **Adjust**): lists what the selection is made of. Click a block to set it up for **Replace**.
 * **Drain** (in **Adjust**): takes water and lava out of the selection, waterlogged blocks included.
 * **Mix**: **Paint**, paths, and (with the **Mix** button) Fill and Replace can use up to four blocks, each with its share, spread as speckle, patches, ragged patches, cells, rock strata, a bottom-to-top gradient, rings or a checkerboard, at the size you set.
 * **Mask** (beside the tools): limit what brushes, Fill, Replace, Delete and paths touch: only (or all but) up to four blocks, between two heights, on ground of a chosen steepness, or only blocks with an open side.

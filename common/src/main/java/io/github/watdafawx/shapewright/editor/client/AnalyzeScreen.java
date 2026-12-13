@@ -4,11 +4,11 @@ import io.github.watdafawx.shapewright.editor.Region;
 import io.github.watdafawx.shapewright.editor.Slices;
 import io.github.watdafawx.shapewright.hud.HudModel;
 import io.github.watdafawx.shapewright.hud.MenuSkin;
-import io.github.watdafawx.shapewright.screen.ScreenWidgets;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
@@ -27,13 +27,12 @@ import java.util.Locale;
  * What the selection is made of: each block with how many there are, most first. A click on a row sets that
  * block up as what Replace changes. Counted here, a bit each tick, so only what the client has loaded.
  */
-public final class AnalyzeScreen extends Screen {
+public final class AnalyzeScreen extends ListScreen {
 
-    private static final int W = 260, ROW_H = 18, HEADER_H = 32, FOOTER_H = 26, PER_TICK = 200_000;
+    private static final int PER_TICK = 200_000;
 
     private record Row(Block block, long count) {}
 
-    private final Screen back;
     private final Region region;
     /** A box is walked by chunk slices, any other shape by the list of its blocks. */
     private final Slices slices;
@@ -42,11 +41,9 @@ public final class AnalyzeScreen extends Screen {
     private final List<Row> rows = new ArrayList<>();
     private long next, walked, unloaded;
     private boolean done;
-    private int scroll;
 
     AnalyzeScreen(Screen back, Region region) {
-        super(Component.translatable("shapewright.editor.analyze.title"));
-        this.back = back;
+        super(Component.translatable("shapewright.editor.analyze.title"), back, 32);
         this.region = region;
         if (region.isBox()) {
             slices = new Slices(region.box(), false);
@@ -95,70 +92,32 @@ public final class AnalyzeScreen extends Screen {
         else if (!minecraft.level.isOutsideBuildHeight(pos)) counts.addTo(minecraft.level.getBlockState(pos).getBlock(), 1);
     }
 
-    private int panelH() {
-        return Math.min(height - 24, 320);
-    }
-
-    private int top() {
-        return (height - panelH()) / 2;
-    }
-
-    private int visibleRows() {
-        return (panelH() - HEADER_H - FOOTER_H) / ROW_H;
+    @Override
+    int rowCount() {
+        return rows.size();
     }
 
     @Override
-    protected void init() {
-        int left = (width - W) / 2;
-        scroll = Math.max(0, Math.min(scroll, rows.size() - visibleRows()));
-        for (int i = scroll; i < Math.min(rows.size(), scroll + visibleRows()); i++) {
-            addRenderableWidget(new BlockRow(left + 6, top() + HEADER_H + (i - scroll) * ROW_H, W - 12, rows.get(i)));
+    AbstractWidget row(int index, int x, int y, int w) {
+        return new BlockRow(x, y, w, rows.get(index));
+    }
+
+    @Override
+    Component subtitle() {
+        if (!done) {
+            return Component.translatable("shapewright.editor.analyze.counting", walked * 100 / Math.max(1, region.size()));
         }
-        addRenderableWidget(ScreenWidgets.flatButton(left + W - 66, top() + panelH() - 22, 60, 16,
-                Component.translatable("gui.done"), b -> onClose()));
-    }
-
-    @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        scroll += scrollY > 0 ? -3 : 3;
-        rebuildWidgets();
-        return true;
-    }
-
-    @Override
-    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        MenuSkin.backdrop(g, 0, 0, width, height);
-        MenuSkin.window(g, (width - W) / 2, top(), W, panelH());
-    }
-
-    @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.render(g, mouseX, mouseY, partialTick);
-        int left = (width - W) / 2;
-        g.drawString(font, title, left + 8, top() + 8, 0xFFFF55);
-        Component under = !done ? Component.translatable("shapewright.editor.analyze.counting",
-                walked * 100 / Math.max(1, region.size()))
-                : unloaded > 0 ? Component.translatable("shapewright.editor.analyze.unloaded", number(unloaded))
+        return unloaded > 0 ? Component.translatable("shapewright.editor.analyze.unloaded", number(unloaded))
                 : Component.translatable("shapewright.editor.volume", number(region.size()));
-        g.drawString(font, under, left + 8, top() + 20, unloaded > 0 ? 0xFFAA55 : 0xA8A8A8);
-        if (rows.size() > visibleRows()) {
-            g.drawString(font, (scroll + 1) + "-" + Math.min(rows.size(), scroll + visibleRows()) + " / " + rows.size(),
-                    left + 8, top() + panelH() - 18, 0x777777);
-        }
+    }
+
+    @Override
+    int subtitleColour() {
+        return unloaded > 0 ? 0xFFAA55 : super.subtitleColour();
     }
 
     private static String number(long value) {
         return String.format(Locale.ROOT, "%,d", value);
-    }
-
-    @Override
-    public void onClose() {
-        minecraft.setScreen(back);
-    }
-
-    @Override
-    public boolean isPauseScreen() {
-        return false;
     }
 
     private final class BlockRow extends AbstractButton {

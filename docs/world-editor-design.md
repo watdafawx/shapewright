@@ -237,6 +237,12 @@ Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is 
 - A mode of Flatten, as there is no room or number key for another brush. `BrushSettings.Slope` holds both ends; a column's level is its place along the line between them, level beyond the ends.
 - The far end is set by the first click (or Alt+click) and kept until cleared; the near end is where each stroke starts.
 
+## Biomes (built)
+
+- A biome is kept per cube of 4 blocks, so every cube the selection touches gets it. Written as `/fillbiome` does, and the chunks' biomes are sent again to those watching.
+- One undo step that keeps each cube's old biome. Unloaded chunks and claimed columns are skipped and counted. The mask and symmetry do not apply.
+- Not built: a biome brush.
+
 ## Decisions to confirm
 
 1. **Hotkey** Right Shift, as in Axiom. It would clash if Axiom itself were installed.

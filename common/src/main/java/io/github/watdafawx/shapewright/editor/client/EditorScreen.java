@@ -327,20 +327,28 @@ public final class EditorScreen extends Screen {
         adjust(x + third + 2, y, third, "top", r -> SelectionShapes.part(r, SelectionShapes.Part.TOP));
         adjust(x + 2 * (third + 2), y, w - 2 * (third + 2), "edges", r -> SelectionShapes.part(r, SelectionShapes.Part.EDGES));
         y += 18;
-        // This one changes the world: everything above only changes what is selected
-        button(x, y, w, 16, text("drain"), b -> EditorSession.edit(EditOp.DRAIN))
+        // Unlike the ones above, these work on what is selected rather than on the selection
+        button(x, y, third, 16, text("drain"), bt -> EditorSession.edit(EditOp.DRAIN))
                 .setTooltip(Tooltip.create(text("drain.tooltip")));
-        y += 18;
-        button(x, y, w, 16, text("analyze"), b -> {
-            Region region = EditorSession.region();
-            if (region == null) return;
-            if (region.size() > ServerConfig.INSTANCE.editorMaxBlocks) {
-                EditorSession.say(text("too_big", ServerConfig.INSTANCE.editorMaxBlocks), HudModel.Tone.BAD);
-                return;
-            }
-            EditorSession.visit(new AnalyzeScreen(this, region));
+        button(x + third + 2, y, third, 16, text("analyze"), bt -> {
+            Region region = within();
+            if (region != null) EditorSession.visit(new AnalyzeScreen(this, region));
         }).setTooltip(Tooltip.create(text("analyze.tooltip")));
+        button(x + 2 * (third + 2), y, w - 2 * (third + 2), 16, text("biome"), bt -> {
+            Region region = within();
+            if (region != null) EditorSession.visit(new BiomeScreen(this, region));
+        }).setTooltip(Tooltip.create(text("biome.tooltip")));
         return y + 18;
+    }
+
+    /** The selection, unless there is none or it is more than an edit may take, which is said. */
+    private @Nullable Region within() {
+        Region region = EditorSession.region();
+        if (region != null && region.size() > ServerConfig.INSTANCE.editorMaxBlocks) {
+            EditorSession.say(text("too_big", ServerConfig.INSTANCE.editorMaxBlocks), HudModel.Tone.BAD);
+            return null;
+        }
+        return region;
     }
 
     private void adjust(int x, int y, int w, String key, UnaryOperator<Region> change) {

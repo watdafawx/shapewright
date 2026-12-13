@@ -6,6 +6,7 @@ import io.github.watdafawx.shapewright.editor.Symmetry;
 import io.github.watdafawx.shapewright.network.EditorSymmetryC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorCopyC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorPasteC2SPacket;
+import io.github.watdafawx.shapewright.network.EditorBiomeC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorRegenC2SPacket;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import io.github.watdafawx.shapewright.shape.SchematicWriter;
@@ -40,6 +41,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -547,6 +549,13 @@ public final class EditorSession {
         if (id < 0) return;
         Services.NETWORK.sendPayloadToServer(new EditorRegenC2SPacket(region.box(), id, regenChunks, regenNewSeed,
                 regenGaps, mask()));
+    }
+
+    static void setBiome(Region region, ResourceLocation biome) {
+        if (running()) return;
+        int id = upload(region);
+        if (id < 0) return;
+        Services.NETWORK.sendPayloadToServer(new EditorBiomeC2SPacket(region.box(), id, biome));
     }
 
     static void say(Component message, HudModel.Tone tone) {

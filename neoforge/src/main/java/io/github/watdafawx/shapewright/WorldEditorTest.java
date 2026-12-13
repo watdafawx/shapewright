@@ -796,6 +796,29 @@ final class WorldEditorTest {
                 .check("undo-takes-the-ramp-away", () -> expectCount(one(258, GROUND + 4, 270), Blocks.AIR, 1))
                 .run(() -> press("slope.on"))
                 .run(() -> key(GLFW.GLFW_KEY_1))
+                // A desert in the middle of the flat
+                .run(() -> {
+                    EditorSession.select(BADLANDS);
+                    EditorSession.camera().place(new Vec3(232.5, GROUND + 40, 270.5), 0, 90);
+                })
+                .waitTicks(20)
+                .run(() -> press("biome"))
+                .waitTicks(5)
+                .run(() -> type("biome.search", "desert"))
+                .waitTicks(5)
+                .screenshotStep("biome-list")
+                .run(() -> clickNamed(Component.translatable("biome.minecraft.desert").getString()))
+                .waitTicks(30)
+                .screenshotStep("biome-set")
+                .check("the-client-sees-a-desert", () -> {
+                    var biome = mc().level.getBiome(BADLANDS.min().offset(8, 3, 8));
+                    return biome.is(net.minecraft.world.level.biome.Biomes.DESERT)
+                            ? List.of() : List.of("biome is " + biome.unwrapKey().map(k -> k.location()).orElse(null));
+                })
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                .check("undo-gives-the-old-biome-back", () -> mc().level.getBiome(BADLANDS.min().offset(8, 3, 8))
+                        .is(net.minecraft.world.level.biome.Biomes.DESERT) ? List.of("still a desert") : List.of())
                 .run(() -> press("adjust.open"))
                 // Back to selecting for the rest
                 .run(() -> {
@@ -866,6 +889,8 @@ final class WorldEditorTest {
 
     private static final BlockPos STACK = new BlockPos(280, GROUND + 1, 250);
 
+    private static final BlockBox BADLANDS = new BlockBox(new BlockPos(224, GROUND - 3, 262), new BlockPos(239, GROUND + 6, 277));
+
     private static final BlockBox POND = new BlockBox(new BlockPos(284, GROUND, 250), new BlockPos(286, GROUND, 250));
 
     private static final BlockBox AIRY = new BlockBox(new BlockPos(340, GROUND + 10, 210), new BlockPos(342, GROUND + 12, 212));
@@ -918,6 +943,16 @@ final class WorldEditorTest {
         String want = block.getName().getString() + " " + count;
         return row != null && row.getMessage().getString().equals(want) ? List.of()
                 : List.of("no row \"" + want + "\"" + (row == null ? "" : ", but " + row.getMessage().getString()));
+    }
+
+    private static void clickNamed(String name) {
+        for (var child : screen().children()) {
+            if (child instanceof AbstractWidget w && w.getMessage().getString().equals(name)) {
+                screen().mouseClicked(w.getX() + w.getWidth() / 2.0, w.getY() + w.getHeight() / 2.0, 0);
+                return;
+            }
+        }
+        SelfTest.fail("world-editor", "nothing called " + name);
     }
 
     private static void clickRow(Block block) {
