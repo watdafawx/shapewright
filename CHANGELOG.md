@@ -1,3 +1,9 @@
+## 5.19.23
+
+Update the server and the client.
+
+- **World editor: more on a selection.** Swap several blocks or a whole wood or stone family, fill with water or lava, hollow out, fill enclosed holes, let loose blocks fall, lay snow.
+
 ## 5.19.22
 
 Update the server and the client.

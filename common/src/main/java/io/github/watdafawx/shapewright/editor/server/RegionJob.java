@@ -28,6 +28,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.GameMasterBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.LiquidBlockContainer;
 import net.minecraft.world.level.block.StairBlock;
@@ -324,7 +325,9 @@ final class RegionJob implements EditJob {
         CompoundTag data = old.hasBlockEntity() ? QuietBlocks.save(level, pos) : null;
         var entity = data == null ? null : level.getBlockEntity(pos);
         boolean keepData = target.is(old.getBlock()) || entity != null
-                && (request.op() == EditOp.PALETTE || request.op() == EditOp.FAMILY) && entity.getType().isValid(target);
+                && (request.op() == EditOp.PALETTE || request.op() == EditOp.FAMILY) && entity.getType().isValid(target)
+                // A command keeps its block only for who may edit it: a swap can make it run every tick
+                && (!(target.getBlock() instanceof GameMasterBlock) || player.canUseGameMasterBlocks());
         if (!recorded) {
             recorded = true;
             UndoManager.recordEdit(player, level.dimension(), new EditReversal(record, icon(old), kind()));
