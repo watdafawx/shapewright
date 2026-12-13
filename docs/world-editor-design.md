@@ -207,6 +207,13 @@ Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is 
 - Entities are not copied.
 - Decoration crossing chunk borders depends on generation order, so a few blocks may differ from the first time.
 
+## Freehand and adjust (built)
+
+- Both are client side: they only change the selection, which the server already takes in any shape.
+- Freehand is a mode of the lasso, as the tool strip has no room for another button at the smallest GUI size. It takes a ball of blocks around the pointed one, air left out.
+- Adjust is by one block a press. A box stays a box when grown or shrunk; a part of a selection is told by the sides each block has outside it (`SelectionShapes`).
+- Not built: smooth or distort a selection, moving a selection's outline with arrows of its own.
+
 ## Decisions to confirm
 
 1. **Hotkey** Right Shift, as in Axiom. It would clash if Axiom itself were installed.

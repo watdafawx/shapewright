@@ -50,6 +50,8 @@ public final class SelectionRenderer {
                     new BlockPos(at.max().getX() | 15, level.getMaxBuildHeight() - 1, at.max().getZ() | 15)),
                     null, camX, camY, camZ, 0xFFAA00, false);
         }
+        BlockBox reach = screen == null ? null : screen.brushAt();
+        if (reach != null) box(pose, reach, null, camX, camY, camZ, 0x55CCFF, false);
         // A box being dragged out, not yet joined to the selection
         BlockBox pending = screen == null ? null : screen.pending();
         if (pending != null) box(pose, pending, null, camX, camY, camZ, 0x55FF77, true);

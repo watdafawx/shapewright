@@ -1,3 +1,11 @@
+## 5.19.17
+
+Update the client.
+
+- **World editor: freehand selection.** The lasso can paint a selection over blocks.
+- **Adjust a selection**: grow, shrink, or keep only its shell, walls, floor, top or edges.
+- The wand's **Surface only** no longer takes bedrock along with the surface.
+
 ## 5.19.16
 
 Update the server and the client.

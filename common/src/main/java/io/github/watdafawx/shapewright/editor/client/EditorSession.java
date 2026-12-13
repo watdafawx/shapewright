@@ -49,7 +49,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 
 /**
  * The editor while it is open: camera, selection and chosen blocks. It outlives the screen, so opening the
@@ -76,6 +78,11 @@ public final class EditorSession {
     static boolean moveCopy, moveAir, pasteAir;
     /** The Regenerate section: unfolded, and what it is set to. */
     static boolean regenOpen, regenChunks, regenNewSeed, regenGaps;
+    /** The section of buttons that change the selection itself. */
+    static boolean adjustOpen;
+    /** The lasso paints over blocks instead of drawing a loop. */
+    static boolean lassoBrush;
+    static int selectRadius = 3;
     /** What was last copied, and the low corner it came from; kept until the world is left. */
     static @Nullable EditorClip clip;
     static BlockPos clipCorner = BlockPos.ZERO;
@@ -359,6 +366,25 @@ public final class EditorSession {
             Services.NETWORK.sendPayloadToServer(new EditorSelectionC2SPacket(uploads, part, parts, some, words));
         }
         return uploads;
+    }
+
+    /** Grows, shrinks or thins the selection. */
+    static void reshape(UnaryOperator<Region> change) {
+        Region region = region();
+        if (region == null) return;
+        // All but a box's growing and shrinking goes block by block
+        if (region.size() > ServerConfig.INSTANCE.editorMaxBlocks) {
+            say(Component.translatable("shapewright.editor.too_big", ServerConfig.INSTANCE.editorMaxBlocks), HudModel.Tone.BAD);
+            return;
+        }
+        Region changed = change.apply(region);
+        if (changed == null) {
+            say(Component.translatable("shapewright.editor.nothing_left"), HudModel.Tone.BAD);
+            return;
+        }
+        selectRegion(changed);
+        say(Component.translatable("shapewright.editor.picked.replace", String.format(Locale.ROOT, "%,d", changed.size())),
+                HudModel.Tone.GOOD);
     }
 
     /** Sends the Move tool's work, and takes the selection along. */

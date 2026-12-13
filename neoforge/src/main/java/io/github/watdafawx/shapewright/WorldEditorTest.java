@@ -575,6 +575,59 @@ final class WorldEditorTest {
                 .waitTicks(60)
                 .run(() -> press("regen.area.chunks"))
                 .run(() -> press("regen.open"))
+                // The selection itself: grown, shrunk and thinned, in the air where nothing is touched
+                .run(() -> {
+                    key(GLFW.GLFW_KEY_1);
+                    EditorSession.select(AIRY);
+                })
+                .waitTicks(5)
+                .run(() -> press("adjust.closed"))
+                .waitTicks(5)
+                .screenshotStep("adjust-open")
+                .run(() -> press("adjust.grow"))
+                .check("grow-adds-a-block-all-round", () -> expectSize(125))
+                .run(() -> press("adjust.shrink"))
+                .check("shrink-takes-it-off", () -> expectBox(AIRY))
+                .run(() -> press("adjust.shell"))
+                .check("shell-is-hollow", () -> expectSize(26))
+                .run(() -> EditorSession.select(AIRY))
+                .run(() -> press("adjust.edges"))
+                .check("edges-are-the-frame", () -> expectSize(20))
+                .run(() -> EditorSession.select(AIRY))
+                .run(() -> press("adjust.floor"))
+                .check("floor-is-the-bottom", () -> expectSize(9))
+                .run(() -> press("adjust.open"))
+                // Freehand: a ball of radius 3 pressed onto flat ground, from straight above
+                .run(() -> {
+                    EditorSession.select(null);
+                    key(GLFW.GLFW_KEY_8);
+                    EditorSession.camera().place(new Vec3(250.5, GROUND + 14, 200.5), 0, 90);
+                })
+                .waitTicks(30)
+                .run(() -> press("lasso_draw.loop"))
+                .run(() -> point(new Vec3(250.5, GROUND + 1, 200.5)))
+                .waitTicks(10)
+                .run(() -> click(new Vec3(250.5, GROUND + 1, 200.5)))
+                .waitTicks(10)
+                .screenshotStep("freehand-picked")
+                .check("freehand-takes-the-ball", () -> expectSize(108))
+                .run(() -> press("surface"))
+                .run(() -> EditorSession.select(null))
+                .run(() -> click(new Vec3(250.5, GROUND + 1, 200.5)))
+                .check("freehand-surface-only", () -> expectSize(37))
+                // New selection, then add, then take away
+                .run(() -> press("combine.replace"))
+                .waitTicks(3)
+                .run(() -> press("combine.add"))
+                .waitTicks(3)
+                .run(() -> click(new Vec3(250.5, GROUND + 1, 200.5)))
+                .check("freehand-takes-away", () -> expectSize(0))
+                .run(() -> press("combine.subtract"))
+                .waitTicks(3)
+                .run(() -> press("combine.intersect"))
+                .waitTicks(3)
+                .run(() -> press("surface"))
+                .run(() -> press("lasso_draw.brush"))
                 // Back to selecting for the rest
                 .run(() -> {
                     key(GLFW.GLFW_KEY_1);
@@ -639,6 +692,8 @@ final class WorldEditorTest {
     }
 
     private static final BlockBox PATCH = new BlockBox(new BlockPos(282, GROUND, 196), new BlockPos(302, GROUND, 216));
+
+    private static final BlockBox AIRY = new BlockBox(new BlockPos(340, GROUND + 10, 210), new BlockPos(342, GROUND + 12, 212));
 
     private static final BlockBox DAMAGED = new BlockBox(new BlockPos(248, GROUND, 248), new BlockPos(251, GROUND + 1, 251));
 

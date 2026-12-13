@@ -40,13 +40,18 @@ final class Picker {
                 case STATE -> state == picked;
                 case SOLID -> !state.isAir() && !state.canBeReplaced();
             };
-            if (!like || !surface) return like;
-            for (Direction side : Direction.values()) {
-                beside.setWithOffset(pos, side);
-                if (!level.getBlockState(beside).isSolidRender(level, beside)) return true;
-            }
-            return false;
+            return like && (!surface || onSurface(level, pos, beside));
         }, limit);
+    }
+
+    /** Whether any side of the block shows. The underside of the world is not one: nothing is down there. */
+    static boolean onSurface(ClientLevel level, BlockPos pos, BlockPos.MutableBlockPos beside) {
+        for (Direction side : Direction.values()) {
+            beside.setWithOffset(pos, side);
+            if (beside.getY() >= level.getMinBuildHeight()
+                    && !level.getBlockState(beside).isSolidRender(level, beside)) return true;
+        }
+        return false;
     }
 
     /**

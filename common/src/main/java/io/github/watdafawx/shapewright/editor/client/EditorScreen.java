@@ -11,6 +11,7 @@ import io.github.watdafawx.shapewright.editor.Mix;
 import io.github.watdafawx.shapewright.editor.Wand;
 import io.github.watdafawx.shapewright.editor.Voxels;
 import io.github.watdafawx.shapewright.editor.Region;
+import io.github.watdafawx.shapewright.editor.SelectionShapes;
 import io.github.watdafawx.shapewright.editor.brush.BrushSettings;
 import io.github.watdafawx.shapewright.editor.brush.BrushTool;
 import io.github.watdafawx.shapewright.hud.HudModel;
@@ -58,6 +59,7 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 /** The world editor's panels and input. Whatever is not on a panel is the world. */
 public final class EditorScreen extends Screen {
@@ -68,7 +70,7 @@ public final class EditorScreen extends Screen {
     /** Flying speed in blocks a second, before the speed slider. */
     private static final double FLY_SPEED = 16;
 
-    private enum Mode { NONE, LOOK, ORBIT, PAN, FACE, BOX, STROKE, LASSO, HANDLE, POINT }
+    private enum Mode { NONE, LOOK, ORBIT, PAN, FACE, BOX, STROKE, LASSO, HANDLE, POINT, PAINT }
 
     private final EditorCounts counts = new EditorCounts();
     private final Brush brush = new Brush();
@@ -90,6 +92,10 @@ public final class EditorScreen extends Screen {
     private @Nullable Button turnLeft, turnRight, flip, flipUp, copy, moveAir, apply, resetMove;
     private @Nullable Button copySelection, cutSelection, pasteCopy, saveSelection;
     private @Nullable Button regenHeader, regenArea, regenSeed, regenFill, regenerate;
+    private @Nullable Button adjustHeader, lassoDraw;
+    private @Nullable SelectBrush painting;
+    /** Around the block the selection brush would paint at. */
+    private @Nullable BlockBox brushAt;
     /** The row for naming the schematic to save is up. */
     private boolean saving;
     private @Nullable EditBox saveName;
@@ -135,6 +141,10 @@ public final class EditorScreen extends Screen {
 
     @Nullable BlockBox pending() {
         return pending;
+    }
+
+    @Nullable BlockBox brushAt() {
+        return brushAt;
     }
 
     /** The Move tool's handle under the cursor, or being pulled. */
@@ -195,6 +205,7 @@ public final class EditorScreen extends Screen {
         turnLeft = turnRight = flip = flipUp = copy = moveAir = apply = resetMove = null;
         copySelection = cutSelection = pasteCopy = saveSelection = null;
         regenHeader = regenArea = regenSeed = regenFill = regenerate = null;
+        adjustHeader = lassoDraw = null;
         saveName = null;
         optionsHeight = 0;
         if (EditorSession.tool != null) {
@@ -264,18 +275,62 @@ public final class EditorScreen extends Screen {
             surfaceButton.setTooltip(Tooltip.create(text("surface.tooltip")));
             y += 18;
         } else if (picking(EditorSession.Pick.LASSO)) {
-            y = slider(x, y, w, "lasso_depth", 1, 64, () -> EditorSession.lassoDepth, v -> EditorSession.lassoDepth = v);
+            lassoDraw = button(x, y, w, 16, Component.empty(), b -> {
+                EditorSession.lassoBrush = !EditorSession.lassoBrush;
+                rebuildWidgets();
+            });
+            lassoDraw.setTooltip(Tooltip.create(text("lasso_draw.tooltip")));
+            y += 18;
+            if (EditorSession.lassoBrush) {
+                y = slider(x, y, w, "radius", 1, 16, () -> EditorSession.selectRadius, v -> EditorSession.selectRadius = v);
+                surfaceButton = button(x, y, w, 16, Component.empty(), b -> EditorSession.surfaceOnly = !EditorSession.surfaceOnly);
+                surfaceButton.setTooltip(Tooltip.create(text("surface.tooltip")));
+                y += 18;
+            } else {
+                y = slider(x, y, w, "lasso_depth", 1, 64, () -> EditorSession.lassoDepth, v -> EditorSession.lassoDepth = v);
+            }
+        } else if (picking(EditorSession.Pick.BOX)) {
+            y = adjustSection(x, y, w);
         }
         y = maskSection(x, y, w);
         if (picks) y = regenSection(x, y, w);
         optionsHeight = y + 2 - SIDE_Y;
     }
 
+    /** Buttons that grow, shrink and thin the selection. @return where they end */
+    private int adjustSection(int x, int y, int w) {
+        adjustHeader = button(x, y, w, 16, Component.empty(), b -> {
+            EditorSession.adjustOpen = !EditorSession.adjustOpen;
+            if (EditorSession.adjustOpen) EditorSession.maskOpen = EditorSession.regenOpen = false;
+            rebuildWidgets();
+        });
+        adjustHeader.setTooltip(Tooltip.create(text("adjust.tooltip")));
+        y += 18;
+        if (!EditorSession.adjustOpen) return y;
+        int third = (w - 4) / 3, half = (w - 2) / 2;
+        adjust(x, y, half, "grow", r -> SelectionShapes.grow(r, minecraft.level.getMinBuildHeight(),
+                minecraft.level.getMaxBuildHeight() - 1));
+        adjust(x + half + 2, y, half, "shrink", SelectionShapes::shrink);
+        y += 18;
+        adjust(x, y, half, "shell", r -> SelectionShapes.part(r, SelectionShapes.Part.SHELL));
+        adjust(x + half + 2, y, half, "walls", r -> SelectionShapes.part(r, SelectionShapes.Part.WALLS));
+        y += 18;
+        adjust(x, y, third, "floor", r -> SelectionShapes.part(r, SelectionShapes.Part.FLOOR));
+        adjust(x + third + 2, y, third, "top", r -> SelectionShapes.part(r, SelectionShapes.Part.TOP));
+        adjust(x + 2 * (third + 2), y, w - 2 * (third + 2), "edges", r -> SelectionShapes.part(r, SelectionShapes.Part.EDGES));
+        return y + 18;
+    }
+
+    private void adjust(int x, int y, int w, String key, UnaryOperator<Region> change) {
+        button(x, y, w, 16, text("adjust." + key), b -> EditorSession.reshape(change))
+                .setTooltip(Tooltip.create(text("adjust." + key + ".tooltip")));
+    }
+
     /** World gen again over the selection. Unfolding it folds the mask: there is not room for both. */
     private int regenSection(int x, int y, int w) {
         regenHeader = button(x, y, w, 16, Component.empty(), b -> {
             EditorSession.regenOpen = !EditorSession.regenOpen;
-            if (EditorSession.regenOpen) EditorSession.maskOpen = false;
+            if (EditorSession.regenOpen) EditorSession.maskOpen = EditorSession.adjustOpen = false;
             rebuildWidgets();
         });
         regenHeader.setTooltip(Tooltip.create(text("regen.tooltip")));
@@ -298,7 +353,7 @@ public final class EditorScreen extends Screen {
     private int maskSection(int x, int y, int w) {
         maskHeader = button(x, y, w, 16, Component.empty(), b -> {
             EditorSession.maskOpen = !EditorSession.maskOpen;
-            if (EditorSession.maskOpen) EditorSession.regenOpen = false;
+            if (EditorSession.maskOpen) EditorSession.regenOpen = EditorSession.adjustOpen = false;
             rebuildWidgets();
         });
         maskHeader.setTooltip(Tooltip.create(text("mask.tooltip")));
@@ -625,6 +680,7 @@ public final class EditorScreen extends Screen {
             handle = overWorld && carries() ? MoveTool.handleAt(mouseX, mouseY, width, height) : null;
         }
         if (!selecting) aimBrush(mouseX, mouseY, overWorld);
+        aimSelectBrush(mouseX, mouseY, overWorld);
         // Inside solid ground the game would hide the chunks around the camera
         BlockPos eye = BlockPos.containing(EditorSession.camera().position());
         minecraft.smartCull = !minecraft.level.getBlockState(eye).isSolidRender(minecraft.level, eye);
@@ -736,13 +792,46 @@ public final class EditorScreen extends Screen {
         if (EditorSession.tool != null) return "hint." + EditorSession.tool.key();
         return switch (EditorSession.pick) {
             case WAND -> "hint.wand";
-            case LASSO -> "hint.lasso";
+            case LASSO -> EditorSession.lassoBrush ? "hint.paint_select" : "hint.lasso";
             case MOVE -> box == null ? "hint.move_empty" : "hint.move";
             case PASTE -> "hint.paste";
             case PATH -> PathTool.tooBig ? "path.too_big" : PathTool.points.size() < 2 ? "hint.path_start" : "hint.path";
             case BOX -> highlighted() != null ? "hint.face" : box == null ? "hint.world"
                     : EditorSession.region().isBox() ? "hint.box" : "hint.shape";
         };
+    }
+
+    /** Outlines where the selection brush is, and paints there while the button is held. */
+    private void aimSelectBrush(double mouseX, double mouseY, boolean overWorld) {
+        brushAt = null;
+        if (!picking(EditorSession.Pick.LASSO) || !EditorSession.lassoBrush || !overWorld
+                || mode != Mode.NONE && mode != Mode.PAINT) return;
+        BlockHitResult block = blockUnder(mouseX, mouseY);
+        if (block == null) return;
+        BlockPos at = block.getBlockPos();
+        int radius = EditorSession.selectRadius;
+        brushAt = new BlockBox(at.offset(-radius, -radius, -radius), at.offset(radius, radius, radius));
+        if (painting != null) painting.moveTo(minecraft.level, at, radius, EditorSession.surfaceOnly);
+    }
+
+    private void paintDown(double mouseX, double mouseY) {
+        BlockHitResult block = blockUnder(mouseX, mouseY);
+        if (block == null) return;
+        painting = SelectBrush.start(EditorSession.region(), joining());
+        if (painting == null) {
+            EditorSession.say(text("too_big_to_join"), HudModel.Tone.BAD);
+            return;
+        }
+        mode = Mode.PAINT;
+        painting.moveTo(minecraft.level, block.getBlockPos(), EditorSession.selectRadius, EditorSession.surfaceOnly);
+    }
+
+    private void paintUp() {
+        painting.finish();
+        long size = EditorSession.region() == null ? 0 : EditorSession.region().size();
+        EditorSession.say(text(painting.limited ? "picked_limit" : "picked.replace", number(size)),
+                painting.limited ? HudModel.Tone.BAD : HudModel.Tone.GOOD);
+        painting = null;
     }
 
     private record Aim(double mouseX, double mouseY, Vec3 from, float yaw, float pitch) {}
@@ -864,6 +953,8 @@ public final class EditorScreen extends Screen {
         }
         if (maskExcept != null) maskExcept.setMessage(text(EditorSession.maskExcept ? "mask.except" : "mask.only"));
         if (maskSurface != null) maskSurface.setMessage(toggle("mask.surface", EditorSession.maskSurface));
+        if (adjustHeader != null) adjustHeader.setMessage(text(EditorSession.adjustOpen ? "adjust.open" : "adjust.closed"));
+        if (lassoDraw != null) lassoDraw.setMessage(text(EditorSession.lassoBrush ? "lasso_draw.brush" : "lasso_draw.loop"));
         if (regenHeader != null) regenHeader.setMessage(text(EditorSession.regenOpen ? "regen.open" : "regen.closed"));
         if (regenArea != null) {
             regenArea.setMessage(text(EditorSession.regenChunks ? "regen.area.chunks" : "regen.area.selection"));
@@ -943,7 +1034,7 @@ public final class EditorScreen extends Screen {
         int side = (isDown(keys.keyRight) ? 1 : 0) - (isDown(keys.keyLeft) ? 1 : 0);
         // Shift also moves a dragged box and its faces, and with Ctrl takes away from the selection: it only
         // means "down" when doing neither
-        boolean taking = hasControlDown() && ahead == 0 && side == 0
+        boolean taking = hasControlDown() && ahead == 0 && side == 0 && mode != Mode.FACE
                 && (picking(EditorSession.Pick.WAND) || picking(EditorSession.Pick.LASSO));
         int rise = (isDown(keys.keyJump) ? 1 : 0)
                 - (isDown(keys.keyShift) && highlighted() == null && mode != Mode.PAN && !taking ? 1 : 0);
@@ -1037,6 +1128,10 @@ public final class EditorScreen extends Screen {
                 case BOX -> leftDown(mouseX, mouseY);
                 case WAND -> wand(mouseX, mouseY);
                 case LASSO -> {
+                    if (EditorSession.lassoBrush) {
+                        paintDown(mouseX, mouseY);
+                        break;
+                    }
                     loop.clear();
                     loop.add(mouseX);
                     loop.add(mouseY);
@@ -1225,6 +1320,7 @@ public final class EditorScreen extends Screen {
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         if (mode != Mode.NONE && button == modeButton) {
             if (mode == Mode.LASSO) finishLoop(mouseX, mouseY);
+            else if (mode == Mode.PAINT) paintUp();
             else if (mode == Mode.BOX && pending != null) EditorSession.join(Region.of(pending), EditorSession.combine);
             letGo();
         }
@@ -1251,7 +1347,9 @@ public final class EditorScreen extends Screen {
             return true;
         }
         if (hasControlDown() && picking(EditorSession.Pick.LASSO)) {
-            EditorSession.lassoDepth = Math.clamp(EditorSession.lassoDepth + towards * (hasShiftDown() ? 5 : 1), 1, 64);
+            if (EditorSession.lassoBrush) {
+                EditorSession.selectRadius = Math.clamp(EditorSession.selectRadius + towards * (hasShiftDown() ? 5 : 1), 1, 16);
+            } else EditorSession.lassoDepth = Math.clamp(EditorSession.lassoDepth + towards * (hasShiftDown() ? 5 : 1), 1, 64);
             rebuildWidgets();
             return true;
         }
@@ -1279,6 +1377,10 @@ public final class EditorScreen extends Screen {
         if (mode == Mode.LOOK || mode == Mode.ORBIT || mode == Mode.PAN) grab(false);
         brush.finish();
         MoveTool.release();
+        if (painting != null) {
+            painting.finish();
+            painting = null;
+        }
         mode = Mode.NONE;
         faceDrag = null;
         boxStart = null;
@@ -1408,6 +1510,10 @@ public final class EditorScreen extends Screen {
             setFocused(null);
         } else if (mode == Mode.FACE && faceDrag != null) {
             EditorSession.select(faceDrag.start());
+            letGo();
+        } else if (mode == Mode.PAINT && painting != null) {
+            painting.cancel();
+            painting = null;
             letGo();
         } else if (mode == Mode.HANDLE) {
             MoveTool.cancelDrag();
