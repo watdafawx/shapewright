@@ -1363,7 +1363,7 @@ public final class EditorScreen extends Screen {
         boolean compactFlatten = EditorSession.tool == BrushTool.FLATTEN;
         if (naturalOnly != null) {
             naturalOnly.setMessage(compactFlatten
-                    ? text(EditorSession.naturalOnly ? "path.natural.on" : "path.natural.off")
+                    ? text(EditorSession.naturalOnly ? "natural_only.short.on" : "natural_only.short.off")
                     : toggle("natural_only", EditorSession.naturalOnly));
         }
         if (clearPlants != null) {
@@ -1387,7 +1387,7 @@ public final class EditorScreen extends Screen {
         } else if (!mat.hasSlab()) {
             EditorSession.say(text("steps.stairs_only", block.getName()), HudModel.Tone.PLAIN);
         } else {
-            EditorSession.say(text("steps.material.both", mat.slab().getName(), mat.stairs().getName()), HudModel.Tone.GOOD);
+            EditorSession.say(text("steps.ready", block.getName()), HudModel.Tone.GOOD);
         }
     }
 
@@ -1415,8 +1415,7 @@ public final class EditorScreen extends Screen {
         } else if (slabMat == null) {
             EditorSession.say(text("steps.stairs_only", stairsMat.full().getName()), HudModel.Tone.PLAIN);
         } else {
-            EditorSession.say(text("steps.material.both", slabMat.slab().getName(), stairsMat.stairs().getName()),
-                    HudModel.Tone.GOOD);
+            EditorSession.say(text("steps.ready_road"), HudModel.Tone.GOOD);
         }
     }
 

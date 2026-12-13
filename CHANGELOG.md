@@ -1,3 +1,9 @@
+## 5.19.30
+
+Update the server and the client.
+
+- World editor: the slabs and stairs status message and Flatten's natural-ground button are readable at the smallest screen size.
+
 ## 5.19.29
 
 Update the server and the client.
