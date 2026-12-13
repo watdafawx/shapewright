@@ -1,3 +1,9 @@
+## 5.19.29
+
+Update the server and the client.
+
+- World editor: Flatten ramps and Path roads can be finished with slabs and stairs (`Steps: ON`). The blocks are found from the material you pick, corners included, and it is one undo step.
+
 ## 5.19.28
 
 Update the server and the client.
