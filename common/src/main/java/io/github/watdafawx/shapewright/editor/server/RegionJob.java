@@ -29,6 +29,7 @@ import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.jetbrains.annotations.Nullable;
 
@@ -82,7 +83,8 @@ final class RegionJob implements EditJob {
         matched = request.mask().isEmpty() ? null : new Voxels();
         world = LevelView.of(level, false);
         from = request.op() == EditOp.REPLACE ? BuiltInRegistries.BLOCK.get(request.from()) : Blocks.AIR;
-        with = request.op() == EditOp.DELETE ? Blocks.AIR.defaultBlockState() : Block.stateById(request.state());
+        with = request.op() == EditOp.DELETE || request.op() == EditOp.DRAIN
+                ? Blocks.AIR.defaultBlockState() : Block.stateById(request.state());
         images = symmetry.images();
         // The other sides may come back to blocks already changed
         record = new EditRecord(symmetry.on());
@@ -189,6 +191,13 @@ final class RegionJob implements EditJob {
         }
     }
 
+    /** The same block dry, or nothing where it cannot be; null when it holds no fluid. */
+    private static @Nullable BlockState drained(BlockState old) {
+        if (old.getFluidState().isEmpty()) return null;
+        return old.hasProperty(BlockStateProperties.WATERLOGGED) && old.getValue(BlockStateProperties.WATERLOGGED)
+                ? old.setValue(BlockStateProperties.WATERLOGGED, false) : Blocks.AIR.defaultBlockState();
+    }
+
     private BlockState pick(BlockPos pos) {
         return request.mix().isEmpty() ? with
                 : Block.stateById(request.mix().pickIn(asked, pos.getX(), pos.getY(), pos.getZ()));
@@ -198,6 +207,7 @@ final class RegionJob implements EditJob {
     private @Nullable BlockState target(BlockState put, BlockState old) {
         BlockState target = switch (request.op()) {
             case DELETE -> with;
+            case DRAIN -> drained(old);
             case FILL -> !request.airOnly() || old.canBeReplaced() ? put : null;
             case REPLACE -> !old.is(from) ? null
                     : request.keepShape() ? put.getBlock().withPropertiesOf(old) : put;
@@ -208,7 +218,7 @@ final class RegionJob implements EditJob {
     private void change(BlockPos.MutableBlockPos pos, BlockState old, BlockState target) {
         BlockPos at = pos.immutable();
         // The other half of a door or bed goes too, even outside the box, and is undone with it
-        BlockPos otherPos = Clip.partner(at, old);
+        BlockPos otherPos = request.op() == EditOp.DRAIN && target.is(old.getBlock()) ? null : Clip.partner(at, old);
         BlockState other = otherPos != null && !region.contains(otherPos) ? level.getBlockState(otherPos) : null;
         if (other != null && !other.is(old.getBlock())) other = null;
         BlockState otherTarget = null;

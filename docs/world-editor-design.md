@@ -222,6 +222,11 @@ Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is 
 - Copies never take chest contents. Brushes leave built blocks on the other side alone when Natural ground only is on.
 - Regenerate ignores it. The brush preview shows the worked side only.
 
+## Stacking and drain (built)
+
+- **Stacking** is a Move with up to 64 copies (32 on the slider), each a whole offset further on, one undo step. Selection size times copies is held to `editorMaxBlocks`. Pasting does not stack.
+- **Drain** takes fluids out of the selection: waterlogged blocks stay, dry; kelp and seagrass go with their water. The mask and symmetry apply. It does not follow water that leaves the selection.
+
 ## Decisions to confirm
 
 1. **Hotkey** Right Shift, as in Axiom. It would clash if Axiom itself were installed.

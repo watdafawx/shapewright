@@ -1,3 +1,10 @@
+## 5.19.19
+
+Update the server and the client.
+
+- **World editor: stacking.** Move can put down up to 32 copies in a row.
+- **World editor: drain** water and lava from a selection.
+
 ## 5.19.18
 
 Update the server and the client.

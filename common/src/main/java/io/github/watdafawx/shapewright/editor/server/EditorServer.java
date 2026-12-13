@@ -178,6 +178,10 @@ public final class EditorServer {
             refuse(player, "outside_world");
             return;
         }
+        if (region.size() * move.copies() > ServerConfig.INSTANCE.editorMaxBlocks) {
+            refuse(player, "too_big", ServerConfig.INSTANCE.editorMaxBlocks);
+            return;
+        }
         BlockBox lands = move.destination();
         if (lands.max().getY() < level.getMinBuildHeight() || lands.min().getY() >= level.getMaxBuildHeight()
                 || !level.hasChunksAt(lands.min(), lands.max())) {
@@ -400,7 +404,7 @@ public final class EditorServer {
     }
 
     private static boolean validBlocks(EditRequest request, ServerPlayer player) {
-        if (request.op() == EditOp.DELETE) return true;
+        if (request.op() == EditOp.DELETE || request.op() == EditOp.DRAIN) return true;
         if (!singleBlocks(request.mix())) {
             refuse(player, "no_paint");
             return false;

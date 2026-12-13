@@ -203,6 +203,47 @@ public class MoveGameTests {
         helper.succeed();
     }
 
+    /** Copies in a row, each a step on from the last, taken back in one go. */
+    @GameTest(template = "empty8")
+    public static void editorStacksCopies(GameTestHelper helper) {
+        furnish(helper);
+        ServerPlayer player = creator(helper, "editor-stack");
+        Map<BlockPos, String> before = snapshot(helper);
+        BlockBox box = box(helper, 1, 2, 1, 2, 2, 1);
+        // Two along z at a time, three times
+        move(player, new MoveRequest(box, 0, Clip.Transform.NONE, box.min().offset(0, 0, 2), false, false, 3));
+        for (int z : new int[]{1, 3, 5, 7}) {
+            diamonds(helper, 1, 2, z);
+            at(helper, 2, 2, z, Blocks.OAK_STAIRS);
+        }
+        undo(player);
+        same(helper, before, "undo");
+        helper.succeed();
+    }
+
+    /** Draining takes water and lava, and dries what only holds water. */
+    @GameTest(template = "empty8")
+    public static void editorDrains(GameTestHelper helper) {
+        ServerPlayer player = creator(helper, "editor-drain");
+        for (int x = 0; x < 6; x++) {
+            for (int z : new int[]{1, 5}) helper.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+        }
+        helper.setBlock(new BlockPos(1, 2, 1), Blocks.WATER);
+        // Away from the water, or the two make obsidian before anything drains them
+        helper.setBlock(new BlockPos(1, 2, 5), Blocks.LAVA);
+        helper.setBlock(new BlockPos(3, 2, 1), Blocks.OAK_SLAB.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED, true));
+        helper.setBlock(new BlockPos(4, 2, 1), Blocks.STONE);
+        EditorServer.handleEdit(EditRequest.drain(box(helper, 1, 2, 1, 4, 2, 5)), player);
+        BuildQueue.finish(player.getUUID());
+        at(helper, 1, 2, 1, Blocks.AIR);
+        at(helper, 1, 2, 5, Blocks.AIR);
+        at(helper, 3, 2, 1, Blocks.OAK_SLAB);
+        helper.assertTrue(helper.getBlockState(new BlockPos(3, 2, 1)).getFluidState().isEmpty(), "still waterlogged");
+        at(helper, 4, 2, 1, Blocks.STONE);
+        helper.succeed();
+    }
+
     /** A selection that is not a box: only its blocks are filled, deleted or moved. */
     @GameTest(template = "empty8")
     public static void editorWorksOnAnyShape(GameTestHelper helper) {

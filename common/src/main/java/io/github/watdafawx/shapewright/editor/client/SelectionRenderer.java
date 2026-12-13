@@ -61,7 +61,7 @@ public final class SelectionRenderer {
             if (!pasting) MoveTool.follow(region);
             if (MoveTool.pending()) {
                 MoveTool.renderGhost(poseStack, camX, camY, camZ);
-                box(pose, MoveTool.destination(), null, camX, camY, camZ, 0x55FF77, false);
+                for (BlockBox to : MoveTool.destinations()) box(pose, to, null, camX, camY, camZ, 0x55FF77, false);
             }
             MoveTool.renderHandles(pose, screen == null ? null : screen.litHandle(), camX, camY, camZ);
         }

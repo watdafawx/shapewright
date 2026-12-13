@@ -4,5 +4,7 @@ package io.github.watdafawx.shapewright.editor;
 public enum EditOp {
     FILL,
     DELETE,
-    REPLACE
+    REPLACE,
+    /** Takes the water and lava out, and the plants that only live in it. */
+    DRAIN
 }

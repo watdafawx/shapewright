@@ -42,6 +42,10 @@ public record EditRequest(BlockBox box, EditOp op, int state, @Nullable Resource
         return new EditRequest(box, EditOp.DELETE, 0, null, false, false, 0, Mix.NONE, Mask.NONE);
     }
 
+    public static EditRequest drain(BlockBox box) {
+        return new EditRequest(box, EditOp.DRAIN, 0, null, false, false, 0, Mix.NONE, Mask.NONE);
+    }
+
     public static EditRequest replace(BlockBox box, ResourceLocation from, BlockState with, boolean keepShape) {
         return new EditRequest(box, EditOp.REPLACE, Block.getId(with), from, false, keepShape, 0, Mix.NONE, Mask.NONE);
     }

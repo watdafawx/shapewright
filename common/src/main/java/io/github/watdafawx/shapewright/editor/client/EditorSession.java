@@ -337,6 +337,7 @@ public final class EditorSession {
         EditRequest request = switch (op) {
             case FILL -> EditRequest.fill(box, fillWith, airOnly);
             case DELETE -> EditRequest.delete(box);
+            case DRAIN -> EditRequest.drain(box);
             case REPLACE -> replaceFrom == null ? null : EditRequest.replace(box,
                     BuiltInRegistries.BLOCK.getKey(replaceFrom), replaceTo, keepShape);
         };
@@ -344,7 +345,7 @@ public final class EditorSession {
             say(Component.translatable("shapewright.editor.no_source"), HudModel.Tone.BAD);
             return;
         }
-        if (useMix && op != EditOp.DELETE) {
+        if (useMix && (op == EditOp.FILL || op == EditOp.REPLACE)) {
             if (mix().isEmpty()) {
                 say(Component.translatable("shapewright.editor.no_paint"), HudModel.Tone.BAD);
                 return;
@@ -429,6 +430,7 @@ public final class EditorSession {
         Level level = Minecraft.getInstance().level;
         MoveTool.follow(region);
         if (region == null || level == null || !MoveTool.pending() || running()) return;
+        // With several in a row, the first is nearest: if that fits, the job skips whatever does not
         BlockBox lands = MoveTool.destination();
         if (lands.max().getY() < level.getMinBuildHeight() || lands.min().getY() >= level.getMaxBuildHeight()) {
             say(Component.translatable("shapewright.editor.outside_world"), HudModel.Tone.BAD);

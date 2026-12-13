@@ -209,6 +209,7 @@ public final class EditorScreen extends Screen {
         fit = fill = fillMode = replace = keepShape = delete = null;
         matchButton = reachButton = surfaceButton = combineButton = null;
         turnLeft = turnRight = flip = flipUp = copy = moveAir = apply = resetMove = null;
+        copiesSlider = null;
         copySelection = cutSelection = pasteCopy = saveSelection = null;
         regenHeader = regenArea = regenSeed = regenFill = regenerate = null;
         adjustHeader = lassoDraw = null;
@@ -324,6 +325,10 @@ public final class EditorScreen extends Screen {
         adjust(x, y, third, "floor", r -> SelectionShapes.part(r, SelectionShapes.Part.FLOOR));
         adjust(x + third + 2, y, third, "top", r -> SelectionShapes.part(r, SelectionShapes.Part.TOP));
         adjust(x + 2 * (third + 2), y, w - 2 * (third + 2), "edges", r -> SelectionShapes.part(r, SelectionShapes.Part.EDGES));
+        y += 18;
+        // This one changes the world: everything above only changes what is selected
+        button(x, y, w, 16, text("drain"), b -> EditorSession.edit(EditOp.DRAIN))
+                .setTooltip(Tooltip.create(text("drain.tooltip")));
         return y + 18;
     }
 
@@ -478,6 +483,17 @@ public final class EditorScreen extends Screen {
             if (pasting) useTool(null, EditorSession.Pick.BOX);
             else MoveTool.reset();
         });
+        copiesSlider = null;
+        if (!pasting) {
+            y += 22;
+            copiesSlider = addRenderableWidget(new IntSlider(px, y, w, "copies", 1, 32,
+                    () -> MoveTool.copies, v -> MoveTool.copies = v));
+            y += 18;
+            button(px, y, half, 16, text("beside"), b -> MoveTool.beside(Direction.fromYRot(EditorSession.camera().yaw())))
+                    .setTooltip(Tooltip.create(text("beside.tooltip")));
+            button(px + half + 2, y, half, 16, text("above"), b -> MoveTool.beside(Direction.UP))
+                    .setTooltip(Tooltip.create(text("above.tooltip")));
+        }
         panelHeight = y + 20 - SIDE_Y;
     }
 
@@ -559,6 +575,8 @@ public final class EditorScreen extends Screen {
         inSelection.setTooltip(Tooltip.create(text("in_selection.tooltip")));
         panelHeight = y + 20 - SIDE_Y;
     }
+
+    private @Nullable IntSlider copiesSlider;
 
     private int slider(int x, int y, int w, String key, int min, int max, IntSupplier get, IntConsumer set) {
         addRenderableWidget(new IntSlider(x, y, w, key, min, max, get, set));
@@ -982,7 +1000,12 @@ public final class EditorScreen extends Screen {
     private void updateMoveWidgets() {
         boolean pasting = picking(EditorSession.Pick.PASTE);
         for (Button b : new Button[]{turnLeft, turnRight, flip, flipUp}) b.active = MoveTool.carrying();
-        if (copy != null) copy.setMessage(toggle("copy", EditorSession.moveCopy));
+        if (copiesSlider != null) copiesSlider.sync();
+        if (copy != null) {
+            // Several in a row always leave the original
+            copy.setMessage(toggle("copy", EditorSession.moveCopy || MoveTool.copies > 1));
+            copy.active = MoveTool.copies == 1;
+        }
         moveAir.setMessage(pasting ? toggle("paste.air", EditorSession.pasteAir) : toggle("move_air", EditorSession.moveAir));
         apply.active = MoveTool.pending() && !EditorSession.running();
         resetMove.active = pasting || MoveTool.pending();
@@ -1749,6 +1772,12 @@ public final class EditorScreen extends Screen {
             this.set = set;
             updateMessage();
             setTooltip(Tooltip.create(text(key + ".tooltip")));
+        }
+
+        /** Takes up a value changed from elsewhere. */
+        void sync() {
+            value = (get.getAsInt() - min) / (double) (max - min);
+            updateMessage();
         }
 
         @Override

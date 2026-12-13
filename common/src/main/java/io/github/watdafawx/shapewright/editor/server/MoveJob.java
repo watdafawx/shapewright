@@ -176,15 +176,9 @@ final class MoveJob implements EditJob {
         if (partner != null && level.getBlockState(partner).is(state.getBlock()) && listed.add(partner.asLong())) {
             positions.add(partner.asLong());
         }
-        BlockPos at = move.moved(pos.getX(), pos.getY(), pos.getZ());
-        if (level.isOutsideBuildHeight(at) || !level.getWorldBorder().isWithinBounds(at) || !level.hasChunkAt(at)) {
-            skipped++;
-            return;
-        }
         BlockState turned = move.transform().apply(state);
         // Both ends must be allowed, or a block would be lost or doubled
-        if (!move.copy() && !EditorServer.mayChange(player, level, pos, state, Blocks.AIR.defaultBlockState())
-                || !EditorServer.mayChange(player, level, at, level.getBlockState(at), turned)) {
+        if (!move.copy() && !EditorServer.mayChange(player, level, pos, state, Blocks.AIR.defaultBlockState())) {
             skipped++;
             return;
         }
@@ -192,10 +186,19 @@ final class MoveJob implements EditJob {
         CompoundTag held = state.hasBlockEntity()
                 && (!move.copy() || EditorServer.mayChange(player, level, pos, state, Blocks.AIR.defaultBlockState()))
                 ? QuietBlocks.save(level, pos) : null;
-        if (held != null) data.put(from.size(), held);
-        from.add(pos.asLong());
-        to.add(at.asLong());
-        states.add(Block.getId(turned));
+        BlockPos first = move.moved(pos.getX(), pos.getY(), pos.getZ());
+        for (int copy = 0; copy < move.copies(); copy++) {
+            BlockPos at = move.further(first, copy);
+            if (level.isOutsideBuildHeight(at) || !level.getWorldBorder().isWithinBounds(at) || !level.hasChunkAt(at)
+                    || !EditorServer.mayChange(player, level, at, level.getBlockState(at), turned)) {
+                skipped++;
+                continue;
+            }
+            if (held != null) data.put(from.size(), held);
+            from.add(pos.asLong());
+            to.add(at.asLong());
+            states.add(Block.getId(turned));
+        }
     }
 
     /** Changes a block, and its like on the other sides. */

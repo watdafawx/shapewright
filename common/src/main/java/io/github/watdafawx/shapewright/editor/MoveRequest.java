@@ -12,8 +12,35 @@ import net.minecraft.core.Vec3i;
  * @param to        where the low corner of the turned bounds goes
  * @param copy      leave the originals
  * @param air       move the selected air too, clearing what is where it lands
+ * @param copies    how many to put down, each as far on from the last as the first is from where it was
  */
-public record MoveRequest(BlockBox box, int selection, Clip.Transform transform, BlockPos to, boolean copy, boolean air) {
+public record MoveRequest(BlockBox box, int selection, Clip.Transform transform, BlockPos to, boolean copy, boolean air,
+                          int copies) {
+
+    public static final int MOST_COPIES = 64;
+
+    public MoveRequest {
+        // Without somewhere to go they would all land on each other
+        Vec3i step = to.subtract(corner(box, transform, 0, 0, 0));
+        copies = step.equals(Vec3i.ZERO) ? 1 : Math.clamp(copies, 1, MOST_COPIES);
+        // Repeating is copying: which of the many would the original have moved to?
+        copy |= copies > 1;
+    }
+
+    public MoveRequest(BlockBox box, int selection, Clip.Transform transform, BlockPos to, boolean copy, boolean air) {
+        this(box, selection, transform, to, copy, air, 1);
+    }
+
+    /** From one copy to the next. */
+    public Vec3i step() {
+        return to.subtract(corner(box, transform, 0, 0, 0));
+    }
+
+    /** Where the {@code i}th copy lies from the first. */
+    public BlockPos further(BlockPos first, int i) {
+        Vec3i step = step();
+        return first.offset(step.getX() * i, step.getY() * i, step.getZ() * i);
+    }
 
     /**
      * Where the low corner goes for a selection turned in place and then shifted: it turns about its middle,
@@ -40,12 +67,15 @@ public record MoveRequest(BlockBox box, int selection, Clip.Transform transform,
         return to.offset(transform.apply(new BlockPos(x - min.getX(), y - min.getY(), z - min.getZ()), size(box)));
     }
 
-    /** The selection where it lands. */
+    /** The selection where it lands, the last copy of it when there are several. */
     public Region moved(Region selection) {
-        if (selection.isBox()) return Region.of(destination());
+        if (selection.isBox()) {
+            BlockBox first = destination();
+            return Region.of(new BlockBox(further(first.min(), copies - 1), further(first.max(), copies - 1)));
+        }
         Voxels out = new Voxels();
         selection.forEach((x, y, z) -> {
-            BlockPos at = moved(x, y, z);
+            BlockPos at = further(moved(x, y, z), copies - 1);
             out.add(at.getX(), at.getY(), at.getZ());
         });
         return Region.of(out);

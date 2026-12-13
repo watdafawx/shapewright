@@ -680,6 +680,46 @@ final class WorldEditorTest {
                 .run(() -> press("symmetry.none"))
                 .waitTicks(3)
                 .check("symmetry-is-off-again", () -> hasButton("symmetry.none", ""))
+                // Stacking: a single block, stepped on by its own width the way the camera looks (south)
+                .onServerRun(p -> p.serverLevel().setBlockAndUpdate(STACK, Blocks.GOLD_BLOCK.defaultBlockState()))
+                .run(() -> {
+                    key(GLFW.GLFW_KEY_1);
+                    EditorSession.select(new BlockBox(STACK, STACK));
+                    EditorSession.camera().place(new Vec3(280.5, GROUND + 14, 236), 0, 45);
+                })
+                .waitTicks(20)
+                .run(() -> key(GLFW.GLFW_KEY_9))
+                .waitTicks(5)
+                .run(() -> press("beside"))
+                .run(() -> slide("copies", 4, 1, 32))
+                .waitTicks(10)
+                .screenshotStep("stack-ghost")
+                .run(() -> key(GLFW.GLFW_KEY_ENTER))
+                .waitTicks(30)
+                .check("four-are-stacked", () -> expectCount(new BlockBox(STACK, STACK.south(4)), Blocks.GOLD_BLOCK, 5))
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                // Draining water let into the ground
+                .onServerRun(p -> {
+                    for (BlockPos pos : BlockPos.betweenClosed(POND.min(), POND.max())) {
+                        p.serverLevel().setBlockAndUpdate(pos, Blocks.WATER.defaultBlockState());
+                    }
+                })
+                .run(() -> {
+                    key(GLFW.GLFW_KEY_1);
+                    EditorSession.select(POND);
+                })
+                .waitTicks(10)
+                .run(() -> press("adjust.closed"))
+                .waitTicks(5)
+                .screenshotStep("drain-button")
+                .run(() -> press("drain"))
+                .waitTicks(30)
+                .check("the-water-is-gone", () -> expectCount(POND, Blocks.AIR, 3))
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                .check("undo-brings-the-water-back", () -> expectCount(POND, Blocks.WATER, 3))
+                .run(() -> press("adjust.open"))
                 // Back to selecting for the rest
                 .run(() -> {
                     key(GLFW.GLFW_KEY_1);
@@ -747,6 +787,10 @@ final class WorldEditorTest {
 
     private static final BlockBox MIRRORED = new BlockBox(new BlockPos(262, GROUND + 1, 242), new BlockPos(278, GROUND + 1, 258));
 
+    private static final BlockPos STACK = new BlockPos(280, GROUND + 1, 250);
+
+    private static final BlockBox POND = new BlockBox(new BlockPos(284, GROUND, 250), new BlockPos(286, GROUND, 250));
+
     private static final BlockBox AIRY = new BlockBox(new BlockPos(340, GROUND + 10, 210), new BlockPos(342, GROUND + 12, 212));
 
     private static final BlockBox DAMAGED = new BlockBox(new BlockPos(248, GROUND, 248), new BlockPos(251, GROUND + 1, 251));
@@ -782,6 +826,22 @@ final class WorldEditorTest {
             }
         }
         SelfTest.fail("world-editor", "no field " + key);
+    }
+
+    /** Clicks a slider where a value of it lies. */
+    private static void slide(String key, int value, int min, int max) {
+        String label = text(key).split(" ")[0];
+        for (var child : screen().children()) {
+            if (child instanceof net.minecraft.client.gui.components.AbstractSliderButton slider
+                    && slider.getMessage().getString().startsWith(label)) {
+                double x = slider.getX() + 4 + (slider.getWidth() - 8) * (value - min) / (double) (max - min);
+                double y = slider.getY() + slider.getHeight() / 2.0;
+                screen().mouseClicked(x, y, 0);
+                screen().mouseReleased(x, y, 0);
+                return;
+            }
+        }
+        SelfTest.fail("world-editor", "no slider " + key);
     }
 
     /** A mound of dirt under grass, with a small tree on top. */

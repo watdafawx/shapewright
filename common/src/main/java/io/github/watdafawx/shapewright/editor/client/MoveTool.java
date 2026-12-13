@@ -48,6 +48,8 @@ final class MoveTool {
     private static @Nullable EditorClip pasting;
     static int dx, dy, dz;
     static Clip.Transform transform = Clip.Transform.NONE;
+    /** How many to put down in a row. */
+    static int copies = 1;
 
     private static @Nullable EditorGhost ghost;
     private static @Nullable GhostKey ghostKey;
@@ -86,6 +88,7 @@ final class MoveTool {
 
     static void reset() {
         dx = dy = dz = 0;
+        copies = 1;
         transform = Clip.Transform.NONE;
         dragging = null;
     }
@@ -108,7 +111,28 @@ final class MoveTool {
 
     static MoveRequest request(int selection, boolean copy, boolean air) {
         return new MoveRequest(source.box(), selection, transform, MoveRequest.corner(source.box(), transform, dx, dy, dz),
-                copy, air);
+                copy, air, pasting == null ? copies : 1);
+    }
+
+    /** Sets the offset to the selection's own length one way, so copies stand side by side. */
+    static void beside(Direction way) {
+        BlockBox to = destination();
+        if (to == null) return;
+        dx = way.getStepX() * to.sizeX();
+        dy = way.getStepY() * to.sizeY();
+        dz = way.getStepZ() * to.sizeZ();
+    }
+
+    /** The bounds of every copy that would be put down, the first first. */
+    static java.util.List<BlockBox> destinations() {
+        BlockBox first = destination();
+        if (first == null) return java.util.List.of();
+        MoveRequest request = request(0, false, false);
+        java.util.List<BlockBox> all = new java.util.ArrayList<>();
+        for (int i = 0; i < request.copies(); i++) {
+            all.add(new BlockBox(request.further(first.min(), i), request.further(first.max(), i)));
+        }
+        return all;
     }
 
     static void turn(int quarters) {
@@ -264,7 +288,7 @@ final class MoveTool {
             ghostKey = key;
         }
         if (ghost == null) return;
-        ghost.draw(poseStack, MoveRequest.corner(source.box(), transform, dx, dy, dz), camX, camY, camZ, 0.75f);
+        for (BlockBox box : destinations()) ghost.draw(poseStack, box.min(), camX, camY, camZ, 0.75f);
     }
 
     /** The turned blocks, placed as if at the selection's own corner, or null when there are too many. */
