@@ -4,10 +4,12 @@ import com.mojang.blaze3d.platform.InputConstants;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditOp;
+import io.github.watdafawx.shapewright.editor.BiomeBrush;
+import io.github.watdafawx.shapewright.editor.EditRequest;
 import io.github.watdafawx.shapewright.editor.EditorClip;
 import io.github.watdafawx.shapewright.editor.EditorMath;
-import io.github.watdafawx.shapewright.editor.BiomeBrush;
 import io.github.watdafawx.shapewright.editor.Scatter;
+import io.github.watdafawx.shapewright.editor.StepMaterial;
 import io.github.watdafawx.shapewright.editor.path.PathSettings;
 import io.github.watdafawx.shapewright.editor.Noise;
 import io.github.watdafawx.shapewright.editor.Mix;
@@ -117,13 +119,14 @@ public final class EditorScreen extends Screen {
     private static String lastSchematic = "";
     /** Where the pointer was last seen, for what a key press points at. */
     private double pointerX, pointerY;
-    private @Nullable Button slopeToggle, sculptToggle, smoothModeButton;
+    private @Nullable Button slopeToggle, slopeSteps, sculptToggle, smoothModeButton;
     private @Nullable Button paintModeButton, biomeButton, columnToggle, turnsToggle, mirrorToggle;
     /** Where the scatter brush says what is copied. */
     private int copyInfoY;
     private @Nullable Button heightLock, naturalOnly, clearPlants, inSelection, noiseButton;
-    private @Nullable Button mixToggle, maskHeader, maskExcept, maskSurface, pathMode, pathLevel, pathReplace,
-            pathPlants, pathNatural, buildPath, clearPath;
+    private @Nullable Button mixToggle, maskHeader, maskExcept, maskSurface, pathMode, pathLevel, pathSteps,
+            pathReplace, pathPlants, pathNatural, buildPath, clearPath;
+    private @Nullable StepSlot stepSlot;
 
     private Mode mode = Mode.NONE;
     private double pressX, pressY;
@@ -223,10 +226,11 @@ public final class EditorScreen extends Screen {
         toolY = toolButton(toolY, null, EditorSession.Pick.PATH, "path");
         toolsHeight = toolY + 2 - SIDE_Y;
 
-        slopeToggle = sculptToggle = smoothModeButton = heightLock = naturalOnly = clearPlants = inSelection = noiseButton = null;
+        slopeToggle = slopeSteps = sculptToggle = smoothModeButton = heightLock = naturalOnly = clearPlants = inSelection = noiseButton = null;
         paintModeButton = biomeButton = columnToggle = turnsToggle = mirrorToggle = null;
-        mixToggle = maskHeader = maskExcept = maskSurface = pathMode = pathLevel = pathReplace = null;
+        mixToggle = maskHeader = maskExcept = maskSurface = pathMode = pathLevel = pathSteps = pathReplace = null;
         pathPlants = pathNatural = buildPath = clearPath = null;
+        stepSlot = null;
         fit = fill = fillMode = replace = keepShape = delete = null;
         matchButton = reachButton = surfaceButton = combineButton = null;
         turnLeft = turnRight = flip = flipUp = copy = moveAir = moveEntities = apply = resetMove = null;
@@ -467,28 +471,42 @@ public final class EditorScreen extends Screen {
     }
 
     private void initPathPanel() {
-        int px = sideX() + 4, w = SIDE_W - 8, y = SIDE_Y + 18;
+        int px = sideX() + 4, w = SIDE_W - 8, half = (w - 2) / 2, y = SIDE_Y + 18;
         boolean road = EditorSession.pathMode == PathSettings.Mode.ROAD;
-        pathMode = button(px, y, w, 16, Component.empty(), b -> {
-            EditorSession.pathMode = EditorSession.pathMode == PathSettings.Mode.ROAD
-                    ? PathSettings.Mode.TUBE : PathSettings.Mode.ROAD;
-            rebuildWidgets();
-        });
-        pathMode.setTooltip(Tooltip.create(text("path.mode.tooltip")));
-        y += 18;
-        y = slider(px, y, w, "path.width", 1, PathSettings.MAX_WIDTH, () -> EditorSession.pathWidth, v -> EditorSession.pathWidth = v);
         if (road) {
-            pathLevel = button(px, y, w, 16, Component.empty(), b -> EditorSession.pathLevel = !EditorSession.pathLevel);
-            pathLevel.setTooltip(Tooltip.create(text("path.level.tooltip")));
+            pathMode = button(px, y, half, 16, Component.empty(), b -> {
+                EditorSession.pathMode = PathSettings.Mode.TUBE;
+                rebuildWidgets();
+            });
+            pathMode.setTooltip(Tooltip.create(text("path.mode.tooltip")));
+            pathSteps = button(px + half + 2, y, w - half - 2, 16, Component.empty(), b -> {
+                EditorSession.pathSteps = !EditorSession.pathSteps;
+                if (EditorSession.pathSteps) warnPathSteps();
+            });
+            pathSteps.setTooltip(Tooltip.create(text("steps.road.tooltip")));
             y += 18;
-            y = slider(px, y, w, "path.blend", 0, PathSettings.MAX_BLEND, () -> EditorSession.pathBlend, v -> EditorSession.pathBlend = v);
-            pathPlants = button(px, y, w / 2 - 1, 16, Component.empty(), b -> EditorSession.clearPlants = !EditorSession.clearPlants);
+            addRenderableWidget(new IntSlider(px, y, half, "path.width", 1, PathSettings.MAX_WIDTH,
+                    () -> EditorSession.pathWidth, v -> EditorSession.pathWidth = v));
+            addRenderableWidget(new IntSlider(px + half + 2, y, w - half - 2, "path.blend", 0, PathSettings.MAX_BLEND,
+                    () -> EditorSession.pathBlend, v -> EditorSession.pathBlend = v));
+            y += 18;
+            int third = (w - 4) / 3;
+            pathLevel = button(px, y, third, 16, Component.empty(), b -> EditorSession.pathLevel = !EditorSession.pathLevel);
+            pathLevel.setTooltip(Tooltip.create(text("path.level.tooltip")));
+            pathPlants = button(px + third + 2, y, third, 16, Component.empty(), b -> EditorSession.clearPlants = !EditorSession.clearPlants);
             pathPlants.setTooltip(Tooltip.create(text("clear_plants.tooltip")));
-            pathNatural = button(px + w / 2 + 1, y, w / 2 - 1, 16, Component.empty(),
+            pathNatural = button(px + 2 * (third + 2), y, w - 2 * (third + 2), 16, Component.empty(),
                     b -> EditorSession.naturalOnly = !EditorSession.naturalOnly);
             pathNatural.setTooltip(Tooltip.create(text("natural_only.tooltip")));
             y += 18;
         } else {
+            pathMode = button(px, y, w, 16, Component.empty(), b -> {
+                EditorSession.pathMode = PathSettings.Mode.ROAD;
+                rebuildWidgets();
+            });
+            pathMode.setTooltip(Tooltip.create(text("path.mode.tooltip")));
+            y += 18;
+            y = slider(px, y, w, "path.width", 1, PathSettings.MAX_WIDTH, () -> EditorSession.pathWidth, v -> EditorSession.pathWidth = v);
             y = slider(px, y, w, "path.offset", PathSettings.MIN_OFFSET, PathSettings.MAX_OFFSET,
                     () -> EditorSession.pathOffset, v -> EditorSession.pathOffset = v);
             y = slider(px, y, w, "path.sag", 0, PathSettings.MAX_SAG, () -> EditorSession.pathSag, v -> EditorSession.pathSag = v);
@@ -497,8 +515,8 @@ public final class EditorScreen extends Screen {
             y += 18;
         }
         y = mixRows(px, y, w);
-        buildPath = button(px, y, w / 2 - 1, 16, text("path.build"), b -> EditorSession.buildPath());
-        clearPath = button(px + w / 2 + 1, y, w / 2 - 1, 16, text("path.clear"), b -> PathTool.clear());
+        buildPath = button(px, y, half, 16, text("path.build"), b -> EditorSession.buildPath());
+        clearPath = button(px + half + 2, y, w - half - 2, 16, text("path.clear"), b -> PathTool.clear());
         panelHeight = y + 20 - SIDE_Y;
     }
 
@@ -674,10 +692,24 @@ public final class EditorScreen extends Screen {
             y += 18;
         }
         if (tool == BrushTool.FLATTEN) {
-            slopeToggle = button(px, y, w, 16, Component.empty(), b -> {
-                EditorSession.slope = !EditorSession.slope;
-                rebuildWidgets();
-            });
+            int half = (w - 2) / 2;
+            if (EditorSession.slope) {
+                slopeToggle = button(px, y, half, 16, Component.empty(), b -> {
+                    EditorSession.slope = false;
+                    rebuildWidgets();
+                });
+                slopeSteps = button(px + half + 2, y, w - half - 2, 16, Component.empty(), b -> {
+                    EditorSession.slopeSteps = !EditorSession.slopeSteps;
+                    if (EditorSession.slopeSteps) warnStepMaterial(EditorSession.stepMaterial);
+                    rebuildWidgets();
+                });
+                slopeSteps.setTooltip(Tooltip.create(text("steps.tooltip")));
+            } else {
+                slopeToggle = button(px, y, w, 16, Component.empty(), b -> {
+                    EditorSession.slope = true;
+                    rebuildWidgets();
+                });
+            }
             slopeToggle.setTooltip(Tooltip.create(text("slope.tooltip")));
             y += 18;
             heightLock = button(px, y, w, 16, Component.empty(), b -> {
@@ -686,6 +718,10 @@ public final class EditorScreen extends Screen {
             });
             heightLock.setTooltip(Tooltip.create(text(EditorSession.slope ? "slope.from.tooltip" : "height.tooltip")));
             y += 18;
+            if (EditorSession.slope && EditorSession.slopeSteps) {
+                stepSlot = addRenderableWidget(new StepSlot(px, y, w));
+                y += 18;
+            }
         }
         // Paint has the most rows: set closer, or the panel reaches under the bottom bar on the smallest screen
         int row = tool == BrushTool.PAINT ? 17 : 18;
@@ -693,13 +729,23 @@ public final class EditorScreen extends Screen {
             y = mixRows(px, y, w) - 1;
             y = slider(px, y, w, "depth", 1, BrushSettings.MAX_DEPTH, () -> EditorSession.depth, v -> EditorSession.depth = v) - 1;
         }
-        naturalOnly = button(px, y, w, 16, Component.empty(), b -> EditorSession.naturalOnly = !EditorSession.naturalOnly);
-        naturalOnly.setTooltip(Tooltip.create(text("natural_only.tooltip")));
-        y += row;
-        if (tool != BrushTool.PAINT) {
-            clearPlants = button(px, y, w, 16, Component.empty(), b -> EditorSession.clearPlants = !EditorSession.clearPlants);
+        if (tool == BrushTool.FLATTEN) {
+            // Keep Flatten within the 427x240 panel height even when slope + steps + material slot are all shown
+            int half = (w - 2) / 2;
+            naturalOnly = button(px, y, half, 16, Component.empty(), b -> EditorSession.naturalOnly = !EditorSession.naturalOnly);
+            naturalOnly.setTooltip(Tooltip.create(text("natural_only.tooltip")));
+            clearPlants = button(px + half + 2, y, w - half - 2, 16, Component.empty(), b -> EditorSession.clearPlants = !EditorSession.clearPlants);
             clearPlants.setTooltip(Tooltip.create(text("clear_plants.tooltip")));
-            y += 18;
+            y += row;
+        } else {
+            naturalOnly = button(px, y, w, 16, Component.empty(), b -> EditorSession.naturalOnly = !EditorSession.naturalOnly);
+            naturalOnly.setTooltip(Tooltip.create(text("natural_only.tooltip")));
+            y += row;
+            if (tool != BrushTool.PAINT) {
+                clearPlants = button(px, y, w, 16, Component.empty(), b -> EditorSession.clearPlants = !EditorSession.clearPlants);
+                clearPlants.setTooltip(Tooltip.create(text("clear_plants.tooltip")));
+                y += 18;
+            }
         }
         inSelection = button(px, y, w, 16, Component.empty(), b -> EditorSession.inSelection = !EditorSession.inSelection);
         inSelection.setTooltip(Tooltip.create(text("in_selection.tooltip")));
@@ -1275,16 +1321,18 @@ public final class EditorScreen extends Screen {
 
     private void updatePathWidgets() {
         pathMode.setMessage(text("path.mode." + EditorSession.pathMode.name().toLowerCase(Locale.ROOT)));
-        if (pathLevel != null) pathLevel.setMessage(toggle("path.level", EditorSession.pathLevel));
+        if (pathSteps != null) pathSteps.setMessage(toggle("steps", EditorSession.pathSteps));
+        if (pathLevel != null) pathLevel.setMessage(text(EditorSession.pathLevel ? "path.level.on" : "path.level.off"));
         if (pathReplace != null) pathReplace.setMessage(toggle("path.replace", EditorSession.pathReplace));
-        if (pathPlants != null) pathPlants.setMessage(text(EditorSession.clearPlants ? "path.trees.on" : "path.trees.off"));
-        if (pathNatural != null) pathNatural.setMessage(text(EditorSession.naturalOnly ? "path.natural.on" : "path.natural.off"));
+        if (pathPlants != null) pathPlants.setMessage(text(EditorSession.clearPlants ? "path.trees.short.on" : "path.trees.short.off"));
+        if (pathNatural != null) pathNatural.setMessage(text(EditorSession.naturalOnly ? "path.natural.on" : "path.natural.short.off"));
         buildPath.active = PathTool.points.size() > 1 && !EditorSession.running() && !PathTool.tooBig;
         clearPath.active = !PathTool.points.isEmpty();
     }
 
     private void updateBrushWidgets() {
         if (slopeToggle != null) slopeToggle.setMessage(text(EditorSession.slope ? "slope.on" : "slope.off"));
+        if (slopeSteps != null) slopeSteps.setMessage(toggle("steps", EditorSession.slopeSteps));
         if (sculptToggle != null) sculptToggle.setMessage(text(EditorSession.sculpt3d ? "sculpt.on" : "sculpt.off"));
         if (smoothModeButton != null) {
             smoothModeButton.setMessage(text("smooth_mode." + EditorSession.smoothMode.name().toLowerCase(Locale.ROOT)));
@@ -1311,11 +1359,64 @@ public final class EditorScreen extends Screen {
         if (columnToggle != null) columnToggle.setMessage(toggle("biome_column", EditorSession.biomeColumn));
         if (turnsToggle != null) turnsToggle.setMessage(toggle("random_turns", EditorSession.randomTurns));
         if (mirrorToggle != null) mirrorToggle.setMessage(toggle("random_mirror", EditorSession.randomMirror));
-        if (naturalOnly != null) naturalOnly.setMessage(toggle("natural_only", EditorSession.naturalOnly));
-        if (clearPlants != null) clearPlants.setMessage(toggle("clear_plants", EditorSession.clearPlants));
+        if (stepSlot != null) stepSlot.refreshTooltip();
+        boolean compactFlatten = EditorSession.tool == BrushTool.FLATTEN;
+        if (naturalOnly != null) {
+            naturalOnly.setMessage(compactFlatten
+                    ? text(EditorSession.naturalOnly ? "path.natural.on" : "path.natural.off")
+                    : toggle("natural_only", EditorSession.naturalOnly));
+        }
+        if (clearPlants != null) {
+            clearPlants.setMessage(compactFlatten
+                    ? text(EditorSession.clearPlants ? "path.trees.on" : "path.trees.off")
+                    : toggle("clear_plants", EditorSession.clearPlants));
+        }
         if (inSelection != null) {
             inSelection.setMessage(toggle("in_selection", EditorSession.inSelection));
             inSelection.active = EditorSession.selection() != null || EditorSession.inSelection;
+        }
+    }
+
+    /** Reports clearly when a chosen step material lacks slabs, stairs, or both (and confirms when both match). */
+    private static void warnStepMaterial(Block block) {
+        StepMaterial mat = StepMaterial.of(block);
+        if (!mat.hasAny()) {
+            EditorSession.say(text("steps.none", block.getName()), HudModel.Tone.BAD);
+        } else if (!mat.hasStairs()) {
+            EditorSession.say(text("steps.slab_only", block.getName()), HudModel.Tone.PLAIN);
+        } else if (!mat.hasSlab()) {
+            EditorSession.say(text("steps.stairs_only", block.getName()), HudModel.Tone.PLAIN);
+        } else {
+            EditorSession.say(text("steps.material.both", mat.slab().getName(), mat.stairs().getName()), HudModel.Tone.GOOD);
+        }
+    }
+
+    /** Reports clearly when the Path road mix has no slabs or stairs. */
+    private static void warnPathSteps() {
+        Block first = null;
+        StepMaterial slabMat = null, stairsMat = null;
+        int count = 0;
+        for (BlockState state : EditorSession.paint) {
+            if (state == null) continue;
+            Block block = state.getBlock();
+            if (first == null) first = block;
+            count++;
+            StepMaterial mat = StepMaterial.of(block);
+            if (slabMat == null && mat.hasSlab()) slabMat = mat;
+            if (stairsMat == null && mat.hasStairs()) stairsMat = mat;
+        }
+        if (count == 0) {
+            EditorSession.say(text("steps.pick_road"), HudModel.Tone.BAD);
+        } else if (slabMat == null && stairsMat == null) {
+            EditorSession.say(count == 1 ? text("steps.none", first.getName()) : text("steps.none_mix"),
+                    HudModel.Tone.BAD);
+        } else if (stairsMat == null) {
+            EditorSession.say(text("steps.slab_only", slabMat.full().getName()), HudModel.Tone.PLAIN);
+        } else if (slabMat == null) {
+            EditorSession.say(text("steps.stairs_only", stairsMat.full().getName()), HudModel.Tone.PLAIN);
+        } else {
+            EditorSession.say(text("steps.material.both", slabMat.slab().getName(), stairsMat.stairs().getName()),
+                    HudModel.Tone.GOOD);
         }
     }
 
@@ -1601,8 +1702,10 @@ public final class EditorScreen extends Screen {
         BlockHitResult block = blockUnder(mouseX, mouseY);
         if (block == null) return;
         BlockState state = minecraft.level.getBlockState(block.getBlockPos());
-        if (picking(EditorSession.Pick.PATH)) EditorSession.paint[paintSlot] = state;
-        else if (EditorSession.tool == null) pick(slot, state);
+        if (picking(EditorSession.Pick.PATH)) {
+            EditorSession.paint[paintSlot] = state;
+            if (EditorSession.pathMode == PathSettings.Mode.ROAD && EditorSession.pathSteps) warnStepMaterial(state.getBlock());
+        } else if (EditorSession.tool == null) pick(slot, state);
         else if (Brush.sloping()) {
             Brush.slopeFrom(block.getBlockPos());
         } else if (EditorSession.tool == BrushTool.FLATTEN) {
@@ -1893,6 +1996,7 @@ public final class EditorScreen extends Screen {
     @Override
     public void removed() {
         letGo();
+        brush.close();
     }
 
     @Override
@@ -1984,6 +2088,11 @@ public final class EditorScreen extends Screen {
                 Block picked = item instanceof BlockItem blockItem ? blockItem.getBlock() : null;
                 // "None" empties the slot
                 EditorSession.paint[index] = picked == null ? null : picked.defaultBlockState();
+                if (picking(EditorSession.Pick.PATH) && EditorSession.pathMode == PathSettings.Mode.ROAD
+                        && EditorSession.pathSteps) {
+                    if (picked != null && !StepMaterial.of(picked).hasAny()) warnStepMaterial(picked);
+                    else warnPathSteps();
+                }
             }));
         }
 
@@ -1993,12 +2102,77 @@ public final class EditorScreen extends Screen {
                     : isHovered() ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL);
             BlockState state = EditorSession.paint[index];
             Component name = text("paint.empty");
+            int colour = 0xFFFFFF;
             if (state != null) {
                 ItemStack stack = new ItemStack(state.getBlock());
                 if (!stack.isEmpty()) g.renderItem(stack, getX() + 2, getY());
                 name = state.getBlock().getName();
+                if (picking(EditorSession.Pick.PATH) && EditorSession.pathMode == PathSettings.Mode.ROAD
+                        && EditorSession.pathSteps && !StepMaterial.of(state.getBlock()).hasAny()) {
+                    colour = 0xFFAA55;
+                }
             }
-            g.drawString(font, font.plainSubstrByWidth(name.getString(), getWidth() - 26), getX() + 22, getY() + 4, 0xFFFFFF);
+            g.drawString(font, font.plainSubstrByWidth(name.getString(), getWidth() - 26), getX() + 22, getY() + 4, colour);
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput narration) {
+            defaultButtonNarrationText(narration);
+        }
+    }
+
+    /** Material chosen once for Flatten slope steps: slab and stairs are found from its registry name. */
+    private final class StepSlot extends AbstractButton {
+
+        private @Nullable Block lastTooltipBlock;
+
+        StepSlot(int x, int y, int w) {
+            super(x, y, w, 16, text("steps.material"));
+            refreshTooltip();
+        }
+
+        void refreshTooltip() {
+            Block block = EditorSession.stepMaterial;
+            if (block == lastTooltipBlock) return;
+            lastTooltipBlock = block;
+            StepMaterial mat = StepMaterial.of(block);
+            if (!mat.hasAny()) {
+                setTooltip(Tooltip.create(text("steps.none", block.getName())));
+            } else if (!mat.hasStairs()) {
+                setTooltip(Tooltip.create(text("steps.material.slab_only", mat.slab().getName())));
+            } else if (!mat.hasSlab()) {
+                setTooltip(Tooltip.create(text("steps.material.stairs_only", mat.stairs().getName())));
+            } else {
+                setTooltip(Tooltip.create(text("steps.material.both", mat.slab().getName(), mat.stairs().getName())));
+            }
+        }
+
+        @Override
+        public void onPress() {
+            EditorSession.visit(BlockPickerScreen.everyBlock(EditorScreen.this, text("steps.material"), "", item -> {
+                Block picked = item instanceof BlockItem blockItem ? blockItem.getBlock() : null;
+                if (picked == null) return;
+                if (EditRequest.isTwoBlocks(picked.defaultBlockState())) {
+                    EditorSession.say(text("two_blocks"), HudModel.Tone.BAD);
+                    return;
+                }
+                EditorSession.stepMaterial = picked;
+                lastTooltipBlock = null;
+                warnStepMaterial(picked);
+            }));
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            MenuSkin.button(g, getX(), getY(), getWidth(), getHeight(),
+                    isHovered() ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL);
+            Block block = EditorSession.stepMaterial;
+            ItemStack stack = new ItemStack(block);
+            if (!stack.isEmpty()) g.renderItem(stack, getX() + 2, getY());
+            StepMaterial mat = StepMaterial.of(block);
+            Component label = mat.hasAny() ? block.getName() : text("steps.missing_short", block.getName());
+            int colour = mat.hasAny() ? 0xFFFFFF : 0xFFAA55;
+            g.drawString(font, font.plainSubstrByWidth(label.getString(), getWidth() - 26), getX() + 22, getY() + 4, colour);
         }
 
         @Override

@@ -1,5 +1,7 @@
 package io.github.watdafawx.shapewright.editor.server;
 
+import io.github.watdafawx.shapewright.editor.StepMaterial;
+import io.github.watdafawx.shapewright.editor.SurfaceSteps;
 import io.github.watdafawx.shapewright.editor.Symmetry;
 import io.github.watdafawx.shapewright.editor.brush.BrushSettings;
 import io.github.watdafawx.shapewright.editor.brush.BrushTool;
@@ -20,7 +22,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.levelgen.Heightmap;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Locale;
@@ -49,6 +53,8 @@ final class StrokeJob implements BrushJob {
     private final ServerLevel level;
     private final BrushSettings settings;
     private final Stroke stroke;
+    private final @Nullable StepMaterial stepMaterial;
+    private final SurfaceSteps.HeightField stepField;
     private final Runnable done;
     private final EditRecord record = new EditRecord(true);
     private final List<Symmetry.Image> images;
@@ -76,10 +82,14 @@ final class StrokeJob implements BrushJob {
 
             @Override
             public BlockState state(int x, int y, int z) {
+                int pre = record.original(BlockPos.asLong(x, y, z));
+                if (pre >= 0) return Block.stateById(pre);
                 if (level.getChunkSource().getChunkNow(x >> 4, z >> 4) == null) return Blocks.AIR.defaultBlockState();
                 return level.getBlockState(new BlockPos(x, y, z));
             }
         });
+        this.stepMaterial = settings.steps() ? StepMaterial.of(settings.stepMaterial()) : null;
+        this.stepField = stroke.stepField(level.getMinBuildHeight(), level.getMaxBuildHeight() - 1);
     }
 
     @Override
@@ -207,6 +217,20 @@ final class StrokeJob implements BrushJob {
 
         if (settings.tool() == BrushTool.PAINT) {
             paint(x, z, original, column);
+        } else if (stepMaterial != null) {
+            SurfaceSteps.Step step = SurfaceSteps.step(stepField, x, z, stepMaterial.hasSlab(), stepMaterial.hasStairs());
+            if (step != null) {
+                int target = Math.clamp(step.y(), level.getMinBuildHeight(), level.getMaxBuildHeight() - 1);
+                boolean flattening = stroke.weight(x, z) >= 0.5f;
+                if (settings.clearPlants() && !column.cleared && (target != original || flattening)) {
+                    clear(x, z, column);
+                }
+                BlockState surface = stepMaterial.state(step);
+                if (target <= column.water && surface.hasProperty(BlockStateProperties.WATERLOGGED)) {
+                    surface = surface.setValue(BlockStateProperties.WATERLOGGED, true);
+                }
+                moveStepped(x, z, column, target, surface);
+            }
         } else {
             int target = Math.clamp(stroke.target(x, z), level.getMinBuildHeight(), level.getMaxBuildHeight() - 1);
             // Flattening takes the trees off level ground too; the other brushes only where they move it
@@ -261,6 +285,40 @@ final class StrokeJob implements BrushJob {
         }
     }
 
+    /** Moves a column like {@link #move}, finishing the top block with the step piece (and updating it across dabs). */
+    private void moveStepped(int x, int z, Column column, int target, BlockState surface) {
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        int from = column.applied;
+        boolean protect = settings.naturalOnly();
+        if (target > from) {
+            int reach = from;
+            while (reach < target && isOpen(pos.set(x, reach + 1, z), protect)) reach++;
+            if (reach == from) return;
+            for (int y = from; y < reach; y++) set(pos.set(x, y, z), column.sub);
+            set(pos.set(x, reach, z), reach == target ? surface : column.top);
+            column.applied = reach;
+        } else if (target < from) {
+            int reach = from;
+            while (reach > target && isOpen(pos.set(x, reach - 1, z), protect)) reach--;
+            if (reach == from) return;
+            for (int y = from; y > reach; y--) set(pos.set(x, y, z), air(column, y));
+            set(pos.set(x, reach, z), reach == target ? surface : column.top);
+            column.applied = reach;
+        } else {
+            set(pos.set(x, target, z), surface);
+        }
+        for (int y = Math.max(from, column.applied) + 1; y < level.getMaxBuildHeight(); y++) {
+            BlockState state = level.getBlockState(pos.set(x, y, z));
+            if (!Terrain.isPlant(state)) break;
+            set(pos, air(column, y));
+        }
+    }
+
+    private boolean isOpen(BlockPos pos, boolean protect) {
+        if (record.original(pos.asLong()) >= 0) return true; // already placed by this stroke
+        return Terrain.isOpen(level.getBlockState(pos), protect);
+    }
+
     private void paint(int x, int z, int original, Column column) {
         float weight = stroke.weight(x, z);
         if (column.painted || settings.mix().isEmpty()) return;
@@ -296,7 +354,8 @@ final class StrokeJob implements BrushJob {
                 int original = stroke.original(there.getX(), there.getZ());
                 if (original != Stroke.NONE) columns.put(key, read(there.getX(), there.getZ(), original));
             }
-            BlockState old = level.getBlockState(there);
+            int pre = record.original(there.asLong());
+            BlockState old = pre >= 0 ? Block.stateById(pre) : level.getBlockState(there);
             // What is built over there is left alone, as under the brush itself
             if (settings.naturalOnly() && !old.isAir() && !Terrain.isNatural(old) && !Terrain.isVegetation(old)
                     && old.getFluidState().isEmpty()) continue;

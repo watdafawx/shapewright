@@ -276,7 +276,8 @@ public final class EditorServer {
         }
         UUID id = player.getUUID();
         PlanJob[] made = new PlanJob[1];
-        PlanJob job = made[0] = new PlanJob(player, level, plan, symmetry(player), () -> RUNNING.remove(id, made[0]));
+        PlanJob job = made[0] = new PlanJob(player, level, plan, symmetry(player), settings.steps(),
+                () -> RUNNING.remove(id, made[0]));
         RUNNING.put(id, job);
         BuildQueue.begin();
         BuildQueue.submitBulk(player, job);
@@ -456,6 +457,17 @@ public final class EditorServer {
             if (settings.tool() == BrushTool.PAINT && (settings.mix().isEmpty() || !singleBlocks(settings.mix()))) {
                 refuse(player, "no_paint");
                 return null;
+            }
+            if (settings.steps()) {
+                if (settings.stepMaterial() == null || !BuiltInRegistries.BLOCK.containsKey(settings.stepMaterial())) {
+                    refuse(player, "no_paint");
+                    return null;
+                }
+                BlockState stepBlock = BuiltInRegistries.BLOCK.get(settings.stepMaterial()).defaultBlockState();
+                if (stepBlock.isAir() || EditRequest.isTwoBlocks(stepBlock)) {
+                    refuse(player, "two_blocks");
+                    return null;
+                }
             }
             return settings.is3D()
                     ? new SculptJob(player, level, packet.id(), settings, symmetry(player), done)

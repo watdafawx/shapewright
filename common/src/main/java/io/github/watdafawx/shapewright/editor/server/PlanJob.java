@@ -36,12 +36,15 @@ final class PlanJob implements EditJob {
     private final Runnable done;
     private final EditRecord record = new EditRecord(true);
     private final List<Symmetry.Image> images;
+    private final boolean keepStairShapes;
 
     private int next, joining, skipped, ticks;
     private boolean recorded, cancelled, finished;
 
-    PlanJob(ServerPlayer player, ServerLevel level, PathPlan.Plan plan, Symmetry symmetry, Runnable done) {
+    PlanJob(ServerPlayer player, ServerLevel level, PathPlan.Plan plan, Symmetry symmetry, boolean keepStairShapes,
+            Runnable done) {
         this.images = symmetry.images();
+        this.keepStairShapes = keepStairShapes;
         this.player = player;
         this.level = level;
         this.done = done;
@@ -124,7 +127,7 @@ final class PlanJob implements EditJob {
         BlockState state = level.getBlockState(pos);
         Block block = state.getBlock();
         if (!(block instanceof FenceBlock || block instanceof WallBlock || block instanceof IronBarsBlock
-                || block instanceof StairBlock)) return;
+                || !keepStairShapes && block instanceof StairBlock)) return;
         BlockState joined = Block.updateFromNeighbourShapes(state, level, pos);
         if (joined != state && joined.is(block)) set(pos, joined);
     }

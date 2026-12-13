@@ -1,6 +1,7 @@
 package io.github.watdafawx.shapewright.editor.brush;
 
 import io.github.watdafawx.shapewright.editor.Mask;
+import io.github.watdafawx.shapewright.editor.SurfaceSteps;
 import io.github.watdafawx.shapewright.palette.PalettePattern;
 import it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap;
@@ -109,9 +110,10 @@ public final class Stroke {
                 changed.add(key);
             }
         }
-        // Evening out also shifts the columns around the dab that the brush has been over before
-        int around = r + reach();
-        for (int dx = -around; dx <= around && reach() > 0; dx++) {
+        // Evening out or step corner shaping also shifts previously dabbed columns around the new dab
+        int refresh = settings.steps() ? Math.max(reach(), 2) : reach();
+        int around = r + refresh;
+        for (int dx = -around; dx <= around && refresh > 0; dx++) {
             for (int dz = -around; dz <= around; dz++) {
                 long key = column(centreX + dx, centreZ + dz);
                 if (weights.containsKey(key)) changed.add(key);
@@ -168,11 +170,11 @@ public final class Stroke {
         };
     }
 
-    /** Where the column's ground belongs now, or {@link #NONE} when it has none. */
-    public int target(int x, int z) {
+    /** Continuous target height before rounding to a whole block, or {@link Double#NaN} when untouched. */
+    public double exactTarget(int x, int z) {
         int original = original(x, z);
         float w = weight(x, z);
-        if (original == NONE || w <= 0 || settings.tool() == BrushTool.PAINT) return original;
+        if (original == NONE || w <= 0 || settings.tool() == BrushTool.PAINT) return Double.NaN;
         double height = goal(x, z, original);
         // Raise and lower add up past 1; the edge is what one dab makes of this column
         float press = Math.min(1, w);
@@ -197,6 +199,20 @@ public final class Stroke {
         if (edge > 0 && settings.natural() > 0) {
             height += (PalettePattern.valueNoise(x, 0, z, 3) - 0.5) * settings.natural() / 100.0 * 2.5 * edge;
         }
-        return (int) Math.floor(height + 0.5);
+        return height;
+    }
+
+    /** Clamped continuous heightfield for {@link SurfaceSteps}, shared by preview and server. */
+    public SurfaceSteps.HeightField stepField(int minY, int maxY) {
+        return (x, z) -> {
+            double h = exactTarget(x, z);
+            return Double.isNaN(h) ? Double.NaN : Math.clamp(h, minY, maxY);
+        };
+    }
+
+    /** Where the column's ground belongs now, or {@link #NONE} when it has none. */
+    public int target(int x, int z) {
+        double height = exactTarget(x, z);
+        return Double.isNaN(height) ? original(x, z) : (int) Math.floor(height + 0.5);
     }
 }

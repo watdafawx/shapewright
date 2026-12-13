@@ -65,7 +65,7 @@ public final class SelectionRenderer {
             }
             MoveTool.renderHandles(pose, screen == null ? null : screen.litHandle(), camX, camY, camZ);
         }
-        if (brush != null) draw(pose, brush, camX, camY, camZ);
+        if (brush != null) draw(poseStack, pose, brush, camX, camY, camZ);
         // The far end of a ramp
         BlockPos from = EditorSession.slopeFrom;
         if (from != null && Brush.sloping()) box(pose, new BlockBox(from, from), null, camX, camY, camZ, 0xFF55FF, true);
@@ -122,7 +122,8 @@ public final class SelectionRenderer {
         RenderSystem.disableBlend();
     }
 
-    private static void draw(Matrix4f pose, Brush.Preview brush, double camX, double camY, double camZ) {
+    private static void draw(PoseStack poseStack, Matrix4f pose, Brush.Preview brush, double camX, double camY, double camZ) {
+        if (brush.ghost != null) brush.ghost.draw(poseStack, brush.ghostAt, camX, camY, camZ, 0.8f);
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.depthMask(false);

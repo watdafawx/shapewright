@@ -154,6 +154,7 @@ public final class SelfTest {
         out.add(CopyPasteTest.scenario());
         out.add(WorldEditorTest.scenario());
         out.add(PaintEditorTest.scenario());
+        out.add(StepsEditorTest.scenario());
         out.add(OpsEditorTest.scenario());
         out.add(SculptEditorTest.scenario());
         out.add(EntitiesEditorTest.scenario());

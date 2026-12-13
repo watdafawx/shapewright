@@ -139,7 +139,9 @@ final class BrushRenderer {
                               double camX, double camY, double camZ, int alpha) {
         int now = preview.now.get(column), next = preview.next.get(column);
         int colour = next > now ? 0x55FF77 : next < now ? 0xFF9933 : 0x66CCFF;
-        buffer.addVertex(pose, (float) (x + 0.5 - camX), (float) (next + 1.05 - camY), (float) (z + 0.5 - camZ))
+        float top = preview.topY.get(column);
+        double y = Float.isNaN(top) ? next + 1.05 : top;
+        buffer.addVertex(pose, (float) (x + 0.5 - camX), (float) (y - camY), (float) (z + 0.5 - camZ))
                 .setColor(colour >> 16 & 0xFF, colour >> 8 & 0xFF, colour & 0xFF, alpha);
     }
 }

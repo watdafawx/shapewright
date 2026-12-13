@@ -2,14 +2,20 @@ package io.github.watdafawx.shapewright.editor.path;
 
 import io.github.watdafawx.shapewright.editor.Mask;
 import io.github.watdafawx.shapewright.editor.Mix;
+import io.github.watdafawx.shapewright.editor.StepMaterial;
+import io.github.watdafawx.shapewright.editor.SurfaceSteps;
 import io.github.watdafawx.shapewright.editor.brush.Terrain;
 import io.github.watdafawx.shapewright.shape.PathCurve;
+import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -110,19 +116,53 @@ public final class PathPlan {
             }
             if (columns.size() > most) return false;
         }
+        StepContext steps = settings.steps() ? buildStepContext(columns, half) : null;
         for (var entry : columns.long2ObjectEntrySet()) {
-            column(BlockPos.getX(entry.getLongKey()), BlockPos.getZ(entry.getLongKey()), entry.getValue(), half);
+            column(BlockPos.getX(entry.getLongKey()), BlockPos.getZ(entry.getLongKey()), entry.getValue(), half, steps);
             if (out.size() > most) return false;
         }
         return true;
     }
 
-    private void column(int x, int z, Near near, double half) {
+    /** Precomputed road-surface heights and material fallbacks for slab/stair finishing. */
+    private record StepContext(SurfaceSteps.HeightField field, @Nullable StepMaterial fallbackSlab,
+                               @Nullable StepMaterial fallbackStairs) {}
+
+    private @Nullable StepContext buildStepContext(Long2ObjectLinkedOpenHashMap<Near> columns, double half) {
+        if (mix.isEmpty()) return null;
+        StepMaterial fallbackSlab = null, fallbackStairs = null;
+        for (int stateId : mix.states()) {
+            StepMaterial mat = StepMaterial.of(Block.stateById(stateId).getBlock());
+            if (fallbackSlab == null && mat.hasSlab()) fallbackSlab = mat;
+            if (fallbackStairs == null && mat.hasStairs()) fallbackStairs = mat;
+        }
+        if (fallbackSlab == null && fallbackStairs == null) return null;
+        Long2DoubleOpenHashMap heights = new Long2DoubleOpenHashMap();
+        heights.defaultReturnValue(Double.NaN);
+        for (var entry : columns.long2ObjectEntrySet()) {
+            Near near = entry.getValue();
+            if (near.distance > half) continue;
+            long key = entry.getLongKey();
+            int x = BlockPos.getX(key), z = BlockPos.getZ(key);
+            int ground = world.ground(x, z);
+            if (ground == Mask.NO_GROUND || !mask.test(world, x, ground, z)) continue;
+            double h = settings.level() ? Math.clamp(near.height - 0.5, bottom, top) : ground;
+            heights.put(key, h);
+        }
+        return new StepContext((x, z) -> heights.get(BlockPos.asLong(x, 0, z)), fallbackSlab, fallbackStairs);
+    }
+
+    private void column(int x, int z, Near near, double half, @Nullable StepContext steps) {
         int ground = world.ground(x, z);
         if (ground == Mask.NO_GROUND || !mask.test(world, x, ground, z)) return;
         boolean on = near.distance <= half;
         int target = ground;
-        if (settings.level()) {
+        SurfaceSteps.Step step = on && steps != null
+                ? SurfaceSteps.step(steps.field(), x, z, steps.fallbackSlab() != null, steps.fallbackStairs() != null)
+                : null;
+        if (step != null) {
+            target = Math.max(bottom, Math.min(top, step.y()));
+        } else if (settings.level()) {
             int path = (int) Math.round(near.height - 0.5);
             if (on) {
                 target = path;
@@ -137,7 +177,8 @@ public final class PathPlan {
                 : surface.is(Blocks.GRASS_BLOCK) ? Blocks.DIRT.defaultBlockState() : surface;
         if (surface.is(Blocks.GRASS_BLOCK)) surface = Blocks.GRASS_BLOCK.defaultBlockState(); // without its snow
         if (on && !mix.isEmpty()) {
-            surface = Block.stateById(mix.pick(x, target, z, x - first.getX(), z - first.getZ(), 0.5));
+            BlockState picked = Block.stateById(mix.pick(x, target, z, x - first.getX(), z - first.getZ(), 0.5));
+            surface = step != null ? steppedSurface(picked, step, steps) : picked;
         } else if (target == ground) {
             surface = null; // nothing to do to it
         }
@@ -154,6 +195,18 @@ public final class PathPlan {
             if (clear ? Terrain.isVegetation(state) : Terrain.isPlant(state)) put(x, y, z, Blocks.AIR.defaultBlockState());
             else if (!clear || !state.isAir()) break;
         }
+    }
+
+    private static BlockState steppedSurface(BlockState picked, SurfaceSteps.Step step, StepContext steps) {
+        StepMaterial mat = StepMaterial.of(picked.getBlock());
+        return switch (step.kind()) {
+            case FULL -> picked.getBlock() instanceof SlabBlock || picked.getBlock() instanceof StairBlock
+                    ? mat.fullState() : picked;
+            case SLAB -> mat.hasSlab() ? mat.state(step)
+                    : steps.fallbackSlab() != null ? steps.fallbackSlab().state(step) : picked;
+            case STAIR -> mat.hasStairs() ? mat.state(step)
+                    : steps.fallbackStairs() != null ? steps.fallbackStairs().state(step) : picked;
+        };
     }
 
     private boolean tube(List<BlockPos> points) {

@@ -4,6 +4,7 @@ import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.Mask;
 import io.github.watdafawx.shapewright.editor.Mix;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -20,12 +21,15 @@ import org.jetbrains.annotations.Nullable;
  * @param clearPlants take plants and trees out of the way
  * @param within      only columns inside this box's sides (or blocks inside it for 3D brushes), or null
  * @param mask        which blocks may be touched
- * @param slope       FLATTEN: a ramp to level to instead of {@code targetY}, or null
- * @param mode        how RAISE, LOWER and SMOOTH work: ground columns or 3D surface sculpting
+ * @param slope        FLATTEN: a ramp to level to instead of {@code targetY}, or null
+ * @param mode         how RAISE, LOWER and SMOOTH work: ground columns or 3D surface sculpting
+ * @param steps        FLATTEN with slope: finish the ramp with slabs and stairs of {@code stepMaterial}
+ * @param stepMaterial FLATTEN with slope and steps: registry id of the chosen material block, or null
  */
 public record BrushSettings(BrushTool tool, int radius, int flat, int smooth, int natural, int strength, int targetY,
                             int depth, Mix mix, boolean naturalOnly, boolean clearPlants, @Nullable BlockBox within,
-                            Mask mask, @Nullable Slope slope, Mode mode) {
+                            Mask mask, @Nullable Slope slope, Mode mode, boolean steps,
+                            @Nullable ResourceLocation stepMaterial) {
 
     /** How Raise, Lower and Smooth work. Sent by ordinal: only append. */
     public enum Mode {
@@ -54,14 +58,21 @@ public record BrushSettings(BrushTool tool, int radius, int flat, int smooth, in
                          int depth, Mix mix, boolean naturalOnly, boolean clearPlants, @Nullable BlockBox within,
                          Mask mask) {
         this(tool, radius, flat, smooth, natural, strength, targetY, depth, mix, naturalOnly, clearPlants, within,
-                mask, null, Mode.GROUND);
+                mask, null, Mode.GROUND, false, null);
     }
 
     public BrushSettings(BrushTool tool, int radius, int flat, int smooth, int natural, int strength, int targetY,
                          int depth, Mix mix, boolean naturalOnly, boolean clearPlants, @Nullable BlockBox within,
                          Mask mask, @Nullable Slope slope) {
         this(tool, radius, flat, smooth, natural, strength, targetY, depth, mix, naturalOnly, clearPlants, within,
-                mask, slope, Mode.GROUND);
+                mask, slope, Mode.GROUND, false, null);
+    }
+
+    public BrushSettings(BrushTool tool, int radius, int flat, int smooth, int natural, int strength, int targetY,
+                         int depth, Mix mix, boolean naturalOnly, boolean clearPlants, @Nullable BlockBox within,
+                         Mask mask, @Nullable Slope slope, Mode mode) {
+        this(tool, radius, flat, smooth, natural, strength, targetY, depth, mix, naturalOnly, clearPlants, within,
+                mask, slope, mode, false, null);
     }
 
     public static final int MAX_RADIUS = 48, MAX_DEPTH = 8;
@@ -78,6 +89,8 @@ public record BrushSettings(BrushTool tool, int radius, int flat, int smooth, in
             case SMOOTH -> mode == Mode.ROUGHEN || mode == Mode.MELT ? mode : Mode.GROUND;
             case FLATTEN, PAINT -> Mode.GROUND;
         };
+        steps = tool == BrushTool.FLATTEN && slope != null && steps;
+        if (!steps) stepMaterial = null;
     }
 
     /** Whether this stroke works on 3D surfaces rather than columns of ground. */
@@ -112,6 +125,11 @@ public record BrushSettings(BrushTool tool, int radius, int flat, int smooth, in
             for (int value : new int[]{slope.x0, slope.y0, slope.z0, slope.x1, slope.y1, slope.z1}) buf.writeInt(value);
         }
         buf.writeEnum(mode);
+        buf.writeBoolean(steps);
+        if (steps) {
+            buf.writeBoolean(stepMaterial != null);
+            if (stepMaterial != null) buf.writeResourceLocation(stepMaterial);
+        }
     }
 
     public static BrushSettings read(FriendlyByteBuf buf) {
@@ -125,7 +143,9 @@ public record BrushSettings(BrushTool tool, int radius, int flat, int smooth, in
         Slope slope = buf.readBoolean() ? new Slope(buf.readInt(), buf.readInt(), buf.readInt(),
                 buf.readInt(), buf.readInt(), buf.readInt()) : null;
         Mode mode = buf.readEnum(Mode.class);
+        boolean steps = buf.readBoolean();
+        ResourceLocation stepMaterial = steps && buf.readBoolean() ? buf.readResourceLocation() : null;
         return new BrushSettings(tool, radius, flat, smooth, natural, strength, targetY, depth, mix,
-                naturalOnly, clearPlants, within, mask, slope, mode);
+                naturalOnly, clearPlants, within, mask, slope, mode, steps, stepMaterial);
     }
 }

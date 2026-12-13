@@ -309,6 +309,14 @@ Modes of the Paint brush (the button beside its title), as the tool strip is ful
 - **Full bright** is a night vision effect given to the client's player alone and taken back on close (only if it is still the one given). The gamma option is never written, so a crash leaves nothing behind.
 - **Unseen blocks**: barrier, light and structure void within 5 chunks of the camera (4,000 at most), found by section palette. The ruler and readout pick them, light blocks included; selecting does not.
 
+## Slabs and stairs on ramps and roads (built)
+
+- Off by default (`Steps: OFF`) on both Flatten's slope mode (`BrushSettings.steps` + `stepMaterial`) and Path roads (`PathSettings.steps`).
+- **Math** (`editor/SurfaceSteps`, unit tested): quantises the continuous heightfield into half-block steps (even = full block, odd = bottom slab) and promotes columns that bridge a full-block rise or drop (2+ half-blocks) to bottom stairs facing uphill, with corner shapes (`INNER_*`/`OUTER_*`) where adjacent stairs meet at a turn or climb diagonally. Both client previews (`Brush` ghost + grid and `PathTool` ghost) and server jobs (`StrokeJob` and `PlanJob`) run the same `SurfaceSteps` logic.
+- **Material lookup** (`editor/StepMaterial`): finds matching `_slab` and `_stairs` (and the full block if a slab or stair is chosen directly) from registry name stems (`_planks`, `_block`, plural `s`), so modded materials work. Clearly warns when a material has no slab or stairs (or only one of the two).
+- **Server guards**: single undo step (`EditRecord`), claim checks (`EditorServer.mayChange`), symmetry (with pre-stroke `naturalOnly` checks via `EditRecord.original` on revisited columns), and masks work as for the underlying tool. `PlanJob` skips re-joining stairs when `steps` is on so diagonal corner shapes stay intact.
+- **UI**: Flatten and Path road panels are compacted to fit at 427×240 without overlapping the bottom bar. Check: `SurfaceStepsTest`, `StepsGameTests`, `-Pebonly=editor-steps` (around x=2100).
+
 ## Decisions to confirm
 
 1. **Hotkey** Right Shift, as in Axiom. It would clash if Axiom itself were installed.

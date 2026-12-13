@@ -143,6 +143,9 @@ public final class EditorSession {
     static boolean slope;
     /** The block of ground the ramp leads from. */
     static @Nullable BlockPos slopeFrom;
+    /** FLATTEN slope finishes the ramp with slabs and stairs of {@link #stepMaterial}. */
+    static boolean slopeSteps;
+    static Block stepMaterial = Blocks.STONE_BRICKS;
     /** RAISE and LOWER sculpt 3D surfaces instead of columns of ground. */
     static boolean sculpt3d;
     /** SMOOTH evens ground out, roughens a 3D surface, or melts what sticks out. */
@@ -163,7 +166,7 @@ public final class EditorSession {
 
     static PathSettings.Mode pathMode = PathSettings.Mode.ROAD;
     static int pathWidth = 3, pathBlend = 3, pathOffset, pathSag;
-    static boolean pathLevel = true, pathReplace;
+    static boolean pathLevel = true, pathReplace, pathSteps;
     static boolean naturalOnly = true, clearPlants = true, inSelection;
 
     static Mix mix() {
@@ -195,7 +198,7 @@ public final class EditorSession {
 
     static PathSettings pathSettings() {
         return new PathSettings(pathMode, pathWidth, pathLevel, pathBlend, pathOffset, pathSag, pathReplace,
-                clearPlants, naturalOnly);
+                clearPlants, naturalOnly, pathSteps);
     }
 
     /** Active mode for the current brush tool. */
@@ -210,8 +213,10 @@ public final class EditorSession {
 
     /** What a stroke started now would go by. */
     static BrushSettings settings(int targetY, @Nullable BrushSettings.Slope ramp) {
+        boolean stepped = tool == BrushTool.FLATTEN && ramp != null && slopeSteps;
+        ResourceLocation material = stepped ? BuiltInRegistries.BLOCK.getKey(stepMaterial) : null;
         return new BrushSettings(tool, radius, flat, smooth, natural, strength, targetY, depth, mix(), naturalOnly,
-                clearPlants, inSelection ? selection() : null, mask(), ramp, brushMode());
+                clearPlants, inSelection ? selection() : null, mask(), ramp, brushMode(), stepped, material);
     }
 
     /** Sends the path to be built, and clears its points for the next. */
@@ -658,7 +663,7 @@ public final class EditorSession {
         say(message, tone);
     }
 
-    static @Nullable Component status() {
+    public static @Nullable Component status() {
         // What a running edit says stays; anything else fades after a while
         return status != null && (total > 0 || System.currentTimeMillis() - statusAt < 8000) ? status : null;
     }

@@ -3,6 +3,8 @@ package io.github.watdafawx.shapewright.editor.client;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.editor.BiomeBrush;
 import io.github.watdafawx.shapewright.editor.Scatter;
+import io.github.watdafawx.shapewright.editor.StepMaterial;
+import io.github.watdafawx.shapewright.editor.SurfaceSteps;
 import io.github.watdafawx.shapewright.editor.brush.BrushSettings;
 import io.github.watdafawx.shapewright.editor.brush.BrushTool;
 import io.github.watdafawx.shapewright.editor.brush.Stroke;
@@ -12,10 +14,13 @@ import io.github.watdafawx.shapewright.network.EditorBiomeStrokeC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorScatterC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorStrokeC2SPacket;
 import io.github.watdafawx.shapewright.platform.Services;
+import io.github.watdafawx.shapewright.render.EditorGhost;
+import it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -26,6 +31,9 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * The client's side of the brushes: what the brush under the pointer would do, and the stroke being drawn.
@@ -47,15 +55,31 @@ final class Brush {
         CustomPacketPayload packet(int id, long[] dabs, boolean end);
     }
 
+    /** Maximum blocks shown in a stepped slope ghost preview. */
+    private static final int GHOSTED = 60_000;
+
     /** What is drawn over the world: a ground grid for column brushes, or a sphere outline for 3D brushes. */
     static final class Preview {
         /** Height now, by column. */
         final Long2IntOpenHashMap now = new Long2IntOpenHashMap();
         /** Height after one click here. */
         final Long2IntOpenHashMap next = new Long2IntOpenHashMap();
+        /** World Y offset for each column's preview grid vertex (half-height for slabs). */
+        final Long2FloatOpenHashMap topY = new Long2FloatOpenHashMap();
         long added, removed;
         @Nullable Sphere sphere;
         @Nullable Cubes cubes;
+        @Nullable EditorGhost ghost;
+        BlockPos ghostAt = BlockPos.ZERO;
+
+        Preview() {
+            topY.defaultReturnValue(Float.NaN);
+        }
+
+        void close() {
+            if (ghost != null) ghost.close();
+            ghost = null;
+        }
     }
 
     /** A stroke id no earlier session of this client has used. */
@@ -129,7 +153,7 @@ final class Brush {
     /** Works out what the brush would do at {@code at}, or forgets it when null. */
     void hover(@Nullable BlockPos at) {
         if (at == null || EditorSession.tool == null) {
-            preview = null;
+            setPreview(null);
             return;
         }
         // During a stroke only the outline: the ground under it is already changing
@@ -146,7 +170,7 @@ final class Brush {
             previewAt = System.currentTimeMillis();
             Preview result = new Preview();
             result.sphere = new Sphere(at.getX(), at.getY(), at.getZ(), settings.radius(), sphereColour(settings));
-            preview = result;
+            setPreview(result);
             return;
         }
         long column = Stroke.column(at.getX(), at.getZ());
@@ -176,17 +200,67 @@ final class Brush {
         // With no far end yet there is no ramp to show
         boolean reshapes = stroking == null && !(sloping() && settings.slope() == null)
                 && (settings.tool() == BrushTool.FLATTEN || settings.tool() == BrushTool.SMOOTH);
+        boolean stepped = reshapes && settings.steps() && level instanceof ClientLevel;
+        StepMaterial stepMaterial = stepped ? StepMaterial.of(settings.stepMaterial()) : null;
+        SurfaceSteps.HeightField stepField = stepped
+                ? stroke.stepField(level.getMinBuildHeight(), level.getMaxBuildHeight() - 1) : null;
+        Map<BlockPos, BlockState> ghostBlocks = stepped && stepMaterial != null ? new HashMap<>() : null;
+        BlockPos.MutableBlockPos scratch = new BlockPos.MutableBlockPos();
         for (long key : columns) {
             int x = Stroke.x(key), z = Stroke.z(key);
             int now = stroke.original(x, z);
             if (now == Stroke.NONE || settings.tool() == BrushTool.PAINT && !stroke.passes(x, now, z)) continue;
-            int next = reshapes ? stroke.target(x, z) : now;
-            result.now.put(key, now);
-            result.next.put(key, next);
-            if (next > now) result.added += next - now;
-            else result.removed += now - next;
+            if (stepped && stepMaterial != null) {
+                SurfaceSteps.Step step = SurfaceSteps.step(stepField, x, z, stepMaterial.hasSlab(), stepMaterial.hasStairs());
+                if (step == null) continue;
+                int next = Math.clamp(step.y(), level.getMinBuildHeight(), level.getMaxBuildHeight() - 1);
+                result.now.put(key, now);
+                result.next.put(key, next);
+                result.topY.put(key, next + (step.kind() == SurfaceSteps.Kind.SLAB ? 0.55f : 1.05f));
+                if (next > now) result.added += next - now;
+                else if (next < now) result.removed += now - next;
+                else result.added++;
+                if (ghostBlocks.size() < GHOSTED) {
+                    ghostBlocks.put(new BlockPos(x, next, z), stepMaterial.state(step));
+                    if (next > now) {
+                        BlockState sub = subsoil(level, scratch, x, now, z);
+                        for (int y = now; y < next && ghostBlocks.size() < GHOSTED; y++) {
+                            ghostBlocks.put(new BlockPos(x, y, z), sub);
+                        }
+                    }
+                }
+            } else {
+                int next = reshapes ? stroke.target(x, z) : now;
+                result.now.put(key, now);
+                result.next.put(key, next);
+                if (next > now) result.added += next - now;
+                else result.removed += now - next;
+            }
         }
-        preview = result;
+        if (ghostBlocks != null && !ghostBlocks.isEmpty() && level instanceof ClientLevel clientLevel) {
+            result.ghostAt = at.immutable();
+            result.ghost = EditorGhost.build(clientLevel, result.ghostAt, ghostBlocks);
+        }
+        setPreview(result);
+    }
+
+    private static BlockState subsoil(Level level, BlockPos.MutableBlockPos pos, int x, int original, int z) {
+        BlockState top = level.getBlockState(pos.set(x, original, z));
+        BlockState below = level.getBlockState(pos.set(x, original - 1, z));
+        if (top.is(Blocks.GRASS_BLOCK) || top.is(Blocks.MYCELIUM) || top.is(Blocks.PODZOL)) {
+            return below.isAir() || below.is(top.getBlock()) || Terrain.isVegetation(below)
+                    ? Blocks.DIRT.defaultBlockState() : below;
+        }
+        return Terrain.isNatural(below) ? below : top;
+    }
+
+    private void setPreview(@Nullable Preview next) {
+        if (preview != null) preview.close();
+        preview = next;
+    }
+
+    void close() {
+        setPreview(null);
     }
 
     /** The ground under every cube the biome brush would reach, and how far up and down it goes. */
@@ -222,7 +296,7 @@ final class Brush {
             }
         });
         result.cubes = new Cubes(columns, low, high);
-        preview = result;
+        setPreview(result);
     }
 
     @Nullable Preview preview() {
@@ -380,7 +454,7 @@ final class Brush {
         sender = null;
         plane = null;
         plane3d = null;
-        preview = null;
+        setPreview(null);
     }
 
     private void send(boolean end) {
