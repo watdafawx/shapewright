@@ -48,6 +48,8 @@ public final class Drones {
 			io.github.watdafawx.shapewright.drones.guide.GuideBookRecipe.register(modBus);
 		DroneTabs.REGISTRY.register(modBus);
 
+		modBus.addListener((net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent event) -> event.enqueueWork(() ->
+				io.github.watdafawx.shapewright.drones.construction.AccelCards.register(DroneBlocks.DRONE_STATION.get())));
 		subscribe(modBus, io.github.watdafawx.shapewright.drones.ae2.Ae2CapabilityRegistration.class);
 		subscribe(modBus, io.github.watdafawx.shapewright.drones.ae2.Ae2VersionCheck.class);
 		subscribe(modBus, io.github.watdafawx.shapewright.drones.construction.DropCapture.class);

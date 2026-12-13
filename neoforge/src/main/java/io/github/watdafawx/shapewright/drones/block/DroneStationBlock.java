@@ -14,6 +14,12 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.core.Direction;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.BlockHitResult;
+import io.github.watdafawx.shapewright.drones.security.StationAccess;
 
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -102,6 +108,21 @@ public class DroneStationBlock extends Block implements EntityBlock {
 				&& level.getBlockEntity(pos) instanceof DroneStationBlockEntity station) {
 			station.claimOwnership(player);
 		}
+	}
+
+	/** Sneaking with empty hands takes the acceleration cards back out; AE2's cards put themselves in. */
+	@Override
+	protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+		if (!player.isShiftKeyDown() || !(level.getBlockEntity(pos) instanceof DroneStationBlockEntity station)
+				|| station.getUpgrades().isEmpty()) return InteractionResult.PASS;
+		if (player instanceof ServerPlayer server) {
+			if (!StationAccess.canUse(server, station)) {
+				server.displayClientMessage(Component.literal("You may not use this Drone Station."), true);
+				return InteractionResult.FAIL;
+			}
+			station.ejectCards(player);
+		}
+		return InteractionResult.sidedSuccess(level.isClientSide());
 	}
 
 	/** The station is being broken (not just changing state): hand back everything its drones were carrying. */

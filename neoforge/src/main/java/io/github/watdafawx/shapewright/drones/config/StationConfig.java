@@ -32,6 +32,9 @@ public final class StationConfig {
     public static final ModConfigSpec.DoubleValue TICK_BUDGET_MS;
     public static final ModConfigSpec.IntValue MAX_DRONES_PER_TICK;
     public static final ModConfigSpec.DoubleValue LAG_THRESHOLD_MS;
+    public static final ModConfigSpec.DoubleValue LOW_LOAD_MS;
+    public static final ModConfigSpec.DoubleValue MEDIUM_LOAD_MS;
+    public static final ModConfigSpec.DoubleValue HIGH_LOAD_MS;
     // power
     public static final ModConfigSpec.DoubleValue IDLE_POWER;
     public static final ModConfigSpec.DoubleValue POWER_PER_DRONE;
@@ -98,6 +101,16 @@ public final class StationConfig {
             .comment("When the server's average tick takes this long (ms), stations send only dronesPerLaunch; from 10 ms below",
                 "it they use less and less of tickBudgetMs. 50 ms is where the server falls under 20 TPS. Default 40.")
             .defineInRange("lagThresholdMs", 40.0, 10.0, 1000.0);
+        LOW_LOAD_MS = b
+            .comment("A station with acceleration cards may use this many milliseconds of each server tick even when the server is",
+                "busy, for \"Load: Low\". Default 5.0.")
+            .defineInRange("cardLoadLowMs", 5.0, 0.0, 45.0);
+        MEDIUM_LOAD_MS = b
+            .comment("The same for \"Load: Medium\". Default 10.0.")
+            .defineInRange("cardLoadMediumMs", 10.0, 0.0, 45.0);
+        HIGH_LOAD_MS = b
+            .comment("The same for \"Load: High\": the server ticks slower while such a station builds. Default 20.0.")
+            .defineInRange("cardLoadHighMs", 20.0, 0.0, 45.0);
         b.pop();
 
         b.comment("AE power use. Drawn from the ME network the station is connected to.").push("power");
@@ -239,6 +252,9 @@ public final class StationConfig {
     public static double tickBudgetMs() { return get(TICK_BUDGET_MS); }
     public static int maxDronesPerTick() { return get(MAX_DRONES_PER_TICK); }
     public static double lagThresholdMs() { return get(LAG_THRESHOLD_MS); }
+    public static double lowLoadMs() { return get(LOW_LOAD_MS); }
+    public static double mediumLoadMs() { return get(MEDIUM_LOAD_MS); }
+    public static double highLoadMs() { return get(HIGH_LOAD_MS); }
 
     public static double idlePower() { return get(IDLE_POWER); }
     public static double powerPerDrone() { return get(POWER_PER_DRONE); }

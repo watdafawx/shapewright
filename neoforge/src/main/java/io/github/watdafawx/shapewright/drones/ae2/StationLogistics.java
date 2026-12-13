@@ -246,8 +246,19 @@ public class StationLogistics implements ICraftingRequester, ICraftingSimulation
         return SupplyResult.OK;
     }
 
+    /**
+     * How many of {@code key} the network can hand over; counted up to {@code wanted} when its list shows fewer. The
+     * list is only a summary: a MEGA Cells bulk cell with a compression card shows 0 blocks and makes them from the
+     * ingots it holds when asked. Crafting on that 0 never ends, as the crafted blocks go back into the cell.
+     */
+    public long available(IGrid grid, AEKey key, long wanted) {
+        long listed = grid.getStorageService().getCachedInventory().get(key);
+        if (listed >= wanted) return listed;
+        return Math.max(listed, grid.getStorageService().getInventory().extract(key, wanted, Actionable.SIMULATE, source()));
+    }
+
     private SupplyResult missing(IGrid grid, AEKey key) {
-        long stored = grid.getStorageService().getCachedInventory().get(key);
+        long stored = available(grid, key, this.remainingNeed.get(key));
         long shortfall = Math.max(1, this.remainingNeed.get(key) - stored);
 
         if (isCraftingOrPlanned(key)) return new SupplyResult(StationStatus.CRAFTING, key, shortfall);
@@ -279,6 +290,24 @@ public class StationLogistics implements ICraftingRequester, ICraftingSimulation
         }
     }
 
+    /** Items waiting for {@link #flushStores}, or null when {@link #storeOrDrop} stores straight away. */
+    @Nullable private KeyCounter held = null;
+    private BlockPos heldDropAt = BlockPos.ZERO;
+
+    /** From here, {@link #storeOrDrop} only adds up: each insert searches the whole network, so do one per item. */
+    public void holdStores() {
+        this.held = new KeyCounter();
+    }
+
+    public void flushStores() {
+        KeyCounter items = this.held;
+        this.held = null;
+        if (items == null) return;
+        List<GenericStack> stacks = new ArrayList<>(items.size());
+        for (var entry : items) stacks.add(new GenericStack(entry.getKey(), entry.getLongValue()));
+        refund(stacks, this.heldDropAt);
+    }
+
     /** Stores dropped items (from cleared blocks) in the network; overflow drops in the world. */
     public void storeOrDrop(List<ItemStack> stacks, BlockPos dropAt) {
         Level level = this.station.getLevel();
@@ -288,6 +317,11 @@ public class StationLogistics implements ICraftingRequester, ICraftingSimulation
             if (stack.isEmpty()) continue;
             long left = stack.getCount();
             AEItemKey key = AEItemKey.of(stack);
+            if (this.held != null && key != null) {
+                this.held.add(key, left);
+                this.heldDropAt = dropAt;
+                continue;
+            }
             if (grid != null && key != null) {
                 left -= StorageHelper.poweredInsert(grid.getEnergyService(), grid.getStorageService().getInventory(), key, left, source());
             }
@@ -377,17 +411,16 @@ public class StationLogistics implements ICraftingRequester, ICraftingSimulation
         if (this.remainingNeed.isEmpty() || !StationConfig.autoCraft()) return;
         int maxJobs = StationConfig.maxCraftJobs(), maxNew = StationConfig.maxNewCalculations();
         long maxBatch = StationConfig.maxCraftBatch();
-        var stock = grid.getStorageService().getCachedInventory();
         int started = 0;
         for (AEKey key : this.needOrder) {
             if (this.activeCrafts.size() + this.pendingCalculations.size() >= maxJobs) break;
             if (started >= maxNew) break;
             long need = this.remainingNeed.get(key);
             if (need <= 0 || this.pendingCalculations.containsKey(key) || this.skipped.contains(key)) continue;
-            long shortfall = need - stock.get(key) - outstanding(key);
-            if (shortfall <= 0) continue;
             if (now < this.retryAfter.getOrDefault(key, Long.MIN_VALUE)) continue;
             if (!crafting.isCraftable(key)) continue;
+            long shortfall = need - available(grid, key, need) - outstanding(key);
+            if (shortfall <= 0) continue;
 
             long amount = Math.min(shortfall, maxBatch);
             Future<ICraftingPlan> future = crafting.beginCraftingCalculation(level, this, key, amount, CalculationStrategy.CRAFT_LESS);

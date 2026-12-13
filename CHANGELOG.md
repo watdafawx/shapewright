@@ -1,3 +1,14 @@
+## 5.19.33
+
+Update the server and the client.
+
+- **Drone Station takes acceleration cards.** It has 4 card slots beside its screen, like AE2's machines: click a card you carry to put it in (shift + click for all), click an installed card to take it out. Shift + right-clicking the station with a card or with empty hands works too. Cards multiply. AE2 Speed Card x2 each (4 = x16), ExpandedAE Greater Acceleration and AE2 Overclocked cards x8, InsaneAE Turbo x8, Overclock x64, Hypersonic x512, Warp x4096. A station without cards builds as before.
+- **Load button** (next to Build): how much of each server tick a carded station may use, even on a busy server. Low 5 ms, Medium 10 ms, High 20 ms (`cardLoadLowMs`, `cardLoadMediumMs`, `cardLoadHighMs` in the server config). A very strong card just fills that and never more; at most `maxDronesPerTick` (128) either way.
+- **Clearing is cheaper.** Drops go into the ME network once a tick per item instead of once a block. With cards, plain stone, dirt, sand and logs also skip the pack's loot modifiers, the biggest cost of clearing.
+- At high speeds only some of the drones are shown flying.
+- The big **OP override** button is gone. Creative players and operators hold Ctrl + Shift and **Build** turns into it.
+- **Drone Station with MEGA Cells bulk cells.** A bulk cell with a compression card shows 0 blocks (or nuggets) although they can be taken out of its ingots. The station read that 0 and kept crafting more. It now counts what the network can actually hand out, in the Materials list too.
+
 ## 5.19.31
 
 Only the client needs updating.

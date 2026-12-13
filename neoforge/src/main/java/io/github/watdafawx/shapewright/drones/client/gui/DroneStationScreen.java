@@ -21,6 +21,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.Block;
 import io.github.watdafawx.shapewright.drones.network.SetPreviewPacket;
 import io.github.watdafawx.shapewright.drones.network.SkipMaterialPacket;
+import io.github.watdafawx.shapewright.drones.network.StationCardPacket;
 import io.github.watdafawx.shapewright.drones.network.StartBuildPacket;
 import io.github.watdafawx.shapewright.drones.network.StationActionPacket;
 import io.github.watdafawx.shapewright.drones.security.DroneSecurity;
@@ -32,6 +33,8 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import io.github.watdafawx.shapewright.drones.config.ClientConfig;
+import io.github.watdafawx.shapewright.drones.construction.AccelCards;
+import io.github.watdafawx.shapewright.drones.construction.ServerLoad;
 import io.github.watdafawx.shapewright.drones.construction.ObstacleMode;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.screens.Screen;
@@ -67,10 +70,10 @@ import java.util.List;
  * from {@link MaterialsPacket}, asked for again once a second, with a Skip button per material while building; above
  * it, the blocks this game doesn't have, each with a block to build instead (see {@link ReplaceBlockPacket}). A search
  * box (JEI's syntax, see {@link MaterialSearch}; right-click clears, Ctrl+F focuses) and a "Show" button (all, missing,
- * craftable, no pattern) narrow the list.
+ * craftable, no pattern) narrow the list. Right of the panel, AE2-style card slots (see {@link StationCardPacket}).
  * Holding Alt scrolls a page at a time.
- * Footer: the "Blocks in the way" mode, Preview, Build / Stop / Resume, and for creative or operator players the
- * OP override button.
+ * Footer: the "Blocks in the way" mode, Preview, Build / Stop / Resume and the cards' speed and load (see
+ * {@link ServerLoad}). Creative and operator players holding Ctrl + Shift turn Build into the OP override.
  *
  * <p>Everything here is only a request. The server checks permissions and the server config (allowClearMode,
  * allowOpOverride, file size limits) again before it acts; the screen reads the same synced config only to hide
@@ -84,7 +87,6 @@ public class DroneStationScreen extends Screen {
     private static final int FOOTER_HEIGHT = 128;
     private static final int BUTTON_HEIGHT = 20;
     private static final int MATERIALS_REFRESH_TICKS = 20;
-    private static final int OVERRIDE_ROW_HEIGHT = 24;
     private static final int COLOR_OVERRIDE = 0xFFFF55FF; // light purple, like creative-only things in vanilla
 
     private static final int COLOR_TEXT = 0xFFFFFFFF;
@@ -93,6 +95,8 @@ public class DroneStationScreen extends Screen {
 
     private static final int SEARCH_ROW = 20;
     private static final int SHOW_WIDTH = 96;
+    /** A slot of the card column right of the panel: the station's cards on top, the player's own below. */
+    private static final int CARD_SLOT = 18;
 
     private enum Tab { SCHEMATICS, MATERIALS }
 
@@ -156,11 +160,13 @@ public class DroneStationScreen extends Screen {
     private Button mobsButton;
     private Button edgesButton;
     private Button previewButton;
+    private Button speedButton;
     private Button buildButton;
     @Nullable private Button accessButton;
-    @Nullable private Button overrideButton;
-    /** Creative/op player: the footer has an extra row for the OP override button. */
-    private boolean showOverride = false;
+    /** What Build's tooltip was last made for: plain or armed for OP override. */
+    @Nullable private Boolean tooltipArmed;
+    /** The in-game selftest can't hold real keys: true stands for Ctrl + Shift. */
+    private boolean overrideKeysForTest;
 
     public DroneStationScreen(BlockPos stationPos) {
         super(Component.literal("Drone Station"));
@@ -172,12 +178,11 @@ public class DroneStationScreen extends Screen {
     }
 
     private int listHeight() {
-        int footer = FOOTER_HEIGHT + (this.showOverride ? OVERRIDE_ROW_HEIGHT : 0);
-        return Math.max(ENTRY_HEIGHT * 2, this.height - LIST_TOP - footer);
+        return Math.max(ENTRY_HEIGHT * 2, this.height - LIST_TOP - FOOTER_HEIGHT);
     }
 
     /**
-     * Client-side only decides whether the OP override button is shown: creative mode, or the server gave us
+     * Client-side only decides whether Ctrl + Shift arms the OP override: creative mode, or the server gave us
      * gamemaster (op) permission. The server checks again before honouring it.
      */
     private boolean clientMayOverride() {
@@ -188,7 +193,7 @@ public class DroneStationScreen extends Screen {
     @Override
     protected void init() {
         super.init();
-        this.showOverride = clientMayOverride();
+        this.tooltipArmed = null;
         if (!isAllowed(obstacleChoice)) obstacleChoice = ObstacleMode.BUILD_AROUND; // the server turned "Clear them" off
         int left = left();
         DroneStationBlockEntity station = getStation();
@@ -248,7 +253,6 @@ public class DroneStationScreen extends Screen {
             .pos(left, y).size(PANEL_WIDTH, BUTTON_HEIGHT).tooltip(obstacleTooltip(obstacleChoice)).build());
 
         y += 24;
-        int buttonWidth = PANEL_WIDTH / 2 - 3;
         int thirdWidth = (PANEL_WIDTH - 8) / 3;
         this.fluidsButton = this.addRenderableWidget(Button.builder(fluidsLabel(), b -> {
                 drainChoice = !drainChoice;
@@ -273,16 +277,13 @@ public class DroneStationScreen extends Screen {
             .pos(left + PANEL_WIDTH - thirdWidth, y).size(thirdWidth, BUTTON_HEIGHT).tooltip(edgesTooltip()).build());
 
         y += 24;
+        int sideWidth = 80;
         this.previewButton = this.addRenderableWidget(Button.builder(Component.literal("Preview"), b -> togglePreview())
-            .pos(left, y).size(buttonWidth, BUTTON_HEIGHT).build());
-        this.buildButton = this.addRenderableWidget(Button.builder(Component.literal("Build with Drones"), b -> buildOrStop())
-            .pos(left + PANEL_WIDTH - buttonWidth, y).size(buttonWidth, BUTTON_HEIGHT).build());
-
-        this.overrideButton = null;
-        if (this.showOverride) {
-            y += 24;
-            this.overrideButton = this.addRenderableWidget(new OverrideButton(left, y, PANEL_WIDTH, BUTTON_HEIGHT, b -> buildOverride()));
-        }
+            .pos(left, y).size(sideWidth, BUTTON_HEIGHT).build());
+        this.buildButton = this.addRenderableWidget(new BuildButton(left + sideWidth + 4, y, PANEL_WIDTH - 2 * sideWidth - 8));
+        this.speedButton = this.addRenderableWidget(Button.builder(Component.empty(), b ->
+                PacketDistributor.sendToServer(new StationActionPacket(this.stationPos, StationActionPacket.Action.CYCLE_LOAD)))
+            .pos(left + PANEL_WIDTH - sideWidth, y).size(sideWidth, BUTTON_HEIGHT).build());
 
         y += 24;
         this.addRenderableWidget(Button.builder(Component.literal("Close"), b -> this.onClose())
@@ -325,8 +326,96 @@ public class DroneStationScreen extends Screen {
         this.materialList.setScrollAmount(0);
     }
 
+    private int cardsLeft() {
+        return left() + PANEL_WIDTH + 4;
+    }
+
+    private static int installedTop(int index) {
+        return LIST_TOP + index * CARD_SLOT;
+    }
+
+    private static int carriedTop(int index) {
+        return installedTop(AccelCards.SLOTS) + 8 + index * CARD_SLOT;
+    }
+
+    private boolean overCardSlot(double mouseX, double mouseY, int top) {
+        return mouseX >= cardsLeft() && mouseX < cardsLeft() + CARD_SLOT && mouseY >= top && mouseY < top + CARD_SLOT;
+    }
+
+    /** The player's inventory slots holding cards, one slot per kind of card. */
+    private List<Integer> carriedCards() {
+        List<Integer> slots = new ArrayList<>();
+        LocalPlayer player = this.minecraft == null ? null : this.minecraft.player;
+        if (player == null) return slots;
+        var seen = new java.util.HashSet<net.minecraft.world.item.Item>();
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            ItemStack stack = player.getInventory().getItem(i);
+            if (!stack.isEmpty() && AccelCards.isCard(stack.getItem()) && seen.add(stack.getItem())) slots.add(i);
+        }
+        return slots;
+    }
+
+    /** Upgrade slots as AE2's machines have them: click yours to put one in, click the station's to take it out. */
+    private void renderCards(GuiGraphics g, DroneStationBlockEntity station, int mouseX, int mouseY) {
+        int x = cardsLeft();
+        for (int i = 0; i < AccelCards.SLOTS; i++) {
+            ItemStack card = station.getUpgrades().getStackInSlot(i);
+            boolean hovered = overCardSlot(mouseX, mouseY, installedTop(i));
+            MenuSkin.inset(g, x, installedTop(i), CARD_SLOT, CARD_SLOT);
+            if (card.isEmpty()) g.drawCenteredString(this.font, "+", x + CARD_SLOT / 2, installedTop(i) + 5, COLOR_DIM);
+            else g.renderItem(card, x + 1, installedTop(i) + 1);
+            if (!hovered) continue;
+            cardTooltip(card.isEmpty()
+                ? "Acceleration card slot (AE2 or addon cards; they multiply). Click a card below to put it in."
+                : card.getHoverName().getString() + ": x" + AccelCards.speed(card.getItem()) + " drones. Click to take it out.");
+        }
+        List<Integer> carried = carriedCards();
+        for (int i = 0; i < carried.size() && this.minecraft != null && this.minecraft.player != null; i++) {
+            ItemStack stack = this.minecraft.player.getInventory().getItem(carried.get(i));
+            int top = carriedTop(i);
+            g.fill(x, top, x + CARD_SLOT, top + CARD_SLOT, overCardSlot(mouseX, mouseY, top) ? 0x80FFFFFF : 0x60000000);
+            g.renderItem(stack, x + 1, top + 1);
+            g.renderItemDecorations(this.font, stack, x + 1, top + 1);
+            if (overCardSlot(mouseX, mouseY, top)) {
+                cardTooltip(stack.getHoverName().getString() + " (yours): x" + AccelCards.speed(stack.getItem())
+                    + " drones. Click to put one in, shift + click for all that fit.");
+            }
+        }
+    }
+
+    private void cardTooltip(String text) {
+        setTooltipForNextRenderPass(this.font.split(Component.literal(text), 200));
+    }
+
+    /** True if the click was on a card slot. */
+    private boolean clickCards(double mouseX, double mouseY) {
+        DroneStationBlockEntity station = getStation();
+        if (station == null || !canUse()) return false;
+        for (int i = 0; i < AccelCards.SLOTS; i++) {
+            if (!overCardSlot(mouseX, mouseY, installedTop(i))) continue;
+            if (!station.getUpgrades().getStackInSlot(i).isEmpty()) sendCard(false, i);
+            return true;
+        }
+        List<Integer> carried = carriedCards();
+        for (int i = 0; i < carried.size(); i++) {
+            if (!overCardSlot(mouseX, mouseY, carriedTop(i))) continue;
+            sendCard(true, carried.get(i));
+            return true;
+        }
+        return false;
+    }
+
+    private void sendCard(boolean install, int slot) {
+        PacketDistributor.sendToServer(new StationCardPacket(this.stationPos, install, slot, Screen.hasShiftDown()));
+        if (this.minecraft != null) {
+            this.minecraft.getSoundManager().play(
+                net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0F));
+        }
+    }
+
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0 && clickCards(mouseX, mouseY)) return true;
         if (button == 1 && this.searchBox != null && this.searchBox.isMouseOver(mouseX, mouseY)) {
             this.searchBox.setValue("");
             this.setFocused(this.searchBox);
@@ -548,6 +637,17 @@ public class DroneStationScreen extends Screen {
         this.onClose();
     }
 
+    /** Ctrl + Shift held by someone who may, with something to build: Build means OP override. */
+    public boolean overrideArmed() {
+        DroneStationBlockEntity station = getStation();
+        return (this.overrideKeysForTest || Screen.hasControlDown() && Screen.hasShiftDown()) && clientMayOverride() && canUse()
+            && station != null && !station.isBuilding && !station.isPaused() && station.getBlueprint() != null;
+    }
+
+    public void holdOverrideKeysForTest(boolean held) {
+        this.overrideKeysForTest = held;
+    }
+
     /** OP override: build the whole thing with materials made from nothing (server re-checks creative/op). */
     private void buildOverride() {
         DroneStationBlockEntity station = getStation();
@@ -626,8 +726,18 @@ public class DroneStationScreen extends Screen {
         this.mobsButton.active = this.obstacleButton.active;
         this.edgesButton.active = this.obstacleButton.active && obstacleChoice == ObstacleMode.CLEAR;
         if (this.chooseButton != null) this.chooseButton.active = allowed && !building && !paused;
-        if (this.overrideButton != null) this.overrideButton.active = allowed && hasBlueprint && !building && !paused;
         if (this.accessButton != null && station != null) this.accessButton.setMessage(accessLabel(station));
+        int cards = station == null ? 1 : station.cardSpeed();
+        ServerLoad load = station == null ? ServerLoad.LOW : station.getServerLoad();
+        this.speedButton.active = allowed && cards > 1;
+        String label = cards > 1 ? "x" + cards + " " + load.label() : "No cards";
+        if (!this.speedButton.getMessage().getString().equals(label)) {
+            this.speedButton.setMessage(Component.literal(label));
+            this.speedButton.setTooltip(Tooltip.create(Component.literal(cards > 1
+                ? cards + "x the drones, using up to " + String.format(Locale.ROOT, "%.0f", load.millis())
+                    + " ms of each server tick (" + load.label() + " load). Click to change, also while building."
+                : "Put an AE2 (or addon) acceleration card in the slots on the right to build faster.")));
+        }
     }
 
     private static Component accessLabel(DroneStationBlockEntity station) {
@@ -637,10 +747,6 @@ public class DroneStationScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
-        if (clientMayOverride() != this.showOverride) { // switched game mode / got opped while the screen is open
-            this.rebuildWidgets();
-            return;
-        }
         updateButtons(); // reflect changes made by other players / the server
         if (this.tab == Tab.MATERIALS) {
             refreshMaterials();
@@ -680,6 +786,8 @@ public class DroneStationScreen extends Screen {
             else message = this.allHidden ? "Nothing matches" : "Nothing to place";
             graphics.drawCenteredString(this.font, message, this.width / 2, listCenterY - 4, COLOR_DIM);
         }
+
+        if (station != null) renderCards(graphics, station, mouseX, mouseY);
 
         Component status = statusLine(station);
         BlueprintParser.Blueprint parsed = station == null ? null : station.getBlueprint();
@@ -824,34 +932,42 @@ public class DroneStationScreen extends Screen {
         return false;
     }
 
-    // ------------------------------------------------------------------ OP override button
+    // ------------------------------------------------------------------ build button
 
-    /** Big red button, drawn by hand so it can't be mistaken for the normal build button. */
-    private static class OverrideButton extends Button {
-        private static final Component LABEL = Component.literal("OP OVERRIDE, BUILD ANYWAY").withStyle(net.minecraft.ChatFormatting.BOLD);
+    /**
+     * Build / Stop / Resume. While {@link #overrideArmed} it is the OP override instead: big red, drawn by hand so it
+     * can't be mistaken for the normal build.
+     */
+    private class BuildButton extends Button {
+        private static final Component OVERRIDE = Component.literal("OP OVERRIDE").withStyle(net.minecraft.ChatFormatting.BOLD);
 
-        OverrideButton(int x, int y, int width, int height, Button.OnPress onPress) {
-            super(x, y, width, height, LABEL, onPress, DEFAULT_NARRATION);
-            this.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-                "Creative / operators only. Builds the whole schematic from nothing: no ME network, power or items needed. "
-                + "Cleared blocks are deleted without drops. Claims and the \"Blocks in the way\" setting still apply.")));
+        BuildButton(int x, int y, int width) {
+            super(x, y, width, BUTTON_HEIGHT, Component.literal("Build with Drones"), b -> {
+                if (overrideArmed()) buildOverride();
+                else buildOrStop();
+            }, DEFAULT_NARRATION);
         }
 
         @Override
         protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float a) {
-            int x0 = this.getX(), y0 = this.getY(), x1 = x0 + this.getWidth(), y1 = y0 + this.getHeight();
-            int fill, border, text;
-            if (!this.active) {
-                fill = 0xFF3A2020; border = 0xFF5A3030; text = 0xFF8A6A6A;
-            } else if (this.isHoveredOrFocused()) {
-                fill = 0xFFE02020; border = 0xFFFFD0D0; text = 0xFFFFFFFF;
-            } else {
-                fill = 0xFFB01010; border = 0xFF600000; text = 0xFFFFFFFF;
+            boolean armed = overrideArmed();
+            if (tooltipArmed == null || tooltipArmed != armed) {
+                tooltipArmed = armed;
+                this.setTooltip(armed ? Tooltip.create(Component.literal(
+                        "Creative / operators only. Builds the whole schematic from nothing: no ME network, power or items needed. "
+                        + "Cleared blocks are deleted without drops. Claims and the \"Blocks in the way\" setting still apply."))
+                    : clientMayOverride() ? Tooltip.create(Component.literal("Ctrl + Shift: OP override.")) : null);
             }
-            graphics.fill(x0, y0, x1, y1, fill);
-            graphics.renderOutline(x0, y0, this.getWidth(), this.getHeight(), border);
-            Font font = Minecraft.getInstance().font;
-            graphics.drawCenteredString(font, this.getMessage(), x0 + this.getWidth() / 2, y0 + (this.getHeight() - font.lineHeight) / 2 + 1, text);
+            if (!armed) {
+                super.renderWidget(graphics, mouseX, mouseY, a);
+                return;
+            }
+            boolean hot = this.isHoveredOrFocused();
+            graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), hot ? 0xFFE02020 : 0xFFB01010);
+            graphics.renderOutline(getX(), getY(), getWidth(), getHeight(), hot ? 0xFFFFD0D0 : 0xFF600000);
+            Font font = DroneStationScreen.this.font;
+            graphics.drawCenteredString(font, OVERRIDE, getX() + getWidth() / 2, getY() + (getHeight() - font.lineHeight) / 2 + 1,
+                0xFFFFFFFF);
         }
     }
 

@@ -12,6 +12,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.BlockEvent;
@@ -111,6 +112,16 @@ final class DroneFluidsTest {
                     SelfTest.log("drone-fluids: " + bp.volume() + " cells flooded, " + airCells.size() + " air, chest at " + chest.toShortString());
                 })
                 .waitUntil(() -> finished != null, 6000, "the build never finished")
+                // Water flowing round the refused chest can fill the chest itself, which the drones may not touch: it then
+                // feeds its neighbours for good. Take that one source away and let what it fed drain off
+                .onServerRun(p -> {
+                    var chest = p.serverLevel().getBlockState(refuseAt);
+                    if (chest.is(Blocks.CHEST)) {
+                        SelfTest.log("drone-fluids: chest waterlogged " + chest.getValue(ChestBlock.WATERLOGGED));
+                        p.serverLevel().setBlockAndUpdate(refuseAt, chest.setValue(ChestBlock.WATERLOGGED, false));
+                    }
+                })
+                .waitTicks(60)
                 .onServerRun(p -> {
                     var level = p.serverLevel();
                     water[0] = 0;

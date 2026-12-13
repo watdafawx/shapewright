@@ -24,7 +24,8 @@ import java.util.List;
 /**
  * The Drone Station's Materials tab with a schematic from a newer game: its unknown blocks head the list, one click
  * opens the block picker and the choice reaches server and client, the scrollbar can be clicked and dragged, and the
- * search box and "Show" button narrow the list.
+ * search box and "Show" button narrow the list. Acceleration cards go in and out through the slots beside the panel, and the footer's load button reaches
+ * the station.
  * Runs only with AE2 in the run's mods.
  */
 final class DroneReplaceTest {
@@ -104,7 +105,7 @@ final class DroneReplaceTest {
 
     // The station screen's layout: a 280 wide panel, the list from y = 56 down to the footer
     private static int left() { return (Minecraft.getInstance().screen.width - 280) / 2; }
-    private static int listBottom() { return 56 + Minecraft.getInstance().screen.height - 56 - 152; } // creative: with OP override
+    private static int listBottom() { return 56 + Minecraft.getInstance().screen.height - 56 - 128; }
 
     static SelfTest.Seq scenario() {
         int[] savedScale = {0};
@@ -157,6 +158,32 @@ final class DroneReplaceTest {
                 })
                 .check("drone-replace-drag", () -> station[0].materialScroll() == 0
                         ? List.of() : List.of("still scrolled " + station[0].materialScroll()))
+                .onServerRun(p -> p.getInventory().add(new net.minecraft.world.item.ItemStack(
+                        appeng.core.definitions.AEItems.SPEED_CARD.asItem(), 5)))
+                .waitTicks(10)
+                // The player's cards are the column's first slot below the station's four
+                .run(() -> {
+                    for (int i = 0; i < 5; i++) click(left() + 293, 56 + 4 * 18 + 8 + 9); // the fifth doesn't fit
+                })
+                .waitUntil(() -> clientStation().cardSpeed() == 16, 100, "clicking the carried cards didn't put them in")
+                .waitTicks(5)
+                .check("drone-cards-in", () -> {
+                    var inventory = Minecraft.getInstance().player.getInventory();
+                    int kept = inventory.countItem(appeng.core.definitions.AEItems.SPEED_CARD.asItem());
+                    return kept == 1 ? List.of() : List.of(kept + " cards left in the inventory");
+                })
+                .run(() -> click(left() + 293, 56 + 9)) // the station's first slot: out again
+                .waitUntil(() -> clientStation().cardSpeed() == 8, 100, "clicking an installed card didn't take it out")
+                .waitTicks(2)
+                .run(() -> click(left() + 240, Minecraft.getInstance().screen.height - 128 + 76)) // the load button, third row
+                .waitUntil(() -> clientStation().getServerLoad() == io.github.watdafawx.shapewright.drones.construction.ServerLoad.MEDIUM,
+                        100, "the load button never reached the station")
+                // Holding Ctrl + Shift turns Build into the OP override (this player is creative)
+                .check("drone-override-hidden", () -> station[0].overrideArmed() ? List.of("armed without the keys") : List.of())
+                .run(() -> station[0].holdOverrideKeysForTest(true))
+                .waitTicks(5)
+                .check("drone-override-armed", () -> station[0].overrideArmed() ? List.of() : List.of("Ctrl + Shift didn't arm it"))
+                .run(() -> station[0].holdOverrideKeysForTest(false))
                 // Search and filter. There is no ME network, so everything is missing and nothing craftable
                 .run(() -> type("granite"))
                 .check("drone-search-name", () -> found(station[0], 2, "granite"))

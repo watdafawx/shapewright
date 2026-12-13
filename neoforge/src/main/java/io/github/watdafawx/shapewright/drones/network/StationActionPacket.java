@@ -24,7 +24,9 @@ public record StationActionPacket(BlockPos stationPos, Action action) implements
         /** Owner/operator only: Private -> Team -> Public -> Private. */
         CYCLE_ACCESS,
         /** Ask for the materials list (answered with a {@link MaterialsPacket}). */
-        REQUEST_MATERIALS;
+        REQUEST_MATERIALS,
+        /** Low -> Medium -> High -> Low, also while building. */
+        CYCLE_LOAD;
 
         private static final Action[] VALUES = values();
     }
@@ -89,6 +91,7 @@ public record StationActionPacket(BlockPos stationPos, Action action) implements
                     if (station.isBuilding || !station.isBlueprintLoading())
                         PacketDistributor.sendToPlayer(player, new MaterialsPacket(packet.stationPos(), station.getMaterialsSnapshot()));
                 }
+                case CYCLE_LOAD -> station.setServerLoad(station.getServerLoad().next());
                 default -> {}
             }
         });

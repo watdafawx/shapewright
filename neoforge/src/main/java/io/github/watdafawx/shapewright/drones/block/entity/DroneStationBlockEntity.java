@@ -30,6 +30,16 @@ import io.github.watdafawx.shapewright.drones.construction.StationChunkLoader;
 import io.github.watdafawx.shapewright.drones.config.ClientConfig;
 import io.github.watdafawx.shapewright.drones.config.StationConfig;
 import io.github.watdafawx.shapewright.drones.api.event.DroneStationEvent;
+import appeng.api.upgrades.IUpgradeInventory;
+import appeng.api.upgrades.IUpgradeableObject;
+import appeng.api.upgrades.UpgradeInventories;
+import io.github.watdafawx.shapewright.drones.construction.AccelCards;
+import io.github.watdafawx.shapewright.drones.construction.ServerLoad;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import java.util.HashMap;
 import io.github.watdafawx.shapewright.drones.construction.ObstacleMode;
 import io.github.watdafawx.shapewright.drones.init.DroneBlockEntities;
 import io.github.watdafawx.shapewright.drones.init.DroneBlocks;
@@ -111,7 +121,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p><b>Client.</b> Keeps the drones in flight for the renderer, the hologram ({@link Hologram}) and the time-left
  * estimate.
  */
-public class DroneStationBlockEntity extends BlockEntity implements IInWorldGridNodeHost {
+public class DroneStationBlockEntity extends BlockEntity implements IUpgradeableObject, IInWorldGridNodeHost {
 
 
     // Drone tuning (launch interval, drones per launch, speed, sync radius, per-tick work budgets) is in the
@@ -163,6 +173,13 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private static final String TAG_OBSTACLES = "Obstacles";
     private static final String TAG_DRAIN_FLUIDS = "DrainFluids";
     private static final String TAG_MOVE_MOBS = "MoveMobs";
+    private static final String TAG_LOAD = "ServerLoad";
+    private static final String TAG_CARDS = "Upgrades";
+    /** Most drones of one tick that players see fly; the rest of a fast station's work goes unseen. */
+    private static final int VISUAL_DRONES_PER_TICK = 8;
+    /** Blocks whose drops a station with cards works out once and reuses (see {@link #clearingDrops}). */
+    private static final TagKey<Block> PLAIN_TERRAIN =
+            TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("shapewright", "plain_terrain"));
     private static final String TAG_EDGE_WIDTH = "EdgeWidth";
     private static final String TAG_REFUNDS = "PendingRefunds";
     private static final String TAG_GRID_NODE = "gridnode";
@@ -255,6 +272,10 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private boolean drainFluids = true;
     /** Build option: move animals and mobs out before a block lands on them, or let them take their chances. */
     private boolean moveMobs = true;
+    private ServerLoad load = ServerLoad.LOW;
+    private final IUpgradeInventory cards =
+            UpgradeInventories.forMachine(DroneBlocks.DRONE_STATION.get(), AccelCards.SLOTS, this::onCardsChanged);
+    private final Map<BlockState, Item> plainDrops = new HashMap<>();
     /** Build option: shape the terrain this many blocks round the build into a slope (0: leave the box's sharp edges). */
     private int edgeWidth = 0;
     /** The edge work found by the survey (see {@link EdgeBlend}); null when there is none. */
@@ -465,6 +486,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
      */
     public void onStationBroken(BlockPos pos) {
         if (this.level instanceof ServerLevel) {
+            ejectCards(null);
             if (this.isBuilding || this.paused) postFinished(DroneStationEvent.Outcome.CANCELLED, "the Drone Station was broken", this.buildTotal);
             for (ActiveDelivery delivery : this.activeDeliveries) this.logistics.refund(delivery.cargo(), pos);
             this.activeDeliveries.clear();
@@ -545,6 +567,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         output.putInt(TAG_OBSTACLES, this.obstacleMode.ordinal());
         output.putBoolean(TAG_DRAIN_FLUIDS, this.drainFluids);
         output.putBoolean(TAG_MOVE_MOBS, this.moveMobs);
+        output.putInt(TAG_LOAD, this.load.ordinal());
+        this.cards.writeToNBT(output, TAG_CARDS, registries);
         output.putInt(TAG_EDGE_WIDTH, this.edgeWidth);
         // A build that's running when the chunk saves comes back paused: the player resumes it from where it stopped.
         // (A halted build is only finishing its physics pass, so it isn't resumable.)
@@ -573,7 +597,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         for (String key : new String[]{TAG_BLUEPRINT, TAG_BLUEPRINT_REF, TAG_BLUEPRINT_SIZE, TAG_BLUEPRINT_NAME, TAG_OFF_X, TAG_OFF_Y, TAG_OFF_Z, TAG_ROTATION, TAG_PREVIEWING,
                 TAG_PAUSED, TAG_PAUSE_REASON, TAG_BUILD_TOTAL, TAG_BUILD_LAUNCHED, TAG_CREATIVE, TAG_STATION_OWNER, TAG_STATION_OWNER_NAME,
                 TAG_ACCESS, TAG_BUILDER, TAG_BUILDER_NAME, TAG_RESUME, TAG_CLEAR_AREA, TAG_OBSTACLES, TAG_REFUNDS, TAG_GRID_NODE,
-                TAG_REPLACEMENTS,
+                TAG_REPLACEMENTS, TAG_CARDS,
                 "CraftingJobs", "SkippedMaterials"}) {
             output.remove(key);
         }
@@ -685,6 +709,11 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         if (input.contains(TAG_OBSTACLES)) this.obstacleMode = ObstacleMode.byOrdinal(input.getInt(TAG_OBSTACLES));
         this.drainFluids = !input.contains(TAG_DRAIN_FLUIDS) || input.getBoolean(TAG_DRAIN_FLUIDS);
         this.moveMobs = !input.contains(TAG_MOVE_MOBS) || input.getBoolean(TAG_MOVE_MOBS);
+        this.load = ServerLoad.byOrdinal(input.getInt(TAG_LOAD));
+        if (input.contains(TAG_LOAD)) { // a full tag: an empty card inventory writes nothing
+            for (int i = 0; i < this.cards.size(); i++) this.cards.setItemDirect(i, ItemStack.EMPTY);
+            this.cards.readFromNBT(input, TAG_CARDS, registries);
+        }
         this.edgeWidth = input.contains(TAG_EDGE_WIDTH) ? input.getInt(TAG_EDGE_WIDTH) : 0;
         readCodec(input, TAG_REFUNDS, GenericStack.FAULT_TOLERANT_LIST_CODEC, registries).ifPresent(list -> {
             this.pendingRefunds.clear();
@@ -725,6 +754,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         tag.putString(TAG_PAUSE_REASON, this.pauseReason);
         tag.putInt(TAG_PHASE, this.phase.ordinal());
         tag.putInt(TAG_SURVEY, this.surveyPercent);
+        tag.putInt(TAG_LOAD, this.load.ordinal());
+        this.cards.writeToNBT(tag, TAG_CARDS, registries);
         if (this.stationOwnerId != null) {
             tag.putUUID(TAG_STATION_OWNER, this.stationOwnerId);
             tag.putString(TAG_STATION_OWNER_NAME, this.stationOwnerName);
@@ -1322,6 +1353,42 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     /** The schematic's current placement (offset + rotation around its centre). */
     private Placement placement(Blueprint blueprint) {
         return new Placement(blueprint.dimensions(), this.previewOffset, this.previewRotation);
+    }
+
+    public ServerLoad getServerLoad() { return this.load; }
+
+    /** May be changed at any time, also in the middle of a build. */
+    public void setServerLoad(ServerLoad load) {
+        this.load = load;
+        setChanged();
+        forceSync();
+    }
+
+    /** AE2's card slots: shift + right-click with a card puts it in. */
+    @Override
+    public IUpgradeInventory getUpgrades() { return this.cards; }
+
+    /** How many times faster the installed cards make this station; 1 with none. */
+    public int cardSpeed() { return AccelCards.multiplier(this.cards); }
+
+    private void onCardsChanged() {
+        setChanged();
+        if (this.level != null && !this.level.isClientSide()) forceSync();
+    }
+
+    /** Takes one card slot's card out: to {@code player}, or onto the ground with none. */
+    public void ejectCard(int slot, @Nullable Player player) {
+        if (this.level == null || this.level.isClientSide() || slot < 0 || slot >= this.cards.size()) return;
+        ItemStack card = this.cards.getStackInSlot(slot);
+        if (card.isEmpty()) return;
+        this.cards.setItemDirect(slot, ItemStack.EMPTY);
+        if (player == null) Block.popResource(this.level, this.worldPosition, card);
+        else player.getInventory().placeItemBackInInventory(card);
+        onCardsChanged();
+    }
+
+    public void ejectCards(@Nullable Player player) {
+        for (int i = 0; i < this.cards.size(); i++) ejectCard(i, player);
     }
 
     /**
@@ -2104,7 +2171,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         List<ItemStack> drops = new ArrayList<>();
         if (!this.creativeBuild && StationConfig.clearedBlocksDrop() && level.getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS)) {
             BlockEntity blockEntity = level.getBlockEntity(pos);
-            drops.addAll(Block.getDrops(state, level, pos, blockEntity, breaker, ItemStack.EMPTY));
+            drops.addAll(clearingDrops(level, pos, state, blockEntity, breaker));
         }
         drops.addAll(DropCapture.capture(level, pos, () -> {
             // What Level#destroyBlock does, but the breaking particles and sound only when the server wants them: a big
@@ -2119,6 +2186,25 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             }
         }));
         if (!drops.isEmpty()) this.logistics.storeOrDrop(drops, pos);
+    }
+
+    /**
+     * What a cleared block drops. Working that out runs every loot modifier the pack has, which is most of the cost of
+     * clearing; with acceleration cards, plain terrain that came out as a single block is taken to do so every time.
+     */
+    private List<ItemStack> clearingDrops(ServerLevel level, BlockPos pos, BlockState state, @Nullable BlockEntity blockEntity,
+                                          @Nullable FakePlayer breaker) {
+        boolean plain = cardSpeed() > 1 && blockEntity == null && state.is(PLAIN_TERRAIN);
+        Item known = plain ? this.plainDrops.get(state) : null;
+        if (known != null) return List.of(new ItemStack(known));
+        List<ItemStack> drops = Block.getDrops(state, level, pos, blockEntity, breaker, ItemStack.EMPTY);
+        if (plain && drops.size() == 1) {
+            ItemStack only = drops.get(0);
+            if (only.getCount() == 1 && only.getItem() instanceof BlockItem && only.getComponentsPatch().isEmpty()) {
+                this.plainDrops.put(state, only.getItem());
+            }
+        }
+        return drops;
     }
 
     private void finishBuild(ServerLevel level) {
@@ -2318,6 +2404,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
 
     /** Forgets everything the last build worked from (it can be a lot of memory for big schematics). */
     private void clearBuildData() {
+        this.plainDrops.clear();
         this.buildBlueprint = null;
         this.buildPlacement = null;
         this.buildPalette = null;
@@ -2445,6 +2532,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         // 1. Land drones that have arrived. The first refusal stops the whole build.
         long landStart = System.nanoTime();
         int landed = 0;
+        this.logistics.holdStores(); // one network insert per item for the whole tick, not one per block
+        try {
         Iterator<ActiveDelivery> it = this.activeDeliveries.iterator();
         while (it.hasNext()) {
             ActiveDelivery delivery = it.next();
@@ -2508,6 +2597,9 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
                 break; // haltBuild already returned everything else in flight
             }
         }
+        } finally {
+            this.logistics.flushStores();
+        }
         if (landed > 0) { // what a block costs to land, smoothed: the next launches are budgeted with it
             double perBlock = (double) (System.nanoTime() - landStart) / landed;
             this.landNanosPerBlock = this.landNanosPerBlock * 0.8 + perBlock * 0.2;
@@ -2563,8 +2655,13 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         // tick as many more as the time budget allows.
         boolean due = ++this.buildTimer >= StationConfig.launchInterval();
         if (due) this.buildTimer = 0;
-        long budget = launchBudgetNanos(level);
-        if (!due && budget <= 0) return;
+        long spare = launchBudgetNanos(level);
+        // Cards: that many times a plain station's drones, within the load setting even when the server is busy
+        int speed = cardSpeed();
+        int cardDrones = speed > 1 ? (int) Math.min(StationConfig.maxDronesPerTick(),
+            Math.ceil(speed * (double) StationConfig.dronesPerLaunch() / StationConfig.launchInterval())) : 0;
+        long carded = speed > 1 ? (long) (this.load.millis() * 1_000_000.0) : 0;
+        if (!due && spare <= 0 && carded <= 0) return;
 
         if (!this.creativeBuild) {
             StationStatus network = this.logistics.networkStatus();
@@ -2576,10 +2673,11 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         for (int i = 0; this.isBuilding; i++) {
             if (maxInFlight > 0 && this.activeDeliveries.size() >= maxInFlight) break;
             if (i >= perLaunch) { // past the fixed launch: only while the budget lasts
-                if (budget <= 0 || this.launchedThisTick >= maxPerTick) break;
                 long spent = this.budgetUsedNanos + (System.nanoTime() - tickStart);
                 // Each drone sent now lands later, and that costs about the same as a landing now: count it here
-                if (spent + (long) ((this.launchedThisTick + 1) * this.landNanosPerBlock) > budget) break;
+                long cost = spent + (long) ((this.launchedThisTick + 1) * this.landNanosPerBlock);
+                if (!(cost <= spare && this.launchedThisTick < maxPerTick)
+                        && !(cost <= carded && this.launchedThisTick < cardDrones)) break;
             }
             BuildPhase before = this.phase;
             boolean launched = switch (before) {
@@ -2902,6 +3000,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             }
         }
 
+        if (this.launchedThisTick >= VISUAL_DRONES_PER_TICK) return; // hundreds a second would choke players' games
         PacketDistributor.sendToPlayersNear(level, null,
             this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.5, this.worldPosition.getZ() + 0.5,
             // Players near the far side of a big build see the drones too
@@ -2944,8 +3043,10 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             AEKey key = entry.getKey();
             long total = entry.getLongValue();
             long left = remaining.get(key);
+            long stored = stock == null ? 0 : stock.get(key);
+            if (grid != null && stored < left) stored = this.logistics.available(grid, key, Long.MAX_VALUE);
             entries.add(new MaterialsPacket.Entry(key, total, left,
-                stock == null ? 0 : stock.get(key),
+                stored,
                 crafting != null && crafting.isCraftable(key),
                 this.logistics.isCrafting(key),
                 skippedCounts.get(key),
