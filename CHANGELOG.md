@@ -2,134 +2,38 @@
 
 Update the server and the client.
 
-- World editor: the slabs and stairs status message and Flatten's natural-ground button are readable at the smallest screen size.
+This release adds the **World editor**: press Right Shift, or use the new radial menu button, to fly a free camera and edit the world from the air. It is for creative players and operators, and one undo takes a whole action back, chest contents included.
 
-## 5.19.29
+### Selecting
 
-Update the server and the client.
+- Drag a box on the ground, pull its faces or type its corner and size.
+- **Wand** and **Lasso** pick by touching blocks, a loop on screen or painting; picks can be added, taken away or intersected.
+- Grow, shrink, or keep only the shell, walls, floor, top or edges. **Count blocks** lists what is inside.
 
-- World editor: Flatten ramps and Path roads can be finished with slabs and stairs (`Steps: ON`). The blocks are found from the material you pick, corners included, and it is one undo step.
+### Editing a selection
 
-## 5.19.28
+- Fill, replace and delete. Swap several blocks or a whole wood or stone family.
+- Fill with water or lava, drain it, hollow out, fill enclosed holes, let loose blocks fall, lay snow, or give it another biome.
+- **Regenerate** a selection or whole chunks (up to 1,024) with the same seed or a new one.
 
-Update the server and the client.
+### Moving and copying
 
-- **World editor: two new Paint modes.** **Biome** paints a biome with a brush, and **Scatter** sprinkles copies of what you copied over the ground.
+- **Move** with arrows and a ring: turn, mirror, leave a copy or stack up to 32.
+- **Copy, cut and paste** (Ctrl+C, Ctrl+X, Ctrl+V) with a see-through preview. Frames, paintings and armour stands come along.
+- Save a selection as `.schem`, `.litematic` or `.nbt`, and place a schematic from the library.
 
-## 5.19.27
+### Brushes and paths
 
-Update the server and the client.
+- **Flatten, Raise, Lower, Smooth and Paint** (keys 2 to 6), with a preview of what will change.
+- Flatten makes slopes between two points; Raise and Lower work on any face (cliffs, overhangs, caves); Smooth can roughen or melt.
+- Paint also has **Biome** and **Scatter** modes.
+- **Paths** (key 0): smooth roads and tubes through the points you click, with cut and fill, shoulders and sag.
+- Ramps and roads can be finished with slabs and stairs.
+- **Block mixes**, **masks** and **symmetry** (mirror or rotate every edit about a line).
 
-- **World editor: place a schematic** from the library, carried and turned like a paste. Command, structure and jigsaw blocks are now left out of any paste by players who could not place them.
+### Seeing what you do
 
-## 5.19.26
-
-Update the client; the server does not need it.
-
-- **World editor: View button** with a ruler, markers for barrier, light and structure void blocks, full bright, and a readout of the block under the pointer.
-
-## 5.19.25
-
-Update the server and the client.
-
-- **World editor: frames, paintings and armour stands** now go along with move, copy, paste, stacking, cut and delete.
-
-## 5.19.24
-
-Update the server and the client.
-
-- **World editor: 3D brushes.** Raise and Lower can work on any face (cliffs, overhangs, caves). Smooth can also roughen or melt a surface.
-
-## 5.19.23
-
-Update the server and the client.
-
-- **World editor: more on a selection.** Swap several blocks or a whole wood or stone family, fill with water or lava, hollow out, fill enclosed holes, let loose blocks fall, lay snow.
-
-## 5.19.22
-
-Update the server and the client.
-
-- **World editor: biomes.** Give a selection another biome, from a searchable list.
-
-## 5.19.21
-
-Update the server and the client.
-
-- **World editor: slopes.** Flatten can make a ramp between two points.
-
-## 5.19.20
-
-Update the client; the server does not need it.
-
-- **World editor: count blocks.** List what a selection is made of, and click a block to replace it.
-
-## 5.19.19
-
-Update the server and the client.
-
-- **World editor: stacking.** Move can put down up to 32 copies in a row.
-- **World editor: drain** water and lava from a selection.
-
-## 5.19.18
-
-Update the server and the client.
-
-- **World editor: symmetry.** Mirror or rotate every edit about a line: fill, replace, delete, brushes, paths, move and paste.
-
-## 5.19.17
-
-Update the client.
-
-- **World editor: freehand selection.** The lasso can paint a selection over blocks.
-- **Adjust a selection**: grow, shrink, or keep only its shell, walls, floor, top or edges.
-- The wand's **Surface only** no longer takes bedrock along with the surface.
-
-## 5.19.16
-
-Update the server and the client.
-
-- **World editor: regenerate far more at once**: up to 1,024 chunks, generated in batches so memory does not grow with the size.
-
-## 5.19.15
-
-Update the server and the client.
-
-- **World editor: regenerate.** Have world gen make a selection or whole chunks again, with the same seed or a new one, over everything or only the gaps. One undo takes it back.
-- Undo no longer loses fire and other blocks that need what is under them.
-
-## 5.19.14
-
-Update the server and the client.
-
-- **World editor: copy, cut and paste** (Ctrl+C, Ctrl+X, Ctrl+V). The copy shows as see-through blocks you can move, turn and mirror before pasting, with chest contents.
-- **Save a selection** as `.schem`, `.litematic` or `.nbt`.
-
-## 5.19.13
-
-Update the server and the client.
-
-- **World editor: paths** (key 0). Click points and a smooth road or tube runs through them, previewed before you build. Roads can cut and fill the ground to their height with sloped shoulders; tubes can sag like cables.
-- **Block mixes.** Paint takes up to four blocks with a share each and eight ways of spreading them; Fill, Replace and paths can use the same mix.
-- **Masks.** Limit brushes, edits and paths by block, height, steepness or to open surfaces.
-
-## 5.19.12
-
-Update the server and the client.
-
-- **World editor: Wand, Lasso and Move** (keys 7, 8 and 9). The wand takes everything like the block you click that touches it; the lasso takes what is inside a loop drawn on screen. Picks can add to, take away from or be intersected with the selection, and Fill, Replace and Delete then work on just those blocks. Move drags the selection by arrows, turns it by a ring, mirrors it or leaves a copy, with see-through blocks showing where it lands. One undo takes a move back.
-
-## 5.19.11
-
-Update the server and the client.
-
-- **World editor brushes: Flatten, Raise, Lower, Smooth and Paint** (keys 2 to 6). The ground changes as you drag. Flatten levels to the height you start on, or to one you lock with Alt+click, with Flat, Smooth and Natural sliders, and shows a grid of the result with the blocks it would add and take before you click. Paint mixes up to three blocks in patches. Each stroke is one undo. By default the brushes leave anything built alone and clear grass and trees out of the way.
-
-## 5.19.10
-
-Update the server and the client.
-
-- **World editor (first version).** Press Right Shift, or use the new radial menu button, to fly a free camera and edit the world from the air. Drag a box on the ground, pull its faces or type its corner and size, then Fill, Replace or Delete. One undo takes a whole action back, chest contents included. For creative players and operators.
+- **View** button: ruler, markers for barrier, light and structure void blocks, full bright, and a readout of the block under the pointer.
 
 ## 5.19.9
 
