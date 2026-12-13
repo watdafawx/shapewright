@@ -30,9 +30,9 @@ import java.util.List;
 final class WorldEditorTest {
 
     /** Ground of the flat scratch world. */
-    private static final int GROUND = -61;
-    private static final BlockPos FROM = new BlockPos(200, GROUND, 200), TO = new BlockPos(206, GROUND, 206);
-    private static final Vec3 VIEW = new Vec3(203.5, GROUND + 12, 192);
+    static final int GROUND = -61;
+    static final BlockPos FROM = new BlockPos(200, GROUND, 200), TO = new BlockPos(206, GROUND, 206);
+    static final Vec3 VIEW = new Vec3(203.5, GROUND + 12, 192);
 
     private WorldEditorTest() {}
 
@@ -857,59 +857,59 @@ final class WorldEditorTest {
     }
 
     /** A 5 wide, 3 high wall of bricks, and a 2 by 2 slab of cobble beside it. */
-    private static final BlockBox WALL = new BlockBox(new BlockPos(260, GROUND + 1, 210), new BlockPos(264, GROUND + 3, 210));
-    private static final BlockBox SLAB = new BlockBox(new BlockPos(269, GROUND + 1, 210), new BlockPos(270, GROUND + 1, 211));
+    static final BlockBox WALL = new BlockBox(new BlockPos(260, GROUND + 1, 210), new BlockPos(264, GROUND + 3, 210));
+    static final BlockBox SLAB = new BlockBox(new BlockPos(269, GROUND + 1, 210), new BlockPos(270, GROUND + 1, 211));
 
-    private static void wall(ServerLevel level) {
+    static void wall(ServerLevel level) {
         BlockPos.betweenClosed(WALL.min(), WALL.max())
                 .forEach(pos -> level.setBlockAndUpdate(pos, Blocks.STONE_BRICKS.defaultBlockState()));
         BlockPos.betweenClosed(SLAB.min(), SLAB.max())
                 .forEach(pos -> level.setBlockAndUpdate(pos, Blocks.COBBLESTONE.defaultBlockState()));
     }
 
-    private static BlockBox shifted(BlockBox box, int x) {
+    static BlockBox shifted(BlockBox box, int x) {
         return box.move(x, 0, 0);
     }
 
-    private static void click(Vec3 at) {
+    static void click(Vec3 at) {
         double[] gui = gui(at);
         screen().mouseClicked(gui[0], gui[1], 0);
         screen().mouseReleased(gui[0], gui[1], 0);
     }
 
-    private static List<String> expectSize(long blocks) {
+    static List<String> expectSize(long blocks) {
         var region = EditorSession.region();
         long got = region == null ? 0 : region.size();
         return got == blocks ? List.of() : List.of(got + " blocks selected, not " + blocks);
     }
 
-    private static final BlockBox PATCH = new BlockBox(new BlockPos(282, GROUND, 196), new BlockPos(302, GROUND, 216));
+    static final BlockBox PATCH = new BlockBox(new BlockPos(282, GROUND, 196), new BlockPos(302, GROUND, 216));
 
-    private static final BlockBox MIRRORED = new BlockBox(new BlockPos(262, GROUND + 1, 242), new BlockPos(278, GROUND + 1, 258));
+    static final BlockBox MIRRORED = new BlockBox(new BlockPos(262, GROUND + 1, 242), new BlockPos(278, GROUND + 1, 258));
 
-    private static final BlockPos STACK = new BlockPos(280, GROUND + 1, 250);
+    static final BlockPos STACK = new BlockPos(280, GROUND + 1, 250);
 
-    private static final BlockBox BADLANDS = new BlockBox(new BlockPos(224, GROUND - 3, 262), new BlockPos(239, GROUND + 6, 277));
+    static final BlockBox BADLANDS = new BlockBox(new BlockPos(224, GROUND - 3, 262), new BlockPos(239, GROUND + 6, 277));
 
-    private static final BlockBox POND = new BlockBox(new BlockPos(284, GROUND, 250), new BlockPos(286, GROUND, 250));
+    static final BlockBox POND = new BlockBox(new BlockPos(284, GROUND, 250), new BlockPos(286, GROUND, 250));
 
-    private static final BlockBox AIRY = new BlockBox(new BlockPos(340, GROUND + 10, 210), new BlockPos(342, GROUND + 12, 212));
+    static final BlockBox AIRY = new BlockBox(new BlockPos(340, GROUND + 10, 210), new BlockPos(342, GROUND + 12, 212));
 
-    private static final BlockBox DAMAGED = new BlockBox(new BlockPos(248, GROUND, 248), new BlockPos(251, GROUND + 1, 251));
+    static final BlockBox DAMAGED = new BlockBox(new BlockPos(248, GROUND, 248), new BlockPos(251, GROUND + 1, 251));
 
-    private static void damage(ServerLevel level) {
+    static void damage(ServerLevel level) {
         level.setBlockAndUpdate(new BlockPos(249, GROUND, 249), Blocks.AIR.defaultBlockState());
         level.setBlockAndUpdate(new BlockPos(250, GROUND + 1, 250), Blocks.GOLD_BLOCK.defaultBlockState());
     }
 
-    private static List<String> restored() {
+    static List<String> restored() {
         List<String> f = new ArrayList<>(expectCount(DAMAGED, Blocks.GRASS_BLOCK, 16));
         f.addAll(expectCount(DAMAGED, Blocks.GOLD_BLOCK, 0));
         return f;
     }
 
     /** A two high hump where the road is to go. */
-    private static void mound(ServerLevel level) {
+    static void mound(ServerLevel level) {
         for (int x = 288; x <= 292; x++) {
             for (int z = 220; z <= 224; z++) {
                 level.setBlockAndUpdate(new BlockPos(x, GROUND + 1, z), Blocks.DIRT.defaultBlockState());
@@ -919,7 +919,7 @@ final class WorldEditorTest {
     }
 
     /** Types into the editor's text field of that name. */
-    private static void type(String key, String value) {
+    static void type(String key, String value) {
         for (var child : screen().children()) {
             if (child instanceof net.minecraft.client.gui.components.EditBox field
                     && field.getMessage().getString().equals(text(key))) {
@@ -930,7 +930,7 @@ final class WorldEditorTest {
         SelfTest.fail("world-editor", "no field " + key);
     }
 
-    private static AbstractWidget row(Block block) {
+    static AbstractWidget row(Block block) {
         String name = block.getName().getString() + " ";
         for (var child : screen().children()) {
             if (child instanceof AbstractWidget w && w.getMessage().getString().startsWith(name)) return w;
@@ -938,14 +938,14 @@ final class WorldEditorTest {
         return null;
     }
 
-    private static List<String> hasRow(Block block, int count) {
+    static List<String> hasRow(Block block, int count) {
         AbstractWidget row = row(block);
         String want = block.getName().getString() + " " + count;
         return row != null && row.getMessage().getString().equals(want) ? List.of()
                 : List.of("no row \"" + want + "\"" + (row == null ? "" : ", but " + row.getMessage().getString()));
     }
 
-    private static void clickNamed(String name) {
+    static void clickNamed(String name) {
         for (var child : screen().children()) {
             if (child instanceof AbstractWidget w && w.getMessage().getString().equals(name)) {
                 screen().mouseClicked(w.getX() + w.getWidth() / 2.0, w.getY() + w.getHeight() / 2.0, 0);
@@ -955,7 +955,7 @@ final class WorldEditorTest {
         SelfTest.fail("world-editor", "nothing called " + name);
     }
 
-    private static void clickRow(Block block) {
+    static void clickRow(Block block) {
         AbstractWidget row = row(block);
         if (row == null) {
             SelfTest.fail("world-editor", "no row for " + block);
@@ -966,7 +966,7 @@ final class WorldEditorTest {
     }
 
     /** Clicks a slider where a value of it lies. */
-    private static void slide(String key, int value, int min, int max) {
+    static void slide(String key, int value, int min, int max) {
         String label = text(key).split(" ")[0];
         for (var child : screen().children()) {
             if (child instanceof net.minecraft.client.gui.components.AbstractSliderButton slider
@@ -982,7 +982,7 @@ final class WorldEditorTest {
     }
 
     /** A mound of dirt under grass, with a small tree on top. */
-    private static void hill(ServerLevel level) {
+    static void hill(ServerLevel level) {
         for (int x = -5; x <= 5; x++) {
             for (int z = -5; z <= 5; z++) {
                 int high = (int) Math.round(Math.max(0, 4.4 - Math.sqrt(x * x + z * z)));
@@ -998,7 +998,7 @@ final class WorldEditorTest {
     }
 
     /** Moves the game's idea of the pointer onto a point of the world. @return it in GUI coordinates */
-    private static double[] point(Vec3 at) {
+    static double[] point(Vec3 at) {
         double[] gui = gui(at);
         var window = mc().getWindow();
         try {
@@ -1015,46 +1015,46 @@ final class WorldEditorTest {
         return gui;
     }
 
-    private static BlockBox one(int x, int y, int z) {
+    static BlockBox one(int x, int y, int z) {
         return new BlockBox(new BlockPos(x, y, z), new BlockPos(x, y, z));
     }
 
-    private static Minecraft mc() {
+    static Minecraft mc() {
         return Minecraft.getInstance();
     }
 
-    private static Screen screen() {
+    static Screen screen() {
         return mc().screen;
     }
 
-    private static BlockBox big() {
+    static BlockBox big() {
         return new BlockBox(new BlockPos(160, GROUND + 1, 210), new BlockPos(239, GROUND + 40, 289));
     }
 
     /** A key tapped through the game's own keyboard handler. */
-    private static void key(int key) {
+    static void key(int key) {
         long window = mc().getWindow().getWindow();
         mc().keyboardHandler.keyPress(window, key, 0, GLFW.GLFW_PRESS, 0);
         mc().keyboardHandler.keyPress(window, key, 0, GLFW.GLFW_RELEASE, 0);
     }
 
     /** A point of the world in GUI coordinates. */
-    private static double[] gui(Vec3 point) {
+    static double[] gui(Vec3 point) {
         double[] at = EditorSession.project(point);
         if (at == null) return new double[]{0, 0};
         return new double[]{(at[0] + 1) / 2 * screen().width, (1 - at[1]) / 2 * screen().height};
     }
 
-    private static double[] top(BlockPos block) {
+    static double[] top(BlockPos block) {
         return gui(new Vec3(block.getX() + 0.5, block.getY() + 1, block.getZ() + 0.5));
     }
 
-    private static String text(String key) {
+    static String text(String key) {
         return Component.translatable("shapewright.editor." + key).getString();
     }
 
     /** Clicks the editor button whose label starts with the verb of {@code key}. */
-    private static void press(String key) {
+    static void press(String key) {
         String label = key.equals("air_only_toggle") ? text("everything") : text(key);
         Screen screen = screen();
         if (screen != null) {
@@ -1072,7 +1072,7 @@ final class WorldEditorTest {
         SelfTest.fail("world-editor", "no button " + key);
     }
 
-    private static List<String> hasButton(String key, String count) {
+    static List<String> hasButton(String key, String count) {
         String label = Component.translatable("shapewright.editor." + key, count).getString();
         for (var child : screen().children()) {
             if (child instanceof AbstractWidget w && w.getMessage().getString().equals(label)) return List.of();
@@ -1080,12 +1080,12 @@ final class WorldEditorTest {
         return List.of("no button reads " + label);
     }
 
-    private static List<String> expectBox(BlockBox box) {
+    static List<String> expectBox(BlockBox box) {
         BlockBox got = EditorSession.selection();
         return box.equals(got) ? List.of() : List.of("selected " + got + ", not " + box);
     }
 
-    private static int count(BlockBox box, Block block) {
+    static int count(BlockBox box, Block block) {
         return SelfTest.onServer(p -> {
             int n = 0;
             for (BlockPos pos : BlockPos.betweenClosed(box.min(), box.max())) {
@@ -1095,7 +1095,7 @@ final class WorldEditorTest {
         });
     }
 
-    private static List<String> expectCount(BlockBox box, Block block, int expected) {
+    static List<String> expectCount(BlockBox box, Block block, int expected) {
         int n = count(box, block);
         return n == expected ? List.of() : List.of(n + " " + block.getName().getString() + ", not " + expected);
     }
