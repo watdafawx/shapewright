@@ -1,3 +1,9 @@
+## 5.19.28
+
+Update the server and the client.
+
+- **World editor: two new Paint modes.** **Biome** paints a biome with a brush, and **Scatter** sprinkles copies of what you copied over the ground.
+
 ## 5.19.27
 
 Update the server and the client.
