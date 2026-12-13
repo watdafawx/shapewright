@@ -1,3 +1,9 @@
+## 5.19.25
+
+Update the server and the client.
+
+- **World editor: frames, paintings and armour stands** now go along with move, copy, paste, stacking, cut and delete.
+
 ## 5.19.24
 
 Update the server and the client.
