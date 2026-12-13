@@ -8,6 +8,7 @@ import io.github.watdafawx.shapewright.editor.EditRequest;
 import io.github.watdafawx.shapewright.editor.Symmetry;
 import io.github.watdafawx.shapewright.editor.EditorClip;
 import io.github.watdafawx.shapewright.editor.Mix;
+import io.github.watdafawx.shapewright.editor.Palette;
 import io.github.watdafawx.shapewright.editor.path.PathSettings;
 import io.github.watdafawx.shapewright.editor.path.PathPlan;
 import io.github.watdafawx.shapewright.editor.LevelView;
@@ -438,12 +439,34 @@ public final class EditorServer {
 
     private static boolean validBlocks(EditRequest request, ServerPlayer player) {
         if (request.op() == EditOp.DELETE || request.op() == EditOp.DRAIN) return true;
+        if (request.op() == EditOp.WATER || request.op() == EditOp.LAVA || request.op() == EditOp.HOLLOW
+                || request.op() == EditOp.GRAVITY || request.op() == EditOp.SNOW) return true;
+        if (request.op() == EditOp.PALETTE || request.op() == EditOp.FAMILY) {
+            try {
+                if (request.op() == EditOp.FAMILY && (request.from() == null
+                        || !BuiltInRegistries.BLOCK.containsKey(request.from())
+                        || !validState(request.state()))) throw new IllegalArgumentException("Unknown family");
+                Map<Block, Block> pairs = request.op() == EditOp.PALETTE ? request.palette().blocks()
+                        : Palette.family(request.from(), BuiltInRegistries.BLOCK.getKey(Block.stateById(request.state()).getBlock()));
+                if (pairs.isEmpty() || pairs.entrySet().stream().anyMatch(e -> !Palette.compatible(e.getKey(), e.getValue()))) {
+                    throw new IllegalArgumentException("Invalid palette");
+                }
+                return true;
+            } catch (IllegalArgumentException e) {
+                refuse(player, "ops.invalid_palette");
+                return false;
+            }
+        }
+        if (!validState(request.state())) {
+            refuse(player, "no_paint");
+            return false;
+        }
         if (!singleBlocks(request.mix())) {
             refuse(player, "no_paint");
             return false;
         }
         BlockState with = Block.stateById(request.state());
-        if (request.op() == EditOp.FILL) {
+        if (request.op() == EditOp.FILL || request.op() == EditOp.HOLES) {
             if (!EditRequest.isTwoBlocks(with)) return true;
             refuse(player, "two_blocks");
             return false;
@@ -461,6 +484,10 @@ public final class EditorServer {
             return false;
         }
         return true;
+    }
+
+    private static boolean validState(int id) {
+        return id >= 0 && Block.getId(Block.stateById(id)) == id;
     }
 
     /** The Stop button: the running edit ends and what it did is taken back. */

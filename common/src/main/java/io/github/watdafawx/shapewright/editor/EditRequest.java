@@ -2,6 +2,7 @@ package io.github.watdafawx.shapewright.editor;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.jetbrains.annotations.Nullable;
@@ -18,20 +19,45 @@ import org.jetbrains.annotations.Nullable;
  * @param mask      which blocks may be touched
  */
 public record EditRequest(BlockBox box, EditOp op, int state, @Nullable ResourceLocation from,
-                          boolean airOnly, boolean keepShape, int selection, Mix mix, Mask mask) {
+                          boolean airOnly, boolean keepShape, int selection, Mix mix, Mask mask, Palette palette) {
+
+    public EditRequest(BlockBox box, EditOp op, int state, @Nullable ResourceLocation from,
+                       boolean airOnly, boolean keepShape, int selection, Mix mix, Mask mask) {
+        this(box, op, state, from, airOnly, keepShape, selection, mix, mask, Palette.NONE);
+    }
 
     public EditRequest withSelection(int id) {
-        return new EditRequest(box, op, state, from, airOnly, keepShape, id, mix, mask);
+        return new EditRequest(box, op, state, from, airOnly, keepShape, id, mix, mask, palette);
     }
 
     /** Using a mix in place of the one block; its first stands in where one block is wanted. */
     public EditRequest withMix(Mix blocks) {
         int first = blocks.isEmpty() ? state : blocks.states().getFirst();
-        return new EditRequest(box, op, first, from, airOnly, keepShape, selection, blocks, mask);
+        return new EditRequest(box, op, first, from, airOnly, keepShape, selection, blocks, mask, palette);
     }
 
     public EditRequest withMask(Mask only) {
-        return new EditRequest(box, op, state, from, airOnly, keepShape, selection, mix, only);
+        return new EditRequest(box, op, state, from, airOnly, keepShape, selection, mix, only, palette);
+    }
+
+    public static EditRequest operation(BlockBox box, EditOp op, BlockState with) {
+        BlockState state = switch (op) {
+            case WATER -> Blocks.WATER.defaultBlockState();
+            case LAVA -> Blocks.LAVA.defaultBlockState();
+            case SNOW -> Blocks.SNOW.defaultBlockState();
+            case HOLLOW, GRAVITY -> Blocks.AIR.defaultBlockState();
+            default -> with;
+        };
+        return new EditRequest(box, op, Block.getId(state), null, false, true, 0, Mix.NONE, Mask.NONE);
+    }
+
+    public static EditRequest palette(BlockBox box, Palette palette) {
+        return new EditRequest(box, EditOp.PALETTE, 0, null, false, true, 0, Mix.NONE, Mask.NONE, palette);
+    }
+
+    public static EditRequest family(BlockBox box, Block from, Block to) {
+        return new EditRequest(box, EditOp.FAMILY, Block.getId(to.defaultBlockState()),
+                net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(from), false, true, 0, Mix.NONE, Mask.NONE);
     }
 
     public static EditRequest fill(BlockBox box, BlockState with, boolean airOnly) {

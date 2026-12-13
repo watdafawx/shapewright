@@ -51,6 +51,10 @@ final class WorldEditorTest {
                 })
                 .waitTicks(SelfTest.SETTLE)
                 .run(() -> {
+                    // The world clicks below need clear space between the two panels.
+                    mc().getWindow().setWindowed(1920, 1080);
+                    mc().options.guiScale().set(3);
+                    mc().resizeDisplay();
                     mc().player.getAbilities().flying = true;
                     mc().getToasts().clear();
                     mc().gui.getChat().clearMessages(false);

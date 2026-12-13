@@ -353,6 +353,7 @@ public final class EditorSession {
             case DRAIN -> EditRequest.drain(box);
             case REPLACE -> replaceFrom == null ? null : EditRequest.replace(box,
                     BuiltInRegistries.BLOCK.getKey(replaceFrom), replaceTo, keepShape);
+            default -> EditRequest.operation(box, op, fillWith);
         };
         if (request == null) {
             say(Component.translatable("shapewright.editor.no_source"), HudModel.Tone.BAD);
@@ -365,6 +366,12 @@ public final class EditorSession {
             }
             request = request.withMix(mix());
         }
+        edit(request);
+    }
+
+    static void edit(EditRequest request) {
+        Region region = region();
+        if (region == null) return;
         int id = upload(region);
         if (id >= 0) {
             Services.NETWORK.sendPayloadToServer(new EditorEditC2SPacket(request.withMask(mask()).withSelection(id)));

@@ -243,6 +243,15 @@ Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is 
 - One undo step that keeps each cube's old biome. Unloaded chunks and claimed columns are skipped and counted. The mask and symmetry do not apply.
 - Not built: a biome brush.
 
+## Selection operations (built)
+
+- Select → Adjust → Operations opens one scrollable window. Add source/target pairs and Apply palette, or use the two chosen blocks for Swap material family. Palette pairs run simultaneously, so A→B and B→A swap in one edit. Family swaps replace matching name components in the source namespace with those in the target namespace; suffixes identify wood and stone parts, including modded names. Missing counterparts stay unchanged. Shared state properties stay exact; new paired-block replacements require compatible properties and both halves inside the selection and mask.
+- Fill water waterlogs blocks that accept it and fills replaceable spaces. Fill lava fills replaceable spaces. Waterlogging keeps container data. As with the existing Fill, vanilla may subsequently tick placed fluids and gravity blocks; the undo records the edit's selected positions, not later world simulation.
+- Hollow removes solid blocks surrounded on all six sides by selected solid blocks, keeping a one-block skin. Fill enclosed holes floods selected air from the selection boundary, then fills the air it could not reach with the chosen hole-fill block. Both read the original selection before editing; the mask filters changes without changing which cavities are enclosed.
+- Gravity settles falling-block types through contiguous selected, mask-matching air, fluid and replaceable blocks, bottom-up, stopping at the selection boundary. It moves states directly rather than spawning falling entities, so undo stays exact. Snow puts a single layer in selected air where vanilla snow can survive.
+- Every action is one RegionJob and one undo step, with claim checks. Symmetry repeats block operations on the other sides; hollow and holes repeat the worked side's interior decisions, while checking the destination block. Gravity uses each side's blocks and the mirrored selected column. Masks are evaluated on the worked side, as for existing edits. Nothing writes beyond the selection or its symmetry images.
+- Tests: `EditorOpsGameTests`, `PaletteTest`, and `editor-ops` selftest near x=900. The existing edit packet adds a bounded palette list; coordinator must bump the channel version when merging.
+
 ## Decisions to confirm
 
 1. **Hotkey** Right Shift, as in Axiom. It would clash if Axiom itself were installed.

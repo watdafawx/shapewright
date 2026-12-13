@@ -338,6 +338,10 @@ public final class EditorScreen extends Screen {
             Region region = within();
             if (region != null) EditorSession.visit(new BiomeScreen(this, region));
         }).setTooltip(Tooltip.create(text("biome.tooltip")));
+        y += 18;
+        button(x, y, w, 16, text("ops.title"), bt -> {
+            if (within() != null) EditorSession.visit(new OperationsScreen(this));
+        }).setTooltip(Tooltip.create(text("ops.tooltip")));
         return y + 18;
     }
 

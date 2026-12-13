@@ -133,6 +133,8 @@ Use the button to the left of the radial menu to cycle through replace options.
 * **Filter By Offhand**: You can only replace blocks that match the block in your offhand.
 
 ## World editor
+
+* **Selection operations**: Select → Adjust → Operations opens palette replacement (several pairs at once), material-family swaps, water/lava fill, hollow, enclosed-hole fill, gravity settling and snow. Each action uses the selection and mask and takes one undo step. Family swaps infer counterparts from registry names and preserve shared state properties.
 Press Right Shift (or the radial menu button) to edit the world from a free camera. Your character stays where it is. It needs creative mode or operator rights.
 
 * **Camera**: WASD flies, Space and Shift go up and down, Sprint is faster. Right drag looks around, middle drag orbits (with Shift it pans), the wheel flies toward the pointer. **F** frames the selection, **Go there** brings your character to the camera.

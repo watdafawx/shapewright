@@ -6,5 +6,13 @@ public enum EditOp {
     DELETE,
     REPLACE,
     /** Takes the water and lava out, and the plants that only live in it. */
-    DRAIN
+    DRAIN,
+    PALETTE,
+    FAMILY,
+    WATER,
+    LAVA,
+    HOLLOW,
+    HOLES,
+    GRAVITY,
+    SNOW
 }
