@@ -1,3 +1,9 @@
+## 5.19.27
+
+Update the server and the client.
+
+- **World editor: place a schematic** from the library, carried and turned like a paste. Command, structure and jigsaw blocks are now left out of any paste by players who could not place them.
+
 ## 5.19.26
 
 Update the client; the server does not need it.
