@@ -17,19 +17,31 @@ import java.util.function.Consumer;
 
 /**
  * Pick one block from every scanned block (sorted by color, searchable), the held block, or none.
- * Returns to the parent screen with the choice.
+ * Returns to the parent screen with the choice. {@link #everyBlock} offers all blocks, not just full cubes.
  */
 public class BlockPickerScreen extends Screen {
 
     private final Screen parent;
     private final Consumer<@Nullable Item> onPick;
-    private final BlockGrid grid = new BlockGrid();
+    private final BlockGrid grid;
     private int panelW, panelH;
 
     public BlockPickerScreen(Screen parent, Component title, Consumer<@Nullable Item> onPick) {
+        this(parent, title, new BlockGrid(), onPick);
+    }
+
+    private BlockPickerScreen(Screen parent, Component title, BlockGrid grid, Consumer<@Nullable Item> onPick) {
         super(title);
         this.parent = parent;
         this.onPick = onPick;
+        this.grid = grid;
+    }
+
+    /** Offers all blocks, with {@code search} already typed in. */
+    public static BlockPickerScreen everyBlock(Screen parent, Component title, String search, Consumer<@Nullable Item> onPick) {
+        BlockGrid grid = BlockGrid.everyBlock();
+        grid.setSearch(search);
+        return new BlockPickerScreen(parent, title, grid, onPick);
     }
 
     @Override
@@ -45,10 +57,13 @@ public class BlockPickerScreen extends Screen {
         search.setResponder(grid::setSearch);
         addRenderableWidget(search);
         setInitialFocus(search);
-        addRenderableWidget(Button.builder(Component.literal((grid.hideCopies() ? "☑ " : "☐ ")
-                                + I18n.get("shapewright.screen.palette_hide_copies")),
-                        b -> { grid.toggleHideCopies(); rebuildWidgets(); })
-                .bounds(px + 172, py + 20, 90, 16).build());
+        // Copies are told apart by their texture, which only the color scan knows
+        if (!grid.showsEveryBlock()) {
+            addRenderableWidget(Button.builder(Component.literal((grid.hideCopies() ? "☑ " : "☐ ")
+                                    + I18n.get("shapewright.screen.palette_hide_copies")),
+                            b -> { grid.toggleHideCopies(); rebuildWidgets(); })
+                    .bounds(px + 172, py + 20, 90, 16).build());
+        }
         addRenderableWidget(Button.builder(Component.translatable("shapewright.screen.picker_held"), b -> {
                     if (minecraft != null && minecraft.player != null
                             && minecraft.player.getMainHandItem().getItem() instanceof BlockItem held) pick(held);

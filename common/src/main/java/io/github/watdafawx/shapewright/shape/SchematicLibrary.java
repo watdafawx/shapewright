@@ -2,6 +2,7 @@ package io.github.watdafawx.shapewright.shape;
 
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.nbt.ListTag;
@@ -76,6 +77,7 @@ public final class SchematicLibrary {
         /** The file could not be read (remembered so it is not read again on every call). */
         final boolean failed;
         Map<Cell, BlockState> states; // parsed on first use
+        Map<Cell, String> unknown; // found on first use
 
         private Loaded(long modified, Map<Cell, String> blocks, Oversize oversize, boolean failed) {
             this.modified = modified;
@@ -495,6 +497,39 @@ public final class SchematicLibrary {
             if (loaded.states == null) loaded.states = Collections.unmodifiableMap(parseStates(loaded.blocks));
             return loaded.states;
         }
+    }
+
+    /**
+     * The blocks of the schematic this game doesn't have (a mod that is not installed, a newer Minecraft), as written
+     * in the file, by offset.
+     */
+    public static Map<Cell, String> unknown(String name) {
+        Loaded loaded = load(name);
+        if (loaded == null) return Map.of();
+        synchronized (loaded) {
+            if (loaded.unknown == null) loaded.unknown = Collections.unmodifiableMap(unknownIn(loaded.blocks));
+            return loaded.unknown;
+        }
+    }
+
+    /** The entries of {@code blocks} naming a block that is not registered. */
+    public static Map<Cell, String> unknownIn(Map<Cell, String> blocks) {
+        Map<String, Boolean> known = new HashMap<>();
+        Map<Cell, String> out = new HashMap<>();
+        for (var e : blocks.entrySet()) {
+            if (!known.computeIfAbsent(e.getValue(), written -> {
+                ResourceLocation id = ResourceLocation.tryParse(blockId(written));
+                return id != null && BuiltInRegistries.BLOCK.containsKey(id);
+            })) out.put(e.getKey(), e.getValue());
+        }
+        return out;
+    }
+
+    /** "mod:block[key=value]" → "mod:block" (with "minecraft:" added when the file left it out). */
+    static String blockId(String written) {
+        int bracket = written.indexOf('[');
+        String id = bracket < 0 ? written : written.substring(0, bracket);
+        return id.indexOf(':') < 0 ? "minecraft:" + id : id;
     }
 
     /** Parses written block states, leaving out blocks from mods that are not installed. */

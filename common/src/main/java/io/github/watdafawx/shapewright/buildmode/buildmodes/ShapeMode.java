@@ -21,6 +21,7 @@ import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.shape.*;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
 import io.github.watdafawx.shapewright.utilities.BlockEntry;
+import io.github.watdafawx.shapewright.utilities.BlockStatus;
 import io.github.watdafawx.shapewright.utilities.BlockSet;
 import org.jetbrains.annotations.Nullable;
 
@@ -147,6 +148,10 @@ public class ShapeMode extends BaseBuildMode {
             if (entry == null) return;
             entry.camo = camos.get(pos);
             if (own == null) return;
+            if (ShapeMaterials.isMissing(own)) {
+                entry.markRejected(BlockStatus.MISSING_BLOCK);
+                return;
+            }
             entry.item = own.getBlock().asItem();
             entry.blockState = own;
             entry.exactState = true;
@@ -209,7 +214,8 @@ public class ShapeMode extends BaseBuildMode {
                     own = partBlock(partBlocks, built.labels().get(c));
                 } else if (saved.containsKey(c)) {
                     own = saved.get(c);
-                    if (!(own.getBlock().asItem() instanceof BlockItem)) continue; // water, portals: left out
+                    // A missing block stays in the layout, so the previews can show where it would have been
+                    if (!ShapeMaterials.isMissing(own) && !(own.getBlock().asItem() instanceof BlockItem)) continue; // water, portals: left out
                 }
                 if (built.pieces() != null) {
                     fitted = true;
@@ -248,7 +254,7 @@ public class ShapeMode extends BaseBuildMode {
             }
             if (drops.isEmpty()) continue;
             BlockState base = e.getValue() != null ? e.getValue() : held;
-            if (base == null) continue;
+            if (base == null || ShapeMaterials.isMissing(base)) continue;
             BlockState smoothed = null;
             if (mode == SMOOTH_FRAMED_SLOPES) {
                 // A framed slope (framed slab at corners) camouflaged as the block it replaces

@@ -512,6 +512,10 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
                                 public Map<Item, Integer> recomputeRequired() {
                                     return preview.requiredItems(params);
                                 }
+                                @Override
+                                public Map<String, Integer> unknownBlocks() {
+                                    return ShapeMaterials.unknownBlocks(params);
+                                }
                             };
                     minecraft.setScreen(new MaterialsScreen(this, preview.requiredItems(params), sub));
                 });

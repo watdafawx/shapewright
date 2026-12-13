@@ -11,6 +11,14 @@ import io.github.watdafawx.shapewright.drones.client.StationStatusText;
 import io.github.watdafawx.shapewright.drones.client.BlueprintUploader;
 import io.github.watdafawx.shapewright.drones.config.StationConfig;
 import io.github.watdafawx.shapewright.drones.network.MaterialsPacket;
+import io.github.watdafawx.shapewright.drones.network.ReplaceBlockPacket;
+import io.github.watdafawx.shapewright.screen.BlockPickerScreen;
+import io.github.watdafawx.shapewright.screen.MissingBlocks;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.level.block.Block;
 import io.github.watdafawx.shapewright.drones.network.SetPreviewPacket;
 import io.github.watdafawx.shapewright.drones.network.SkipMaterialPacket;
 import io.github.watdafawx.shapewright.drones.network.StartBuildPacket;
@@ -53,7 +61,9 @@ import java.util.List;
  * The Drone Station screen (client only). Two tabs: <i>Schematics</i> shows the loaded schematic (picture, size, block
  * count) and opens Shapewright's schematic library to choose another (search, folders, previews; the picked file is
  * uploaded to the station in pieces), <i>Materials</i> shows the build's bill
- * from {@link MaterialsPacket}, asked for again once a second, with a Skip button per material while building.
+ * from {@link MaterialsPacket}, asked for again once a second, with a Skip button per material while building; above
+ * it, the blocks this game doesn't have, each with a block to build instead (see {@link ReplaceBlockPacket}).
+ * Holding Alt scrolls a page at a time.
  * Footer: the "Blocks in the way" mode, Preview, Build / Stop / Resume, and for creative or operator players the
  * OP override button.
  *
@@ -98,6 +108,10 @@ public class DroneStationScreen extends Screen {
     @Nullable private Button chooseButton;
     @Nullable private MaterialList materialList;
     @Nullable private List<MaterialsPacket.Entry> shownMaterials;
+    /** The parsed schematic the list's unknown-block rows came from. */
+    @Nullable private BlueprintParser.Blueprint shownBlueprint;
+    /** Where the list was before the block picker opened, or -1. */
+    private double returnScroll = -1;
     private int ticksUntilRefresh = 0;
 
     private Button obstacleButton;
@@ -174,7 +188,12 @@ public class DroneStationScreen extends Screen {
             this.materialList = new MaterialList(this.minecraft, PANEL_WIDTH, listHeight(), LIST_TOP);
             this.materialList.setX(left);
             this.shownMaterials = null;
+            this.shownBlueprint = null;
             refreshMaterials();
+            if (this.returnScroll >= 0) {
+                this.materialList.setScrollAmount(this.returnScroll);
+                this.returnScroll = -1;
+            }
             this.addRenderableWidget(this.materialList);
             requestMaterials();
         }
@@ -452,12 +471,34 @@ public class DroneStationScreen extends Screen {
 
     private void refreshMaterials() {
         if (this.materialList == null) return;
+        DroneStationBlockEntity station = getStation();
+        BlueprintParser.Blueprint blueprint = station == null ? null : station.getBlueprint();
+        if (blueprint == null && station != null && station.isBlueprintLoading()) return; // being read again: keep what's shown
         List<MaterialsPacket.Entry> latest = MaterialsPacket.CLIENT_CACHE.get(this.stationPos);
-        if (latest == null || latest == this.shownMaterials) return; // null = no reply yet
+        if (latest == this.shownMaterials && blueprint == this.shownBlueprint) return;
         this.shownMaterials = latest;
-        List<MaterialEntry> rows = new ArrayList<>(latest.size());
-        for (MaterialsPacket.Entry entry : latest) rows.add(new MaterialEntry(entry));
+        this.shownBlueprint = blueprint;
+        List<Row> rows = new ArrayList<>();
+        if (blueprint != null) {
+            blueprint.missing().entrySet().stream()
+                .filter(e -> e.getValue() > 0)
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                .forEach(e -> rows.add(new MissingEntry(e.getKey(), e.getValue())));
+        }
+        if (latest != null) for (MaterialsPacket.Entry entry : latest) rows.add(new MaterialEntry(entry));
         this.materialList.replaceEntries(rows);
+    }
+
+    /** Lets the player choose what to build where the schematic wants {@code missing}. */
+    private void chooseReplacement(String missing) {
+        if (this.minecraft == null || this.materialList == null) return;
+        this.returnScroll = this.materialList.getScrollAmount();
+        this.minecraft.setScreen(BlockPickerScreen.everyBlock(this, Component.literal("Build instead of " + MissingBlocks.name(missing)),
+            MissingBlocks.search(missing), item -> {
+                if (item != null && !(item instanceof BlockItem)) return;
+                String block = item == null ? "" : BuiltInRegistries.BLOCK.getKey(((BlockItem) item).getBlock()).toString();
+                PacketDistributor.sendToServer(new ReplaceBlockPacket(this.stationPos, missing, block));
+            }));
     }
 
     private void updateButtons() {
@@ -525,7 +566,7 @@ public class DroneStationScreen extends Screen {
         int listCenterY = LIST_TOP + listHeight() / 2;
         if (this.tab == Tab.SCHEMATICS) {
             renderCurrentSchematic(graphics, station, left);
-        } else if (this.tab == Tab.MATERIALS && (this.shownMaterials == null || this.shownMaterials.isEmpty())) {
+        } else if (this.tab == Tab.MATERIALS && (this.materialList == null || this.materialList.children().isEmpty())) {
             String message;
             if (station != null && station.isBlueprintLoading()) message = "Reading schematic...";
             else if (station == null || station.getBlueprint() == null) message = "Select a schematic first";
@@ -535,6 +576,11 @@ public class DroneStationScreen extends Screen {
         }
 
         Component status = statusLine(station);
+        BlueprintParser.Blueprint parsed = station == null ? null : station.getBlueprint();
+        if (parsed != null && parsed.unknownCount() > 0 && !station.isBuilding && !station.isPaused()) {
+            status = status.copy().append(Component.literal(String.format(Locale.ROOT, " - %,d missing blocks", parsed.unknownCount()))
+                .withColor(StationStatusText.ORANGE));
+        }
         int statusColor = station == null ? COLOR_DIM : statusColor(station);
         graphics.drawCenteredString(this.font, status, this.width / 2, LIST_TOP + listHeight() + 6, statusColor);
     }
@@ -591,7 +637,7 @@ public class DroneStationScreen extends Screen {
         if (blueprint.unknownCount() > 0) {
             ty += 12;
             for (var line : this.font.split(Component.literal(String.format(Locale.ROOT,
-                    "%,d unknown blocks left out", blueprint.unknownCount())), tw)) {
+                    "%,d missing blocks. Replace them in Materials.", blueprint.unknownCount())), tw)) {
                 g.drawString(this.font, line, tx, ty, StationStatusText.ORANGE);
                 ty += 10;
             }
@@ -705,13 +751,13 @@ public class DroneStationScreen extends Screen {
 
     // ------------------------------------------------------------------ materials list
 
-    private class MaterialList extends ObjectSelectionList<MaterialEntry> {
+    private class MaterialList extends ObjectSelectionList<Row> {
         MaterialList(Minecraft minecraft, int width, int height, int y) {
             super(minecraft, width, height, y, ENTRY_HEIGHT);
         }
 
         @Override
-        public void replaceEntries(java.util.Collection<MaterialEntry> entries) {
+        public void replaceEntries(java.util.Collection<Row> entries) {
             double scroll = this.getScrollAmount();
             super.replaceEntries(entries);
             this.setScrollAmount(scroll); // keep the scroll position across refreshes
@@ -721,13 +767,109 @@ public class DroneStationScreen extends Screen {
         public int getRowWidth() {
             return this.width - 16;
         }
+
+        /** Inside the list: vanilla puts it past the rows, outside the area that takes clicks. */
+        @Override
+        protected int getScrollbarPosition() {
+            return this.getRight() - 6;
+        }
+
+        /** A click on the track outside the handle jumps there, and the handle can then be dragged. */
+        @Override
+        public boolean mouseClicked(double mouseX, double mouseY, int button) {
+            if (button == 0 && this.scrollbarVisible() && this.isMouseOver(mouseX, mouseY) && mouseX >= this.getScrollbarPosition()) {
+                int handle = Mth.clamp((int) ((float) (this.height * this.height) / this.getMaxPosition()), 32, this.height - 8);
+                int handleY = this.getY() + (int) this.getScrollAmount() * (this.height - handle) / this.getMaxScroll();
+                if (mouseY < handleY || mouseY >= handleY + handle) {
+                    this.setScrollAmount((mouseY - this.getY() - handle / 2.0) * this.getMaxScroll() / (this.height - handle));
+                }
+            }
+            return super.mouseClicked(mouseX, mouseY, button);
+        }
+
+        @Override
+        public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+            if (!Screen.hasAltDown()) return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+            this.setScrollAmount(this.getScrollAmount() - scrollY * (this.height - ENTRY_HEIGHT)); // about a page
+            return true;
+        }
+    }
+
+    private abstract static class Row extends ObjectSelectionList.Entry<Row> {}
+
+    /** A block the schematic wants and this game doesn't have: what is built instead, if anything. */
+    private class MissingEntry extends Row {
+        private final String id;
+        private final int count;
+
+        MissingEntry(String id, int count) {
+            this.id = id;
+            this.count = count;
+        }
+
+        private boolean canReplace() {
+            DroneStationBlockEntity station = getStation();
+            return station != null && !station.isBuilding && !station.isPaused() && canUse();
+        }
+
+        @Nullable
+        private Block replacement() {
+            DroneStationBlockEntity station = getStation();
+            String chosen = station == null ? null : station.getReplacements().get(this.id);
+            ResourceLocation key = chosen == null ? null : ResourceLocation.tryParse(chosen);
+            return key == null ? null : BuiltInRegistries.BLOCK.getOptional(key).orElse(null);
+        }
+
+        @Override
+        public void render(GuiGraphics graphics, int index, int top, int left, int width, int height, int mouseX, int mouseY, boolean hovered, float a) {
+            Font font = DroneStationScreen.this.font;
+            int contentRight = left + width, middle = top + height / 2;
+            int textY = middle - font.lineHeight / 2;
+            Block block = replacement();
+            graphics.renderItem(new ItemStack(block == null || block.asItem() == Items.AIR ? Items.BARRIER : block.asItem()), left, middle - 8);
+
+            String amount = "x" + String.format(Locale.ROOT, "%,d", this.count);
+            graphics.drawString(font, amount, contentRight - font.width(amount) - 2, textY, COLOR_TEXT);
+            int columnRight = contentRight - font.width(amount) - 12;
+
+            String state = block != null ? "-> " + block.getName().getString() : canReplace() ? "Replace..." : "left out";
+            state = trimToWidth(font, state, width / 2 - 20);
+            int stateX = columnRight - font.width(state);
+            graphics.drawString(font, state, stateX, textY, block != null ? StationStatusText.GREEN
+                : hovered && canReplace() ? COLOR_TEXT : StationStatusText.ORANGE);
+            graphics.drawString(font, trimToWidth(font, MissingBlocks.name(this.id), stateX - left - 26), left + 20, textY,
+                block != null ? 0xFFE0E0E0 : StationStatusText.ORANGE);
+
+            if (hovered) {
+                String text = this.id + " isn't in this game."
+                    + (block == null ? "" : " The drones build " + block.getName().getString() + " instead.")
+                    + (canReplace() ? " Click to choose a block (\"None\" leaves it out)." : "");
+                DroneStationScreen.this.setTooltipForNextRenderPass(font.split(Component.literal(text), 220));
+            }
+        }
+
+        @Override
+        public boolean mouseClicked(double mouseX, double mouseY, int button) {
+            if (button != 0 || !canReplace()) return false;
+            if (DroneStationScreen.this.minecraft != null) {
+                DroneStationScreen.this.minecraft.getSoundManager().play(
+                    net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0F));
+            }
+            chooseReplacement(this.id);
+            return true;
+        }
+
+        @Override
+        public Component getNarration() {
+            return Component.literal(MissingBlocks.name(this.id));
+        }
     }
 
     /**
      * One material: icon, name, how many are placed out of the total (or needed, before building),
      * and where it'll come from: in the network (green), being crafted (cyan), craftable (yellow) or missing (red).
      */
-    private class MaterialEntry extends ObjectSelectionList.Entry<MaterialEntry> {
+    private class MaterialEntry extends Row {
         private static final String SKIP_LABEL = "Skip";
 
         private final MaterialsPacket.Entry data;
@@ -849,6 +991,15 @@ public class DroneStationScreen extends Screen {
     public boolean currentPictureReady() {
         Path file = currentFile();
         return file != null && this.currentThumb != null && this.currentThumb.get(file).state == SchematicThumbs.State.READY;
+    }
+
+    /** How far the materials list is scrolled, out of {@link #materialMaxScroll()}. */
+    public double materialScroll() {
+        return this.materialList == null ? 0 : this.materialList.getScrollAmount();
+    }
+
+    public int materialMaxScroll() {
+        return this.materialList == null ? 0 : this.materialList.getMaxScroll();
     }
 
     /** Presses "Choose schematic..." if it is there and enabled; false otherwise. */

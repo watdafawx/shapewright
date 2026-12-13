@@ -100,7 +100,7 @@ public final class HologramRenderer {
             var blueprint = station.getBlueprint();
             if (blueprint == null) continue;
             GhostPreview ghost = StationGhosts.get(station, blueprint, now);
-            if (ghost == null || ghost.model() == null || ghost.model().count() == 0) continue;
+            if (ghost == null || ghost.model() == null || ghost.model().count() + ghost.model().missingCount() == 0) continue;
             BlockPos origin = station.getBlockPos().offset(station.getPreviewOffset());
             var model = ghost.model();
             AABB bounds = new AABB(origin.getX() + model.min().getX(), origin.getY() + model.min().getY(), origin.getZ() + model.min().getZ(),

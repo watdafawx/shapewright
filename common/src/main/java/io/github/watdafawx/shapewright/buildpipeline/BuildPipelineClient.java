@@ -269,6 +269,16 @@ public class BuildPipelineClient {
         return bigView != null && bigView.state().model() != null ? bigView.state().model().count() : 0;
     }
 
+    /** Spots the shown preview leaves empty: blocks a schematic wants and this game doesn't have. */
+    public static int previewMissingBlocks() {
+        if (bigView != null) return bigView.state().model() == null ? 0 : bigView.state().model().missingCount();
+        BlockSet blocks = previewLocked && anchor != null ? anchor.blocks() : lastPreviewBlocks;
+        if (blocks == null) return 0;
+        int missing = 0;
+        for (BlockEntry entry : blocks.values()) if (entry.getStatus() == BlockStatus.MISSING_BLOCK) missing++;
+        return missing;
+    }
+
     /**
      * Whether a right-click now belongs to the block under the crosshair: while anchored, a chest, furnace or
      * anything else with its own screen opens as usual. Sneak to build against it.

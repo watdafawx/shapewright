@@ -9,7 +9,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.ByteArrayTag;
+import io.github.watdafawx.shapewright.shape.ShapeMaterials;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.StairBlock;
@@ -100,6 +102,53 @@ public class SchematicFormatGameTests {
         root.put("Schematic", spongeBody(3));
         checkSponge(helper, BlueprintParser.parse(gzip(root)));
         helper.succeed();
+    }
+
+    /** A block this game doesn't have can be replaced; the stand-in keeps the properties it shares. */
+    @GameTest(template = "empty8")
+    public static void unknownBlockReplaced(GameTestHelper helper) throws IOException {
+        byte[] data = gzip(spongeBody(2));
+        Blueprint plain = BlueprintParser.parse(data);
+        helper.assertTrue(plain.missing().equals(java.util.Map.of("othermod:widget", 1)), "missing " + plain.missing());
+        Blueprint bp = BlueprintParser.parse(data, java.util.Map.of("othermod:widget", Blocks.GOLD_BLOCK));
+        helper.assertTrue(bp.blockCount() == 3 && bp.unknownCount() == 0 && bp.unknownBlocks().isEmpty(),
+            "replaced: " + bp.blockCount() + " blocks, " + bp.unknownCount() + " left out " + bp.unknownBlocks());
+        helper.assertTrue(bp.missing().equals(plain.missing()), "still listed so it can be changed: " + bp.missing());
+        helper.assertTrue(bp.stateAt(bp.cellOf(2, 0, 1)).is(Blocks.GOLD_BLOCK), "stand-in " + bp.stateAt(bp.cellOf(2, 0, 1)));
+        helper.assertTrue(plain.leftOut() != null && plain.leftOut().nextBlock(0) == plain.cellOf(2, 0, 1) && bp.leftOut() == null,
+            "where the missing block is, until it is replaced");
+
+        CompoundTag state = new CompoundTag();
+        state.putString("Name", "othermod:stairs");
+        CompoundTag properties = new CompoundTag();
+        properties.putString("facing", "west");
+        properties.putString("half", "top");
+        properties.putString("glow", "yes");
+        state.put("Properties", properties);
+        CompoundTag entry = new CompoundTag();
+        entry.put("pos", ints(0, 0, 0));
+        entry.putInt("state", 0);
+        ListTag palette = new ListTag(), blocks = new ListTag();
+        palette.add(state);
+        blocks.add(entry);
+        CompoundTag root = new CompoundTag();
+        root.put("size", ints(1, 1, 1));
+        root.put("palette", palette);
+        root.put("blocks", blocks);
+        BlockState stairs = BlueprintParser.parse(gzip(root), java.util.Map.of("othermod:stairs", Blocks.OAK_STAIRS)).stateAt(0);
+        helper.assertTrue(stairs.is(Blocks.OAK_STAIRS) && stairs.getValue(StairBlock.FACING) == Direction.WEST
+            && stairs.getValue(StairBlock.HALF) == net.minecraft.world.level.block.state.properties.Half.TOP, "stairs " + stairs);
+
+        helper.assertTrue(ShapeMaterials.wallForm("minecraft:pale_oak_wall_sign", Blocks.OAK_SIGN) == Blocks.OAK_WALL_SIGN, "wall sign");
+        helper.assertTrue(ShapeMaterials.wallForm("othermod:wall_torch", Blocks.TORCH) == Blocks.WALL_TORCH, "wall torch");
+        helper.assertTrue(ShapeMaterials.wallForm("minecraft:pale_oak_sign", Blocks.OAK_SIGN) == Blocks.OAK_SIGN, "standing sign");
+        helper.succeed();
+    }
+
+    private static ListTag ints(int... values) {
+        ListTag list = new ListTag();
+        for (int v : values) list.add(net.minecraft.nbt.IntTag.valueOf(v));
+        return list;
     }
 
     @GameTest(template = "empty8")

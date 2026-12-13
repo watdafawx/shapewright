@@ -4,6 +4,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import io.github.watdafawx.shapewright.palette.BlockColorCache;
@@ -16,10 +17,15 @@ import java.util.*;
  * A scrollable, searchable grid of every scanned block, sorted by color (greys by lightness, then around
  * the color wheel). Copies of the same block from other mods can be hidden. Shared by the palette screen
  * and the block picker; the owning screen passes in where to draw it.
+ * <p>
+ * The color scan only covers full cubes. {@link #everyBlock()} lists all blocks instead (stairs, signs,
+ * trapdoors...), in registry order.
  */
 public class BlockGrid {
 
     public static final int SLOT = 20;
+
+    private final boolean every;
 
     private String search = "";
     private boolean hideCopies = true;
@@ -28,6 +34,20 @@ public class BlockGrid {
     // Big packs have 18k+ blocks: filter and sort only when something changes
     private List<Item> cache = List.of();
     private Object cacheKey = null;
+
+    public BlockGrid() {
+        this(false);
+    }
+
+    private BlockGrid(boolean every) {
+        this.every = every;
+    }
+
+    public static BlockGrid everyBlock() {
+        return new BlockGrid(true);
+    }
+
+    public boolean showsEveryBlock() { return every; }
 
     public void setSearch(String search) {
         this.search = search;
@@ -45,16 +65,16 @@ public class BlockGrid {
 
     /** Blocks shown, in grid order. */
     public List<Item> items() {
-        Map<Item, Integer> colors = hideCopies ? BlockColorCache.distinctColors() : BlockColorCache.colors();
+        Map<Item, Integer> colors = every ? Map.of() : hideCopies ? BlockColorCache.distinctColors() : BlockColorCache.colors();
         Object key = List.of(System.identityHashCode(colors), colors.size(), search, hideCopies);
         if (!key.equals(cacheKey)) {
             String q = search.toLowerCase(Locale.ROOT).trim();
             List<Item> list = new ArrayList<>();
-            for (Item item : colors.keySet()) {
+            for (Item item : every ? BuiltInRegistries.ITEM.stream().filter(i -> i instanceof BlockItem).toList() : colors.keySet()) {
                 if (q.isEmpty() || BuiltInRegistries.ITEM.getKey(item).toString().contains(q)
                         || item.getDescription().getString().toLowerCase(Locale.ROOT).contains(q)) list.add(item);
             }
-            list.sort(Comparator.comparingDouble(item -> hueKey(colors.get(item))));
+            if (!every) list.sort(Comparator.comparingDouble(item -> hueKey(colors.get(item))));
             cache = list;
             cacheKey = key;
         }
@@ -80,7 +100,7 @@ public class BlockGrid {
             if (index >= grid.size()) break;
             Item item = grid.get(index);
             int sx = x + (i % cols) * SLOT, sy = y + (i / cols) * SLOT;
-            g.fill(sx, sy, sx + SLOT - 2, sy + SLOT - 2, 0xFF000000 | BlockColorCache.colorOf(item));
+            g.fill(sx, sy, sx + SLOT - 2, sy + SLOT - 2, every ? 0x30FFFFFF : 0xFF000000 | BlockColorCache.colorOf(item));
             g.renderItem(new ItemStack(item), sx + 1, sy + 1);
             if (mouseX >= sx && mouseX < sx + SLOT - 2 && mouseY >= sy && mouseY < sy + SLOT - 2) hovered = item;
         }

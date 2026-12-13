@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
@@ -17,6 +18,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
@@ -43,9 +45,12 @@ public class BlueprintParser {
      * @param format        the file format it was read from
      * @param unknownBlocks block ids this game doesn't have (other mods, newer Minecraft), left out as air; a few, for messages
      * @param unknownCount  cells left out because their block is unknown
+     * @param missing       every block id this game doesn't have and how many cells use it, replaced ones included
+     * @param leftOut       where the cells left out are (any value), for the preview; null when there are none
      */
     public record Blueprint(BlockState[] palette, SparseCells cells, BlockPos dimensions, int[] paletteCounts, int blockCount,
-                            SchematicFormat format, List<String> unknownBlocks, int unknownCount) {
+                            SchematicFormat format, List<String> unknownBlocks, int unknownCount,
+                            Map<String, Integer> missing, @Nullable SparseCells leftOut) {
         public static final short AIR = SparseCells.AIR;
 
         public int volume() { return this.cells.volume(); }
@@ -86,9 +91,15 @@ public class BlueprintParser {
 
     /** Parses on the background thread. The future fails with the IOException's message if the file is rejected. */
     public static CompletableFuture<Blueprint> parseAsync(byte[] data) {
+        return parseAsync(data, Map.of());
+    }
+
+    /** {@code replacements}: what to build instead of a block this game doesn't have, by its id. */
+    public static CompletableFuture<Blueprint> parseAsync(byte[] data, Map<String, Block> replacements) {
+        Map<String, Block> copy = Map.copyOf(replacements);
         return CompletableFuture.supplyAsync(() -> {
             try {
-                return parse(data);
+                return parse(data, copy);
             } catch (IOException e) {
                 throw new CompletionException(e);
             }
@@ -126,10 +137,15 @@ public class BlueprintParser {
      * so callers never see a runtime exception.
      */
     public static Blueprint parse(byte[] data) throws IOException {
+        return parse(data, Map.of());
+    }
+
+    /** {@link #parse(byte[])} with stand-ins for blocks this game doesn't have. */
+    public static Blueprint parse(byte[] data, Map<String, Block> replacements) throws IOException {
         if (data.length > StationConfig.maxSchematicBytes()) throw new IOException("Schematic file too large");
         try {
             CompoundTag root = readNbt(data);
-            return SchematicFormat.read(root);
+            return SchematicFormat.read(root, replacements);
         } catch (IOException e) {
             throw e;
         } catch (RuntimeException | OutOfMemoryError e) {

@@ -1,3 +1,12 @@
+## 5.19.9
+
+Update the server and the client.
+
+- **Drone Station: replace blocks this game doesn't have.** A schematic from a newer Minecraft or with mods you don't have lists those blocks at the top of the Materials tab. Click one to pick the block the drones build instead; it keeps the facing, half and so on. "None" leaves it out again, and the station remembers your picks for the next schematic.
+- Drone Station materials list: the scrollbar can now be dragged and clicked, and holding Alt scrolls a page at a time.
+- **Shape Generator schematics** list blocks this game doesn't have at the top of Materials, with the same Swap. They are now left out until you swap them; before, they were filled with your held block (pick "Held block" to get that back).
+- Both previews show a purple-and-black missing block where a block will be left out, and count the missing blocks.
+
 ## 5.19.8
 
 Only the client needs updating.

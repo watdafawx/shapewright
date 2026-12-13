@@ -42,10 +42,12 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipeline;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient;
 import io.github.watdafawx.shapewright.buildmode.BuildModes;
 import io.github.watdafawx.shapewright.utilities.BlockEntry;
+import io.github.watdafawx.shapewright.utilities.BlockStatus;
 import io.github.watdafawx.shapewright.utilities.BlockSet;
 import io.github.watdafawx.shapewright.item.RandomizerToolItem;
 import io.github.watdafawx.shapewright.palette.PaletteClientState;
@@ -68,6 +70,10 @@ public class BlockPreviewRenderer {
 
     static final ResourceLocation OUTLINE_TEXTURE =
             ResourceLocation.fromNamespaceAndPath("shapewright", "textures/special/blank.png");
+
+    /** Vanilla's purple and black: what stands for a schematic's block this game doesn't have. */
+    static final ResourceLocation MISSING_TEXTURE = MissingTextureAtlasSprite.getLocation();
+    private static final int MISSING_ALPHA = 190;
 
     // Vanilla survival block reach; used to suppress the extended-reach outline
     // when the player is already within normal interaction range.
@@ -132,13 +138,15 @@ public class BlockPreviewRenderer {
         // everything that was worked out for it.
         List<BlockPos> breakablePositions = new ArrayList<>(positions.size());
         List<BlockPos> unbreakablePositions = new ArrayList<>();
+        List<BlockPos> absentPositions = new ArrayList<>();
         long shapeKey = positions.size();
         int modelled = 0;
         for (BlockPos pos : positions) {
             BlockEntry entry = blockSet.get(pos);
             boolean bad = entry != null && !entry.isValid();
-            (bad ? unbreakablePositions : breakablePositions).add(pos);
-            long extra = bad ? 1 : 0;
+            boolean absent = bad && entry.getStatus() == BlockStatus.MISSING_BLOCK;
+            (absent ? absentPositions : bad ? unbreakablePositions : breakablePositions).add(pos);
+            long extra = absent ? 1L << 62 : bad ? 1 : 0;
             if (!bad && states != null) {
                 BlockState state = states.at(entry);
                 if (state != null) {
@@ -164,7 +172,8 @@ public class BlockPreviewRenderer {
         boolean sameShape = shapeKey == GEOMETRY.key;
         PreviewMotion.PREVIEW.apply(poseStack, middle(min, max), isLocked || sameShape, new Vec3(camX, camY, camZ), Util.getMillis());
 
-        Geometry geo = geometryFor(shapeKey, min, max, breakablePositions, unbreakablePositions, missingSet, models, allModelled);
+        Geometry geo = geometryFor(shapeKey, min, max, breakablePositions, unbreakablePositions, absentPositions, missingSet,
+                models, allModelled);
 
         // The buffers hold positions relative to the preview's corner; shift so they land camera-relative.
         // (the camera's rotation lives in the global model-view matrix, the pose stack only adds to it)
@@ -187,6 +196,7 @@ public class BlockPreviewRenderer {
             RenderSystem.depthMask(false);
             drawBuffer(geo.faces, CHECKERBOARD_TEXTURE, view, 1f, isBreaking ? 0f : 1f, isBreaking ? 0f : 1f);
             drawBuffer(geo.badFaces, CHECKERBOARD_TEXTURE, view, 1f, 80 / 255f, 80 / 255f);
+            drawBuffer(geo.absentFaces, MISSING_TEXTURE, view, 1f, 1f, 1f);
             RenderSystem.depthMask(true);
 
             // Pass 3: wireframe, or one box around the blocks
@@ -393,6 +403,7 @@ public class BlockPreviewRenderer {
 
     private static BigGhost.Model uploadedBig;
     private static final Buf BIG_BOX = new Buf();
+    private static final Buf BIG_ABSENT = new Buf();
     private static BigGhostMesh bigMesh;
     private static MeshKey bigMeshKey;
 
@@ -433,6 +444,7 @@ public class BlockPreviewRenderer {
         if (uploadedBig != model) {
             uploadedBig = model;
             BIG_BOX.set(edgeMesh(boxEdges(model.min(), model.max()), 0, 0, 0));
+            BIG_ABSENT.set(absentMesh(model));
             bigCorners = null;
         }
 
@@ -472,6 +484,7 @@ public class BlockPreviewRenderer {
                 drawBuffer(standIn, CHECKERBOARD_TEXTURE, view, 1f, overLimit ? 0.55f : 1f, overLimit ? 0.2f : 1f);
             }
             RenderSystem.depthMask(true);
+            drawBuffer(BIG_ABSENT, MISSING_TEXTURE, view, 1f, 1f, 1f);
             drawBuffer(BIG_BOX, OUTLINE_TEXTURE, view, red, green, blue);
             if (locked) renderFace(min, maxPos, viewAt(poseStack, min, camX, camY, camZ));
         } catch (RuntimeException e) {
@@ -482,6 +495,11 @@ public class BlockPreviewRenderer {
         poseStack.popPose();
         if (locked) renderTarget(poseStack, camX, camY, camZ, min, maxPos);
         renderSizeLabels(poseStack, bufferSource, bigCorners.keySet(), camX, camY, camZ);
+    }
+
+    /** The missing blocks of a big preview, relative to its anchor. */
+    static MeshData absentMesh(BigGhost.Model model) {
+        return faceMesh(model.missing(), 0, 0, 0, MISSING_ALPHA);
     }
 
     /** The twelve sides of the box around the blocks, as the unit edges {@link #edgeMesh} draws. */
@@ -556,6 +574,7 @@ public class BlockPreviewRenderer {
     private static final class Geometry {
         long key = Long.MIN_VALUE;
         boolean models, allModelled;
+        Buf absentFaces = new Buf();
         Buf faces = new Buf(), badFaces = new Buf(), validEdges = new Buf(), missingEdges = new Buf(), badEdges = new Buf(),
                 box = new Buf();
     }
@@ -586,7 +605,8 @@ public class BlockPreviewRenderer {
      * @param allModelled every placeable block is drawn, so no faces are needed to stand in for any
      */
     private static Geometry geometryFor(long key, BlockPos min, BlockPos max, List<BlockPos> breakable,
-                                        List<BlockPos> unbreakable, Set<BlockPos> missing, boolean models, boolean allModelled) {
+                                        List<BlockPos> unbreakable, List<BlockPos> absent, Set<BlockPos> missing,
+                                        boolean models, boolean allModelled) {
         Geometry g = GEOMETRY;
         if (g.key == key && g.models == models && g.allModelled == allModelled) return g;
         int ax = min.getX(), ay = min.getY(), az = min.getZ();
@@ -596,6 +616,7 @@ public class BlockPreviewRenderer {
         }
         g.faces.set(allModelled ? null : faceMesh(faceList(breakable), ax, ay, az, 150));
         g.badFaces.set(faceMesh(faceList(unbreakable), ax, ay, az, 120)); // under 113 the shader drops it
+        g.absentFaces.set(faceMesh(faceList(absent), ax, ay, az, MISSING_ALPHA));
         g.validEdges.set(edgeMesh(edgeList(valid), ax, ay, az));
         g.missingEdges.set(edgeMesh(edgeList(lacking), ax, ay, az));
         g.badEdges.set(edgeMesh(edgeList(unbreakable), ax, ay, az));
@@ -637,7 +658,7 @@ public class BlockPreviewRenderer {
     }
 
     /** Sides: 0 below, 1 above, 2 north, 3 south, 4 west, 5 east. Only sides with no neighbouring block. */
-    private static int[] faceList(List<BlockPos> positions) {
+    static int[] faceList(List<BlockPos> positions) {
         if (positions.isEmpty()) return new int[0];
         Set<BlockPos> posSet = new HashSet<>(positions);
         int[] out = new int[positions.size() * 6 * 4];

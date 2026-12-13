@@ -111,6 +111,7 @@ public final class SelfTest {
         out.add(turnedSchematicScenario());
         out.add(exportNamesScenario());
         out.add(materialsNoItemScenario());
+        out.add(ShapeMissingTest.scenario());
         out.add(CropShots.scenario());
         out.add(CropShots.sliceScenario());
         out.add(CropShots.missingScenario());
@@ -119,6 +120,7 @@ public final class SelfTest {
         if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(Ae2CraftTest.scenario());
         if (net.neoforged.fml.ModList.get().isLoaded("ae2") && DroneHologramTest.present()) out.add(DroneHologramTest.scenario());
         if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(DronePickerTest.scenario());
+        if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(DroneReplaceTest.scenario());
         if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(DroneWandTest.scenario());
         if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(DroneFluidsTest.scenario());
         if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(DroneFluidsTest.entities());

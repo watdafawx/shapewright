@@ -9,7 +9,14 @@ public class DroneNetwork {
     @SubscribeEvent
     public static void register(final RegisterPayloadHandlersEvent event) {
         // Bump when any payload format changes, so mismatched client/server versions are refused at login.
-        final PayloadRegistrar registrar = event.registrar("10");
+        final PayloadRegistrar registrar = event.registrar("11");
+
+        // Client -> Server: build another block where the schematic wants one this game doesn't have
+        registrar.playToServer(
+            ReplaceBlockPacket.TYPE,
+            ReplaceBlockPacket.CODEC,
+            ReplaceBlockPacket::handle
+        );
 
         // Client -> Server: build without a missing material
         registrar.playToServer(

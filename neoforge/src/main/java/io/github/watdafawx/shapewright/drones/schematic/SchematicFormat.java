@@ -23,10 +23,9 @@ import net.minecraft.world.level.block.state.properties.Property;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * The schematic formats the Drone Station reads, recognised from the NBT itself (file names lie):
@@ -38,7 +37,8 @@ import java.util.Set;
  *       own flattening table.</li>
  * </ul>
  * All of them end up as one {@link Blueprint}. Older saves get their block names and states upgraded like old worlds
- * do; blocks this game doesn't have (a mod that isn't installed, a newer Minecraft) are left out as air and listed.
+ * do; blocks this game doesn't have (a mod that isn't installed, a newer Minecraft) are listed, and left out as air
+ * unless the station names a block to build instead.
  */
 public enum SchematicFormat {
     LITEMATIC("Litematica"),
@@ -72,16 +72,16 @@ public enum SchematicFormat {
 
     // ================================================================== entry
 
-    /** Recognises the format and reads it. */
-    public static Blueprint read(CompoundTag root) throws IOException {
-        if (root.contains("Regions", Tag.TAG_COMPOUND)) return readLitematic(root);
-        if (root.contains("Schematic", Tag.TAG_COMPOUND)) return readSponge(root.getCompound("Schematic")); // v3
-        if (root.contains("BlockData", Tag.TAG_BYTE_ARRAY) && root.contains("Palette", Tag.TAG_COMPOUND)) return readSponge(root); // v1/v2
-        if (root.contains("Blocks", Tag.TAG_COMPOUND) && root.contains("Width")) return readSponge(root); // v3 without its wrapper
-        if (root.contains("Blocks", Tag.TAG_BYTE_ARRAY) && root.contains("Data", Tag.TAG_BYTE_ARRAY)) return readMcedit(root);
+    /** Recognises the format and reads it, building {@code replacements} in place of blocks this game doesn't have. */
+    public static Blueprint read(CompoundTag root, Map<String, Block> replacements) throws IOException {
+        if (root.contains("Regions", Tag.TAG_COMPOUND)) return readLitematic(root, replacements);
+        if (root.contains("Schematic", Tag.TAG_COMPOUND)) return readSponge(root.getCompound("Schematic"), replacements); // v3
+        if (root.contains("BlockData", Tag.TAG_BYTE_ARRAY) && root.contains("Palette", Tag.TAG_COMPOUND)) return readSponge(root, replacements); // v1/v2
+        if (root.contains("Blocks", Tag.TAG_COMPOUND) && root.contains("Width")) return readSponge(root, replacements); // v3 without its wrapper
+        if (root.contains("Blocks", Tag.TAG_BYTE_ARRAY) && root.contains("Data", Tag.TAG_BYTE_ARRAY)) return readMcedit(root, replacements);
         if (root.contains("size", Tag.TAG_LIST) && root.contains("blocks", Tag.TAG_LIST)
                 && (root.contains("palette", Tag.TAG_LIST) || root.contains("palettes", Tag.TAG_LIST))) {
-            return readStructure(root);
+            return readStructure(root, replacements);
         }
         throw new IOException("Not a schematic this station can read (Litematica, WorldEdit .schem/.schematic or structure .nbt)");
     }
@@ -96,6 +96,8 @@ public enum SchematicFormat {
     /** Sponge v1 files carry no data version; they were written by 1.13 (1.13.2 = 1631). */
     private static final int SPONGE_V1_VERSION = 1631;
     private static final int MAX_UNKNOWN_LISTED = 8;
+    /** Most different unknown blocks tracked per schematic (so they can be replaced). */
+    private static final int MAX_MISSING = 1024;
 
     /** Rejects sizes over the server's limits before anything is allocated. */
     private static void checkSize(long sx, long sy, long sz) throws IOException {
@@ -116,24 +118,45 @@ public enum SchematicFormat {
         final int upgradeFrom;
         final List<BlockState> palette = new ArrayList<>();
         final Object2ShortOpenHashMap<BlockState> paletteIndex = new Object2ShortOpenHashMap<>();
-        final Map<CompoundTag, Short> tagCache = new HashMap<>();
-        final Set<String> unknown = new LinkedHashSet<>();
-        /** Palette indices (merged) that stand for an unknown block: cells set to them are counted, then left as air. */
-        int unknownCells = 0;
+        final Map<CompoundTag, Slot> tagCache = new HashMap<>();
+        final Map<String, Missing> missing = new LinkedHashMap<>();
+        final Map<String, Block> replacements;
+        /** Cells left out because their block is unknown; made with the first one. */
+        private SparseCells.Builder leftOut;
+        private final int sx, sy, sz;
 
-        Assembler(int sx, int sy, int sz, int dataVersion) {
+        Assembler(int sx, int sy, int sz, int dataVersion, Map<String, Block> replacements) {
+            this.replacements = replacements;
+            this.sx = sx;
+            this.sy = sy;
+            this.sz = sz;
             this.cells = new SparseCells.Builder(sx, sy, sz);
             this.upgradeFrom = dataVersion > 0 && dataVersion < CURRENT_VERSION ? dataVersion : -1;
             this.paletteIndex.defaultReturnValue(SparseCells.AIR);
         }
 
-        /** Merged palette index for a {Name, Properties} tag; {@link SparseCells#AIR} for air or an unknown block. */
-        short index(CompoundTag stateTag) throws IOException {
-            Short cached = this.tagCache.get(stateTag);
+        /** What a {Name, Properties} tag becomes: a merged palette index, and the unknown block it named, if any. */
+        Slot slot(CompoundTag stateTag) throws IOException {
+            Slot cached = this.tagCache.get(stateTag);
             if (cached != null) return cached;
-            short index = indexOf(readState(stateTag, this.upgradeFrom, this.unknown));
-            if (this.tagCache.size() < 1 << 20) this.tagCache.put(stateTag, index);
-            return index;
+            String[] unknown = {null};
+            short index = indexOf(readState(stateTag, this.upgradeFrom, this.replacements, unknown));
+            Slot slot = new Slot(index, unknown[0] == null ? null : missing(unknown[0]));
+            if (this.tagCache.size() < 1 << 20) this.tagCache.put(stateTag, slot);
+            return slot;
+        }
+
+        /** A cell that got no block: remembered if that is because its block is unknown. */
+        void empty(Slot slot, int x, int y, int z) {
+            if (slot.missing() == null) return;
+            if (this.leftOut == null) this.leftOut = new SparseCells.Builder(this.sx, this.sy, this.sz);
+            this.leftOut.set(x, y, z, (short) 0);
+        }
+
+        Missing missing(String name) {
+            Missing found = this.missing.get(name);
+            if (found == null && this.missing.size() < MAX_MISSING) this.missing.put(name, found = new Missing());
+            return found;
         }
 
         short indexOf(BlockState state) throws IOException {
@@ -157,18 +180,42 @@ public enum SchematicFormat {
                 counts[built.get(cell)]++;
                 if (++blocks > maxBlocks) throw new IOException("Schematic has too many blocks (max " + maxBlocks + ")");
             }
-            if (blocks == 0 && this.unknown.isEmpty()) throw new IOException("The schematic is empty");
-            List<String> unknownList = new ArrayList<>(this.unknown).subList(0, Math.min(this.unknown.size(), MAX_UNKNOWN_LISTED));
+            if (blocks == 0 && this.missing.isEmpty()) throw new IOException("The schematic is empty");
+            List<String> leftOut = new ArrayList<>();
+            Map<String, Integer> cellsPerMissing = new LinkedHashMap<>();
+            int leftOutCells = 0;
+            for (Map.Entry<String, Missing> e : this.missing.entrySet()) {
+                cellsPerMissing.put(e.getKey(), e.getValue().cells);
+                if (this.replacements.containsKey(e.getKey())) continue;
+                leftOutCells += e.getValue().cells;
+                if (leftOut.size() < MAX_UNKNOWN_LISTED) leftOut.add(e.getKey());
+            }
             return new Blueprint(paletteArray, built, new BlockPos(built.sizeX(), built.sizeY(), built.sizeZ()), counts, blocks,
-                format, List.copyOf(unknownList), this.unknownCells);
+                format, List.copyOf(leftOut), leftOutCells, java.util.Collections.unmodifiableMap(cellsPerMissing),
+                this.leftOut == null ? null : this.leftOut.build());
+        }
+    }
+
+    private static final class Missing {
+        int cells;
+    }
+
+    private record Slot(short index, Missing missing) {
+        static final Slot AIR = new Slot(SparseCells.AIR, null);
+
+        /** Counts one cell using this slot; returns the palette index to put there (negative: leave it empty). */
+        short use() {
+            if (this.missing != null) this.missing.cells++;
+            return this.index;
         }
     }
 
     /**
-     * One {Name, Properties} tag to a block state, upgraded from {@code upgradeFrom} if that's set. Unknown blocks
-     * become null (and their id goes into {@code unknown}); unknown properties keep their default.
+     * One {Name, Properties} tag to a block state, upgraded from {@code upgradeFrom} if that's set. An unknown block
+     * puts its id into {@code unknown[0]} and becomes its replacement, or null without one; properties the block
+     * doesn't have are ignored, so a replacement keeps the facing, half and so on that it shares.
      */
-    static BlockState readState(CompoundTag stateTag, int upgradeFrom, Set<String> unknown) {
+    static BlockState readState(CompoundTag stateTag, int upgradeFrom, Map<String, Block> replacements, String[] unknown) {
         CompoundTag tag = stateTag;
         if (upgradeFrom > 0) {
             try {
@@ -183,8 +230,9 @@ public enum SchematicFormat {
         ResourceLocation id = ResourceLocation.tryParse(name);
         Block block = id == null ? null : BuiltInRegistries.BLOCK.getOptional(id).orElse(null);
         if (block == null) {
-            if (unknown.size() < 1024) unknown.add(name);
-            return null;
+            unknown[0] = name;
+            block = replacements.get(name);
+            if (block == null) return null;
         }
         BlockState state = block.defaultBlockState();
         if (tag.contains("Properties", Tag.TAG_COMPOUND)) {
@@ -216,7 +264,7 @@ public enum SchematicFormat {
      * covering their combined bounding box. Where regions overlap, a later region's blocks win over earlier ones,
      * but its air never erases them.
      */
-    private static Blueprint readLitematic(CompoundTag root) throws IOException {
+    private static Blueprint readLitematic(CompoundTag root, Map<String, Block> replacements) throws IOException {
         CompoundTag regionsTag = root.getCompound("Regions");
         if (regionsTag.getAllKeys().size() > MAX_REGIONS) throw new IOException("Schematic has too many regions (max " + MAX_REGIONS + ")");
         int maxDim = StationConfig.maxSchematicSize();
@@ -249,36 +297,23 @@ public enum SchematicFormat {
         checkSize(ex, ey, ez);
 
         int dataVersion = root.contains("MinecraftDataVersion") ? root.getInt("MinecraftDataVersion") : -1;
-        Assembler out = new Assembler((int) ex, (int) ey, (int) ez, dataVersion);
+        Assembler out = new Assembler((int) ex, (int) ey, (int) ez, dataVersion, replacements);
         for (Region region : regions) {
             ListTag paletteTag = region.tag().getList("BlockStatePalette", Tag.TAG_COMPOUND);
             if (paletteTag.isEmpty()) continue;
             if (paletteTag.size() > MAX_PALETTE) throw new IOException("Schematic palette too large");
-            short[] toMerged = new short[paletteTag.size()];
-            boolean[] unknownEntry = new boolean[paletteTag.size()];
-            for (int i = 0; i < paletteTag.size(); i++) {
-                int before = out.unknown.size();
-                CompoundTag entry = paletteTag.getCompound(i);
-                toMerged[i] = out.index(entry);
-                unknownEntry[i] = toMerged[i] < 0 && isUnknown(entry, out);
-                if (out.unknown.size() > before) unknownEntry[i] = true;
-            }
-            unpackLitematic(region, region.tag().getLongArray("BlockStates"), toMerged, unknownEntry, out,
+            Slot[] slots = new Slot[paletteTag.size()];
+            for (int i = 0; i < paletteTag.size(); i++) slots[i] = out.slot(paletteTag.getCompound(i));
+            unpackLitematic(region, region.tag().getLongArray("BlockStates"), slots, out,
                 (int) (region.minX() - minX), (int) (region.minY() - minY), (int) (region.minZ() - minZ));
         }
         return out.finish(LITEMATIC);
     }
 
-    /** Whether a palette tag that came out as air names a block this game doesn't have (cached in the assembler). */
-    private static boolean isUnknown(CompoundTag stateTag, Assembler out) {
-        String name = stateTag.getString("Name");
-        return out.unknown.contains(name);
-    }
-
     /** Litematica packs each region y-major (y, then z, then x) at a fixed number of bits per block; entries may straddle two longs. */
-    private static void unpackLitematic(Region region, long[] packed, short[] toMerged, boolean[] unknownEntry, Assembler out,
+    private static void unpackLitematic(Region region, long[] packed, Slot[] slots, Assembler out,
                                         int offX, int offY, int offZ) {
-        int paletteSize = toMerged.length;
+        int paletteSize = slots.length;
         int bitsPerEntry = Math.max(2, Integer.SIZE - Integer.numberOfLeadingZeros(paletteSize - 1));
         long mask = (1L << bitsPerEntry) - 1;
         int rx = region.sizeX(), rz = region.sizeZ();
@@ -299,19 +334,18 @@ public enum SchematicFormat {
                 break;
             }
             if (index >= paletteSize) continue;
-            short merged = toMerged[(int) index];
-            if (merged < 0) { // air never erases another region's block
-                if (unknownEntry[(int) index]) out.unknownCells++;
-                continue;
-            }
+            Slot slot = slots[(int) index];
+            short merged = slot.use();
+            if (merged < 0 && slot.missing() == null) continue; // air never erases another region's block
             int lx = (int) (i % rx), lz = (int) ((i / rx) % rz), ly = (int) (i / ((long) rx * rz));
-            out.cells.set(lx + offX, ly + offY, lz + offZ, merged);
+            if (merged < 0) out.empty(slot, lx + offX, ly + offY, lz + offZ);
+            else out.cells.set(lx + offX, ly + offY, lz + offZ, merged);
         }
     }
 
     // ================================================================== Sponge (.schem v1-3)
 
-    private static Blueprint readSponge(CompoundTag schematic) throws IOException {
+    private static Blueprint readSponge(CompoundTag schematic, Map<String, Block> replacements) throws IOException {
         int version = schematic.getInt("Version");
         int sx = schematic.getShort("Width") & 0xFFFF, sy = schematic.getShort("Height") & 0xFFFF, sz = schematic.getShort("Length") & 0xFFFF;
         checkSize(sx, sy, sz);
@@ -329,7 +363,7 @@ public enum SchematicFormat {
         int dataVersion = schematic.contains("DataVersion") ? schematic.getInt("DataVersion") : SPONGE_V1_VERSION;
         if (paletteTag.size() > MAX_PALETTE) throw new IOException("Schematic palette too large");
 
-        Assembler out = new Assembler(sx, sy, sz, dataVersion);
+        Assembler out = new Assembler(sx, sy, sz, dataVersion, replacements);
         // The palette maps "minecraft:oak_stairs[facing=north,...]" to the number used in the block data.
         int maxId = -1;
         Map<Integer, String> names = new HashMap<>();
@@ -339,15 +373,9 @@ public enum SchematicFormat {
             names.put(id, key);
             maxId = Math.max(maxId, id);
         }
-        short[] toMerged = new short[maxId + 1];
-        boolean[] unknownEntry = new boolean[maxId + 1];
-        java.util.Arrays.fill(toMerged, SparseCells.AIR);
-        for (Map.Entry<Integer, String> e : names.entrySet()) {
-            CompoundTag stateTag = parseStateString(e.getValue());
-            int before = out.unknown.size();
-            toMerged[e.getKey()] = out.index(stateTag);
-            unknownEntry[e.getKey()] = out.unknown.size() > before || (toMerged[e.getKey()] < 0 && isUnknown(stateTag, out));
-        }
+        Slot[] slots = new Slot[maxId + 1];
+        java.util.Arrays.fill(slots, Slot.AIR);
+        for (Map.Entry<Integer, String> e : names.entrySet()) slots[e.getKey()] = out.slot(parseStateString(e.getValue()));
 
         // Block data: one varint per cell, cells in x, then z, then y order (the same y-major order as ours).
         int volume = sx * sy * sz;
@@ -363,13 +391,10 @@ public enum SchematicFormat {
                 if (shift > 28) throw new IOException("Bad schematic block data");
             }
             if (value < 0 || value > maxId) continue;
-            short merged = toMerged[value];
-            if (merged < 0) {
-                if (unknownEntry[value]) out.unknownCells++;
-                continue;
-            }
+            short merged = slots[value].use();
             int x = cell % sx, rest = cell / sx;
-            out.cells.set(x, rest / sz, rest % sz, merged);
+            if (merged < 0) out.empty(slots[value], x, rest / sz, rest % sz);
+            else out.cells.set(x, rest / sz, rest % sz, merged);
         }
         return out.finish(SPONGE);
     }
@@ -397,7 +422,7 @@ public enum SchematicFormat {
 
     // ================================================================== vanilla structure (.nbt)
 
-    private static Blueprint readStructure(CompoundTag root) throws IOException {
+    private static Blueprint readStructure(CompoundTag root, Map<String, Block> replacements) throws IOException {
         ListTag size = root.getList("size", Tag.TAG_INT);
         if (size.size() != 3) throw new IOException("Bad structure size");
         int sx = size.getInt(0), sy = size.getInt(1), sz = size.getInt(2);
@@ -408,15 +433,9 @@ public enum SchematicFormat {
             : root.getList("palette", Tag.TAG_COMPOUND);
         if (paletteTag.size() > MAX_PALETTE) throw new IOException("Schematic palette too large");
         int dataVersion = root.contains("DataVersion") ? root.getInt("DataVersion") : -1;
-        Assembler out = new Assembler(sx, sy, sz, dataVersion);
-        short[] toMerged = new short[paletteTag.size()];
-        boolean[] unknownEntry = new boolean[paletteTag.size()];
-        for (int i = 0; i < paletteTag.size(); i++) {
-            CompoundTag entry = paletteTag.getCompound(i);
-            int before = out.unknown.size();
-            toMerged[i] = out.index(entry);
-            unknownEntry[i] = out.unknown.size() > before || (toMerged[i] < 0 && isUnknown(entry, out));
-        }
+        Assembler out = new Assembler(sx, sy, sz, dataVersion, replacements);
+        Slot[] slots = new Slot[paletteTag.size()];
+        for (int i = 0; i < paletteTag.size(); i++) slots[i] = out.slot(paletteTag.getCompound(i));
 
         ListTag blocks = root.getList("blocks", Tag.TAG_COMPOUND);
         for (int i = 0; i < blocks.size(); i++) {
@@ -426,20 +445,17 @@ public enum SchematicFormat {
             int x = pos.getInt(0), y = pos.getInt(1), z = pos.getInt(2);
             if (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz) continue;
             int state = block.getInt("state");
-            if (state < 0 || state >= toMerged.length) continue;
-            short merged = toMerged[state];
-            if (merged < 0) {
-                if (unknownEntry[state]) out.unknownCells++;
-                continue;
-            }
-            out.cells.set(x, y, z, merged);
+            if (state < 0 || state >= slots.length) continue;
+            short merged = slots[state].use();
+            if (merged < 0) out.empty(slots[state], x, y, z);
+            else out.cells.set(x, y, z, merged);
         }
         return out.finish(STRUCTURE);
     }
 
     // ================================================================== MCEdit (.schematic, before 1.13)
 
-    private static Blueprint readMcedit(CompoundTag root) throws IOException {
+    private static Blueprint readMcedit(CompoundTag root, Map<String, Block> replacements) throws IOException {
         if (root.contains("Materials") && !"Alpha".equals(root.getString("Materials"))) {
             throw new IOException("Unsupported .schematic materials: " + root.getString("Materials") + " (only Alpha)");
         }
@@ -451,11 +467,9 @@ public enum SchematicFormat {
         byte[] add = root.contains("AddBlocks", Tag.TAG_BYTE_ARRAY) ? root.getByteArray("AddBlocks") : null;
         if (ids.length < volume || meta.length < volume) throw new IOException("Schematic block data is cut short");
 
-        Assembler out = new Assembler(sx, sy, sz, FLATTENING_VERSION);
+        Assembler out = new Assembler(sx, sy, sz, FLATTENING_VERSION, replacements);
         // id << 4 | meta, each read once. Vanilla's table only knows ids below 256 (anything above is a mod's).
-        short[] byLegacy = new short[4096 * 16];
-        boolean[] seen = new boolean[byLegacy.length];
-        boolean[] unknownLegacy = new boolean[byLegacy.length];
+        Slot[] byLegacy = new Slot[4096 * 16];
         for (int cell = 0; cell < volume; cell++) {
             int id = ids[cell] & 0xFF;
             if (add != null && (cell >> 1) < add.length) {
@@ -464,26 +478,19 @@ public enum SchematicFormat {
             }
             if (id == 0) continue;
             int key = id << 4 | (meta[cell] & 0xF);
-            if (!seen[key]) {
-                seen[key] = true;
+            if (byLegacy[key] == null) {
                 if (id < 256) {
-                    CompoundTag tag = (CompoundTag) BlockStateData.getTag(key).getValue();
-                    int before = out.unknown.size();
-                    byLegacy[key] = out.index(tag);
-                    unknownLegacy[key] = out.unknown.size() > before;
+                    byLegacy[key] = out.slot((CompoundTag) BlockStateData.getTag(key).getValue());
                 } else {
-                    byLegacy[key] = SparseCells.AIR;
-                    unknownLegacy[key] = true;
-                    if (out.unknown.size() < 1024) out.unknown.add("legacy id " + id);
+                    String name = "legacy id " + id;
+                    Block stand = replacements.get(name);
+                    byLegacy[key] = new Slot(out.indexOf(stand == null ? null : stand.defaultBlockState()), out.missing(name));
                 }
             }
-            short merged = byLegacy[key];
-            if (merged < 0) {
-                if (unknownLegacy[key]) out.unknownCells++;
-                continue;
-            }
+            short merged = byLegacy[key].use();
             int x = cell % sx, rest = cell / sx;
-            out.cells.set(x, rest / sz, rest % sz, merged);
+            if (merged < 0) out.empty(byLegacy[key], x, rest / sz, rest % sz);
+            else out.cells.set(x, rest / sz, rest % sz, merged);
         }
         return out.finish(MCEDIT);
     }

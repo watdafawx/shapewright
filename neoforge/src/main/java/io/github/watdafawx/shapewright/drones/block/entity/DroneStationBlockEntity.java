@@ -45,6 +45,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
@@ -80,6 +82,7 @@ import java.util.Comparator;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -163,6 +166,9 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private static final String TAG_EDGE_WIDTH = "EdgeWidth";
     private static final String TAG_REFUNDS = "PendingRefunds";
     private static final String TAG_GRID_NODE = "gridnode";
+    private static final String TAG_REPLACEMENTS = "Replacements";
+    /** Most unknown blocks a station remembers a stand-in for. */
+    private static final int MAX_REPLACEMENTS = 256;
 
     // ---------------------------------------------------------------- blueprint & preview state
 
@@ -184,6 +190,11 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
     private BlockPos previewOffset = BlockPos.ZERO;
     private Rotation previewRotation = Rotation.NONE;
     @Nullable private Blueprint cachedBlueprint = null;
+    /**
+     * What to build instead of blocks this game doesn't have: their id to a block id. Kept when another schematic is
+     * loaded, so a stand-in is only chosen once. Synced: client and server parse the schematic the same way.
+     */
+    private final Map<String, String> replacements = new java.util.TreeMap<>();
     /** The stored blueprint failed to parse; don't retry until new data arrives. */
     private boolean blueprintParseFailed = false;
     /** Background parse of {@code parseFutureData} (always the current raw data, or stale and ignored). */
@@ -562,6 +573,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         for (String key : new String[]{TAG_BLUEPRINT, TAG_BLUEPRINT_REF, TAG_BLUEPRINT_SIZE, TAG_BLUEPRINT_NAME, TAG_OFF_X, TAG_OFF_Y, TAG_OFF_Z, TAG_ROTATION, TAG_PREVIEWING,
                 TAG_PAUSED, TAG_PAUSE_REASON, TAG_BUILD_TOTAL, TAG_BUILD_LAUNCHED, TAG_CREATIVE, TAG_STATION_OWNER, TAG_STATION_OWNER_NAME,
                 TAG_ACCESS, TAG_BUILDER, TAG_BUILDER_NAME, TAG_RESUME, TAG_CLEAR_AREA, TAG_OBSTACLES, TAG_REFUNDS, TAG_GRID_NODE,
+                TAG_REPLACEMENTS,
                 "CraftingJobs", "SkippedMaterials"}) {
             output.remove(key);
         }
@@ -575,6 +587,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         output.putString(TAG_ROTATION, this.previewRotation.name());
         output.putBoolean(TAG_PREVIEWING, this.isPreviewing);
         output.putString(TAG_BLUEPRINT_NAME, this.blueprintName);
+        output.put(TAG_REPLACEMENTS, replacementsTag());
         output.putInt(TAG_ACCESS, this.accessMode.ordinal());
         output.putBoolean(TAG_CREATIVE, this.creativeBuild);
         if (this.stationOwnerId != null) {
@@ -643,6 +656,16 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         }
         if (input.contains(TAG_PREVIEWING)) this.isPreviewing = input.getBoolean(TAG_PREVIEWING);
         if (input.contains(TAG_BLUEPRINT_NAME)) this.blueprintName = input.getString(TAG_BLUEPRINT_NAME);
+        if (input.contains(TAG_REPLACEMENTS, Tag.TAG_COMPOUND)) {
+            CompoundTag saved = input.getCompound(TAG_REPLACEMENTS);
+            Map<String, String> read = new java.util.TreeMap<>();
+            for (String key : saved.getAllKeys()) read.put(key, saved.getString(key));
+            if (!read.equals(this.replacements)) {
+                this.replacements.clear();
+                this.replacements.putAll(read);
+                forgetParsed();
+            }
+        }
         if (input.contains(TAG_STATUS)) {
             this.status = StationStatus.byOrdinal(input.getInt(TAG_STATUS));
             this.statusKey = readCodec(input, TAG_STATUS_KEY, AEKey.CODEC, registries).orElse(null);
@@ -693,6 +716,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         tag.putBoolean(TAG_BUILDING, this.isBuilding);
         tag.putBoolean(TAG_PREVIEWING, this.isPreviewing);
         tag.putString(TAG_BLUEPRINT_NAME, this.blueprintName);
+        tag.put(TAG_REPLACEMENTS, replacementsTag());
         tag.putInt(TAG_BUILD_TOTAL, this.buildTotal);
         tag.putInt(TAG_BUILD_LAUNCHED, this.buildLaunched);
         tag.putInt(TAG_ACCESS, this.accessMode.ordinal());
@@ -732,6 +756,73 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             this.lastStatusSync = this.level.getGameTime();
             this.level.sendBlockUpdated(this.worldPosition, this.getBlockState(), this.getBlockState(), Block.UPDATE_CLIENTS);
         }
+    }
+
+    // ---------------------------------------------------------------- stand-ins for unknown blocks
+
+    /** Unknown block id to the id of the block built instead. */
+    public Map<String, String> getReplacements() {
+        return java.util.Collections.unmodifiableMap(this.replacements);
+    }
+
+    private Map<String, Block> replacementBlocks() {
+        Map<String, Block> blocks = new java.util.HashMap<>();
+        this.replacements.forEach((missing, id) -> {
+            ResourceLocation key = ResourceLocation.tryParse(id);
+            // A stand-in from a mod that has since been removed is simply not used
+            if (key != null) BuiltInRegistries.BLOCK.getOptional(key).ifPresent(block -> blocks.put(missing, block));
+        });
+        return blocks;
+    }
+
+    private CompoundTag replacementsTag() {
+        CompoundTag tag = new CompoundTag();
+        this.replacements.forEach(tag::putString);
+        return tag;
+    }
+
+    /**
+     * Server: build {@code block} wherever the schematic wants the unknown block {@code missing}; null leaves it out
+     * again.
+     *
+     * @return why not, or null once done
+     */
+    @Nullable
+    public String setReplacement(String missing, @Nullable Block block) {
+        if (this.level == null) return "Station not ready.";
+        if (this.isBuilding) return "Can't replace blocks while building.";
+        if (this.paused) return "This build is paused. Resume it or cancel it first.";
+        if (this.pendingUpload != null || this.pendingStart != null) return "The station is busy - try again in a moment.";
+        if (block == null) {
+            if (this.replacements.remove(missing) == null) return null;
+        } else {
+            Blueprint blueprint = getBlueprint();
+            if (blueprint == null) return "Still reading the schematic - try again in a moment.";
+            Integer cells = blueprint.missing().get(missing);
+            if (cells == null) return "The loaded schematic has no block called " + missing + ".";
+            if (!this.replacements.containsKey(missing)) {
+                if (this.replacements.size() >= MAX_REPLACEMENTS) return "Too many replaced blocks on this station.";
+                if ((long) blueprint.blockCount() + cells > StationConfig.maxSchematicBlocks()) {
+                    return "That would put the schematic over the server's block limit.";
+                }
+            }
+            this.replacements.put(missing, BuiltInRegistries.BLOCK.getKey(block).toString());
+        }
+        forgetParsed();
+        forceSync();
+        return null;
+    }
+
+    /** Drops everything read from the schematic, to be read again (the stand-ins changed). */
+    private void forgetParsed() {
+        this.cachedBlueprint = null;
+        this.parseFuture = null;
+        this.parseFutureData = null;
+        this.blueprintParseFailed = false;
+        this.previewBill = null;
+        this.previewBillFor = null;
+        this.materialsCache = null;
+        this.hologram = null;
     }
 
     // ---------------------------------------------------------------- preview
@@ -942,7 +1033,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         }
         // Every attempt counts toward the cooldown (bigger files wait longer: each accepted one goes to every player nearby).
         this.uploadCooldownUntil = now + Math.max(StationConfig.uploadCooldownTicks(), data.length / DroneSecurity.UPLOAD_COOLDOWN_BYTES_PER_TICK);
-        this.pendingUpload = new PendingUpload(uploader.getUUID(), sanitizeName(name), data, BlueprintParser.parseAsync(data));
+        this.pendingUpload = new PendingUpload(uploader.getUUID(), sanitizeName(name), data,
+            BlueprintParser.parseAsync(data, replacementBlocks()));
         return null;
     }
 
@@ -998,7 +1090,8 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
             blueprint.format().displayName(), blueprint.sizeX(), blueprint.sizeY(), blueprint.sizeZ(), blueprint.blockCount()))
             .withStyle(ChatFormatting.GRAY));
         if (blueprint.unknownCount() > 0) {
-            player.sendSystemMessage(Component.literal(String.format("%,d block(s) this game doesn't have will be left out: %s",
+            player.sendSystemMessage(Component.literal(String.format(
+                "%,d block(s) this game doesn't have will be left out (pick replacements in the Materials tab): %s",
                 blueprint.unknownCount(), String.join(", ", blueprint.unknownBlocks()))).withStyle(ChatFormatting.YELLOW));
         }
     }
@@ -1115,7 +1208,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IInWorldGrid
         }
         if (this.parseFuture == null || this.parseFutureData != this.rawBlueprintData) {
             this.parseFutureData = this.rawBlueprintData;
-            this.parseFuture = BlueprintParser.parseAsync(this.rawBlueprintData);
+            this.parseFuture = BlueprintParser.parseAsync(this.rawBlueprintData, replacementBlocks());
             return null;
         }
         if (!this.parseFuture.isDone()) return null;

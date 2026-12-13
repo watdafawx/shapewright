@@ -27,6 +27,7 @@ public final class GhostPreview {
     private final PreviewMotion motion = new PreviewMotion(true);
     private final PreviewMotion targetMotion = new PreviewMotion(false);
     private final BlockPreviewRenderer.Buf box = new BlockPreviewRenderer.Buf();
+    private final BlockPreviewRenderer.Buf absent = new BlockPreviewRenderer.Buf();
     private @Nullable BigGhost.Model model;
     private @Nullable BigGhostMesh mesh;
     private @Nullable MeshKey meshKey;
@@ -74,6 +75,7 @@ public final class GhostPreview {
         if (boxOf != m) {
             boxOf = m;
             box.set(BlockPreviewRenderer.edgeMesh(BlockPreviewRenderer.boxEdges(m.min(), m.max()), 0, 0, 0));
+            absent.set(BlockPreviewRenderer.absentMesh(m));
         }
         float size = Math.min(ClientConfig.INSTANCE.getPreviewBlockSize(), sizeScale);
         MeshKey key = new MeshKey(m, size, mc.level, mc.getBlockRenderer().getBlockModel(Blocks.STONE.defaultBlockState()));
@@ -99,6 +101,7 @@ public final class GhostPreview {
             for (BlockPreviewRenderer.Buf standIn : standIns) {
                 BlockPreviewRenderer.drawBuffer(standIn, BlockPreviewRenderer.CHECKERBOARD_TEXTURE, view, 1f, 1f, 1f);
             }
+            BlockPreviewRenderer.drawBuffer(absent, BlockPreviewRenderer.MISSING_TEXTURE, view, 1f, 1f, 1f);
             RenderSystem.depthMask(true);
             BlockPreviewRenderer.drawBuffer(box, BlockPreviewRenderer.OUTLINE_TEXTURE, view, red, green, blue);
         } catch (RuntimeException e) {
@@ -136,6 +139,7 @@ public final class GhostPreview {
         mesh = null;
         meshKey = null;
         box.free();
+        absent.free();
         boxOf = null;
     }
 }

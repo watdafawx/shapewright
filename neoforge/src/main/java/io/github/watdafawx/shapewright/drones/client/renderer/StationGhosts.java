@@ -2,6 +2,7 @@ package io.github.watdafawx.shapewright.drones.client.renderer;
 
 import com.mojang.logging.LogUtils;
 import io.github.watdafawx.shapewright.config.ClientConfig;
+import io.github.watdafawx.shapewright.drones.schematic.SparseCells;
 import io.github.watdafawx.shapewright.drones.BlueprintParser.Blueprint;
 import io.github.watdafawx.shapewright.drones.block.entity.DroneStationBlockEntity;
 import io.github.watdafawx.shapewright.drones.construction.BuildGeometry;
@@ -175,8 +176,33 @@ public final class StationGhosts {
                 outer[outerCount++] = BlockPos.asLong(x, y, z);
             }
         }
-        if (count == 0) {
-            return new BigGhost.Model(0, BlockPos.ZERO, BlockPos.ZERO, new int[0], List.of(), List.of(), true);
+        // The blocks this game doesn't have, where they would go
+        int[] absent = new int[64];
+        int absentLength = 0, absentCount = 0;
+        SparseCells leftOut = blueprint.leftOut();
+        for (int cell = leftOut == null ? -1 : leftOut.nextBlock(0); cell >= 0; cell = leftOut.nextBlock(cell + 1)) {
+            if (Thread.currentThread().isInterrupted()) break;
+            if (blueprint.get(cell) >= 0) continue; // another region has a block there
+            absentCount++;
+            int lx = blueprint.xOf(cell), ly = blueprint.yOf(cell), lz = blueprint.zOf(cell);
+            int x = placement.relX(lx, lz), y = placement.relY(ly), z = placement.relZ(lx, lz);
+            minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+            minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+            minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+            for (Direction side : sides) {
+                if (absentLength / 4 >= MAX_FACES) break;
+                int nx = lx + side.getStepX(), ny = ly + side.getStepY(), nz = lz + side.getStepZ();
+                if (nx >= 0 && ny >= 0 && nz >= 0 && nx < sx && ny < sy && nz < sz) {
+                    short q = blueprint.cells().get(nx, ny, nz);
+                    if (q >= 0 ? solid[q] : leftOut.get(nx, ny, nz) >= 0) continue;
+                }
+                if (absentLength + 4 > absent.length) absent = Arrays.copyOf(absent, absent.length * 2);
+                Direction turned = rotation.rotate(side);
+                absent[absentLength++] = x; absent[absentLength++] = y; absent[absentLength++] = z; absent[absentLength++] = sideIndex(turned);
+            }
+        }
+        if (count == 0 && absentCount == 0) {
+            return new BigGhost.Model(0, BlockPos.ZERO, BlockPos.ZERO, new int[0], List.of(), List.of(), true, new int[0], 0);
         }
 
         // Nearest the station first, as Shapewright keeps the blocks nearest the anchor
@@ -192,7 +218,8 @@ public final class StationGhosts {
             states.add(rotated[outerPalette[order[i]]]);
         }
         return new BigGhost.Model(count, new BlockPos(minX, minY, minZ), new BlockPos(maxX, maxY, maxZ),
-            tooManyFaces ? new int[0] : Arrays.copyOf(faces, n), ghosts, states, keep == outerCount);
+            tooManyFaces ? new int[0] : Arrays.copyOf(faces, n), ghosts, states, keep == outerCount,
+            Arrays.copyOf(absent, absentLength), absentCount);
     }
 
     private static long distSq(long packed) {

@@ -98,6 +98,7 @@ public final class BuildHud {
         List<HudModel.Cell> cells = breaking ? breaking(mc) : placing(mc);
         List<HudModel.Line> lines = new ArrayList<>();
         if (size != null) lines.add(new HudModel.Line(size, breaking ? HudModel.Tone.BAD : HudModel.Tone.PLAIN));
+        if (!breaking) addMissingBlocks(lines);
         if (now - stateSince < HELP_NANOS) {
             String key = breaking ? "shapewright.hud.help_break"
                     : BuildPipeline.isToolInteractionItem(mc.player.getMainHandItem()) ? "shapewright.hud.help_use"
@@ -122,6 +123,11 @@ public final class BuildHud {
         }
         addToast(lines);
         draw(g, new HudModel(List.of(), -1, null, lines));
+    }
+
+    private static void addMissingBlocks(List<HudModel.Line> lines) {
+        int missing = BuildPipelineClient.previewMissingBlocks();
+        if (missing > 0) lines.add(new HudModel.Line(Component.translatable("shapewright.hud.missing_blocks", missing), HudModel.Tone.BAD));
     }
 
     private static List<HudModel.Cell> placing(Minecraft mc) {
@@ -218,6 +224,7 @@ public final class BuildHud {
             lines.add(new HudModel.Line(blocks == 1 ? Component.translatable("shapewright.hud.one_block")
                     : Component.translatable("shapewright.hud.blocks", blocks), HudModel.Tone.PLAIN));
         }
+        if (!copy) addMissingBlocks(lines);
         Minecraft mc = Minecraft.getInstance();
         if (mc.player.getAbilities().instabuild || copy && ClipboardClient.isCut()) return lines;
         ItemUsageTracker tracker = BuildPipelineClient.ITEM_USAGE;

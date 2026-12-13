@@ -11,12 +11,16 @@ import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * The blocks schematics were saved with, placed where they end up in the finished shape (offsets
  * relative to the anchor, like {@link ShapeGenerator}'s cells), with any {@link ShapeParams#substitutions()}
  * applied while preserving matching blockstate properties. Only schematics set to use their saved
  * blocks count. Turned shapes keep them, with facings turned to match (see {@link StateTurns}).
+ * <p>
+ * A saved block this game doesn't have becomes its substitution, or else {@link #missing()}: it is shown as missing
+ * and not built.
  */
 public final class ShapeMaterials {
 
@@ -24,13 +28,91 @@ public final class ShapeMaterials {
 
     private ShapeMaterials() {}
 
+    /**
+     * Stands in the map for a block this game doesn't have and nothing was picked for. Structure voids are read as
+     * air from files, so no schematic block is ever one. A method, so loading this class needs no registries.
+     */
+    public static BlockState missing() {
+        return Blocks.STRUCTURE_VOID.defaultBlockState();
+    }
+
+    public static boolean isMissing(BlockState state) {
+        return state != null && state.is(Blocks.STRUCTURE_VOID);
+    }
+
+    /**
+     * {@code states} plus a stand-in for every cell of {@code unknown} (cell → block state as written in the file).
+     */
+    public static Map<Cell, BlockState> withStandIns(Map<Cell, BlockState> states, Map<Cell, String> unknown,
+                                                     Map<String, String> substitutions) {
+        if (unknown.isEmpty()) return states;
+        Map<Cell, BlockState> out = new HashMap<>(states);
+        Map<String, BlockState> stand = new HashMap<>();
+        unknown.forEach((c, written) -> out.put(c, stand.computeIfAbsent(written, w -> standIn(w, substitutions))));
+        return out;
+    }
+
+    /** The block picked for a written state, with the properties it shares (facing, half...), or {@link #missing()}. */
+    static BlockState standIn(String written, Map<String, String> substitutions) {
+        String picked = substitutions == null ? null : substitutions.get(SchematicLibrary.blockId(written));
+        Block block = picked == null ? null : blockOf(picked);
+        if (block == null) return missing();
+        BlockState state = block.defaultBlockState();
+        int bracket = written.indexOf('['), end = written.lastIndexOf(']');
+        if (bracket < 0 || end < bracket) return state;
+        for (String pair : written.substring(bracket + 1, end).split(",")) {
+            int eq = pair.indexOf('=');
+            Property<?> property = eq <= 0 ? null : block.getStateDefinition().getProperty(pair.substring(0, eq).trim());
+            if (property != null) state = parsed(state, property, pair.substring(eq + 1).trim());
+        }
+        return state;
+    }
+
+    private static <T extends Comparable<T>> BlockState parsed(BlockState state, Property<T> property, String value) {
+        return property.getValue(value).map(v -> state.setValue(property, v)).orElse(state);
+    }
+
+    /** How many blocks of each unknown id the design's schematics hold (replaced ones included). */
+    public static Map<String, Integer> unknownBlocks(ShapeParams p) {
+        Map<String, Integer> out = new TreeMap<>();
+        if (usesSavedBlocks(p)) count(p.schematic(), out);
+        for (ShapeParams.Part part : p.parts()) {
+            if (usesSavedBlocks(part.shape())) count(part.shape().schematic(), out);
+        }
+        return out;
+    }
+
+    private static void count(String schematic, Map<String, Integer> into) {
+        for (String written : SchematicLibrary.unknown(schematic).values()) {
+            into.merge(SchematicLibrary.blockId(written), 1, Integer::sum);
+        }
+    }
+
+    /**
+     * A wall sign, torch, banner or head is its own block with no item, so a player can only pick the standing one:
+     * if the unknown block is the wall kind, use the picked block's wall kind where there is one.
+     */
+    public static Block wallForm(String unknown, Block picked) {
+        if (!unknown.contains("wall_")) return picked;
+        ResourceLocation id = BuiltInRegistries.BLOCK.getKey(picked);
+        String path = id.getPath();
+        if (path.contains("wall_")) return picked;
+        String kind = path.endsWith("hanging_sign") ? "hanging_sign" : path.substring(path.lastIndexOf('_') + 1);
+        String wall = path.substring(0, path.length() - kind.length()) + "wall_" + kind;
+        return BuiltInRegistries.BLOCK.getOptional(ResourceLocation.fromNamespaceAndPath(id.getNamespace(), wall)).orElse(picked);
+    }
+
+    private static Map<Cell, BlockState> saved(String schematic, Map<String, String> substitutions) {
+        return withStandIns(SchematicLibrary.states(schematic), SchematicLibrary.unknown(schematic), substitutions);
+    }
+
     public static Map<Cell, BlockState> of(ShapeParams p) {
         Map<Cell, BlockState> out = new HashMap<>();
-        if (usesSavedBlocks(p)) out.putAll(SchematicLibrary.states(p.schematic()));
+        if (usesSavedBlocks(p)) out.putAll(saved(p.schematic(), p.substitutions()));
         for (ShapeParams.Part part : p.parts()) {
             ShapeParams s = part.shape();
             if (!usesSavedBlocks(s)) continue;
-            Map<Cell, BlockState> states = SchematicLibrary.states(s.schematic());
+            Map<Cell, BlockState> states = saved(s.schematic(), p.substitutions());
             // Each part turns on its own before it is placed at its offset
             if (rotated(s)) states = turned(ShapeGenerator.single(s, SchematicLibrary::cells), states, s, null);
             states.forEach((c, state) -> out.put(new Cell(c.x() + part.x(), c.y() + part.y(), c.z() + part.z()), state));

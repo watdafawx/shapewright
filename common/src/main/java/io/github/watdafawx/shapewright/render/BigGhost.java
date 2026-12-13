@@ -10,6 +10,7 @@ import io.github.watdafawx.shapewright.buildmode.buildmodes.ShapeMode;
 import io.github.watdafawx.shapewright.config.ClientConfig;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
+import io.github.watdafawx.shapewright.shape.ShapeMaterials;
 import io.github.watdafawx.shapewright.shape.ShapeParams;
 import org.jetbrains.annotations.Nullable;
 
@@ -37,9 +38,11 @@ public final class BigGhost {
      * @param ghosts the outer blocks nearest the anchor (all of them up to {@link #MAX_BLOCKS}), drawn as block
      *               models as far as the frame rate allows, relative like everything else
      * @param complete whether {@code ghosts} holds every outer block
+     * @param missing  faces (as in {@code faces}) round the blocks this game doesn't have, drawn as missing
+     * @param missingCount how many such blocks there are
      */
     public record Model(int count, BlockPos min, BlockPos max, int[] faces, List<BlockPos> ghosts, List<BlockState> ghostStates,
-                        boolean complete) {}
+                        boolean complete, int[] missing, int missingCount) {}
 
     /** {@code small}: use the ordinary preview. Otherwise {@code model} is null while it is being prepared. */
     public record State(boolean small, @Nullable Model model) {}
@@ -102,12 +105,17 @@ public final class BigGhost {
         int n = 0;
         boolean tooManyFaces = false;
         List<BlockPos> outer = new ArrayList<>();
+        List<BlockPos> absent = new ArrayList<>();
         BlockPos.MutableBlockPos next = new BlockPos.MutableBlockPos();
         for (BlockPos pos : layout.keySet()) {
             int x = pos.getX(), y = pos.getY(), z = pos.getZ();
             minX = Math.min(minX, x); maxX = Math.max(maxX, x);
             minY = Math.min(minY, y); maxY = Math.max(maxY, y);
             minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+            if (ShapeMaterials.isMissing(layout.get(pos))) {
+                absent.add(pos);
+                continue;
+            }
             boolean visible = false;
             for (int side = 0; side < 6; side++) {
                 switch (side) {
@@ -137,6 +145,7 @@ public final class BigGhost {
             states.add(own != null ? own : held);
         }
         return new State(false, new Model(layout.size(), new BlockPos(minX, minY, minZ), new BlockPos(maxX, maxY, maxZ),
-                tooManyFaces ? new int[0] : Arrays.copyOf(faces, n), ghosts, states, ghosts.size() == outer.size()));
+                tooManyFaces ? new int[0] : Arrays.copyOf(faces, n), ghosts, states, ghosts.size() == outer.size(),
+                BlockPreviewRenderer.faceList(absent.subList(0, Math.min(absent.size(), MAX_BLOCKS))), absent.size()));
     }
 }

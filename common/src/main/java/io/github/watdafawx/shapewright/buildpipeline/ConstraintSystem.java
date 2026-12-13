@@ -53,6 +53,13 @@ public class ConstraintSystem implements IBuildSystem {
         Level level = player.level();
         boolean isBreaking = action == BuildPipeline.BuildState.BREAKING;
 
+        // Breaking a shape clears all of it, the spots of a schematic's missing blocks too
+        if (isBreaking) {
+            for (BlockEntry entry : blocks.values()) {
+                if (entry.getStatus() == BlockStatus.MISSING_BLOCK) entry.resetStatus();
+            }
+        }
+
         // World border + build height — applies to ALL players (including creative)
         var worldBorder = level.getWorldBorder();
         for (var mapEntry : blocks.entrySet()) {

@@ -12,6 +12,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.Direction;
@@ -52,6 +53,8 @@ public final class ShapePreview {
     public enum View { THREE_D, TOP, FRONT, SIDE }
 
     private static final int BLOCK_COLOR = 0xE8A33D;
+    /** A missing block where a flat color is drawn (the textured view shows vanilla's missing texture). */
+    private static final int MISSING_COLOR = 0xF800F8;
 
     public View view = View.THREE_D;
     /** Slice index along the view's depth axis (in 3D: build up to this layer), or -1 for all. */
@@ -221,7 +224,8 @@ public final class ShapePreview {
             unit = big.step();
             drawn = List.copyOf(big.voxels().keySet());
             materials = ShapeMaterials.usesSavedBlocks(params)
-                    ? ShapeMaterials.applySubstitutions(SchematicLibrary.parseStates(big.voxels()), params.substitutions())
+                    ? ShapeMaterials.applySubstitutions(ShapeMaterials.withStandIns(SchematicLibrary.parseStates(big.voxels()),
+                            SchematicLibrary.unknownIn(big.voxels()), params.substitutions()), params.substitutions())
                     : Map.of();
             min = new int[]{-(big.width() / 2), 0, -(big.length() / 2)};
             max = new int[]{min[0] + big.width() - 1, big.height() - 1, min[2] + big.length() - 1};
@@ -289,6 +293,7 @@ public final class ShapePreview {
             if (id != null) return BuiltInRegistries.ITEM.get(id);
         }
         BlockState saved = m.materials().get(c);
+        if (ShapeMaterials.isMissing(saved)) return null;
         if (saved != null) {
             Item item = saved.getBlock().asItem();
             return item == Items.AIR ? null : item;
@@ -312,6 +317,7 @@ public final class ShapePreview {
         Map<Item, Integer> out = new HashMap<>();
         for (Cell c : m.cells()) {
             BlockState saved = m.materials().get(c);
+            if (isAbsent(m, c)) continue;
             if (saved != null && !m.axle().contains(c) && !hasPartBlock(m, c)
                     && !(saved.getBlock().asItem() instanceof BlockItem)) continue;
             Item item = cellItem(m, c, y[0], y[1]);
@@ -329,6 +335,7 @@ public final class ShapePreview {
         Map<Cell, BlockState> blocks = new HashMap<>();
         for (Cell c : m.cells()) {
             BlockState saved = m.materials().get(c);
+            if (isAbsent(m, c)) continue;
             if (saved != null && !m.axle().contains(c) && !hasPartBlock(m, c)) { blocks.put(c, saved); continue; }
             Item item = cellItem(m, c, y[0], y[1]);
             if (item == null) item = held;
@@ -341,6 +348,11 @@ public final class ShapePreview {
         Integer label = m.labels().get(c);
         List<ShapeParams.Part> parts = m.params().parts();
         return label != null && label >= 0 && label < parts.size() && !parts.get(label).block().isEmpty();
+    }
+
+    /** A schematic block this game doesn't have, with nothing picked for it: shown as missing, not built. */
+    private static boolean isAbsent(Model m, Cell c) {
+        return ShapeMaterials.isMissing(m.materials().get(c)) && !m.axle().contains(c) && !hasPartBlock(m, c);
     }
 
     private static @Nullable Item heldBlock() {
@@ -480,6 +492,8 @@ public final class ShapePreview {
                     + (m.tooBig() > 0 ? "  ·  " + I18n.get("shapewright.screen.too_big_to_build")
                     : m.cells().size() < m.drawn().size()
                     ? "  ·  " + I18n.get("shapewright.screen.over_axis_limit", m.cells().size(), m.maxAxis()) : "");
+            long absent = m.tooBig() > 0 ? 0 : m.drawn().stream().filter(c -> isAbsent(m, c)).count();
+            if (absent > 0) statText += "  ·  " + I18n.get("shapewright.screen.missing_blocks", absent);
             modelText = m;
         }
         return statText;
@@ -1069,6 +1083,12 @@ public final class ShapePreview {
     private FaceTex[] texturesFor(BlockState state) {
         return textureCache.computeIfAbsent(state, st -> {
             FaceTex[] out = new FaceTex[6];
+            if (ShapeMaterials.isMissing(st)) {
+                TextureAtlasSprite missing = Minecraft.getInstance().getTextureAtlas(TextureAtlas.LOCATION_BLOCKS)
+                        .apply(MissingTextureAtlasSprite.getLocation());
+                Arrays.fill(out, new FaceTex(missing, 0xFFFFFF));
+                return out;
+            }
             Direction[] order = {Direction.UP, Direction.DOWN, Direction.EAST, Direction.WEST, Direction.SOUTH, Direction.NORTH};
             try {
                 Minecraft mc = Minecraft.getInstance();
@@ -1098,6 +1118,7 @@ public final class ShapePreview {
 
     /** The block color a cell gets: from its own block when it has one, else the plain preview color. */
     private int cellColor(Model m, Cell c, int minY, int maxY) {
+        if (isAbsent(m, c)) return MISSING_COLOR;
         Item item = cellItem(m, c, minY, maxY);
         int color = item != null ? BlockColorCache.colorOf(item) : BLOCK_COLOR;
         Integer label = m.labels().get(c);

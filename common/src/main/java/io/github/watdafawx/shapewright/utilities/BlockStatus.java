@@ -34,7 +34,9 @@ public enum BlockStatus {
     /** Paste: something already stands there. */
     OCCUPIED,
     /** Survival paste: no item places this block. */
-    NOT_COPYABLE;
+    NOT_COPYABLE,
+    /** Schematic: a block this game doesn't have, with nothing picked to build instead. Shown, not placed. */
+    MISSING_BLOCK;
 
     public boolean isValid() {
         return this == VALID;

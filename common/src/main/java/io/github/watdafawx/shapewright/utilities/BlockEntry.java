@@ -40,6 +40,7 @@ public class BlockEntry {
         mirrorY = blockEntry.mirrorY;
         mirrorZ = blockEntry.mirrorZ;
         rotation = blockEntry.rotation;
+        if (blockEntry.status == BlockStatus.MISSING_BLOCK) status = blockEntry.status; // copies are just as missing
     }
     
     /**
