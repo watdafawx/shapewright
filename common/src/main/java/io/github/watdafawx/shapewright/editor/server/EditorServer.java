@@ -4,6 +4,10 @@ import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditOp;
 import io.github.watdafawx.shapewright.editor.EditRequest;
+import io.github.watdafawx.shapewright.editor.Mix;
+import io.github.watdafawx.shapewright.editor.path.PathSettings;
+import io.github.watdafawx.shapewright.editor.path.PathPlan;
+import io.github.watdafawx.shapewright.editor.LevelView;
 import io.github.watdafawx.shapewright.editor.MoveRequest;
 import io.github.watdafawx.shapewright.editor.Region;
 import io.github.watdafawx.shapewright.editor.Voxels;
@@ -11,6 +15,7 @@ import io.github.watdafawx.shapewright.editor.brush.BrushSettings;
 import io.github.watdafawx.shapewright.editor.brush.BrushTool;
 import io.github.watdafawx.shapewright.editor.brush.Stroke;
 import io.github.watdafawx.shapewright.network.EditorMoveC2SPacket;
+import io.github.watdafawx.shapewright.network.EditorPathC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorStrokeC2SPacket;
 import io.github.watdafawx.shapewright.platform.Services;
@@ -26,9 +31,11 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -168,6 +175,47 @@ public final class EditorServer {
         BuildQueue.submitBulk(player, job);
     }
 
+    /** Builds along a path, working it out here from the same points and settings the preview used. */
+    public static void handlePath(EditorPathC2SPacket packet, ServerPlayer player) {
+        ServerLevel level = player.serverLevel();
+        if (!allowed(player)) {
+            refuse(player, "not_allowed");
+            return;
+        }
+        if (RUNNING.containsKey(player.getUUID())) {
+            refuse(player, "busy");
+            return;
+        }
+        List<BlockPos> points = packet.points();
+        PathSettings settings = packet.settings();
+        if (!singleBlocks(packet.mix()) || settings.mode() == PathSettings.Mode.TUBE && packet.mix().isEmpty()) {
+            refuse(player, "no_paint");
+            return;
+        }
+        if (points.size() < 2 || PathPlan.length(points) > PathPlan.MAX_LENGTH) {
+            refuse(player, points.size() < 2 ? "too_few_points" : "path_too_long");
+            return;
+        }
+        for (BlockPos point : points) {
+            if (!level.getWorldBorder().isWithinBounds(point) || !level.hasChunkAt(point)) {
+                refuse(player, "not_loaded");
+                return;
+            }
+        }
+        PathPlan.Plan plan = PathPlan.plan(points, settings, packet.mix(), packet.mask(), LevelView.of(level, settings.naturalOnly()),
+                level.getMinBuildHeight(), level.getMaxBuildHeight() - 1, ServerConfig.INSTANCE.editorMaxBlocks);
+        if (plan == null) {
+            refuse(player, "too_big", ServerConfig.INSTANCE.editorMaxBlocks);
+            return;
+        }
+        UUID id = player.getUUID();
+        PlanJob[] made = new PlanJob[1];
+        PlanJob job = made[0] = new PlanJob(player, level, plan, () -> RUNNING.remove(id, made[0]));
+        RUNNING.put(id, job);
+        BuildQueue.begin();
+        BuildQueue.submitBulk(player, job);
+    }
+
     /** More of a brush stroke. */
     public static void handleStroke(EditorStrokeC2SPacket packet, ServerPlayer player) {
         ServerLevel level = player.serverLevel();
@@ -187,8 +235,7 @@ public final class EditorServer {
                 return;
             }
             BrushSettings settings = packet.settings();
-            if (settings.tool() == BrushTool.PAINT && (settings.paint().isEmpty() || settings.paint().stream()
-                    .map(Block::stateById).anyMatch(state -> state.isAir() || EditRequest.isTwoBlocks(state)))) {
+            if (settings.tool() == BrushTool.PAINT && (settings.mix().isEmpty() || !singleBlocks(settings.mix()))) {
                 refuse(player, "no_paint");
                 return;
             }
@@ -212,8 +259,18 @@ public final class EditorServer {
         return target.isAir() ? level.mayInteract(player, pos) : Services.PLATFORM.mayPlace(player, pos);
     }
 
+    /** Whether every block of a mix can stand on its own. */
+    private static boolean singleBlocks(Mix mix) {
+        return mix.states().stream().map(Block::stateById)
+                .noneMatch(state -> state.isAir() || EditRequest.isTwoBlocks(state));
+    }
+
     private static boolean validBlocks(EditRequest request, ServerPlayer player) {
         if (request.op() == EditOp.DELETE) return true;
+        if (!singleBlocks(request.mix())) {
+            refuse(player, "no_paint");
+            return false;
+        }
         BlockState with = Block.stateById(request.state());
         if (request.op() == EditOp.FILL) {
             if (!EditRequest.isTwoBlocks(with)) return true;

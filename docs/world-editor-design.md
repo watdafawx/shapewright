@@ -182,6 +182,13 @@ Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is 
 - **Move**: `MoveJob` reads all blocks (and block entities), then clears the sources unless copying, then places them, then lets fences and stairs join. A block is only moved if both ends pass the claim check. Turns are about the middle of the box and reversible without drift.
 - The see-through preview shows up to 60k blocks; beyond that only the destination outline.
 
+## Phase 4: mixes, masks and paths (built)
+
+- **Mix**: block state ids with shares, a `Noise` kind and a size. Smooth noise bunches around its middle, so values are ranked against a sorted sample to make the shares honest. Gradient and rings are measured from the edit's bounds or the stroke's start.
+- **Mask**: block list (or all but), Y range, ground slope (from the ground two blocks to each side), open side. All must hold. Height brushes and roads ask once a column, of its top block; paint, edits and tubes ask per block.
+- **Path**: Catmull-Rom through up to 64 points, 2,000 blocks. Roads are a heightfield like the brushes (ground seen from the sky, so no tunnels, and built-over columns are skipped with *natural* on). Tubes are balls along the curve with a parabolic sag per stretch.
+- Not done: stairs and slabs on slopes, tunnels and bridges' supports, mask rules combined with OR, saved mask or mix presets.
+
 ## Decisions to confirm
 
 1. **Hotkey** Right Shift, as in Axiom. It would clash if Axiom itself were installed.

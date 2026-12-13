@@ -11,6 +11,9 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import org.jetbrains.annotations.Nullable;
 
@@ -73,7 +76,19 @@ final class Brush {
         previewSettings = settings;
         previewAt = time;
 
-        Stroke stroke = new Stroke(settings, (x, z) -> ground(x, z, settings.naturalOnly()));
+        Level level = Minecraft.getInstance().level;
+        Stroke stroke = new Stroke(settings, new Stroke.Ground() {
+            @Override
+            public int height(int x, int z) {
+                return ground(x, z, settings.naturalOnly());
+            }
+
+            @Override
+            public BlockState state(int x, int y, int z) {
+                return level == null || !level.hasChunk(x >> 4, z >> 4) ? Blocks.AIR.defaultBlockState()
+                        : level.getBlockState(new BlockPos(x, y, z));
+            }
+        });
         LongOpenHashSet columns = new LongOpenHashSet();
         stroke.dab(at.getX(), at.getZ(), columns);
         Preview result = new Preview();
@@ -81,7 +96,7 @@ final class Brush {
         for (long key : columns) {
             int x = Stroke.x(key), z = Stroke.z(key);
             int now = stroke.original(x, z);
-            if (now == Stroke.NONE) continue;
+            if (now == Stroke.NONE || settings.tool() == BrushTool.PAINT && !stroke.passes(x, now, z)) continue;
             int next = reshapes ? stroke.target(x, z) : now;
             result.now.put(key, now);
             result.next.put(key, next);

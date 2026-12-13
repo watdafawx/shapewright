@@ -385,6 +385,102 @@ final class WorldEditorTest {
                     f.addAll(expectBox(SLAB));
                     return f;
                 })
+                // --- mix, mask and paths --------------------------------------------------------------------
+                .onServerRun(p -> mound(p.serverLevel()))
+                .run(() -> {
+                    key(GLFW.GLFW_KEY_1);
+                    EditorSession.select(PATCH);
+                    EditorSession.camera().place(new Vec3(292.5, GROUND + 18, 188), 0, 45);
+                })
+                .waitTicks(20)
+                .run(() -> press("air_only"))
+                .run(() -> press("mix"))
+                .waitTicks(10)
+                .screenshotStep("mix-selected")
+                .run(() -> press("fill"))
+                .waitTicks(30)
+                .check("fill-puts-down-the-mix", () -> {
+                    int gravel = count(PATCH, Blocks.GRAVEL), dirt = count(PATCH, Blocks.COARSE_DIRT);
+                    return gravel > 40 && dirt > 40 && gravel + dirt == 441 ? List.of()
+                            : List.of(gravel + " gravel and " + dirt + " coarse dirt of 441");
+                })
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                .run(() -> press("mix"))
+                .run(() -> press("mask.closed"))
+                .waitTicks(5)
+                .screenshotStep("mask-open")
+                // Nothing at the ground's height may be touched: delete has nothing left to do
+                .run(() -> type("mask.min_y", String.valueOf(GROUND + 1)))
+                .waitTicks(5)
+                .run(() -> press("delete"))
+                .waitTicks(30)
+                .check("mask-holds-the-ground", () -> expectCount(PATCH, Blocks.GRASS_BLOCK, 441))
+                .run(() -> press("mask.clear"))
+                .waitTicks(5)
+                .run(() -> press("mask.open"))
+                // A road over the mound, with a bend
+                .run(() -> {
+                    key(GLFW.GLFW_KEY_0);
+                    EditorSession.camera().place(new Vec3(290, GROUND + 18, 206), 0, 52);
+                })
+                .waitTicks(20)
+                .run(() -> click(new Vec3(282.5, GROUND + 1, 222.5)))
+                .run(() -> click(new Vec3(290.5, GROUND + 3, 222.5)))
+                .run(() -> click(new Vec3(298.5, GROUND + 1, 228.5)))
+                .waitTicks(5)
+                // The middle point was clicked on top of the mound: take it down to the ground
+                .run(() -> {
+                    click(new Vec3(290.5, GROUND + 3.25, 222.5));
+                    key(GLFW.GLFW_KEY_PAGE_DOWN);
+                    key(GLFW.GLFW_KEY_PAGE_DOWN);
+                })
+                .waitTicks(20)
+                .screenshotStep("road-preview")
+                .run(() -> key(GLFW.GLFW_KEY_ENTER))
+                .waitTicks(30)
+                .screenshotStep("road-built")
+                .check("road-is-laid-and-cuts-the-mound", () -> {
+                    List<String> f = new ArrayList<>(expectCount(one(290, GROUND + 1, 222), Blocks.AIR, 1));
+                    f.addAll(expectCount(one(290, GROUND + 2, 222), Blocks.AIR, 1));
+                    f.addAll(expectCount(one(282, GROUND, 222), Blocks.GRASS_BLOCK, 0));
+                    f.addAll(expectCount(one(290, GROUND, 222), Blocks.GRASS_BLOCK, 0));
+                    return f;
+                })
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                .check("undo-takes-the-road-up", () -> {
+                    List<String> f = new ArrayList<>(expectCount(one(290, GROUND + 2, 222), Blocks.GRASS_BLOCK, 1));
+                    f.addAll(expectCount(one(282, GROUND, 222), Blocks.GRASS_BLOCK, 1));
+                    return f;
+                })
+                // A sagging tube between two points of the ground, lifted
+                .run(() -> press("path.mode.road"))
+                .waitTicks(5)
+                .run(() -> click(new Vec3(282.5, GROUND + 1, 232.5)))
+                .run(() -> {
+                    for (int i = 0; i < 5; i++) key(GLFW.GLFW_KEY_PAGE_UP);
+                })
+                .run(() -> click(new Vec3(298.5, GROUND + 1, 232.5)))
+                .run(() -> {
+                    for (int i = 0; i < 5; i++) key(GLFW.GLFW_KEY_PAGE_UP);
+                })
+                .waitTicks(20)
+                .screenshotStep("tube-preview")
+                .run(() -> press("path.build"))
+                .waitTicks(30)
+                .check("tube-hangs-between-its-points", () -> {
+                    int blocks = count(new BlockBox(new BlockPos(282, GROUND + 1, 231), new BlockPos(298, GROUND + 7, 233)),
+                            Blocks.AIR);
+                    int placed = 17 * 7 * 3 - blocks;
+                    return placed >= 17 ? List.of() : List.of("only " + placed + " blocks in the tube");
+                })
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                .run(() -> press("path.mode.tube"))
+                .run(() -> key(GLFW.GLFW_KEY_6))
+                .waitTicks(10)
+                .screenshotStep("paint-panel")
                 // Back to selecting for the rest
                 .run(() -> {
                     key(GLFW.GLFW_KEY_1);
@@ -446,6 +542,30 @@ final class WorldEditorTest {
         var region = EditorSession.region();
         long got = region == null ? 0 : region.size();
         return got == blocks ? List.of() : List.of(got + " blocks selected, not " + blocks);
+    }
+
+    private static final BlockBox PATCH = new BlockBox(new BlockPos(282, GROUND, 196), new BlockPos(302, GROUND, 216));
+
+    /** A two high hump where the road is to go. */
+    private static void mound(ServerLevel level) {
+        for (int x = 288; x <= 292; x++) {
+            for (int z = 220; z <= 224; z++) {
+                level.setBlockAndUpdate(new BlockPos(x, GROUND + 1, z), Blocks.DIRT.defaultBlockState());
+                level.setBlockAndUpdate(new BlockPos(x, GROUND + 2, z), Blocks.GRASS_BLOCK.defaultBlockState());
+            }
+        }
+    }
+
+    /** Types into the editor's text field of that name. */
+    private static void type(String key, String value) {
+        for (var child : screen().children()) {
+            if (child instanceof net.minecraft.client.gui.components.EditBox field
+                    && field.getMessage().getString().equals(text(key))) {
+                field.setValue(value);
+                return;
+            }
+        }
+        SelfTest.fail("world-editor", "no field " + key);
     }
 
     /** A mound of dirt under grass, with a small tree on top. */

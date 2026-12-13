@@ -1,6 +1,11 @@
 package io.github.watdafawx.shapewright.editor.client;
 
 import io.github.watdafawx.shapewright.editor.BlockBox;
+import io.github.watdafawx.shapewright.network.EditorPathC2SPacket;
+import io.github.watdafawx.shapewright.editor.path.PathSettings;
+import io.github.watdafawx.shapewright.editor.Noise;
+import io.github.watdafawx.shapewright.editor.Mix;
+import io.github.watdafawx.shapewright.editor.Mask;
 import io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorMoveC2SPacket;
 import io.github.watdafawx.shapewright.editor.Wand;
@@ -17,7 +22,6 @@ import io.github.watdafawx.shapewright.hud.BuildHud;
 import io.github.watdafawx.shapewright.hud.HudModel;
 import io.github.watdafawx.shapewright.network.EditorEditC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorStatusS2CPacket;
-import io.github.watdafawx.shapewright.palette.PalettePattern;
 import io.github.watdafawx.shapewright.platform.Services;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -50,7 +54,7 @@ public final class EditorSession {
     private static int uploads = (int) System.nanoTime();
 
     /** What the mouse does while no brush is in hand. */
-    enum Pick { BOX, WAND, LASSO, MOVE }
+    enum Pick { BOX, WAND, LASSO, MOVE, PATH }
 
     static Pick pick = Pick.BOX;
     /** How the next pick joins the selection. */
@@ -74,18 +78,74 @@ public final class EditorSession {
     static int radius = 6, flat = 100, smooth = 50, natural = 40, strength = 50, depth = 1, band = 3;
     /** FLATTEN levels to this instead of to where the stroke starts. */
     static @Nullable Integer lockedHeight;
-    static final @Nullable BlockState[] paint = {Blocks.GRAVEL.defaultBlockState(), Blocks.COARSE_DIRT.defaultBlockState(), null};
-    static PalettePattern pattern = PalettePattern.NOISE;
+    /** The mix Paint and paths use, and Fill and Replace when asked: blocks, each with its share. */
+    static final @Nullable BlockState[] paint = {Blocks.GRAVEL.defaultBlockState(), Blocks.COARSE_DIRT.defaultBlockState(), null, null};
+    static final int[] shares = {60, 40, 30, 20};
+    static Noise noise = Noise.PATCHES;
+    static int scale = 3;
+    /** Fill and Replace put down the mix instead of one block. */
+    static boolean useMix;
+
+    /** The mask: the blocks it names (or leaves alone), the heights and slopes it keeps to. */
+    static final @Nullable BlockState[] maskBlocks = new BlockState[4];
+    static boolean maskExcept, maskSurface, maskOpen;
+    static @Nullable Integer maskMinY, maskMaxY;
+    static int maskMinSlope, maskMaxSlope = 90;
+
+    static PathSettings.Mode pathMode = PathSettings.Mode.ROAD;
+    static int pathWidth = 3, pathBlend = 3, pathOffset, pathSag;
+    static boolean pathLevel = true, pathReplace;
     static boolean naturalOnly = true, clearPlants = true, inSelection;
+
+    static Mix mix() {
+        List<Integer> states = new ArrayList<>(), portions = new ArrayList<>();
+        for (int i = 0; i < paint.length; i++) {
+            if (paint[i] == null) continue;
+            states.add(Block.getId(paint[i]));
+            portions.add(shares[i]);
+        }
+        return new Mix(states, portions, noise, scale);
+    }
+
+    static Mask mask() {
+        List<Integer> blocks = new ArrayList<>();
+        for (BlockState state : maskBlocks) {
+            if (state != null) blocks.add(Block.getId(state));
+        }
+        return new Mask(blocks, maskExcept, maskMinY == null ? Mask.NO_MIN : maskMinY,
+                maskMaxY == null ? Mask.NO_MAX : maskMaxY, maskMinSlope, maskMaxSlope, maskSurface);
+    }
+
+    static void clearMask() {
+        Arrays.fill(maskBlocks, null);
+        maskExcept = maskSurface = false;
+        maskMinY = maskMaxY = null;
+        maskMinSlope = 0;
+        maskMaxSlope = 90;
+    }
+
+    static PathSettings pathSettings() {
+        return new PathSettings(pathMode, pathWidth, pathLevel, pathBlend, pathOffset, pathSag, pathReplace,
+                clearPlants, naturalOnly);
+    }
 
     /** What a stroke started now would go by. */
     static BrushSettings settings(int targetY) {
-        List<Integer> blocks = new ArrayList<>();
-        for (BlockState state : paint) {
-            if (state != null) blocks.add(Block.getId(state));
+        return new BrushSettings(tool, radius, flat, smooth, natural, strength, targetY, depth, mix(), naturalOnly,
+                clearPlants, inSelection ? selection() : null, mask());
+    }
+
+    /** Sends the path to be built, and clears its points for the next. */
+    static void buildPath() {
+        if (running()) return;
+        PathSettings settings = pathSettings();
+        if (PathTool.points.size() < 2) {
+            say(Component.translatable("shapewright.editor.too_few_points"), HudModel.Tone.BAD);
+            return;
         }
-        return new BrushSettings(tool, radius, flat, smooth, natural, strength, targetY, depth, blocks, pattern, band,
-                naturalOnly, clearPlants, inSelection ? selection() : null);
+        Services.NETWORK.sendPayloadToServer(new EditorPathC2SPacket(PathTool.through(settings.mode()), settings,
+                mix(), mask()));
+        PathTool.clear();
     }
 
     private static @Nullable EditorScreen screen;
@@ -203,6 +263,7 @@ public final class EditorSession {
         closing.letGo();
         MoveTool.close();
         SelectionMask.close();
+        PathTool.drop();
         if (mc.screen == closing) mc.setScreen(null);
     }
 
@@ -245,8 +306,17 @@ public final class EditorSession {
             say(Component.translatable("shapewright.editor.no_source"), HudModel.Tone.BAD);
             return;
         }
+        if (useMix && op != EditOp.DELETE) {
+            if (mix().isEmpty()) {
+                say(Component.translatable("shapewright.editor.no_paint"), HudModel.Tone.BAD);
+                return;
+            }
+            request = request.withMix(mix());
+        }
         int id = upload(region);
-        if (id >= 0) Services.NETWORK.sendPayloadToServer(new EditorEditC2SPacket(request.withSelection(id)));
+        if (id >= 0) {
+            Services.NETWORK.sendPayloadToServer(new EditorEditC2SPacket(request.withMask(mask()).withSelection(id)));
+        }
     }
 
     /**

@@ -29,6 +29,10 @@ public final class SelectionRenderer {
         Region region = EditorSession.region();
         boolean moving = EditorSession.tool == null && EditorSession.pick == EditorSession.Pick.MOVE;
         Matrix4f pose = poseStack.last().pose();
+        if (EditorSession.tool == null && EditorSession.pick == EditorSession.Pick.PATH) {
+            PathTool.render(poseStack, camX, camY, camZ);
+            return; // the selection has no part in a path
+        }
         if (region != null) {
             if (region.isBox()) {
                 box(pose, region.box(), screen == null ? null : screen.highlighted(), camX, camY, camZ, 0xFFFFFF, true);

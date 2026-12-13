@@ -64,7 +64,18 @@ final class StrokeJob implements EditJob {
         this.id = id;
         this.settings = settings;
         this.done = done;
-        stroke = new Stroke(settings, this::ground);
+        stroke = new Stroke(settings, new Stroke.Ground() {
+            @Override
+            public int height(int x, int z) {
+                return ground(x, z);
+            }
+
+            @Override
+            public BlockState state(int x, int y, int z) {
+                if (level.getChunkSource().getChunkNow(x >> 4, z >> 4) == null) return Blocks.AIR.defaultBlockState();
+                return level.getBlockState(new BlockPos(x, y, z));
+            }
+        });
     }
 
     void dab(long column) {
@@ -241,7 +252,7 @@ final class StrokeJob implements EditJob {
 
     private void paint(int x, int z, int original, Column column) {
         float weight = stroke.weight(x, z);
-        if (column.painted || settings.paint().isEmpty()) return;
+        if (column.painted || settings.mix().isEmpty()) return;
         // A soft edge paints only some of the columns out there, always the same ones
         long hash = BlockPos.asLong(x, 0, z) * 0x9E3779B97F4A7C15L;
         if (weight < 1 && ((hash >>> 40) / (float) (1 << 24)) >= weight) return;
@@ -251,9 +262,10 @@ final class StrokeJob implements EditJob {
             int y = original - depth;
             BlockState old = level.getBlockState(pos.set(x, y, z));
             if (old.isAir() || !old.getFluidState().isEmpty() || settings.naturalOnly() && !Terrain.isNatural(old)) continue;
-            int index = settings.pattern().index(settings.paint().size(), settings.band(), x - startX, y - startY,
-                    z - startZ, -settings.depth(), 0, pos.asLong());
-            set(pos, Block.stateById(settings.paint().get(index)));
+            if (!stroke.passes(x, y, z)) continue;
+            // A gradient runs over eight patches of height, centred where the stroke began
+            double up = Math.clamp(0.5 + (y - startY) / (settings.mix().scale() * 8.0), 0, 0.999999);
+            set(pos, Block.stateById(settings.mix().pick(x, y, z, x - startX, z - startZ, up)));
         }
     }
 

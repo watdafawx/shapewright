@@ -7,7 +7,9 @@ import io.github.watdafawx.shapewright.editor.brush.Stroke;
 import io.github.watdafawx.shapewright.editor.server.EditorServer;
 import io.github.watdafawx.shapewright.network.EditorStrokeC2SPacket;
 import io.github.watdafawx.shapewright.network.PacketHandler;
-import io.github.watdafawx.shapewright.palette.PalettePattern;
+import io.github.watdafawx.shapewright.editor.Mask;
+import io.github.watdafawx.shapewright.editor.Mix;
+import io.github.watdafawx.shapewright.editor.Noise;
 import io.github.watdafawx.shapewright.utilities.BuildQueue;
 import io.github.watdafawx.shapewright.utilities.UndoManager;
 import net.minecraft.core.BlockPos;
@@ -94,7 +96,7 @@ public class BrushGameTests {
         BlockBox within = new BlockBox(helper.absolutePos(new BlockPos(0, 0, 0)),
                 helper.absolutePos(new BlockPos(SIZE - 1, 7, SIZE - 1)));
         return new BrushSettings(tool, radius, 100, 0, 0, strength, helper.absolutePos(new BlockPos(0, GROUND, 0)).getY(),
-                1, paint, PalettePattern.NOISE, 3, true, true, within);
+                1, new Mix(paint, paint.stream().map(id -> 1).toList(), Noise.PATCHES, 3), true, true, within, Mask.NONE);
     }
 
     /** One whole stroke of dabs at a column of the meadow. */

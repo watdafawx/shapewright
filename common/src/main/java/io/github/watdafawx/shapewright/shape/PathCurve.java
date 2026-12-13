@@ -62,6 +62,12 @@ public final class PathCurve {
         return out;
     }
 
+    /** The point {@code t} (0 to 1) of the way along the stretch from point {@code segment} to the next. */
+    public static double[] at(List<double[]> points, int segment, double t) {
+        return catmullRom(points.get(Math.max(0, segment - 1)), points.get(segment), points.get(segment + 1),
+                points.get(Math.min(points.size() - 1, segment + 2)), t);
+    }
+
     private static double[] catmullRom(double[] p0, double[] p1, double[] p2, double[] p3, double t) {
         double t2 = t * t, t3 = t2 * t;
         double[] r = new double[3];

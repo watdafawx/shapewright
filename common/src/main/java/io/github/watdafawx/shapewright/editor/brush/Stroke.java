@@ -1,9 +1,13 @@
 package io.github.watdafawx.shapewright.editor.brush;
 
+import io.github.watdafawx.shapewright.editor.Mask;
 import io.github.watdafawx.shapewright.palette.PalettePattern;
+import it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * What a brush stroke does to the height of the ground, column by column. Every height is worked out from
@@ -17,9 +21,13 @@ public final class Stroke {
     public static final int NONE = Integer.MIN_VALUE;
     private static final int UNREAD = Integer.MIN_VALUE + 1;
 
-    /** The height of the ground before the stroke. */
+    /** The height of the ground before the stroke, and for masks the blocks around. */
     public interface Ground {
         int height(int x, int z);
+
+        default BlockState state(int x, int y, int z) {
+            return Blocks.AIR.defaultBlockState();
+        }
     }
 
     private final BrushSettings settings;
@@ -27,6 +35,20 @@ public final class Stroke {
     private final Long2IntOpenHashMap originals = new Long2IntOpenHashMap();
     /** How much of the brush a column has had: the most for most tools, the sum for raise and lower. */
     private final Long2FloatOpenHashMap weights = new Long2FloatOpenHashMap();
+
+    /** Whether the mask lets a column's ground move, asked once a column. */
+    private final Long2BooleanOpenHashMap allowed = new Long2BooleanOpenHashMap();
+    private final Mask.World world = new Mask.World() {
+        @Override
+        public BlockState state(int x, int y, int z) {
+            return ground.state(x, y, z);
+        }
+
+        @Override
+        public int ground(int x, int z) {
+            return original(x, z);
+        }
+    };
 
     public Stroke(BrushSettings settings, Ground ground) {
         this.settings = settings;
@@ -80,7 +102,7 @@ public final class Stroke {
         for (int dx = -r; dx <= r; dx++) {
             for (int dz = -r; dz <= r; dz++) {
                 float w = falloff(Math.sqrt(dx * dx + dz * dz));
-                if (w <= 0 || outside(centreX + dx, centreZ + dz)) continue;
+                if (w <= 0 || outside(centreX + dx, centreZ + dz) || !allows(centreX + dx, centreZ + dz)) continue;
                 long key = column(centreX + dx, centreZ + dz);
                 if (adds()) weights.addTo(key, w * settings.strength() / 100f);
                 else weights.put(key, Math.max(w, weights.get(key)));
@@ -95,6 +117,22 @@ public final class Stroke {
                 if (weights.containsKey(key)) changed.add(key);
             }
         }
+    }
+
+    /** A mask holds a column still by the block on top of it. Paint asks block by block instead. */
+    private boolean allows(int x, int z) {
+        if (settings.mask().isEmpty() || settings.tool() == BrushTool.PAINT) return true;
+        long key = column(x, z);
+        if (!allowed.containsKey(key)) {
+            int top = original(x, z);
+            allowed.put(key, top != NONE && settings.mask().test(world, x, top, z));
+        }
+        return allowed.get(key);
+    }
+
+    /** Whether the mask lets the block here be painted. */
+    public boolean passes(int x, int y, int z) {
+        return settings.mask().isEmpty() || settings.mask().test(world, x, y, z);
     }
 
     private boolean outside(int x, int z) {

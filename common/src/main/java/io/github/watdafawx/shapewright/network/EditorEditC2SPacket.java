@@ -4,6 +4,8 @@ import io.github.watdafawx.shapewright.Constants;
 import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditOp;
 import io.github.watdafawx.shapewright.editor.EditRequest;
+import io.github.watdafawx.shapewright.editor.Mask;
+import io.github.watdafawx.shapewright.editor.Mix;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -30,13 +32,16 @@ public record EditorEditC2SPacket(EditRequest request) implements CustomPacketPa
                 buf.writeBoolean(r.airOnly());
                 buf.writeBoolean(r.keepShape());
                 buf.writeVarInt(r.selection());
+                r.mix().write(buf);
+                r.mask().write(buf);
             },
             buf -> {
                 int region = buf.readByte();
                 if (region != BOX) throw new IllegalArgumentException("Unknown editor region " + region);
                 BlockBox box = new BlockBox(buf.readBlockPos(), buf.readBlockPos());
                 return new EditorEditC2SPacket(new EditRequest(box, buf.readEnum(EditOp.class), buf.readVarInt(),
-                        buf.readNullable(b -> b.readResourceLocation()), buf.readBoolean(), buf.readBoolean(), buf.readVarInt()));
+                        buf.readNullable(b -> b.readResourceLocation()), buf.readBoolean(), buf.readBoolean(), buf.readVarInt(),
+                        Mix.read(buf), Mask.read(buf)));
             }
     );
 

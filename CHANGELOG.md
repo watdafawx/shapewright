@@ -1,3 +1,11 @@
+## 5.19.13
+
+Update the server and the client.
+
+- **World editor: paths** (key 0). Click points and a smooth road or tube runs through them, previewed before you build. Roads can cut and fill the ground to their height with sloped shoulders; tubes can sag like cables.
+- **Block mixes.** Paint takes up to four blocks with a share each and eight ways of spreading them; Fill, Replace and paths can use the same mix.
+- **Masks.** Limit brushes, edits and paths by block, height, steepness or to open surfaces.
+
 ## 5.19.12
 
 Update the server and the client.

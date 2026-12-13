@@ -215,6 +215,11 @@ public class Shapewright {
                     (payload, context) -> context.enqueueWork(() ->
                             io.github.watdafawx.shapewright.editor.server.EditorServer.handleSelection(payload, (ServerPlayer) context.player())));
             registrar.playToServer(
+                    io.github.watdafawx.shapewright.network.EditorPathC2SPacket.TYPE,
+                    io.github.watdafawx.shapewright.network.EditorPathC2SPacket.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            io.github.watdafawx.shapewright.editor.server.EditorServer.handlePath(payload, (ServerPlayer) context.player())));
+            registrar.playToServer(
                     io.github.watdafawx.shapewright.network.EditorMoveC2SPacket.TYPE,
                     io.github.watdafawx.shapewright.network.EditorMoveC2SPacket.STREAM_CODEC,
                     (payload, context) -> context.enqueueWork(() ->

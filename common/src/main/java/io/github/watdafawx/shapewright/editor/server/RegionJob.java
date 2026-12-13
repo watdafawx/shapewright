@@ -4,8 +4,11 @@ import io.github.watdafawx.shapewright.clipboard.Clip;
 import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditOp;
 import io.github.watdafawx.shapewright.editor.EditRequest;
+import io.github.watdafawx.shapewright.editor.LevelView;
+import io.github.watdafawx.shapewright.editor.Mask;
 import io.github.watdafawx.shapewright.editor.Region;
 import io.github.watdafawx.shapewright.editor.Slices;
+import io.github.watdafawx.shapewright.editor.Voxels;
 import io.github.watdafawx.shapewright.network.EditorStatusS2CPacket;
 import io.github.watdafawx.shapewright.network.HudMessageS2CPacket;
 import io.github.watdafawx.shapewright.utilities.QuietBlocks;
@@ -41,13 +44,19 @@ final class RegionJob implements EditJob {
     private final ServerPlayer player;
     private final ServerLevel level;
     private final EditRequest request;
-    private final BlockBox box;
+    /** The bounds asked for: where a mix is measured from. */
+    private final BlockBox asked;
+    private BlockBox box;
     /** The blocks to work on when not the whole box. */
-    private final Region region;
+    private Region region;
+    /** With a mask: the blocks that pass it, gathered before anything changes. Null once that is done. */
+    private @Nullable Voxels matched;
+    private final Mask.World world;
+    private long nextMatch;
     private final Block from;
     private final BlockState with;
     private final EditRecord record;
-    private final Slices slices;
+    private Slices slices;
     private final Runnable done;
 
     private long nextSlice;
@@ -64,8 +73,10 @@ final class RegionJob implements EditJob {
         this.level = level;
         this.request = request;
         this.region = region;
-        box = region.box();
+        asked = box = region.box();
         this.done = done;
+        matched = request.mask().isEmpty() ? null : new Voxels();
+        world = LevelView.of(level, false);
         from = request.op() == EditOp.REPLACE ? BuiltInRegistries.BLOCK.get(request.from()) : Blocks.AIR;
         with = request.op() == EditOp.DELETE ? Blocks.AIR.defaultBlockState() : Block.stateById(request.state());
         record = new EditRecord();
@@ -89,14 +100,15 @@ final class RegionJob implements EditJob {
         if (player.serverLevel() != level) cancelled = true;
         long spent = 0;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        while (!cancelled && nextSlice < slices.count() && spent < budget && System.nanoTime() < deadline) {
+        while (!cancelled && matched != null && spent < budget && System.nanoTime() < deadline) spent += match();
+        while (!cancelled && matched == null && nextSlice < slices.count() && spent < budget && System.nanoTime() < deadline) {
             spent += slice(slices.get(nextSlice++), pos);
         }
-        while (!cancelled && nextSlice >= slices.count() && shaping < record.size() && spent < budget
+        while (!cancelled && matched == null && nextSlice >= slices.count() && shaping < record.size() && spent < budget
                 && System.nanoTime() < deadline) {
             for (int end = Math.min(record.size(), shaping + 256); shaping < end; shaping++) spent += join(shaping, pos);
         }
-        boolean finished = cancelled || nextSlice >= slices.count() && shaping >= record.size();
+        boolean finished = cancelled || matched == null && nextSlice >= slices.count() && shaping >= record.size();
         if (finished) finish();
         else if (ticks++ % REPORT_EVERY == 0) report();
         return finished;
@@ -106,6 +118,31 @@ final class RegionJob implements EditJob {
     public void dropped() {
         cancelled = true;
         finish();
+    }
+
+    /** Looks through one slice for what passes the mask, and when all are seen narrows the edit to that. */
+    private long match() {
+        if (nextMatch < slices.count()) {
+            Slices.Slice slice = slices.get(nextMatch++);
+            for (int z = slice.z0(); z <= slice.z1(); z++) {
+                for (int x = slice.x0(); x <= slice.x1(); x++) {
+                    if (region.contains(x, slice.y(), z) && request.mask().test(world, x, slice.y(), z)) {
+                        matched.add(x, slice.y(), z);
+                    }
+                }
+            }
+            return slice.blocks() / 4 + 1;
+        }
+        Region narrowed = Region.of(matched);
+        matched = null;
+        if (narrowed == null) {
+            nextSlice = slices.count();
+        } else {
+            region = narrowed;
+            box = narrowed.box();
+            slices = new Slices(box, with.isAir());
+        }
+        return 1;
     }
 
     /** @return what the slice cost: a changed block counts as one, a block only looked at as an eighth */
@@ -122,7 +159,7 @@ final class RegionJob implements EditJob {
             for (int x = slice.x0(); x <= slice.x1(); x++) {
                 if (!region.contains(x, slice.y(), z)) continue;
                 BlockState old = chunk.getBlockState(pos.set(x, slice.y(), z));
-                BlockState target = target(old);
+                BlockState target = target(pos, old);
                 if (target != null) change(pos, old, target);
             }
         }
@@ -130,12 +167,14 @@ final class RegionJob implements EditJob {
     }
 
     /** What belongs where {@code old} is, or null to leave it. */
-    private @Nullable BlockState target(BlockState old) {
+    private @Nullable BlockState target(BlockPos pos, BlockState old) {
+        BlockState put = request.mix().isEmpty() ? with
+                : Block.stateById(request.mix().pickIn(asked, pos.getX(), pos.getY(), pos.getZ()));
         BlockState target = switch (request.op()) {
             case DELETE -> with;
-            case FILL -> !request.airOnly() || old.canBeReplaced() ? with : null;
+            case FILL -> !request.airOnly() || old.canBeReplaced() ? put : null;
             case REPLACE -> !old.is(from) ? null
-                    : request.keepShape() ? with.getBlock().withPropertiesOf(old) : with;
+                    : request.keepShape() ? put.getBlock().withPropertiesOf(old) : put;
         };
         return target == old ? null : target;
     }
@@ -150,7 +189,7 @@ final class RegionJob implements EditJob {
         if (other != null) {
             // Swapping one door for another keeps the door whole; anything else takes the half away
             otherTarget = request.op() == EditOp.REPLACE && EditRequest.isTwoBlocks(target)
-                    ? target(other) : Blocks.AIR.defaultBlockState();
+                    ? target(otherPos, other) : Blocks.AIR.defaultBlockState();
             if (otherTarget == null) other = null;
         }
         if (!EditorServer.mayChange(player, level, at, old, target)
@@ -202,7 +241,7 @@ final class RegionJob implements EditJob {
 
     private void report() {
         EditorStatusS2CPacket.send(player, Component.translatable("shapewright.editor.working", number(record.size())),
-                HudMessageS2CPacket.Tone.PLAIN, scanned, box.volume());
+                HudMessageS2CPacket.Tone.PLAIN, scanned, asked.volume());
     }
 
     private void finish() {

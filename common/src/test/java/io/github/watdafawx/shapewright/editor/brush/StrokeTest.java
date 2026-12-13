@@ -1,18 +1,18 @@
 package io.github.watdafawx.shapewright.editor.brush;
 
-import io.github.watdafawx.shapewright.palette.PalettePattern;
+import io.github.watdafawx.shapewright.editor.Mask;
+import io.github.watdafawx.shapewright.editor.Mix;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class StrokeTest {
 
     private static BrushSettings settings(BrushTool tool, int radius, int flat, int smooth, int natural, int strength) {
-        return new BrushSettings(tool, radius, flat, smooth, natural, strength, 64, 1, List.of(), PalettePattern.NOISE,
-                3, true, true, null);
+        return new BrushSettings(tool, radius, flat, smooth, natural, strength, 64, 1, Mix.NONE, true, true, null,
+                Mask.NONE);
     }
 
     /** A step: low ground left of x = 0, high ground from there. */
