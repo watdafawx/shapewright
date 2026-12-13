@@ -393,7 +393,7 @@ public final class EditorServer {
         ServerLevel level = player.serverLevel();
         UUID id = player.getUUID();
         EditJob running = RUNNING.get(id);
-        StrokeJob stroke = running instanceof StrokeJob s && s.id == packet.id() ? s : null;
+        BrushJob stroke = running instanceof BrushJob s && s.id() == packet.id() ? s : null;
         if (stroke == null) {
             if (packet.dabs().length == 0 || Integer.valueOf(packet.id()).equals(STROKES.get(id))) return;
             STROKES.put(id, packet.id());
@@ -401,7 +401,7 @@ public final class EditorServer {
                 refuse(player, "not_allowed");
                 return;
             }
-            if (running instanceof StrokeJob earlier) earlier.end();
+            if (running instanceof BrushJob earlier) earlier.end();
             else if (running != null) {
                 refuse(player, "busy");
                 return;
@@ -411,16 +411,20 @@ public final class EditorServer {
                 refuse(player, "no_paint");
                 return;
             }
-            StrokeJob[] made = new StrokeJob[1];
-            stroke = made[0] = new StrokeJob(player, level, packet.id(), settings, symmetry(player), () -> RUNNING.remove(id, made[0]));
+            BrushJob[] made = new BrushJob[1];
+            stroke = made[0] = settings.is3D()
+                    ? new SculptJob(player, level, packet.id(), settings, symmetry(player), () -> RUNNING.remove(id, made[0]))
+                    : new StrokeJob(player, level, packet.id(), settings, symmetry(player), () -> RUNNING.remove(id, made[0]));
             RUNNING.put(id, stroke);
             BuildQueue.begin();
             BuildQueue.submitBulk(player, stroke);
         }
         stroke.heard();
+        boolean is3D = stroke instanceof SculptJob;
         for (long dab : packet.dabs()) {
-            BlockPos at = new BlockPos(Stroke.x(dab), level.getMinBuildHeight(), Stroke.z(dab));
-            if (level.getWorldBorder().isWithinBounds(at) && level.hasChunkAt(at)) stroke.dab(dab);
+            BlockPos at = is3D ? BlockPos.of(dab) : new BlockPos(Stroke.x(dab), level.getMinBuildHeight(), Stroke.z(dab));
+            if ((!is3D || !level.isOutsideBuildHeight(at.getY()))
+                    && level.getWorldBorder().isWithinBounds(at) && level.hasChunkAt(at)) stroke.dab(dab);
         }
         if (packet.end()) stroke.end();
     }

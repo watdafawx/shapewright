@@ -159,7 +159,8 @@ Press Right Shift (or the radial menu button) to edit the world from a free came
 * **Edit**: **Fill** (everything or air only), **Replace** one block with another (stairs, slabs and so on keep their facing), **Delete**. Click a block slot to pick from all blocks, or Alt + click a block in the world.
 * **Brushes** (keys **2** to **6**, **1** selects boxes again): drag on the ground and it changes as you go. Ctrl + wheel sets the radius.
   * **Flatten** levels to the height you start on. Alt + click a block to lock a height instead. **Flat** is how far it goes, **Smooth** blends with the neighbours, **Natural** gives a soft, ragged edge. Before you click, a grid shows the result (green rises, orange is cut) and the blocks added and taken.
-  * **Raise** and **Lower** keep building or digging while held. **Smooth** evens out bumps.
+  * **Raise** and **Lower** keep building or digging while held. Switch **Shape** to **3D** to sculpt walls, overhangs and ceilings along their face instead of columns of ground.
+  * **Smooth** evens out bumps; switch **Mode** to **roughen** for irregular 3D surfaces with seeded noise (no floating single blocks) or **melt** to wear away sharp corners and spikes.
   * **Paint** repaints the surface with up to three blocks in noise, random, checker or ring patterns.
   * **Natural ground only** (on by default) leaves anything built alone, **Clear plants** takes grass, flowers and trees out of the way, and **Inside selection** keeps a brush within the selected box.
 * **Undo**: Ctrl+Z / Ctrl+Y, or the buttons. One stroke or action is one step. A running edit can be stopped, which takes back what it had done.

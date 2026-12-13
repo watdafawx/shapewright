@@ -10,7 +10,8 @@ import net.minecraft.resources.ResourceLocation;
 /**
  * C2S: more of a brush stroke. The first packet with a new id starts it, {@code end} finishes it.
  *
- * @param dabs where the brush has been since the last packet, as {@code Stroke.column(x, z)}
+ * @param dabs where the brush has been since the last packet: {@code Stroke.column(x, z)} for ground
+ *             brushes, or {@code BlockPos.asLong(x, y, z)} for 3D brushes
  */
 public record EditorStrokeC2SPacket(int id, BrushSettings settings, long[] dabs, boolean end) implements CustomPacketPayload {
 

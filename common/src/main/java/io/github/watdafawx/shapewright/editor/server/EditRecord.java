@@ -33,6 +33,13 @@ public final class EditRecord {
         if (seen != null) seen.defaultReturnValue(-1);
     }
 
+    /** The state id at {@code posKey} before this edit, or {@code -1} if this edit has not touched it. */
+    public int original(long posKey) {
+        if (seen == null) return -1;
+        int i = seen.get(posKey);
+        return i < 0 ? -1 : before.getInt(i);
+    }
+
     public int size() {
         return positions.size();
     }

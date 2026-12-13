@@ -104,7 +104,7 @@ public final class EditorScreen extends Screen {
     private static String lastName = "";
     /** Where the pointer was last seen, for what a key press points at. */
     private double pointerX, pointerY;
-    private @Nullable Button slopeToggle;
+    private @Nullable Button slopeToggle, sculptToggle, smoothModeButton;
     private @Nullable Button heightLock, naturalOnly, clearPlants, inSelection, noiseButton;
     private @Nullable Button mixToggle, maskHeader, maskExcept, maskSurface, pathMode, pathLevel, pathReplace,
             pathPlants, pathNatural, buildPath, clearPath;
@@ -204,7 +204,7 @@ public final class EditorScreen extends Screen {
         toolY = toolButton(toolY, null, EditorSession.Pick.PATH, "path");
         toolsHeight = toolY + 2 - SIDE_Y;
 
-        slopeToggle = heightLock = naturalOnly = clearPlants = inSelection = noiseButton = null;
+        slopeToggle = sculptToggle = smoothModeButton = heightLock = naturalOnly = clearPlants = inSelection = noiseButton = null;
         mixToggle = maskHeader = maskExcept = maskSurface = pathMode = pathLevel = pathReplace = null;
         pathPlants = pathNatural = buildPath = clearPath = null;
         fit = fill = fillMode = replace = keepShape = delete = null;
@@ -573,10 +573,31 @@ public final class EditorScreen extends Screen {
         } else if (tool != BrushTool.PAINT) {
             y = slider(px, y, w, "strength", 1, 100, () -> EditorSession.strength, v -> EditorSession.strength = v);
         }
-        if (tool != BrushTool.SMOOTH && tool != BrushTool.PAINT) {
+        boolean sculpt3d = (tool == BrushTool.RAISE || tool == BrushTool.LOWER) && EditorSession.sculpt3d;
+        if (tool != BrushTool.SMOOTH && tool != BrushTool.PAINT && !sculpt3d) {
             y = slider(px, y, w, "smooth", 0, 100, () -> EditorSession.smooth, v -> EditorSession.smooth = v);
         }
         y = slider(px, y, w, "natural", 0, 100, () -> EditorSession.natural, v -> EditorSession.natural = v);
+        if (tool == BrushTool.RAISE || tool == BrushTool.LOWER) {
+            sculptToggle = button(px, y, w, 16, Component.empty(), b -> {
+                EditorSession.sculpt3d = !EditorSession.sculpt3d;
+                rebuildWidgets();
+            });
+            sculptToggle.setTooltip(Tooltip.create(text("sculpt.tooltip")));
+            y += 18;
+        }
+        if (tool == BrushTool.SMOOTH) {
+            smoothModeButton = button(px, y, w, 16, Component.empty(), b -> {
+                EditorSession.smoothMode = switch (EditorSession.smoothMode) {
+                    case GROUND -> BrushSettings.Mode.ROUGHEN;
+                    case ROUGHEN -> BrushSettings.Mode.MELT;
+                    default -> BrushSettings.Mode.GROUND;
+                };
+                rebuildWidgets();
+            });
+            smoothModeButton.setTooltip(Tooltip.create(text("smooth_mode.tooltip")));
+            y += 18;
+        }
         if (tool == BrushTool.FLATTEN) {
             slopeToggle = button(px, y, w, 16, Component.empty(), b -> {
                 EditorSession.slope = !EditorSession.slope;
@@ -845,7 +866,14 @@ public final class EditorScreen extends Screen {
     }
 
     private String hint(@Nullable BlockBox box) {
-        if (EditorSession.tool != null) return "hint." + EditorSession.tool.key();
+        if (EditorSession.tool != null) {
+            return switch (EditorSession.brushMode()) {
+                case SCULPT -> "hint.sculpt." + EditorSession.tool.key();
+                case ROUGHEN -> "hint.roughen";
+                case MELT -> "hint.melt";
+                case GROUND -> "hint." + EditorSession.tool.key();
+            };
+        }
         return switch (EditorSession.pick) {
             case WAND -> "hint.wand";
             case LASSO -> EditorSession.lassoBrush ? "hint.paint_select" : "hint.lasso";
@@ -917,6 +945,18 @@ public final class EditorScreen extends Screen {
     }
 
     private @Nullable BlockPos strokeColumn(double mouseX, double mouseY) {
+        Brush.Plane plane3d = brush.plane3d();
+        if (plane3d != null) {
+            Vec3 from = EditorSession.camera().position(), dir = ray(mouseX, mouseY);
+            double denom = dir.dot(plane3d.normal());
+            if (Math.abs(denom) > 0.15) {
+                double along = plane3d.point().subtract(from).dot(plane3d.normal()) / denom;
+                if (along > 0 && along < minecraft.options.getEffectiveRenderDistance() * 16 + 128) {
+                    Vec3 hit = from.add(dir.scale(along));
+                    return BlockPos.containing(hit.subtract(plane3d.normal().scale(0.5)));
+                }
+            }
+        }
         Integer plane = brush.plane();
         if (plane != null) {
             Vec3 from = EditorSession.camera().position(), dir = ray(mouseX, mouseY);
@@ -1055,6 +1095,10 @@ public final class EditorScreen extends Screen {
 
     private void updateBrushWidgets() {
         if (slopeToggle != null) slopeToggle.setMessage(text(EditorSession.slope ? "slope.on" : "slope.off"));
+        if (sculptToggle != null) sculptToggle.setMessage(text(EditorSession.sculpt3d ? "sculpt.on" : "sculpt.off"));
+        if (smoothModeButton != null) {
+            smoothModeButton.setMessage(text("smooth_mode." + EditorSession.smoothMode.name().toLowerCase(Locale.ROOT)));
+        }
         if (heightLock != null && EditorSession.slope) {
             BlockPos from = EditorSession.slopeFrom;
             heightLock.setMessage(from == null ? text("slope.pick")
@@ -1327,7 +1371,7 @@ public final class EditorScreen extends Screen {
     private void strokeDown(double mouseX, double mouseY) {
         BlockHitResult block = blockUnder(mouseX, mouseY);
         if (block == null) return;
-        brush.start(block.getBlockPos());
+        brush.start(block);
         if (!brush.stroking()) return;
         aimed = block.getBlockPos();
         aim = aimNow(mouseX, mouseY);

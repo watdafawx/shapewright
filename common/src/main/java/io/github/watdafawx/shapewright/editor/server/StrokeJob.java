@@ -29,7 +29,7 @@ import java.util.Locale;
  * One brush stroke, applied while it is being drawn. Dabs arrive from the client; each tick the columns
  * they changed are moved to their new height, and all of it is one undo step.
  */
-final class StrokeJob implements EditJob {
+final class StrokeJob implements BrushJob {
 
     /** A stroke the client went quiet on is ended after this many ticks. */
     private static final int QUIET_TICKS = 100;
@@ -82,12 +82,19 @@ final class StrokeJob implements EditJob {
         });
     }
 
-    void dab(long column) {
+    @Override
+    public int id() {
+        return id;
+    }
+
+    @Override
+    public void dab(long column) {
         dabs.enqueue(column);
     }
 
     /** The client is still drawing, even if it has nowhere new to say. */
-    void heard() {
+    @Override
+    public void heard() {
         quiet = 0;
     }
 

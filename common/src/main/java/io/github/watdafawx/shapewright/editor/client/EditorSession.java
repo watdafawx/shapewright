@@ -113,6 +113,10 @@ public final class EditorSession {
     static boolean slope;
     /** The block of ground the ramp leads from. */
     static @Nullable BlockPos slopeFrom;
+    /** RAISE and LOWER sculpt 3D surfaces instead of columns of ground. */
+    static boolean sculpt3d;
+    /** SMOOTH evens ground out, roughens a 3D surface, or melts what sticks out. */
+    static BrushSettings.Mode smoothMode = BrushSettings.Mode.GROUND;
     /** The mix Paint and paths use, and Fill and Replace when asked: blocks, each with its share. */
     static final @Nullable BlockState[] paint = {Blocks.GRAVEL.defaultBlockState(), Blocks.COARSE_DIRT.defaultBlockState(), null, null};
     static final int[] shares = {60, 40, 30, 20};
@@ -164,10 +168,20 @@ public final class EditorSession {
                 clearPlants, naturalOnly);
     }
 
+    /** Active mode for the current brush tool. */
+    static BrushSettings.Mode brushMode() {
+        if (tool == null) return BrushSettings.Mode.GROUND;
+        return switch (tool) {
+            case RAISE, LOWER -> sculpt3d ? BrushSettings.Mode.SCULPT : BrushSettings.Mode.GROUND;
+            case SMOOTH -> smoothMode;
+            case FLATTEN, PAINT -> BrushSettings.Mode.GROUND;
+        };
+    }
+
     /** What a stroke started now would go by. */
     static BrushSettings settings(int targetY, @Nullable BrushSettings.Slope ramp) {
         return new BrushSettings(tool, radius, flat, smooth, natural, strength, targetY, depth, mix(), naturalOnly,
-                clearPlants, inSelection ? selection() : null, mask(), ramp);
+                clearPlants, inSelection ? selection() : null, mask(), ramp, brushMode());
     }
 
     /** Sends the path to be built, and clears its points for the next. */

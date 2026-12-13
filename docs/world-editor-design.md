@@ -252,6 +252,14 @@ Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is 
 - Every action is one RegionJob and one undo step, with claim checks. Symmetry repeats block operations on the other sides; hollow and holes repeat the worked side's interior decisions, while checking the destination block. Gravity uses each side's blocks and the mirrored selected column. Masks are evaluated on the worked side, as for existing edits. Nothing writes beyond the selection or its symmetry images.
 - Tests: `EditorOpsGameTests`, `PaletteTest`, and `editor-ops` selftest near x=900. The existing edit packet adds a bounded palette list; coordinator must bump the channel version when merging.
 
+## 3D brushes: Sculpt, Roughen and Melt (built)
+
+- **Sculpt** is a mode of **Raise** and **Lower** (`Shape: ground` / `Shape: 3D`). **Roughen** and **Melt** are modes of **Smooth** (`Mode: smooth` / `roughen` / `melt`). All share `EditorStrokeC2SPacket` (3D dabs packed with `BlockPos.asLong`) and run in `SculptJob`.
+- **Sculpt** computes an exact 3D Euclidean distance transform (`brush/Sculpt`, three separable 1D parabola passes) with nearest-seed tracking from the pre-stroke surface (`EditRecord.original`), accumulating spherical falloff weights so Raise pulls any face (walls, ceilings, overhangs) outward along its normal and Lower carves inward. Dragging locks onto the clicked face's plane and weights vanish outside the sphere, so holding or dragging cannot run away toward the camera.
+- **Roughen** displaces the 3D surface inward and outward by seeded smooth 3D noise evaluated at the nearest surface voxel, then removes any disconnected additions and isolated single blocks before applying.
+- **Melt** scores each solid block's 26-neighbour weighted occupancy against the live surface so flat faces and 45° slopes stay untouched while edges, corners, bumps and spikes wear away.
+- **Per-tick budget**: scanning, the 3D EDT passes, and applying are all sliced across ticks against `BuildQueue`'s block budget and 15 ms deadline, and identical consecutive dabs coalesce. Claim checks, mask (evaluated on pre-stroke state), natural ground only, 3D selection bounds, symmetry and single-step undo all apply. Preview draws a 3D sphere outline.
+
 ## Decisions to confirm
 
 1. **Hotkey** Right Shift, as in Axiom. It would clash if Axiom itself were installed.

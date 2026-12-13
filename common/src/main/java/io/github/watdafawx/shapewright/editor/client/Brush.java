@@ -17,6 +17,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -25,13 +27,20 @@ import org.jetbrains.annotations.Nullable;
  */
 final class Brush {
 
-    /** What is drawn over the ground: each column the brush reaches, where it is and where it would go. */
+    /** A 3D brush's sphere outline: centre block, radius, and RGB colour. */
+    record Sphere(int x, int y, int z, int radius, int colour) {}
+
+    /** The surface plane locked when dragging a 3D sculpt stroke so it does not climb toward the camera. */
+    record Plane(Vec3 point, Vec3 normal) {}
+
+    /** What is drawn over the world: a ground grid for column brushes, or a sphere outline for 3D brushes. */
     static final class Preview {
         /** Height now, by column. */
         final Long2IntOpenHashMap now = new Long2IntOpenHashMap();
         /** Height after one click here. */
         final Long2IntOpenHashMap next = new Long2IntOpenHashMap();
         long added, removed;
+        @Nullable Sphere sphere;
     }
 
     /** A stroke id no earlier session of this client has used. */
@@ -39,11 +48,12 @@ final class Brush {
 
     private @Nullable BrushSettings stroking;
     private final LongArrayList queued = new LongArrayList();
-    private int lastX, lastZ, ticks;
+    private int lastX, lastY, lastZ, ticks;
     private @Nullable Integer plane;
+    private @Nullable Plane plane3d;
 
     private @Nullable Preview preview;
-    private long previewColumn, previewAt;
+    private long previewKey, previewAt;
     private @Nullable BrushSettings previewSettings;
 
     static int ground(int x, int z, boolean naturalOnly) {
@@ -81,6 +91,14 @@ final class Brush {
         return ground == Stroke.NONE ? at.getY() : ground;
     }
 
+    private static int sphereColour(BrushSettings settings) {
+        return switch (settings.mode()) {
+            case SCULPT -> settings.tool() == BrushTool.RAISE ? 0x55FF77 : 0xFF9933;
+            case MELT -> 0xFF9933;
+            default -> 0x66CCFF;
+        };
+    }
+
     // -------------------------------------------------------------------------
     // Preview
     // -------------------------------------------------------------------------
@@ -91,12 +109,24 @@ final class Brush {
             preview = null;
             return;
         }
-        long column = Stroke.column(at.getX(), at.getZ());
         // During a stroke only the outline: the ground under it is already changing
         BrushSettings settings = stroking != null ? stroking : startingAt(at);
+        if (settings.is3D()) {
+            long key = at.asLong();
+            if (preview != null && preview.sphere != null && key == previewKey && settings.equals(previewSettings)) return;
+            previewKey = key;
+            previewSettings = settings;
+            previewAt = System.currentTimeMillis();
+            Preview result = new Preview();
+            result.sphere = new Sphere(at.getX(), at.getY(), at.getZ(), settings.radius(), sphereColour(settings));
+            preview = result;
+            return;
+        }
+        long column = Stroke.column(at.getX(), at.getZ());
         long time = System.currentTimeMillis();
-        if (preview != null && column == previewColumn && settings.equals(previewSettings) && time - previewAt < 250) return;
-        previewColumn = column;
+        if (preview != null && preview.sphere == null && column == previewKey
+                && settings.equals(previewSettings) && time - previewAt < 250) return;
+        previewKey = column;
         previewSettings = settings;
         previewAt = time;
 
@@ -144,8 +174,9 @@ final class Brush {
         return stroking != null;
     }
 
-    void start(BlockPos at) {
+    void start(BlockHitResult hit) {
         if (EditorSession.tool == null) return;
+        BlockPos at = hit.getBlockPos();
         // The first click of a ramp only marks its far end
         if (sloping() && EditorSession.slopeFrom == null) {
             slopeFrom(at);
@@ -155,30 +186,59 @@ final class Brush {
         id++;
         ticks = 0;
         lastX = at.getX();
+        lastY = at.getY();
         lastZ = at.getZ();
-        int ground = ground(lastX, lastZ, stroking.naturalOnly());
-        plane = switch (stroking.tool()) {
-            case FLATTEN -> stroking.targetY();
-            case RAISE, LOWER -> ground == Stroke.NONE ? at.getY() : ground;
-            case SMOOTH, PAINT -> null;
-        };
         queued.clear();
-        queued.add(Stroke.column(lastX, lastZ));
+        if (stroking.is3D()) {
+            plane = null;
+            // Lock dragging to the clicked face's plane for Sculpt so raised/carved blocks do not pull the aim
+            plane3d = stroking.mode() == BrushSettings.Mode.SCULPT
+                    ? new Plane(hit.getLocation(), Vec3.atLowerCornerOf(hit.getDirection().getNormal()))
+                    : null;
+            queued.add(BlockPos.asLong(lastX, lastY, lastZ));
+        } else {
+            plane3d = null;
+            int ground = ground(lastX, lastZ, stroking.naturalOnly());
+            plane = switch (stroking.tool()) {
+                case FLATTEN -> stroking.targetY();
+                case RAISE, LOWER -> ground == Stroke.NONE ? at.getY() : ground;
+                case SMOOTH, PAINT -> null;
+            };
+            queued.add(Stroke.column(lastX, lastZ));
+        }
         send(false);
     }
 
     /**
-     * The height the pointer is read at while drawing, for the brushes that move the ground: picking the
+     * The height the pointer is read at while drawing, for the ground brushes that move the ground: picking the
      * changing ground itself would walk the brush toward or away from the camera. Null to pick blocks.
      */
     @Nullable Integer plane() {
         return plane;
     }
 
+    /** The 3D plane locked while dragging a Sculpt stroke, or null to pick blocks. */
+    @Nullable Plane plane3d() {
+        return plane3d;
+    }
+
     /** The pointer is over {@code at} now: dabs along the way there, so a quick drag leaves no gaps. */
     void moveTo(BlockPos at) {
         if (stroking == null) return;
         int step = Math.max(1, stroking.radius() / 3);
+        if (stroking.is3D()) {
+            int dx = at.getX() - lastX, dy = at.getY() - lastY, dz = at.getZ() - lastZ;
+            double distance = Math.sqrt((double) dx * dx + (double) dy * dy + (double) dz * dz);
+            if (distance < step) return;
+            int parts = (int) Math.min(EditorStrokeC2SPacket.MAX_DABS / 2, distance / step);
+            for (int i = 1; i <= parts; i++) {
+                queued.add(BlockPos.asLong(lastX + dx * i / parts, lastY + dy * i / parts, lastZ + dz * i / parts));
+            }
+            lastX = at.getX();
+            lastY = at.getY();
+            lastZ = at.getZ();
+            return;
+        }
         int dx = at.getX() - lastX, dz = at.getZ() - lastZ;
         double distance = Math.sqrt((double) dx * dx + (double) dz * dz);
         if (distance < step) return;
@@ -194,9 +254,12 @@ final class Brush {
     void tick() {
         if (stroking == null) return;
         ticks++;
-        // Raising and lowering keep working while the pointer stays put
-        boolean builds = stroking.tool() == BrushTool.RAISE || stroking.tool() == BrushTool.LOWER;
-        if (builds && queued.isEmpty() && ticks % 2 == 0) queued.add(Stroke.column(lastX, lastZ));
+        // Raising, lowering and melting keep working while the pointer stays put
+        boolean repeats = stroking.tool() == BrushTool.RAISE || stroking.tool() == BrushTool.LOWER
+                || stroking.mode() == BrushSettings.Mode.MELT;
+        if (repeats && queued.isEmpty() && ticks % 2 == 0) {
+            queued.add(stroking.is3D() ? BlockPos.asLong(lastX, lastY, lastZ) : Stroke.column(lastX, lastZ));
+        }
         // A quiet packet now and then keeps a held, still stroke from being given up on
         if (!queued.isEmpty() || ticks % 20 == 0) send(false);
     }
@@ -205,6 +268,8 @@ final class Brush {
         if (stroking == null) return;
         send(true);
         stroking = null;
+        plane = null;
+        plane3d = null;
         preview = null;
     }
 
