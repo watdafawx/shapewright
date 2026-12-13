@@ -1,3 +1,9 @@
+## 5.19.24
+
+Update the server and the client.
+
+- **World editor: 3D brushes.** Raise and Lower can work on any face (cliffs, overhangs, caves). Smooth can also roughen or melt a surface.
+
 ## 5.19.23
 
 Update the server and the client.
