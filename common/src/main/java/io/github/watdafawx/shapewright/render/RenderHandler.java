@@ -10,6 +10,8 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.SoundType;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipeline;
+import io.github.watdafawx.shapewright.editor.client.EditorSession;
+import io.github.watdafawx.shapewright.editor.client.SelectionRenderer;
 import io.github.watdafawx.shapewright.hud.BuildHud;
 import io.github.watdafawx.shapewright.living.client.LivingClient;
 import org.jetbrains.annotations.Nullable;
@@ -34,6 +36,12 @@ public class RenderHandler {
 
     public static void onRenderLevel(PoseStack poseStack, MultiBufferSource.BufferSource bufferSource,
                                       double camX, double camY, double camZ) {
+        // In the world editor only its selection is drawn: the previews follow where the player looks
+        if (EditorSession.isOpen()) {
+            BuildAnimations.render(poseStack, bufferSource, camX, camY, camZ);
+            SelectionRenderer.render(poseStack, camX, camY, camZ);
+            return;
+        }
         io.github.watdafawx.shapewright.living.client.LivingClient.renderWorld(poseStack, bufferSource, camX, camY, camZ);
         // Always render modifier overlays (mirrors, radial boundaries).
         ModifierRenderer.render(poseStack, bufferSource, camX, camY, camZ);
@@ -51,6 +59,7 @@ public class RenderHandler {
     // =========================================================================
 
     public static void onRenderGui(GuiGraphics graphics) {
+        if (EditorSession.isOpen()) return;
         // One thing above the hotbar at a time: the hammer's HUD, or the build modes'
         if (LivingClient.isHoldingHammer()) LivingClient.renderHud(graphics);
         else BuildHud.render(graphics, readout);

@@ -127,6 +127,7 @@ public class ModeOptions {
 				&& action != ActionEnum.OPEN_PALETTE
 				&& action != ActionEnum.OPEN_ANCHOR_VIEW
 				&& action != ActionEnum.OPEN_UNDO_HISTORY
+				&& action != ActionEnum.OPEN_WORLD_EDITOR
 				&& action != ActionEnum.PREVIOUS_BUILD_MODE
 				&& action != ActionEnum.DISABLE_BUILD_MODE_TOGGLE
 				&& action != ActionEnum.UNDO
@@ -177,7 +178,8 @@ public class ModeOptions {
 		NEXT_SHAPE_TEMPLATE("next_shape_template", AllIcons.I_NEXT),
 		OPEN_PALETTE("open_palette", AllIcons.I_PALETTE),
 		OPEN_ANCHOR_VIEW("open_anchor_view", AllIcons.I_SHOW_AREAS),
-		OPEN_UNDO_HISTORY("open_undo_history", AllIcons.I_UNDO);
+		OPEN_UNDO_HISTORY("open_undo_history", AllIcons.I_UNDO),
+		OPEN_WORLD_EDITOR("open_world_editor", AllIcons.I_WORLD_EDITOR);
 
 		public String name;
 		public AllIcons icon;

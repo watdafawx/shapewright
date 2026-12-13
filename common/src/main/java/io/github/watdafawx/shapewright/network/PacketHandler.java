@@ -622,6 +622,7 @@ public class PacketHandler {
             HudMessageS2CPacket.send(player, Component.translatable("shapewright.message.still_undoing"), HudMessageS2CPacket.Tone.QUIET);
             return;
         }
+        if (io.github.watdafawx.shapewright.editor.server.EditorServer.cancelUnstarted(player)) return;
         // A build in progress: when undoing it moves no items, what is left is simply dropped; otherwise it
         // finishes first, so every block paid for is there to be refunded
         if (UndoManager.nextUndoIsFree(player)) BuildQueue.abandonNewest(player.getUUID());

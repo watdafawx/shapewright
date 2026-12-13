@@ -82,12 +82,19 @@ public class KeyBindings {
     public static KeyMapping openUndoHistory = new KeyMapping(
             "key.shapewright.undo_history", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
 
+    public static KeyMapping openWorldEditor = new KeyMapping(
+            "key.shapewright.open_world_editor", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, CATEGORY);
+
     public static final KeyMapping[] SHAPE_KEYS = {openShapeGenerator, anchorPreview, anchorOverview, openUndoHistory,
-            anchorForward, anchorBack, anchorLeft, anchorRight, anchorUp, anchorDown};
+            anchorForward, anchorBack, anchorLeft, anchorRight, anchorUp, anchorDown, openWorldEditor};
 
     /** Called every client tick by both loaders. */
     public static void handleShapeKeys() {
         Minecraft mc = Minecraft.getInstance();
+        io.github.watdafawx.shapewright.editor.client.EditorSession.tick();
+        if (openWorldEditor.consumeClick()) {
+            io.github.watdafawx.shapewright.editor.client.EditorSession.open();
+        }
         if (openShapeGenerator.consumeClick()) {
             mc.setScreen(new ShapeGeneratorScreen());
         }

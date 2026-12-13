@@ -91,6 +91,9 @@ public class ShapewrightClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.living.net.LivingCrumbleS2C.TYPE, (payload, context) ->
                 context.client().execute(() -> LivingClient.onCrumble(payload)));
 
+        ClientPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorStatusS2CPacket.TYPE, (payload, context) ->
+                context.client().execute(() -> io.github.watdafawx.shapewright.editor.client.EditorSession.onStatus(payload)));
+
         HudRenderCallback.EVENT.register((graphics, tickCounter) ->
                 RenderHandler.onRenderGui(graphics));
 

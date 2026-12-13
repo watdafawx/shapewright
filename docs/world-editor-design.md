@@ -1,0 +1,176 @@
+# World editor: phase 1 design
+
+Status: proposed, no code yet. Feature background: [axiom-reference.md](axiom-reference.md).
+
+## Goal
+
+Press a key, get a free mouse and a camera that moves like 3D software, drag a box around part of the world, pull its
+faces until it is right, then fill, delete or replace it, and undo that. NeoForge first; creative or operator only.
+
+Phase 1 is also the frame the brushes (phase 2, Flatten first) and richer selection (phase 3) plug into: the camera,
+mouse picking, the region edit engine and its undo are built once here.
+
+**Not in phase 1:** brushes, add/subtract or wand selection, gizmo, clipboard from the selection, masks, survival.
+
+## Using it
+
+**Open and close:** `key.shapewright.open_world_editor` (default Right Shift, rebindable) or a radial menu button.
+Esc cancels a drag, then clears the selection, then closes. The selection is kept per dimension until you leave.
+
+### Camera
+
+The player stays where they are; only the view moves.
+
+| Input | Does |
+|---|---|
+| Right-drag | Look |
+| Middle-drag | Orbit around the point under the cursor |
+| Shift + middle-drag | Pan |
+| Scroll | Move towards or away from the point under the cursor |
+| W A S D, Space, Shift | Fly (Ctrl: faster; speed slider in the status bar) |
+| F | Frame the selection |
+
+The camera is limited to the render distance around the player, because that is what is loaded. A **Go there** button
+in the top bar teleports the player to the camera, flying, to work further out.
+
+### Selection
+
+| Input | Does |
+|---|---|
+| Left-drag from a block | New box from that block to the one released on (a click selects one block) |
+| Drag a face | Move that face along its axis; the hovered face lights up |
+| Shift + drag a face | Move the whole box along that axis |
+| Ctrl + scroll over a face | Move it 1 block (Ctrl+Shift: 5) |
+| Arrows, Page Up/Down | Move the box, relative to the camera heading |
+| Type in the panel | Exact corner and size |
+| Fit button | Shrink to the non-air blocks |
+
+Dragging the top face is how a box gets its height, so no second click in mid-air is needed. Faces never cross: a
+dragged face stops at one block thick. The box is drawn in the world as translucent faces and edges with its size on
+it, visible through terrain (dimmed where hidden).
+
+### Screen layout
+
+- **Top bar:** Undo, Redo, History, Go there, Close.
+- **Left strip:** tools. Phase 1 has only Select; the brushes are added here.
+- **Right panel:** selection corner, size and volume; block slots; **Fill**, **Delete**, **Replace** with the number
+  of blocks each would change.
+- **Bottom bar:** key hints for what is under the cursor, camera speed, progress of a running edit with **Stop**.
+
+Vanilla `Screen` drawn with `hud/MenuSkin`, so it follows `hudLook`. It does not pause or blur. The game HUD and the
+mod's build previews are hidden while it is open.
+
+### Operations
+
+- **Fill:** the chosen block, over everything or into air and replaceable blocks only.
+- **Delete:** to air, fluids included.
+- **Replace:** every block of one type (any state) with another. "Keep shape" (default on) copies the properties both
+  share, so stairs keep their facing and half. `Delete` and `Ctrl+F` are shortcuts for delete and fill.
+- **Choosing blocks:** click a slot for `screen/BlockPickerScreen.everyBlock`, or Alt+click a block in the world.
+  Doors, beds and tall plants are not offered for Fill.
+
+An edit changes exactly the selection, like `/fill` with no neighbour updates:
+
+- Placed fences, walls and panes join each other; blocks outside the box are not touched.
+- A door or bed cut by the box edge loses both halves (the outside half is part of the edit and of its undo).
+- Gravity blocks and fluids that the edit *places* behave as with `/fill` (unsupported sand falls, water flows).
+- Containers that are removed drop nothing; undo brings them back with their contents.
+
+## Code
+
+### Client (`common/.../editor/client/`)
+
+| Class | Job |
+|---|---|
+| `EditorSession` | Camera, selection, active tool, block slots. Outlives the screen, so opening the picker keeps the view |
+| `EditorScreen` | Panels and input; mouse events not taken by a panel go to the active tool |
+| `EditorCamera` | Position, yaw, pitch; fly, orbit, pan, dolly. Polls keys with `InputConstants.isKeyDown` (vanilla releases key mappings while a screen is open) and moves by frame time |
+| `Picker` | Cursor to world ray from the frame's projection and view matrices, then a block clip |
+| `FaceDrag` | Pure math: which face the ray hits, and where along the face's axis a drag now is |
+| `SelectionRenderer` | Box faces, edges, hover highlight; called from `render/RenderHandler` |
+
+**Camera hook:** a new `mixin/MixinCamera` sets position and rotation at the end of `Camera.setup` while a session is
+open, and marks the camera detached so the player model is drawn. It works on both loaders, sends nothing to the
+server, and passes through blocks. A spectator switch or moving the player would rubber-band and change game state.
+
+### Server (`common/.../editor/server/`)
+
+`EditorEditC2SPacket` carries only the region (a type byte, then a box: phase 3 adds other kinds), the operation,
+block ids and flags. The server works out the positions itself, as everywhere in the mod.
+
+`EditorServer` checks: creative or permission level 2; `editorEnabled`; volume within `editorMaxBlocks`
+(default 2,000,000, at most 4,000,000); all chunks loaded; inside build height and world border.
+
+**Light edit path.** The build pipeline is not used: it makes a `BlockSet` of every position in one tick (about 14 s at
+2M blocks). Instead a `RegionJob` walks the box in slices of one 16x16 layer of a chunk section, reading the world as
+it goes. Nothing is allocated per position up front.
+
+- Slices go through `utilities/BuildQueue`, which gains a *bulk step*: a slice with its own per-tick budget
+  (`editorBlocksPerTick`, default 32,768, and a stop after about 15 ms) instead of `blocksPerTick`, which would take
+  50 s for a million blocks. One queue keeps edits, builds and undos in order, and `finish` on logout and
+  `finishAll` on server stop keep working.
+- Per block: skip if unchanged; `mayBreak` / `mayPlace` claim checks (skipped blocks are counted and reported);
+  save block entity data; `removeBlockEntity`; `setBlock` with clients-only, known-shape and suppress-drops flags.
+- Fill goes bottom-up and delete top-down. A last pass lets placed fences, walls and panes take their joined shape.
+- `EditorProgressS2CPacket` reports done, total and skipped to the bottom bar.
+
+### Undo
+
+`UndoManager` is reused, including Ctrl+Z / Ctrl+Y, the history screen and undo of a running job. Its normal entry is a
+`Map<BlockPos, BlockChange>`, far too heavy here, so editor edits are a `Reversal` over a compact `EditRecord`: per
+chunk section, arrays of local position, old state id, new state id, plus block entity data where there was some
+(about 10 bytes a block; 40 MB at 4M).
+
+One change to `UndoManager` is needed: it counts and describes an entry by its `changes` map and drops an empty one.
+An entry gains its own block count and icon so a `Reversal` can leave the map empty. The editor adds no Create
+super glue, so its reversal has none to clear. Editor entries are always recorded as free, whatever the game mode.
+
+- The record fills as the job runs, so **Stop** is "undo what has been done", which the existing
+  `abandonNewest` handling already does.
+- Undo and redo are bulk steps too, and count as restoring, so a second undo waits.
+- As now, history is per player, in memory, 50 steps and 4M blocks, gone on logout.
+
+### Wiring
+
+Packets registered in both loaders, channel version bumped, `version` bumped. New `ServerConfig` fields
+(`editorEnabled`, `editorMaxBlocks`, `editorBlocksPerTick`) with entries in the server config screen. Fabric must
+compile; its testing comes later (it also still lacks a place-protection check, only `mayInteract`).
+
+## Build order
+
+1. **Engine:** packets, `RegionJob`, `EditRecord`, bulk steps, the `UndoManager` change, game tests.
+2. **Camera:** key, screen shell, `MixinCamera`, controls, picking. This carries the main risk (culling and chunk
+   visibility with a detached camera, Sodium and Iris), so try it in the real pack before building panels on it.
+3. **Selection:** box, face drag, nudge, rendering.
+4. **Panels:** slots, operations, counts, progress, history.
+5. **Selftest, README, CHANGELOG.**
+
+## Tests
+
+- `:common:test`: face picking and drag math, unprojection, slice order, `EditRecord` round trip.
+- `runGameTestServer`: fill, delete, replace with kept shape; undo and redo restore the region exactly, chest contents
+  and door halves included; refusal for survival non-ops and oversize; claim-refused blocks left alone; Stop mid-job.
+- A 1M-block fill and its undo: record the slowest tick (target under 50 ms).
+- `runSelftest -Pebonly=world-editor` on the rig, real mouse and keys: open, fly, drag a box, pull a face, fill,
+  undo, close; screenshots, and the server world compared with the expectation.
+
+**Done when** those pass and, in the ATM10 pack, a box can be selected from the air, adjusted by its faces, filled and
+undone without typing a coordinate.
+
+## Phase 2 outline (for fit, not to build now)
+
+- A stroke is a stream of dabs (centre, radius, settings); the server computes the changes from the loaded terrain,
+  per column, with code shared with the client preview. One `EditRecord` per stroke, open from mouse down to mouse up.
+- **Flatten:** a round brush dragged over the ground. The target height is where the stroke started, or a locked
+  height. Each column moves toward it, keeping its own surface block and subsoil, cutting above and filling below.
+  Settings: *flat* (how far a column goes toward the target), *smooth* (blend with its neighbours), *natural* (soft
+  edge and slight roughness, as `TerrainBlender` already does). Preview before applying shows the surface wireframe
+  and `+added / -removed`.
+- Then raise/lower, smooth (keeping the block count) and paint (reusing `PalettePattern`).
+
+## Decisions to confirm
+
+1. **Hotkey** Right Shift, as in Axiom. It would clash if Axiom itself were installed.
+2. **Who:** creative mode *or* permission level 2 (an operator in survival gets free blocks, as with `/fill`).
+3. **No neighbour updates**, so edits and undo are exact.
+4. **Flatten stays in phase 2**, right after this. It can move into phase 1 at the cost of a longer first delivery.

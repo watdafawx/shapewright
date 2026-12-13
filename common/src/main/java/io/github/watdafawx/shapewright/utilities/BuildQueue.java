@@ -33,9 +33,24 @@ public final class BuildQueue {
     private static final int PACED_TICKS = 16;
     private static final int MIN_PER_TICK = 4;
 
+    /**
+     * A change too big to queue block by block (a world editor edit): each time it is asked it does a tick's
+     * worth of itself, within its own budget instead of {@link ServerConfig#blocksPerTick}.
+     */
+    public interface Bulk {
+        /** Does up to about {@code budget} blocks, not running past {@code deadline} (nanoTime); true when done. */
+        boolean work(int budget, long deadline);
+
+        /** Taken out of the queue unfinished. */
+        default void dropped() {}
+    }
+
+    /** How long bulk work may take out of one tick. */
+    private static final long BULK_NANOS = 15_000_000;
+
     /** One queued change. {@code pos}/{@code state} are only set for placements that can be animated. */
     private record Step(int operation, @Nullable ServerLevel level, @Nullable BlockPos pos, @Nullable BlockState state,
-                        Runnable change) {}
+                        Runnable change, @Nullable Bulk bulk) {}
 
     private record Batch(int due, List<Step> steps) {}
 
@@ -81,6 +96,22 @@ public final class BuildQueue {
         if (job != null) job.restoring = true;
     }
 
+    /** Queues bulk work behind the player's earlier changes. */
+    public static void submitBulk(ServerPlayer player, Bulk bulk) {
+        Job job = jobs.computeIfAbsent(player.getUUID(), id -> new Job());
+        job.pending.add(new Step(nextOperation, null, null, null, () -> {
+            boolean done = false;
+            while (!done) done = bulk.work(Integer.MAX_VALUE, Long.MAX_VALUE);
+        }, bulk));
+        job.operation = nextOperation;
+    }
+
+    /** Bulk work that is an undo or redo: see {@link #submitRestore}. */
+    public static void submitBulkRestore(ServerPlayer player, Bulk bulk) {
+        submitBulk(player, bulk);
+        jobs.get(player.getUUID()).restoring = true;
+    }
+
     private static void submit(ServerPlayer player, @Nullable ServerLevel level, @Nullable BlockPos pos,
                                @Nullable BlockState state, Runnable change) {
         Job job = jobs.get(player.getUUID());
@@ -89,7 +120,7 @@ public final class BuildQueue {
             return;
         }
         if (job == null) jobs.put(player.getUUID(), job = new Job());
-        job.pending.add(new Step(nextOperation, level, pos, state, change));
+        job.pending.add(new Step(nextOperation, level, pos, state, change, null));
         job.operation = nextOperation;
         job.total++;
     }
@@ -133,7 +164,12 @@ public final class BuildQueue {
             // Only placements are animated and paced. Everything else (breaking, glue) goes at full speed,
             // but not ahead of blocks still on their way
             Step head = job.pending.peek();
-            if (head != null && animate && head.pos() != null) {
+            if (head != null && head.bulk() != null) {
+                if (job.flying.isEmpty()
+                        && head.bulk().work(ServerConfig.INSTANCE.editorBlocksPerTick, System.nanoTime() + BULK_NANOS)) {
+                    job.pending.poll();
+                }
+            } else if (head != null && animate && head.pos() != null) {
                 int budget = Math.min(limit, Math.max(MIN_PER_TICK, job.total / PACED_TICKS));
                 List<Step> batch = new ArrayList<>(Math.min(budget, job.pending.size()));
                 while (batch.size() < budget && !job.pending.isEmpty() && job.pending.peek().pos() != null) {
@@ -142,7 +178,8 @@ public final class BuildQueue {
                 announce(batch);
                 job.flying.add(new Batch(job.ticks + ANIMATION_TICKS, batch));
             } else if (head != null && job.flying.isEmpty()) {
-                for (int n = 0; n < limit && !job.pending.isEmpty() && !(animate && job.pending.peek().pos() != null); n++) {
+                for (int n = 0; n < limit && !job.pending.isEmpty() && job.pending.peek().bulk() == null
+                        && !(animate && job.pending.peek().pos() != null); n++) {
                     job.pending.poll().change().run();
                     job.done++;
                 }
@@ -221,7 +258,11 @@ public final class BuildQueue {
         Job job = jobs.get(player);
         if (job == null) return;
         int newest = job.operation;
-        job.pending.removeIf(step -> step.operation() == newest);
+        job.pending.removeIf(step -> {
+            if (step.operation() != newest) return false;
+            if (step.bulk() != null) step.bulk().dropped();
+            return true;
+        });
         for (Batch batch : job.flying) batch.steps().removeIf(step -> step.operation() == newest);
         finish(player);
     }

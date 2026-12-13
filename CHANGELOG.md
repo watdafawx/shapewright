@@ -1,3 +1,9 @@
+## 5.19.10
+
+Update the server and the client.
+
+- **World editor (first version).** Press Right Shift, or use the new radial menu button, to fly a free camera and edit the world from the air. Drag a box on the ground, pull its faces or type its corner and size, then Fill, Replace or Delete. One undo takes a whole action back, chest contents included. For creative players and operators.
+
 ## 5.19.9
 
 Update the server and the client.

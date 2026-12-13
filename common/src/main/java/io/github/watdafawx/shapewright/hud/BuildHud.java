@@ -54,12 +54,15 @@ public final class BuildHud {
 
     /** A line sent by the server. */
     public static void onServerMessage(HudMessageS2CPacket packet) {
-        toast(packet.message(), switch (packet.tone()) {
+        HudModel.Tone tone = switch (packet.tone()) {
             case GOOD -> HudModel.Tone.GOOD;
             case BAD -> HudModel.Tone.BAD;
             case QUIET -> HudModel.Tone.QUIET;
             case PLAIN -> HudModel.Tone.PLAIN;
-        });
+        };
+        toast(packet.message(), tone);
+        // The editor hides the HUD: it shows undo and redo results itself
+        io.github.watdafawx.shapewright.editor.client.EditorSession.onServerMessage(packet.message(), tone);
     }
 
     private static void addToast(List<HudModel.Line> lines) {

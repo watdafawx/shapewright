@@ -1,5 +1,7 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.editor.client.EditorSession;
+import io.github.watdafawx.shapewright.editor.server.EditorServer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -149,13 +151,15 @@ public class RadialMenu extends Screen {
 		//Add actions, in three labelled groups that mirror the options on the right
 		addGroup(buttons, HISTORY_Y, ActionEnum.OPEN_UNDO_HISTORY, ActionEnum.UNDO, ActionEnum.REDO);
 		addGroup(buttons, OPEN_Y, ActionEnum.OPEN_SHAPE_GENERATOR, ActionEnum.OPEN_PALETTE,
-				ActionEnum.OPEN_MODIFIER_SETTINGS, ActionEnum.OPEN_ANCHOR_VIEW);
+				ActionEnum.OPEN_MODIFIER_SETTINGS, ActionEnum.OPEN_ANCHOR_VIEW, ActionEnum.OPEN_WORLD_EDITOR);
 		addGroup(buttons, SETTINGS_Y, ActionEnum.CYCLE_REPLACE_MODE, ActionEnum.PREVIEW_LOCK,
 				ActionEnum.OPEN_CLIENT_CONFIG, ActionEnum.OPEN_SERVER_CONFIG);
 		for (MenuButton button : buttons) {
 			if (button.action == ActionEnum.OPEN_SERVER_CONFIG) {
 				// Enabled in singleplayer or for operators on multiplayer
 				button.enabled = minecraft.isSingleplayer() || minecraft.player != null && minecraft.player.hasPermissions(2);
+			} else if (button.action == ActionEnum.OPEN_WORLD_EDITOR) {
+				button.enabled = minecraft.player != null && EditorServer.allowed(minecraft.player);
 			} else if (button.action == ActionEnum.CYCLE_REPLACE_MODE) {
 				// Show the current replace mode's icon under a generic title, with the mode and what it does below
 				ActionEnum current = BuildSettings.CLIENT.getReplaceModeActionEnum();
@@ -542,6 +546,13 @@ public class RadialMenu extends Screen {
 				return;
 			}
 
+			if (action == ActionEnum.OPEN_WORLD_EDITOR) {
+				performedActionUsingMouse = true;
+				minecraft.setScreen(null);
+				EditorSession.open();
+				return;
+			}
+
 			if (action == ActionEnum.OPEN_PALETTE) {
 				performedActionUsingMouse = true;
 				minecraft.setScreen(new PaletteScreen(null));
@@ -599,6 +610,8 @@ public class RadialMenu extends Screen {
 				this.description += "[" + KeyBindings.openModifiersScreen.getTranslatedKeyMessage().getString() + "]";
 			} else if (action == ActionEnum.OPEN_SHAPE_GENERATOR) {
 				this.description += "[" + KeyBindings.openShapeGenerator.getTranslatedKeyMessage().getString() + "]";
+			} else if (action == ActionEnum.OPEN_WORLD_EDITOR) {
+				this.description += "[" + KeyBindings.openWorldEditor.getTranslatedKeyMessage().getString() + "]";
 			}
 
 			if (I18n.exists(action.getDescriptionKey())) {

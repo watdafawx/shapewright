@@ -95,7 +95,8 @@ public class AllIcons {
     I_LOCKED = next();
 
     public static final AllIcons
-    I_COPY = newRow();
+    I_COPY = newRow(),
+    I_WORLD_EDITOR = next();
 
     /** The anchored preview's tools, as drawn in the HUD. */
     public static final AllIcons

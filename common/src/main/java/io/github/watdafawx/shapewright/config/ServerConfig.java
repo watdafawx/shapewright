@@ -42,6 +42,14 @@ public class ServerConfig {
     /** Blocks grow into place before they are set. */
     public boolean animateBuilds = true;
 
+    // --- World editor ---
+    /** Whether creative players and operators may use the world editor. */
+    public boolean editorEnabled = true;
+    /** The most blocks one editor edit may cover, air included. */
+    public int editorMaxBlocks = 2_000_000;
+    /** Blocks an editor edit changes per server tick. */
+    public int editorBlocksPerTick = 32_768;
+
     // --- Creative settings ---
     public int creativeReach = 200;
     public int creativeMaxBlocksPlaced = 50000;
@@ -93,6 +101,8 @@ public class ServerConfig {
         creativeMaxMirrorSize = Math.clamp(creativeMaxMirrorSize, 1, 1000);
         creativeMaxArrayCount = Math.clamp(creativeMaxArrayCount, 1, 1000);
         creativeMaxArrayOffset = Math.clamp(creativeMaxArrayOffset, 1, 1000);
+        editorMaxBlocks = Math.clamp(editorMaxBlocks, 1, 4_000_000);
+        editorBlocksPerTick = Math.clamp(editorBlocksPerTick, 256, 1_000_000);
     }
 
     public void copyFrom(ServerConfig other) {
@@ -111,6 +121,9 @@ public class ServerConfig {
         this.showBuildModeHint = other.showBuildModeHint;
         this.blocksPerTick = other.blocksPerTick;
         this.animateBuilds = other.animateBuilds;
+        this.editorEnabled = other.editorEnabled;
+        this.editorMaxBlocks = other.editorMaxBlocks;
+        this.editorBlocksPerTick = other.editorBlocksPerTick;
 
         this.creativeReach = other.creativeReach;
         this.creativeMaxBlocksPlaced = other.creativeMaxBlocksPlaced;
@@ -143,6 +156,9 @@ public class ServerConfig {
         obj.addProperty("showBuildModeHint", showBuildModeHint);
         obj.addProperty("blocksPerTick", blocksPerTick);
         obj.addProperty("animateBuilds", animateBuilds);
+        obj.addProperty("editorEnabled", editorEnabled);
+        obj.addProperty("editorMaxBlocks", editorMaxBlocks);
+        obj.addProperty("editorBlocksPerTick", editorBlocksPerTick);
 
         obj.addProperty("creativeReach", creativeReach);
         obj.addProperty("creativeMaxBlocksPlaced", creativeMaxBlocksPlaced);
@@ -172,6 +188,9 @@ public class ServerConfig {
             if (obj.has("showBuildModeHint")) config.showBuildModeHint = obj.get("showBuildModeHint").getAsBoolean();
             if (obj.has("blocksPerTick")) config.blocksPerTick = obj.get("blocksPerTick").getAsInt();
             if (obj.has("animateBuilds")) config.animateBuilds = obj.get("animateBuilds").getAsBoolean();
+            if (obj.has("editorEnabled")) config.editorEnabled = obj.get("editorEnabled").getAsBoolean();
+            if (obj.has("editorMaxBlocks")) config.editorMaxBlocks = obj.get("editorMaxBlocks").getAsInt();
+            if (obj.has("editorBlocksPerTick")) config.editorBlocksPerTick = obj.get("editorBlocksPerTick").getAsInt();
 
             if (obj.has("creativeReach")) config.creativeReach = obj.get("creativeReach").getAsInt();
             if (obj.has("creativeMaxBlocksPlaced")) config.creativeMaxBlocksPlaced = obj.get("creativeMaxBlocksPlaced").getAsInt();

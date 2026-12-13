@@ -96,6 +96,26 @@ public class UndoManager {
         int undo(ServerPlayer player, ServerLevel level);
 
         int redo(ServerPlayer player, ServerLevel level);
+
+        /** Blocks changed, for one that keeps them itself and records an empty map; -1 to count the map. */
+        default int size() {
+            return -1;
+        }
+
+        /** With {@link #size}: the block the history screen shows. */
+        default Item icon() {
+            return Items.AIR;
+        }
+
+        /** With {@link #size}: what the history screen says it did. */
+        default Summary.Kind kind() {
+            return Summary.Kind.CHANGED;
+        }
+    }
+
+    private static int blocks(UndoEntry entry) {
+        int own = entry.reversal() == null ? -1 : entry.reversal().size();
+        return own < 0 ? entry.changes().size() : own;
     }
 
     /**
@@ -113,6 +133,12 @@ public class UndoManager {
         long now = System.currentTimeMillis();
         List<Summary> out = new ArrayList<>(stack.size());
         for (UndoEntry entry : stack) {
+            Reversal own = entry.reversal();
+            if (own != null && own.size() >= 0) {
+                out.add(new Summary(own.icon(), own.size(), own.kind(),
+                        Math.max(0, (now - entry.time()) / 1000), entry.free()));
+                continue;
+            }
             int placed = 0, broken = 0;
             Map<Item, Integer> counts = new HashMap<>();
             for (BlockChange change : entry.changes().values()) {
@@ -173,6 +199,14 @@ public class UndoManager {
     }
 
     /**
+     * Record a world editor edit: it moves no items and keeps what it changed itself, filling in while it
+     * runs. Clears the redo stack.
+     */
+    public static void recordEdit(ServerPlayer player, ResourceKey<Level> dimension, Reversal reversal) {
+        record(player, new UndoEntry(dimension, Map.of(), true, new HashMap<>(), System.currentTimeMillis(), reversal));
+    }
+
+    /**
      * Record an operation that undo/redo reverts without moving items (tool interactions, fluids).
      * Clears the redo stack.
      */
@@ -182,7 +216,7 @@ public class UndoManager {
     }
 
     private static void record(ServerPlayer player, UndoEntry entry) {
-        if (entry.changes().isEmpty()) return;
+        if (entry.changes().isEmpty() && (entry.reversal() == null || entry.reversal().size() < 0)) return;
 
         UUID id = player.getUUID();
         push(undoStacks.computeIfAbsent(id, k -> new ArrayDeque<>()), entry);
@@ -409,8 +443,8 @@ public class UndoManager {
         stack.push(entry);
         if (stack.size() > MAX_STACK_SIZE) stack.removeLast();
         long blocks = 0;
-        for (UndoEntry kept : stack) blocks += kept.changes().size();
-        while (blocks > MAX_STACK_BLOCKS && stack.size() > 1) blocks -= stack.removeLast().changes().size();
+        for (UndoEntry kept : stack) blocks += blocks(kept);
+        while (blocks > MAX_STACK_BLOCKS && stack.size() > 1) blocks -= blocks(stack.removeLast());
     }
 
     private static Item itemOf(BlockState state) {

@@ -84,6 +84,22 @@ public class Shapewright implements ModInitializer {
         PayloadTypeRegistry.playC2S().register(QueryAE2CountC2SPacket.TYPE, QueryAE2CountC2SPacket.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(BuildModeHintC2SPacket.TYPE, BuildModeHintC2SPacket.STREAM_CODEC);
 
+        // World editor
+        PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorEditC2SPacket.TYPE,
+                io.github.watdafawx.shapewright.network.EditorEditC2SPacket.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorStopC2SPacket.TYPE,
+                io.github.watdafawx.shapewright.network.EditorStopC2SPacket.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorGotoC2SPacket.TYPE,
+                io.github.watdafawx.shapewright.network.EditorGotoC2SPacket.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(io.github.watdafawx.shapewright.network.EditorStatusS2CPacket.TYPE,
+                io.github.watdafawx.shapewright.network.EditorStatusS2CPacket.STREAM_CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorEditC2SPacket.TYPE, (payload, context) ->
+                context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleEdit(payload.request(), context.player())));
+        ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorStopC2SPacket.TYPE, (payload, context) ->
+                context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleStop(context.player())));
+        ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorGotoC2SPacket.TYPE, (payload, context) ->
+                context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleGoto(payload, context.player())));
+
         // Register S2C packets
         PayloadTypeRegistry.playS2C().register(SyncModifiersS2CPacket.TYPE, SyncModifiersS2CPacket.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(SyncServerConfigS2CPacket.TYPE, SyncServerConfigS2CPacket.STREAM_CODEC);

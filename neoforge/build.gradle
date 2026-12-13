@@ -52,6 +52,7 @@ neoForge {
             // Only here: with it set, any run scans the GameTest classes, which need AE2.
             systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
             if (project.hasProperty('bigSchematic')) systemProperty 'swtest.bigSchematic', project.bigSchematic
+            if (project.hasProperty('bigEdit')) systemProperty 'swtest.bigEdit', 'true'
         }
         // Unattended in-game regression run (SelfTest): scratch world, drives the FLOOR shape and the
         // anchor toolbar, diffs client preview vs server world, writes run/eb-selftest.txt and quits.

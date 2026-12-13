@@ -13,6 +13,7 @@ import io.github.watdafawx.shapewright.utilities.BlockSet;
 import io.github.watdafawx.shapewright.utilities.BlockStatus;
 import io.github.watdafawx.shapewright.utilities.InventoryHelper;
 import io.github.watdafawx.shapewright.utilities.PlacedBlockTracker;
+import io.github.watdafawx.shapewright.utilities.QuietBlocks;
 import io.github.watdafawx.shapewright.utilities.UndoManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
@@ -56,7 +57,7 @@ import java.util.UUID;
  */
 public final class ClipboardServer {
 
-    private static final int QUIET = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
+
     /** Blocks modders mark as unsafe to pick up and put down elsewhere. */
     private static final TagKey<Block> UNMOVABLE = TagKey.create(Registries.BLOCK,
             ResourceLocation.fromNamespaceAndPath("c", "relocation_not_supported"));
@@ -175,7 +176,7 @@ public final class ClipboardServer {
                     creative && old != null ? old.saveWithoutMetadata(level.registryAccess()) : null,
                     e.getValue(), creative ? cells.get(pos).data() : null));
         }
-        for (Piece piece : pieces) put(level, piece.pos(), piece.state(), piece.data());
+        for (Piece piece : pieces) QuietBlocks.put(level, piece.pos(), piece.state(), piece.data());
         settle(level, wanted.keySet());
 
         Map<BlockPos, UndoManager.BlockChange> shown = new LinkedHashMap<>();
@@ -241,8 +242,8 @@ public final class ClipboardServer {
             for (Piece piece : mine.reversed()) {
                 // Survival keeps whatever was put into a pasted chest since: it drops
                 if (creative) level.removeBlockEntity(piece.pos());
-                level.setBlock(piece.pos(), piece.before(), QUIET);
-                load(level, piece.pos(), piece.beforeData());
+                level.setBlock(piece.pos(), piece.before(), QuietBlocks.FLAGS);
+                QuietBlocks.load(level, piece.pos(), piece.beforeData());
             }
             settle(level, mine.stream().map(Piece::pos).toList());
             if (!creative) {
@@ -264,7 +265,7 @@ public final class ClipboardServer {
                             && Services.PLATFORM.mayPlace(player, p.pos()))
                     .toList();
             if (open.isEmpty() || !creative && !pay(player, open.stream().map(Piece::state).toList(), fromNetwork)) return 0;
-            for (Piece piece : open) put(level, piece.pos(), piece.state(), piece.data());
+            for (Piece piece : open) QuietBlocks.put(level, piece.pos(), piece.state(), piece.data());
             List<BlockPos> positions = open.stream().map(Piece::pos).toList();
             settle(level, positions);
             PlacedBlockTracker.trackAll(player.getUUID(), level.dimension(), positions);
@@ -439,15 +440,15 @@ public final class ClipboardServer {
         lifted.sort(Comparator.comparingInt((BlockPos p) -> p.getY()).reversed());
         for (BlockPos pos : lifted) {
             level.removeBlockEntity(pos); // so nothing spills out of it
-            level.setBlock(pos, Blocks.AIR.defaultBlockState(), QUIET);
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), QuietBlocks.FLAGS);
         }
         List<BlockPos> down = new ArrayList<>(route.values());
         down.sort(Comparator.comparingInt(BlockPos::getY));
-        for (BlockPos pos : down) put(level, pos, states.get(pos), carried.get(pos));
+        for (BlockPos pos : down) QuietBlocks.put(level, pos, states.get(pos), carried.get(pos));
         Set<BlockPos> changed = new HashSet<>(lifted);
         changed.addAll(down);
         uncovered.forEach((pos, saved) -> {
-            if (!states.containsKey(pos)) put(level, pos, saved.state(), saved.data());
+            if (!states.containsKey(pos)) QuietBlocks.put(level, pos, saved.state(), saved.data());
         });
         settle(level, changed);
     }
@@ -456,22 +457,6 @@ public final class ClipboardServer {
     // World changes
     // -------------------------------------------------------------------------
 
-    /** Sets a block without updating its neighbours: {@link #settle} does that once everything is in. */
-    private static void put(ServerLevel level, BlockPos pos, BlockState state, @Nullable CompoundTag data) {
-        level.removeBlockEntity(pos);
-        level.setBlock(pos, state, QUIET);
-        load(level, pos, data);
-    }
-
-    private static void load(ServerLevel level, BlockPos pos, @Nullable CompoundTag data) {
-        if (data == null) return;
-        BlockEntity be = level.getBlockEntity(pos);
-        if (be == null) return;
-        be.loadWithComponents(data, level.registryAccess());
-        be.setChanged();
-        BlockState state = level.getBlockState(pos);
-        level.sendBlockUpdated(pos, state, state, Block.UPDATE_CLIENTS);
-    }
 
     private static void settle(ServerLevel level, Iterable<BlockPos> positions) {
         for (BlockPos pos : positions) {

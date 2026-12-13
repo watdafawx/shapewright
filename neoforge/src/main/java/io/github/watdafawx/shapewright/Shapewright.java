@@ -198,6 +198,27 @@ public class Shapewright {
                     io.github.watdafawx.shapewright.network.ClipboardResultS2CPacket.STREAM_CODEC,
                     (payload, context) -> context.enqueueWork(() ->
                             io.github.watdafawx.shapewright.clipboard.ClipboardClient.onResult(payload)));
+            // World editor
+            registrar.playToServer(
+                    io.github.watdafawx.shapewright.network.EditorEditC2SPacket.TYPE,
+                    io.github.watdafawx.shapewright.network.EditorEditC2SPacket.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            io.github.watdafawx.shapewright.editor.server.EditorServer.handleEdit(payload.request(), (ServerPlayer) context.player())));
+            registrar.playToServer(
+                    io.github.watdafawx.shapewright.network.EditorStopC2SPacket.TYPE,
+                    io.github.watdafawx.shapewright.network.EditorStopC2SPacket.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            io.github.watdafawx.shapewright.editor.server.EditorServer.handleStop((ServerPlayer) context.player())));
+            registrar.playToServer(
+                    io.github.watdafawx.shapewright.network.EditorGotoC2SPacket.TYPE,
+                    io.github.watdafawx.shapewright.network.EditorGotoC2SPacket.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            io.github.watdafawx.shapewright.editor.server.EditorServer.handleGoto(payload, (ServerPlayer) context.player())));
+            registrar.playToClient(
+                    io.github.watdafawx.shapewright.network.EditorStatusS2CPacket.TYPE,
+                    io.github.watdafawx.shapewright.network.EditorStatusS2CPacket.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            io.github.watdafawx.shapewright.editor.client.EditorSession.onStatus(payload)));
             registrar.playToClient(
                     io.github.watdafawx.shapewright.network.HudMessageS2CPacket.TYPE,
                     io.github.watdafawx.shapewright.network.HudMessageS2CPacket.STREAM_CODEC,

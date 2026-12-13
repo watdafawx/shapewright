@@ -55,6 +55,9 @@ public class ServerConfigScreen extends Screen {
         "shapewright.config.show_build_mode_hint.tooltip",
         "shapewright.config.blocks_per_tick.tooltip",
         "shapewright.config.animate_builds.tooltip",
+        "shapewright.config.editor_enabled.tooltip",
+        "shapewright.config.editor_max_blocks.tooltip",
+        "shapewright.config.editor_blocks_per_tick.tooltip",
     };
 
     private final ServerConfig scratch;
@@ -85,6 +88,11 @@ public class ServerConfigScreen extends Screen {
     private boolean showBuildModeHint;
     private boolean animateBuilds;
 
+    // World editor
+    private boolean editorEnabled;
+    private EditBox editorMaxBlocksField;
+    private EditBox editorBlocksPerTickField;
+
     // Scrollable widgets in order for repositioning
     private final List<Object> widgetOrder = new ArrayList<>();
 
@@ -114,6 +122,7 @@ public class ServerConfigScreen extends Screen {
         showWelcomeMessage = scratch.showWelcomeMessage;
         showBuildModeHint = scratch.showBuildModeHint;
         animateBuilds = scratch.animateBuilds;
+        editorEnabled = scratch.editorEnabled;
 
         int left = (width - PANEL_W) / 2;
         int fieldX = left + 220;
@@ -205,6 +214,16 @@ public class ServerConfigScreen extends Screen {
         widgetOrder.add(btnAnimateBuilds);
         y += ROW_H;
 
+        var btnEditor = addRenderableWidget(ScreenWidgets.flatBuilder(
+                        Component.literal(onOff(editorEnabled)),
+                        btn -> { editorEnabled = !editorEnabled; btn.setMessage(Component.literal(onOff(editorEnabled))); })
+                .bounds(fieldX, 0, fieldW, 18).build());
+        widgetOrder.add(btnEditor);
+        y += ROW_H;
+
+        editorMaxBlocksField = addIntField(fieldX, fieldW, scratch.editorMaxBlocks); y += ROW_H;
+        editorBlocksPerTickField = addIntField(fieldX, fieldW, scratch.editorBlocksPerTick); y += ROW_H;
+
         y += SECTION_GAP;
         contentHeight = y;
 
@@ -254,8 +273,8 @@ public class ServerConfigScreen extends Screen {
 
         y += SECTION_GAP;
 
-        // 2 general toggles, blocks per tick and the animation toggle
-        for (int n = 0; n < 4; n++) { setPos(i++, fieldX, y); y += ROW_H; }
+        // 2 general toggles, blocks per tick, the animation toggle and the world editor's 3
+        for (int n = 0; n < 7; n++) { setPos(i++, fieldX, y); y += ROW_H; }
     }
 
     private void setPos(int index, int x, int y) {
@@ -289,6 +308,9 @@ public class ServerConfigScreen extends Screen {
         scratch.showBuildModeHint = showBuildModeHint;
         scratch.blocksPerTick = parseOrDefault(blocksPerTickField.getValue(), 1000);
         scratch.animateBuilds = animateBuilds;
+        scratch.editorEnabled = editorEnabled;
+        scratch.editorMaxBlocks = parseOrDefault(editorMaxBlocksField.getValue(), 2_000_000);
+        scratch.editorBlocksPerTick = parseOrDefault(editorBlocksPerTickField.getValue(), 32_768);
 
         scratch.clampAll();
         PacketHandler.sendToServer(new UpdateServerConfigC2SPacket(scratch.toJson()));
@@ -369,6 +391,9 @@ public class ServerConfigScreen extends Screen {
         drawLabel(graphics, labelX + 8, y, "shapewright.config.show_build_mode_hint"); y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.blocks_per_tick"); y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.animate_builds"); y += ROW_H;
+        drawLabel(graphics, labelX + 8, y, "shapewright.config.editor_enabled"); y += ROW_H;
+        drawLabel(graphics, labelX + 8, y, "shapewright.config.editor_max_blocks"); y += ROW_H;
+        drawLabel(graphics, labelX + 8, y, "shapewright.config.editor_blocks_per_tick"); y += ROW_H;
 
         graphics.disableScissor();
 

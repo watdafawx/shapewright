@@ -11,6 +11,7 @@ Shapewright is a building mod for Minecraft 1.21.1 (NeoForge and Fabric). Pick a
 * **Modifiers**: twist, taper, shear, wave, bend, grow/shrink, noise, decimate, with a movable origin
 * **Docked live-world editing**: lock a preview in the world, nudge/rotate with the anchor toolbar or docked side panel, and see real block textures
 * **Place and break** many blocks at once, mirror, array, radial mirror, undo and redo
+* **World editor**: fly a free camera, box out a region and fill, replace or delete it (creative and operators)
 * **Block palettes**, schematics, pixel art, JSON-extensible designs/themes, randomizer bag
 * **Fully supported in survival mode** (with optional AE2 ME network integration)
 * **Drone Station** (NeoForge, with AE2): drones build a whole schematic (`.litematic`, `.schem`, `.nbt`, old `.schematic`) from your ME network. From [Applied Automata](https://github.com/Travelboy22/AppliedAutomata) by Travelboy22 (MIT)
@@ -130,6 +131,16 @@ Use the button to the left of the radial menu to cycle through replace options.
 * **Replace Blocks And Air**: You can replace blocks and air.
 * **Replace Only Blocks**: You can only replace blocks, not air.
 * **Filter By Offhand**: You can only replace blocks that match the block in your offhand.
+
+## World editor
+Press Right Shift (or the radial menu button) to edit the world from a free camera. Your character stays where it is. It needs creative mode or operator rights.
+
+* **Camera**: WASD flies, Space and Shift go up and down, Sprint is faster. Right drag looks around, middle drag orbits (with Shift it pans), the wheel flies toward the pointer. **F** frames the selection, **Go there** brings your character to the camera.
+* **Select**: drag on the ground to draw a box. Drag a face to pull it (Shift moves the whole box, Ctrl starts a new box), Ctrl + wheel pushes a face by one block (Shift: five), arrows and Page Up/Down move the box. Corner and size can also be typed.
+* **Edit**: **Fill** (everything or air only), **Replace** one block with another (stairs, slabs and so on keep their facing), **Delete**. Click a block slot to pick from all blocks, or Alt + click a block in the world.
+* **Undo**: Ctrl+Z / Ctrl+Y, or the buttons. A running edit can be stopped, which takes back what it had done.
+
+Edits do not update neighbouring blocks, so undo restores the edited blocks exactly. Grass covered by a fill can still turn to dirt over time, as under any block. The server config sets whether the editor is allowed, the largest box and how fast it works.
 
 ## Undo and Redo
 Press CTRL+Z to undo and CTRL+Y to redo placing blocks.

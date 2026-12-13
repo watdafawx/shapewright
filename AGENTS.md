@@ -54,6 +54,13 @@ Radial mode `BuildModeEnum.COPY` (EDIT category). Two clicks pick a box (`Clipbo
 - Undo uses `UndoManager.recordReversible`, so refunds and block-entity data are exact.
 - Check: `-Pebonly=copy-paste` (`CopyPasteTest`).
 
+## World editor (`editor/`)
+Design and phases: `docs/world-editor-design.md`; feature reference: `docs/axiom-reference.md` (learn behaviour from Axiom, never copy its code, assets or text).
+- Client (`editor/client`): `EditorSession` outlives `EditorScreen`; the camera is detached by `mixin/MixinCamera` and only changes what is drawn. `EditorMath` is plain geometry (unit tested).
+- Server (`editor/server`): the client sends box + operation only. `RegionJob` walks it in slices as a `BuildQueue` bulk step; `EditRecord` is the compact undo entry. Blocks are set with `utilities/QuietBlocks` (no neighbour updates) so undo is exact.
+- Permission: `EditorServer.allowed` (creative or operator, not spectator).
+- Check: `-Pebonly=world-editor` (`WorldEditorTest`) and the `editor*` GameTests (`-PbigEdit` adds the 1M-block timing).
+
 ## UI looks
 One setting (`hud/HudLook`, `hudLook` in the client config) skins everything. Screens draw through `hud/MenuSkin` (panels, buttons; owo screens via `screen/Ui`), the in-world HUD through `hud/BuildHud` and `hud/HudSkins`. Don't hand-draw new panel or button colours in a screen.
 
