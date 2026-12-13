@@ -10,6 +10,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.Region;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -41,6 +42,13 @@ public final class SelectionRenderer {
                 SelectionMask.render(poseStack, region.voxels(), region.box().min(), camX, camY, camZ);
                 box(pose, region.box(), null, camX, camY, camZ, 0x808080, false);
             }
+        }
+        if (region != null && !moving && EditorSession.tool == null && EditorSession.regenOpen && EditorSession.regenChunks) {
+            BlockBox at = region.box();
+            var level = net.minecraft.client.Minecraft.getInstance().level;
+            box(pose, new BlockBox(new BlockPos(at.min().getX() & ~15, level.getMinBuildHeight(), at.min().getZ() & ~15),
+                    new BlockPos(at.max().getX() | 15, level.getMaxBuildHeight() - 1, at.max().getZ() | 15)),
+                    null, camX, camY, camZ, 0xFFAA00, false);
         }
         // A box being dragged out, not yet joined to the selection
         BlockBox pending = screen == null ? null : screen.pending();

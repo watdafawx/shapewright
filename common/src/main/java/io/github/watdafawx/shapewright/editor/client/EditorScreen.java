@@ -89,6 +89,7 @@ public final class EditorScreen extends Screen {
     private @Nullable Button matchButton, reachButton, surfaceButton, combineButton;
     private @Nullable Button turnLeft, turnRight, flip, flipUp, copy, moveAir, apply, resetMove;
     private @Nullable Button copySelection, cutSelection, pasteCopy, saveSelection;
+    private @Nullable Button regenHeader, regenArea, regenSeed, regenFill, regenerate;
     /** The row for naming the schematic to save is up. */
     private boolean saving;
     private @Nullable EditBox saveName;
@@ -193,6 +194,7 @@ public final class EditorScreen extends Screen {
         matchButton = reachButton = surfaceButton = combineButton = null;
         turnLeft = turnRight = flip = flipUp = copy = moveAir = apply = resetMove = null;
         copySelection = cutSelection = pasteCopy = saveSelection = null;
+        regenHeader = regenArea = regenSeed = regenFill = regenerate = null;
         saveName = null;
         optionsHeight = 0;
         if (EditorSession.tool != null) {
@@ -264,13 +266,39 @@ public final class EditorScreen extends Screen {
         } else if (picking(EditorSession.Pick.LASSO)) {
             y = slider(x, y, w, "lasso_depth", 1, 64, () -> EditorSession.lassoDepth, v -> EditorSession.lassoDepth = v);
         }
-        optionsHeight = maskSection(x, y, w) + 2 - SIDE_Y;
+        y = maskSection(x, y, w);
+        if (picks) y = regenSection(x, y, w);
+        optionsHeight = y + 2 - SIDE_Y;
+    }
+
+    /** World gen again over the selection. Unfolding it folds the mask: there is not room for both. */
+    private int regenSection(int x, int y, int w) {
+        regenHeader = button(x, y, w, 16, Component.empty(), b -> {
+            EditorSession.regenOpen = !EditorSession.regenOpen;
+            if (EditorSession.regenOpen) EditorSession.maskOpen = false;
+            rebuildWidgets();
+        });
+        regenHeader.setTooltip(Tooltip.create(text("regen.tooltip")));
+        y += 18;
+        if (!EditorSession.regenOpen) return y;
+        regenArea = button(x, y, w, 16, Component.empty(), b -> EditorSession.regenChunks = !EditorSession.regenChunks);
+        regenArea.setTooltip(Tooltip.create(text("regen.area.tooltip")));
+        y += 18;
+        regenSeed = button(x, y, w, 16, Component.empty(), b -> EditorSession.regenNewSeed = !EditorSession.regenNewSeed);
+        regenSeed.setTooltip(Tooltip.create(text("regen.seed.tooltip")));
+        y += 18;
+        regenFill = button(x, y, w, 16, Component.empty(), b -> EditorSession.regenGaps = !EditorSession.regenGaps);
+        regenFill.setTooltip(Tooltip.create(text("regen.fill.tooltip")));
+        y += 18;
+        regenerate = button(x, y, w, 16, text("regen.go"), b -> EditorSession.regenerate());
+        return y + 18;
     }
 
     /** The mask's rows, shown when unfolded. @return where they end */
     private int maskSection(int x, int y, int w) {
         maskHeader = button(x, y, w, 16, Component.empty(), b -> {
             EditorSession.maskOpen = !EditorSession.maskOpen;
+            if (EditorSession.maskOpen) EditorSession.regenOpen = false;
             rebuildWidgets();
         });
         maskHeader.setTooltip(Tooltip.create(text("mask.tooltip")));
@@ -836,6 +864,13 @@ public final class EditorScreen extends Screen {
         }
         if (maskExcept != null) maskExcept.setMessage(text(EditorSession.maskExcept ? "mask.except" : "mask.only"));
         if (maskSurface != null) maskSurface.setMessage(toggle("mask.surface", EditorSession.maskSurface));
+        if (regenHeader != null) regenHeader.setMessage(text(EditorSession.regenOpen ? "regen.open" : "regen.closed"));
+        if (regenArea != null) {
+            regenArea.setMessage(text(EditorSession.regenChunks ? "regen.area.chunks" : "regen.area.selection"));
+            regenSeed.setMessage(text(EditorSession.regenNewSeed ? "regen.seed.new" : "regen.seed.world"));
+            regenFill.setMessage(text(EditorSession.regenGaps ? "regen.fill.gaps" : "regen.fill.all"));
+            regenerate.active = EditorSession.selection() != null && !EditorSession.running();
+        }
         if (noiseButton != null) noiseButton.setMessage(text("noise." + EditorSession.noise.name().toLowerCase(Locale.ROOT)));
         if (combineButton != null) {
             combineButton.setMessage(text("combine." + EditorSession.combine.name().toLowerCase(Locale.ROOT)));

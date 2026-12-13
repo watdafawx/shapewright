@@ -95,6 +95,8 @@ public class Shapewright implements ModInitializer {
                 io.github.watdafawx.shapewright.network.EditorCopyC2SPacket.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorPasteC2SPacket.TYPE,
                 io.github.watdafawx.shapewright.network.EditorPasteC2SPacket.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorRegenC2SPacket.TYPE,
+                io.github.watdafawx.shapewright.network.EditorRegenC2SPacket.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorPathC2SPacket.TYPE,
                 io.github.watdafawx.shapewright.network.EditorPathC2SPacket.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorMoveC2SPacket.TYPE,
@@ -115,6 +117,8 @@ public class Shapewright implements ModInitializer {
                 context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleCopy(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorPasteC2SPacket.TYPE, (payload, context) ->
                 context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handlePaste(payload, context.player())));
+        ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorRegenC2SPacket.TYPE, (payload, context) ->
+                context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleRegen(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorPathC2SPacket.TYPE, (payload, context) ->
                 context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handlePath(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorMoveC2SPacket.TYPE, (payload, context) ->

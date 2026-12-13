@@ -548,6 +548,33 @@ final class WorldEditorTest {
                 .run(() -> key(GLFW.GLFW_KEY_6))
                 .waitTicks(10)
                 .screenshotStep("paint-panel")
+                // World gen: a hole in the ground and a block above it, far from the other work
+                .onServerRun(p -> damage(p.serverLevel()))
+                .run(() -> {
+                    key(GLFW.GLFW_KEY_1);
+                    EditorSession.select(DAMAGED);
+                    EditorSession.camera().place(new Vec3(248, GROUND + 22, 228), 0, 45);
+                })
+                .waitTicks(20)
+                .run(() -> press("regen.closed"))
+                .waitTicks(5)
+                .run(() -> press("regen.go"))
+                .waitTicks(100)
+                .screenshotStep("regenerated")
+                .check("world-gen-puts-the-ground-back", () -> restored())
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                .check("undo-reopens-the-hole", () -> expectCount(DAMAGED, Blocks.GOLD_BLOCK, 1))
+                .run(() -> press("regen.area.selection"))
+                .waitTicks(10)
+                .screenshotStep("regen-chunks-outline")
+                .run(() -> press("regen.go"))
+                .waitTicks(150)
+                .check("whole-chunks-are-regenerated", () -> restored())
+                .run(() -> press("undo"))
+                .waitTicks(60)
+                .run(() -> press("regen.area.chunks"))
+                .run(() -> press("regen.open"))
                 // Back to selecting for the rest
                 .run(() -> {
                     key(GLFW.GLFW_KEY_1);
@@ -612,6 +639,19 @@ final class WorldEditorTest {
     }
 
     private static final BlockBox PATCH = new BlockBox(new BlockPos(282, GROUND, 196), new BlockPos(302, GROUND, 216));
+
+    private static final BlockBox DAMAGED = new BlockBox(new BlockPos(248, GROUND, 248), new BlockPos(251, GROUND + 1, 251));
+
+    private static void damage(ServerLevel level) {
+        level.setBlockAndUpdate(new BlockPos(249, GROUND, 249), Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(new BlockPos(250, GROUND + 1, 250), Blocks.GOLD_BLOCK.defaultBlockState());
+    }
+
+    private static List<String> restored() {
+        List<String> f = new ArrayList<>(expectCount(DAMAGED, Blocks.GRASS_BLOCK, 16));
+        f.addAll(expectCount(DAMAGED, Blocks.GOLD_BLOCK, 0));
+        return f;
+    }
 
     /** A two high hump where the road is to go. */
     private static void mound(ServerLevel level) {

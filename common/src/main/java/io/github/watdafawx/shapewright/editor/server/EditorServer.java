@@ -19,6 +19,7 @@ import io.github.watdafawx.shapewright.editor.brush.Stroke;
 import io.github.watdafawx.shapewright.network.EditorCopyC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorMoveC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorPasteC2SPacket;
+import io.github.watdafawx.shapewright.network.EditorRegenC2SPacket;
 import io.github.watdafawx.shapewright.utilities.QuietBlocks;
 import io.github.watdafawx.shapewright.network.EditorPathC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket;
@@ -286,6 +287,48 @@ public final class EditorServer {
         UUID id = player.getUUID();
         MoveJob[] made = new MoveJob[1];
         MoveJob job = made[0] = new MoveJob(player, level, copied, packet.to(), packet.transform(), packet.air(),
+                () -> RUNNING.remove(id, made[0]));
+        RUNNING.put(id, job);
+        BuildQueue.begin();
+        BuildQueue.submitBulk(player, job);
+    }
+
+    public static void handleRegen(EditorRegenC2SPacket packet, ServerPlayer player) {
+        ServerLevel level = player.serverLevel();
+        if (!allowed(player)) {
+            refuse(player, "not_allowed");
+            return;
+        }
+        if (RUNNING.containsKey(player.getUUID())) {
+            refuse(player, "busy");
+            return;
+        }
+        Region region;
+        if (packet.wholeChunks()) {
+            BlockBox asked = packet.box();
+            if (RegenJob.chunks(asked) > RegenJob.MOST_CHUNKS) {
+                refuse(player, "too_many_chunks", RegenJob.MOST_CHUNKS);
+                return;
+            }
+            BlockPos min = new BlockPos(asked.min().getX() & ~15, level.getMinBuildHeight(), asked.min().getZ() & ~15);
+            BlockPos max = new BlockPos(asked.max().getX() | 15, level.getMaxBuildHeight() - 1, asked.max().getZ() | 15);
+            if (!level.hasChunksAt(min, max)) {
+                refuse(player, "not_loaded");
+                return;
+            }
+            region = Region.of(new BlockBox(min, max));
+        } else {
+            region = region(level, player, packet.box(), packet.selection());
+            if (region == null) return;
+            if (RegenJob.chunks(region.box()) > RegenJob.MOST_CHUNKS) {
+                refuse(player, "too_many_chunks", RegenJob.MOST_CHUNKS);
+                return;
+            }
+        }
+        long seed = packet.newSeed() ? level.getRandom().nextLong() : level.getSeed();
+        UUID id = player.getUUID();
+        RegenJob[] made = new RegenJob[1];
+        RegenJob job = made[0] = new RegenJob(player, level, region, seed, packet.gapsOnly(), packet.mask(),
                 () -> RUNNING.remove(id, made[0]));
         RUNNING.put(id, job);
         BuildQueue.begin();

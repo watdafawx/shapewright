@@ -4,6 +4,7 @@ import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditorClip;
 import io.github.watdafawx.shapewright.network.EditorCopyC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorPasteC2SPacket;
+import io.github.watdafawx.shapewright.network.EditorRegenC2SPacket;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import io.github.watdafawx.shapewright.shape.SchematicWriter;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator;
@@ -73,6 +74,8 @@ public final class EditorSession {
     static boolean surfaceOnly;
     static int lassoDepth = 1;
     static boolean moveCopy, moveAir, pasteAir;
+    /** The Regenerate section: unfolded, and what it is set to. */
+    static boolean regenOpen, regenChunks, regenNewSeed, regenGaps;
     /** What was last copied, and the low corner it came from; kept until the world is left. */
     static @Nullable EditorClip clip;
     static BlockPos clipCorner = BlockPos.ZERO;
@@ -459,6 +462,16 @@ public final class EditorSession {
         } catch (IOException e) {
             say(Component.translatable("shapewright.message.export_failed", e.getMessage()), HudModel.Tone.BAD);
         }
+    }
+
+    /** Has world gen make the selection, or its chunks, again. */
+    static void regenerate() {
+        Region region = region();
+        if (region == null || running()) return;
+        int id = regenChunks ? 0 : upload(region);
+        if (id < 0) return;
+        Services.NETWORK.sendPayloadToServer(new EditorRegenC2SPacket(region.box(), id, regenChunks, regenNewSeed,
+                regenGaps, mask()));
     }
 
     static void say(Component message, HudModel.Tone tone) {

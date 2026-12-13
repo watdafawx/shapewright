@@ -1,3 +1,16 @@
+## 5.19.16
+
+Update the server and the client.
+
+- **World editor: regenerate far more at once**: up to 1,024 chunks, generated in batches so memory does not grow with the size.
+
+## 5.19.15
+
+Update the server and the client.
+
+- **World editor: regenerate.** Have world gen make a selection or whole chunks again, with the same seed or a new one, over everything or only the gaps. One undo takes it back.
+- Undo no longer loses fire and other blocks that need what is under them.
+
 ## 5.19.14
 
 Update the server and the client.

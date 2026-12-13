@@ -197,6 +197,16 @@ Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is 
 - **Save** is client side, like the Shape Generator's export: blocks only.
 - Not built: freehand selection, several clipboards, a clipboard that survives a restart (save it instead).
 
+## Regenerate (built)
+
+- World gen runs in a temporary dimension with the real one's generator, so the real chunks are never unloaded or deleted, and any selection shape can be taken from it.
+- At most 1,024 chunk columns and 8 million changed blocks (the undo step is in memory).
+- Done in squares of 8×8 chunks, each generated with a ring of neighbours so their decoration finishes, then released from the temporary world.
+- The real chunks have to be loaded: the job does not load any.
+- Its own dimension key, so mods' chunk events cannot be taken for the real dimension's. A mod that picks world gen by dimension name would generate differently there.
+- Entities are not copied.
+- Decoration crossing chunk borders depends on generation order, so a few blocks may differ from the first time.
+
 ## Decisions to confirm
 
 1. **Hotkey** Right Shift, as in Axiom. It would clash if Axiom itself were installed.
