@@ -1,3 +1,9 @@
+## 5.19.26
+
+Update the client; the server does not need it.
+
+- **World editor: View button** with a ruler, markers for barrier, light and structure void blocks, full bright, and a readout of the block under the pointer.
+
 ## 5.19.25
 
 Update the server and the client.
