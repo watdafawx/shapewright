@@ -79,6 +79,9 @@ final class ViewEditorTest {
                     EditorSession.camera().place(VIEW, 0, 45);
                     EditorSession.select(SELECTED);
                 })
+                // Clicks go by the client's blocks, which follow the teleport at their own pace
+                .waitUntil(() -> !mc().level.getBlockState(A).isAir() && !mc().level.getBlockState(B).isAir()
+                        && !mc().level.getBlockState(C).isAir(), 400, "the ground to measure never reached the client")
                 .waitTicks(10)
                 .run(() -> press("view"))
                 .waitTicks(5)
