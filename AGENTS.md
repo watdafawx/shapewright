@@ -57,10 +57,12 @@ Radial mode `BuildModeEnum.COPY` (EDIT category). Two clicks pick a box (`Clipbo
 ## World editor (`editor/`)
 Design and phases: `docs/world-editor-design.md`; feature reference: `docs/axiom-reference.md` (learn behaviour from Axiom, never copy its code, assets or text).
 - Client (`editor/client`): `EditorSession` outlives `EditorScreen`; the camera is detached by `mixin/MixinCamera` and only changes what is drawn. `EditorMath` is plain geometry (unit tested).
-- Server (`editor/server`): the client sends box + operation only. `RegionJob` walks it in slices as a `BuildQueue` bulk step; `EditRecord` is the compact undo entry. Blocks are set with `utilities/QuietBlocks` (no neighbour updates) so undo is exact.
+- Server (`editor/server`): the client sends box + operation; a selection that is not a box (`Region` with `Voxels`) is uploaded first (`EditorSelectionC2SPacket`, in parts) and named by id. `MoveJob` reads everything, then removes, then places, so source and destination may overlap.
+- Selecting: `Wand` (flood, pure), `client/Picker` (wand and lasso against the world), `client/SelectionMask` (mesh of a shaped selection), `client/MoveTool` (gizmo and ghost via `render/EditorGhost`).
+- `RegionJob` walks it in slices as a `BuildQueue` bulk step; `EditRecord` is the compact undo entry. Blocks are set with `utilities/QuietBlocks` (no neighbour updates) so undo is exact.
 - Brushes (`editor/brush`): `Stroke` is the height math, shared by the client preview (`editor/client/Brush`) and the server (`editor/server/StrokeJob`). Every height comes from the ground before the stroke plus how much brush a column has had, so nothing piles up. `Terrain` says what is ground, plant or built. Strokes apply while drawn, as a bulk step that waits for more dabs, one `EditRecord(true)` per stroke.
 - Permission: `EditorServer.allowed` (creative or operator, not spectator).
-- Check: `-Pebonly=world-editor` (`WorldEditorTest`) and the `editor*` and `brush*` GameTests (`-PbigEdit` adds the 1M-block timing).
+- Check: `-Pebonly=world-editor` (`WorldEditorTest`) and the `editor*` (incl. `MoveGameTests`) and `brush*` GameTests (`-PbigEdit` adds the 1M-block timing).
 
 ## UI looks
 One setting (`hud/HudLook`, `hudLook` in the client config) skins everything. Screens draw through `hud/MenuSkin` (panels, buttons; owo screens via `screen/Ui`), the in-world HUD through `hud/BuildHud` and `hud/HudSkins`. Don't hand-draw new panel or button colours in a screen.

@@ -1,6 +1,12 @@
 package io.github.watdafawx.shapewright.editor.client;
 
 import io.github.watdafawx.shapewright.editor.BlockBox;
+import io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket;
+import io.github.watdafawx.shapewright.network.EditorMoveC2SPacket;
+import io.github.watdafawx.shapewright.editor.Wand;
+import io.github.watdafawx.shapewright.editor.Region;
+import io.github.watdafawx.shapewright.editor.MoveRequest;
+import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.editor.EditOp;
 import io.github.watdafawx.shapewright.editor.EditRequest;
 import io.github.watdafawx.shapewright.editor.EditorMath;
@@ -26,6 +32,7 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,7 +45,21 @@ public final class EditorSession {
 
     private static final EditorCamera CAMERA = new EditorCamera();
     /** The selection of each dimension, until the world is left. */
-    private static final Map<ResourceKey<Level>, BlockBox> SELECTIONS = new HashMap<>();
+    private static final Map<ResourceKey<Level>, Region> SELECTIONS = new HashMap<>();
+    /** Ids of the selections sent to the server: none is used twice, and none is 0. */
+    private static int uploads = (int) System.nanoTime();
+
+    /** What the mouse does while no brush is in hand. */
+    enum Pick { BOX, WAND, LASSO, MOVE }
+
+    static Pick pick = Pick.BOX;
+    /** How the next pick joins the selection. */
+    static Region.Combine combine = Region.Combine.REPLACE;
+    static Picker.Match match = Picker.Match.BLOCK;
+    static Wand.Reach reach = Wand.Reach.FACES;
+    static boolean surfaceOnly;
+    static int lassoDepth = 1;
+    static boolean moveCopy, moveAir;
 
     static BlockState fillWith = Blocks.STONE.defaultBlockState();
     static @Nullable Block replaceFrom;
@@ -111,16 +132,39 @@ public final class EditorSession {
         return EditorMath.project(CAMERA.position(), CAMERA.yaw(), CAMERA.pitch(), tanHalfY, aspect, point);
     }
 
-    public static @Nullable BlockBox selection() {
+    public static @Nullable Region region() {
         Level level = Minecraft.getInstance().level;
         return level == null ? null : SELECTIONS.get(level.dimension());
     }
 
+    /** The box around the selection. */
+    public static @Nullable BlockBox selection() {
+        Region region = region();
+        return region == null ? null : region.box();
+    }
+
     public static void select(@Nullable BlockBox box) {
+        selectRegion(box == null ? null : Region.of(box));
+    }
+
+    public static void selectRegion(@Nullable Region region) {
         Level level = Minecraft.getInstance().level;
         if (level == null) return;
-        if (box == null) SELECTIONS.remove(level.dimension());
-        else SELECTIONS.put(level.dimension(), box);
+        if (region == null) SELECTIONS.remove(level.dimension());
+        else SELECTIONS.put(level.dimension(), region);
+    }
+
+    /** Joins {@code picked} to the selection, or says that the two are too big to join. */
+    static void join(@Nullable Region picked, Region.Combine how) {
+        Region current = region();
+        long most = ServerConfig.INSTANCE.editorMaxBlocks;
+        // Joining goes block by block, which a box of billions cannot take
+        if (how != Region.Combine.REPLACE && (current != null && current.size() > most
+                || picked != null && picked.size() > most)) {
+            say(Component.translatable("shapewright.editor.too_big_to_join"), HudModel.Tone.BAD);
+            return;
+        }
+        selectRegion(Region.combine(current, picked, how));
     }
 
     // -------------------------------------------------------------------------
@@ -137,6 +181,7 @@ public final class EditorSession {
         var view = mc.gameRenderer.getMainCamera();
         CAMERA.place(view.isInitialized() ? view.getPosition() : mc.player.getEyePosition(),
                 mc.player.getYRot(), mc.player.getXRot());
+        MoveTool.close();
         hidGui = mc.options.hideGui;
         cullBefore = mc.smartCull;
         mc.options.hideGui = true;
@@ -156,6 +201,8 @@ public final class EditorSession {
         mc.options.hideGui = hidGui;
         mc.smartCull = cullBefore;
         closing.letGo();
+        MoveTool.close();
+        SelectionMask.close();
         if (mc.screen == closing) mc.setScreen(null);
     }
 
@@ -185,8 +232,9 @@ public final class EditorSession {
     // -------------------------------------------------------------------------
 
     static void edit(EditOp op) {
-        BlockBox box = selection();
-        if (box == null) return;
+        Region region = region();
+        if (region == null) return;
+        BlockBox box = region.box();
         EditRequest request = switch (op) {
             case FILL -> EditRequest.fill(box, fillWith, airOnly);
             case DELETE -> EditRequest.delete(box);
@@ -197,7 +245,51 @@ public final class EditorSession {
             say(Component.translatable("shapewright.editor.no_source"), HudModel.Tone.BAD);
             return;
         }
-        Services.NETWORK.sendPayloadToServer(new EditorEditC2SPacket(request));
+        int id = upload(region);
+        if (id >= 0) Services.NETWORK.sendPayloadToServer(new EditorEditC2SPacket(request.withSelection(id)));
+    }
+
+    /**
+     * Sends a selection that is not a box ahead of the request that works on it.
+     *
+     * @return what the request names it by: 0 for a box, -1 when it cannot be sent
+     */
+    private static int upload(Region region) {
+        if (region.isBox()) return 0;
+        long[] cubes = region.voxels().cubeKeys();
+        int size = EditorSelectionC2SPacket.CUBES;
+        int parts = (cubes.length + size - 1) / size;
+        if (region.size() > ServerConfig.INSTANCE.editorMaxBlocks || parts > EditorSelectionC2SPacket.MAX_PARTS) {
+            say(Component.translatable("shapewright.editor.too_big", ServerConfig.INSTANCE.editorMaxBlocks), HudModel.Tone.BAD);
+            return -1;
+        }
+        if (++uploads <= 0) uploads = 1;
+        for (int part = 0; part < parts; part++) {
+            long[] some = Arrays.copyOfRange(cubes, part * size, Math.min(cubes.length, (part + 1) * size));
+            long[][] words = new long[some.length][];
+            for (int i = 0; i < some.length; i++) words[i] = region.voxels().cubeWords(some[i]);
+            Services.NETWORK.sendPayloadToServer(new EditorSelectionC2SPacket(uploads, part, parts, some, words));
+        }
+        return uploads;
+    }
+
+    /** Sends the Move tool's work, and takes the selection along. */
+    static void move() {
+        Region region = region();
+        Level level = Minecraft.getInstance().level;
+        MoveTool.follow(region);
+        if (region == null || level == null || !MoveTool.pending() || running()) return;
+        BlockBox lands = MoveTool.destination();
+        if (lands.max().getY() < level.getMinBuildHeight() || lands.min().getY() >= level.getMaxBuildHeight()) {
+            say(Component.translatable("shapewright.editor.outside_world"), HudModel.Tone.BAD);
+            return;
+        }
+        int id = upload(region);
+        if (id < 0) return;
+        MoveRequest request = MoveTool.request(id, moveCopy, moveAir);
+        Services.NETWORK.sendPayloadToServer(new EditorMoveC2SPacket(request));
+        selectRegion(request.moved(region));
+        MoveTool.follow(region());
     }
 
     static void say(Component message, HudModel.Tone tone) {

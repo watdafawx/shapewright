@@ -173,6 +173,15 @@ Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is 
 - **Preview:** a grid at the heights one click would give, with the +/- block counts. No preview of a whole drag.
 - **Limits:** height based, so overhangs and caves are not shaped. Radius up to 48.
 
+## Phase 3: shaped selections and Move (built)
+
+- A selection is a `Region`: a box, plus a `Voxels` bit set when it is not all of the box. Combining (replace, add, subtract, intersect) happens on the client.
+- **Upload**: a shaped selection goes to the server in cubes of 16 (48 a packet) ahead of the request, which names it by id. The server keeps the last one per player and checks its size against `editorMaxBlocks`. Fill, replace and delete skip what is not in it; brushes' "Inside selection" still means the box around it.
+- **Wand**: breadth-first from the clicked block, client side, loaded chunks only, at most 200k. Surface only joins diagonally, or slopes would cut it off.
+- **Lasso**: rays through a grid inside the loop; each takes the block it hits, and more along the ray for a depth over 1. Rays are spaced by the loop's size (30k at most), so very large loops far away can miss single blocks.
+- **Move**: `MoveJob` reads all blocks (and block entities), then clears the sources unless copying, then places them, then lets fences and stairs join. A block is only moved if both ends pass the claim check. Turns are about the middle of the box and reversible without drift.
+- The see-through preview shows up to 60k blocks; beyond that only the destination outline.
+
 ## Decisions to confirm
 
 1. **Hotkey** Right Shift, as in Axiom. It would clash if Axiom itself were installed.

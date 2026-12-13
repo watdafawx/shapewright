@@ -104,6 +104,23 @@ public final class EditorMath {
         return (b * ray.dot(offset) - line.dot(offset)) / denom;
     }
 
+    /** Whether a point lies inside a polygon drawn freehand (even-odd, so a loop crossing itself has holes). */
+    public static boolean inPolygon(double x, double y, double[] xs, double[] ys, int count) {
+        boolean inside = false;
+        for (int i = 0, j = count - 1; i < count; j = i++) {
+            if (ys[i] > y != ys[j] > y && x < xs[i] + (y - ys[i]) / (ys[j] - ys[i]) * (xs[j] - xs[i])) inside = !inside;
+        }
+        return inside;
+    }
+
+    /** How far a point is from a line segment, on screen. */
+    public static double toSegment(double x, double y, double ax, double ay, double bx, double by) {
+        double dx = bx - ax, dy = by - ay;
+        double length = dx * dx + dy * dy;
+        double t = length == 0 ? 0 : Math.clamp(((x - ax) * dx + (y - ay) * dy) / length, 0, 1);
+        return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+    }
+
     /**
      * A face of the box being dragged.
      *

@@ -1,3 +1,9 @@
+## 5.19.12
+
+Update the server and the client.
+
+- **World editor: Wand, Lasso and Move** (keys 7, 8 and 9). The wand takes everything like the block you click that touches it; the lasso takes what is inside a loop drawn on screen. Picks can add to, take away from or be intersected with the selection, and Fill, Replace and Delete then work on just those blocks. Move drags the selection by arrows, turns it by a ring, mirrors it or leaves a copy, with see-through blocks showing where it lands. One undo takes a move back.
+
 ## 5.19.11
 
 Update the server and the client.

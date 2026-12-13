@@ -253,6 +253,138 @@ final class WorldEditorTest {
                 })
                 .run(() -> press("undo"))
                 .waitTicks(30)
+                // --- wand, combine, move and lasso: a wall and a small slab standing apart ------------------
+                .onServerRun(p -> wall(p.serverLevel()))
+                .run(() -> {
+                    key(GLFW.GLFW_KEY_7);
+                    EditorSession.camera().place(new Vec3(264, GROUND + 14, 196), 0, 50);
+                })
+                .waitTicks(30)
+                .run(() -> click(new Vec3(262.5, GROUND + 3.5, 210)))
+                .waitTicks(5)
+                .check("wand-takes-the-wall", () -> expectSize(15))
+                .run(() -> press("combine.replace"))
+                .run(() -> click(new Vec3(269.5, GROUND + 2, 210.5)))
+                .waitTicks(5)
+                .check("wand-adds-the-slab", () -> expectSize(19))
+                .run(() -> press("combine.add"))
+                .run(() -> click(new Vec3(269.5, GROUND + 2, 210.5)))
+                .waitTicks(5)
+                .check("wand-takes-the-slab-away", () -> expectSize(15))
+                // On round to adding: a button shows its new label a frame after the click
+                .run(() -> press("combine.subtract"))
+                .waitTicks(2)
+                .run(() -> press("combine.intersect"))
+                .waitTicks(2)
+                .run(() -> press("combine.replace"))
+                .waitTicks(2)
+                .run(() -> click(new Vec3(269.5, GROUND + 2, 210.5)))
+                .waitTicks(30)
+                .check("both-are-selected", () -> expectSize(19))
+                .screenshotStep("wand-mask")
+                .run(() -> press("combine.add"))
+                .waitTicks(2)
+                .run(() -> press("combine.subtract"))
+                .waitTicks(2)
+                .run(() -> press("combine.intersect"))
+                // Only the selected blocks go, though the box around them holds the ground between
+                .run(() -> press("delete"))
+                .waitTicks(30)
+                .check("delete-follows-the-shape", () -> {
+                    List<String> f = new ArrayList<>(expectCount(WALL, Blocks.STONE_BRICKS, 0));
+                    f.addAll(expectCount(SLAB, Blocks.COBBLESTONE, 0));
+                    f.addAll(expectCount(new BlockBox(new BlockPos(260, GROUND, 210), new BlockPos(270, GROUND, 211)),
+                            Blocks.GRASS_BLOCK, 22));
+                    return f;
+                })
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                // Move: the red arrow pulled four blocks along x, so the wall lands partly on itself
+                .run(() -> key(GLFW.GLFW_KEY_9))
+                .waitTicks(10)
+                .screenshotStep("move-gizmo")
+                .run(() -> {
+                    BlockBox box = EditorSession.selection();
+                    Vec3 centre = new Vec3(box.min().getX() + box.sizeX() / 2.0, box.min().getY() + box.sizeY() / 2.0,
+                            box.min().getZ() + box.sizeZ() / 2.0);
+                    double length = Math.max(1, EditorSession.camera().position().distanceTo(centre) * 0.16);
+                    double[] a = gui(centre.add(length * 0.9, 0, 0)), b = gui(centre.add(length * 0.9 + 4, 0, 0));
+                    screen().mouseClicked(a[0], a[1], 0);
+                    screen().mouseDragged(b[0], b[1], 0, b[0] - a[0], b[1] - a[1]);
+                    screen().mouseReleased(b[0], b[1], 0);
+                })
+                .waitTicks(10)
+                .screenshotStep("move-ghost")
+                .run(() -> key(GLFW.GLFW_KEY_ENTER))
+                .waitTicks(30)
+                .check("move-carries-the-shape", () -> {
+                    List<String> f = new ArrayList<>(expectCount(shifted(WALL, 4), Blocks.STONE_BRICKS, 15));
+                    f.addAll(expectCount(new BlockBox(new BlockPos(260, GROUND + 1, 210), new BlockPos(263, GROUND + 3, 210)),
+                            Blocks.AIR, 12));
+                    f.addAll(expectCount(shifted(SLAB, 4), Blocks.COBBLESTONE, 4));
+                    f.addAll(expectCount(SLAB, Blocks.COBBLESTONE, 0));
+                    BlockBox now = EditorSession.selection();
+                    if (now.min().getX() != 264) f.add("the selection stayed at " + now.min());
+                    return f;
+                })
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                .check("undo-brings-them-back", () -> {
+                    List<String> f = new ArrayList<>(expectCount(WALL, Blocks.STONE_BRICKS, 15));
+                    f.addAll(expectCount(SLAB, Blocks.COBBLESTONE, 4));
+                    return f;
+                })
+                // Turn a copy of the wall alone
+                .run(() -> {
+                    EditorSession.select(WALL);
+                    press("copy");
+                })
+                .run(() -> {
+                    key(GLFW.GLFW_KEY_R);
+                    key(GLFW.GLFW_KEY_PAGE_UP);
+                    key(GLFW.GLFW_KEY_PAGE_UP);
+                    key(GLFW.GLFW_KEY_PAGE_UP);
+                })
+                .waitTicks(10)
+                .screenshotStep("turn-ghost")
+                .run(() -> press("apply"))
+                .waitTicks(30)
+                .check("turned-copy", () -> {
+                    List<String> f = new ArrayList<>(expectCount(WALL, Blocks.STONE_BRICKS, 15));
+                    f.addAll(expectCount(new BlockBox(new BlockPos(262, GROUND + 4, 208), new BlockPos(262, GROUND + 6, 212)),
+                            Blocks.STONE_BRICKS, 15));
+                    return f;
+                })
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                // Lasso: seen from straight above, a loop inside the slab's outline takes its four tops
+                .run(() -> {
+                    press("copy");
+                    EditorSession.select(null);
+                    key(GLFW.GLFW_KEY_8);
+                    EditorSession.camera().place(new Vec3(270, GROUND + 14, 211), 0, 90);
+                })
+                .waitTicks(30)
+                .run(() -> {
+                    double y = GROUND + 2;
+                    Vec3[] corners = {new Vec3(269.2, y, 210.2), new Vec3(270.8, y, 210.2), new Vec3(270.8, y, 211.8),
+                            new Vec3(269.2, y, 211.8)};
+                    double[] first = gui(corners[0]);
+                    screen().mouseClicked(first[0], first[1], 0);
+                    for (int i = 1; i < 4; i++) {
+                        double[] to = gui(corners[i]);
+                        screen().mouseDragged(to[0], to[1], 0, 1, 1);
+                    }
+                    double[] end = gui(corners[3]);
+                    screen().mouseReleased(end[0], end[1], 0);
+                })
+                .waitTicks(10)
+                .screenshotStep("lasso-picked")
+                .check("lasso-takes-what-is-in-the-loop", () -> {
+                    List<String> f = new ArrayList<>(expectSize(4));
+                    f.addAll(expectBox(SLAB));
+                    return f;
+                })
                 // Back to selecting for the rest
                 .run(() -> {
                     key(GLFW.GLFW_KEY_1);
@@ -287,6 +419,33 @@ final class WorldEditorTest {
                     return f;
                 });
         return seq;
+    }
+
+    /** A 5 wide, 3 high wall of bricks, and a 2 by 2 slab of cobble beside it. */
+    private static final BlockBox WALL = new BlockBox(new BlockPos(260, GROUND + 1, 210), new BlockPos(264, GROUND + 3, 210));
+    private static final BlockBox SLAB = new BlockBox(new BlockPos(269, GROUND + 1, 210), new BlockPos(270, GROUND + 1, 211));
+
+    private static void wall(ServerLevel level) {
+        BlockPos.betweenClosed(WALL.min(), WALL.max())
+                .forEach(pos -> level.setBlockAndUpdate(pos, Blocks.STONE_BRICKS.defaultBlockState()));
+        BlockPos.betweenClosed(SLAB.min(), SLAB.max())
+                .forEach(pos -> level.setBlockAndUpdate(pos, Blocks.COBBLESTONE.defaultBlockState()));
+    }
+
+    private static BlockBox shifted(BlockBox box, int x) {
+        return box.move(x, 0, 0);
+    }
+
+    private static void click(Vec3 at) {
+        double[] gui = gui(at);
+        screen().mouseClicked(gui[0], gui[1], 0);
+        screen().mouseReleased(gui[0], gui[1], 0);
+    }
+
+    private static List<String> expectSize(long blocks) {
+        var region = EditorSession.region();
+        long got = region == null ? 0 : region.size();
+        return got == blocks ? List.of() : List.of(got + " blocks selected, not " + blocks);
     }
 
     /** A mound of dirt under grass, with a small tree on top. */

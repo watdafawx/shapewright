@@ -8,12 +8,13 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import io.github.watdafawx.shapewright.editor.BlockBox;
+import io.github.watdafawx.shapewright.editor.Region;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.core.Direction;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
-/** The selection box in the world: see-through faces and edges, faint where the ground hides them. */
+/** The selection in the world: see-through faces and edges, faint where the ground hides them. */
 public final class SelectionRenderer {
 
     private SelectionRenderer() {}
@@ -25,18 +26,39 @@ public final class SelectionRenderer {
 
         EditorScreen screen = net.minecraft.client.Minecraft.getInstance().screen instanceof EditorScreen open ? open : null;
         Brush.Preview brush = screen == null ? null : screen.preview();
-        BlockBox box = EditorSession.selection();
-        if (box == null) {
-            if (brush != null) draw(poseStack.last().pose(), brush, camX, camY, camZ);
-            return;
+        Region region = EditorSession.region();
+        boolean moving = EditorSession.tool == null && EditorSession.pick == EditorSession.Pick.MOVE;
+        Matrix4f pose = poseStack.last().pose();
+        if (region != null) {
+            if (region.isBox()) {
+                box(pose, region.box(), screen == null ? null : screen.highlighted(), camX, camY, camZ, 0xFFFFFF, true);
+            } else {
+                SelectionMask.render(poseStack, region.voxels(), region.box().min(), camX, camY, camZ);
+                box(pose, region.box(), null, camX, camY, camZ, 0x808080, false);
+            }
         }
-        Direction highlighted = screen == null ? null : screen.highlighted();
+        // A box being dragged out, not yet joined to the selection
+        BlockBox pending = screen == null ? null : screen.pending();
+        if (pending != null) box(pose, pending, null, camX, camY, camZ, 0x55FF77, true);
+        if (moving) {
+            MoveTool.follow(region);
+            if (MoveTool.pending()) {
+                MoveTool.renderGhost(poseStack, camX, camY, camZ);
+                box(pose, MoveTool.destination(), null, camX, camY, camZ, 0x55FF77, false);
+            }
+            MoveTool.renderHandles(pose, screen == null ? null : screen.litHandle(), camX, camY, camZ);
+        }
+        if (brush != null) draw(pose, brush, camX, camY, camZ);
+    }
+
+    /** A box's edges in {@code colour}, with its faces too when {@code solid}. */
+    private static void box(Matrix4f pose, BlockBox box, @Nullable Direction highlighted, double camX, double camY,
+                            double camZ, int colour, boolean solid) {
         float grow = grow(box, camX, camY, camZ);
         float[] low = {(float) (box.min().getX() - camX) - grow, (float) (box.min().getY() - camY) - grow,
                 (float) (box.min().getZ() - camZ) - grow};
         float[] high = {(float) (box.max().getX() + 1 - camX) + grow, (float) (box.max().getY() + 1 - camY) + grow,
                 (float) (box.max().getZ() + 1 - camZ) + grow};
-        Matrix4f pose = poseStack.last().pose();
 
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
@@ -45,15 +67,14 @@ public final class SelectionRenderer {
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         // Through the ground first, faintly, then what is in the open over it
         RenderSystem.disableDepthTest();
-        faces(pose, low, high, highlighted, 0x10, 0x40);
-        edges(pose, low, high, 0x50);
+        if (solid) faces(pose, low, high, highlighted, 0x10, 0x40);
+        edges(pose, low, high, colour, 0x50);
         RenderSystem.enableDepthTest();
-        faces(pose, low, high, highlighted, 0x28, 0x50);
-        edges(pose, low, high, 0xFF);
+        if (solid) faces(pose, low, high, highlighted, 0x28, 0x50);
+        edges(pose, low, high, colour, 0xFF);
         RenderSystem.depthMask(true);
         RenderSystem.enableCull();
         RenderSystem.disableBlend();
-        if (brush != null) draw(pose, brush, camX, camY, camZ);
     }
 
     private static void draw(Matrix4f pose, Brush.Preview brush, double camX, double camY, double camZ) {
@@ -98,7 +119,7 @@ public final class SelectionRenderer {
         BufferUploader.drawWithShader(buffer.buildOrThrow());
     }
 
-    private static void edges(Matrix4f pose, float[] low, float[] high, int alpha) {
+    private static void edges(Matrix4f pose, float[] low, float[] high, int colour, int alpha) {
         BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
         for (int axis = 0; axis < 3; axis++) {
             int u = (axis + 1) % 3, v = (axis + 2) % 3;
@@ -107,9 +128,9 @@ public final class SelectionRenderer {
                 point[u] = (corner & 1) == 0 ? low[u] : high[u];
                 point[v] = (corner & 2) == 0 ? low[v] : high[v];
                 point[axis] = low[axis];
-                buffer.addVertex(pose, point[0], point[1], point[2]).setColor(0xFF, 0xFF, 0xFF, alpha);
+                buffer.addVertex(pose, point[0], point[1], point[2]).setColor(colour >> 16 & 255, colour >> 8 & 255, colour & 255, alpha);
                 point[axis] = high[axis];
-                buffer.addVertex(pose, point[0], point[1], point[2]).setColor(0xFF, 0xFF, 0xFF, alpha);
+                buffer.addVertex(pose, point[0], point[1], point[2]).setColor(colour >> 16 & 255, colour >> 8 & 255, colour & 255, alpha);
             }
         }
         BufferUploader.drawWithShader(buffer.buildOrThrow());

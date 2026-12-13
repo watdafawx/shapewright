@@ -137,8 +137,12 @@ Press Right Shift (or the radial menu button) to edit the world from a free came
 
 * **Camera**: WASD flies, Space and Shift go up and down, Sprint is faster. Right drag looks around, middle drag orbits (with Shift it pans), the wheel flies toward the pointer. **F** frames the selection, **Go there** brings your character to the camera.
 * **Select**: drag on the ground to draw a box. Drag a face to pull it (Shift moves the whole box, Ctrl starts a new box), Ctrl + wheel pushes a face by one block (Shift: five), arrows and Page Up/Down move the box. Corner and size can also be typed.
+* **Wand** (**7**): click a block to take everything like it that touches it. **Same block**, **Same state** or **Any solid**; joined by their sides, corners too, or across a one block gap; **Surface only** takes the top layer of the ground and not the earth under it. Up to 200,000 blocks at a time.
+* **Lasso** (**8**): draw a loop on screen to take what is seen inside it. **Depth** (Ctrl + wheel) reaches further behind those blocks.
+* **Add and take away**: the button beside the tools sets whether a new pick replaces the selection, adds to it, takes away from it or keeps the overlap, for boxes too. With the wand and lasso, Ctrl adds and Ctrl+Shift takes away.
+* **Move** (**9**): pull the red, green and blue arrows or turn the orange ring; see-through blocks show where it will land. **R** turns, **M** mirrors, **U** flips upside down, **C** leaves a copy behind, arrows and Page Up/Down nudge, **Enter** applies. Chest contents and both halves of doors and beds come along. Blocks you may not break or place (claims) stay put.
 * **Edit**: **Fill** (everything or air only), **Replace** one block with another (stairs, slabs and so on keep their facing), **Delete**. Click a block slot to pick from all blocks, or Alt + click a block in the world.
-* **Brushes** (keys **2** to **6**, **1** selects again): drag on the ground and it changes as you go. Ctrl + wheel sets the radius.
+* **Brushes** (keys **2** to **6**, **1** selects boxes again): drag on the ground and it changes as you go. Ctrl + wheel sets the radius.
   * **Flatten** levels to the height you start on. Alt + click a block to lock a height instead. **Flat** is how far it goes, **Smooth** blends with the neighbours, **Natural** gives a soft, ragged edge. Before you click, a grid shows the result (green rises, orange is cut) and the blocks added and taken.
   * **Raise** and **Lower** keep building or digging while held. **Smooth** evens out bumps.
   * **Paint** repaints the surface with up to three blocks in noise, random, checker or ring patterns.

@@ -5,6 +5,9 @@ import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditOp;
 import io.github.watdafawx.shapewright.editor.EditorMath;
+import io.github.watdafawx.shapewright.editor.Wand;
+import io.github.watdafawx.shapewright.editor.Voxels;
+import io.github.watdafawx.shapewright.editor.Region;
 import io.github.watdafawx.shapewright.editor.brush.BrushSettings;
 import io.github.watdafawx.shapewright.editor.brush.BrushTool;
 import io.github.watdafawx.shapewright.hud.HudModel;
@@ -21,6 +24,7 @@ import io.github.watdafawx.shapewright.screen.BlockPickerScreen;
 import io.github.watdafawx.shapewright.screen.ScreenWidgets;
 import io.github.watdafawx.shapewright.screen.UndoHistoryScreen;
 import io.github.watdafawx.shapewright.utilities.KeyBindings;
+import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -64,7 +68,7 @@ public final class EditorScreen extends Screen {
     private static final List<PalettePattern> PAINT_PATTERNS = List.of(PalettePattern.NOISE, PalettePattern.RANDOM,
             PalettePattern.CHECKER, PalettePattern.RINGS);
 
-    private enum Mode { NONE, LOOK, ORBIT, PAN, FACE, BOX, STROKE }
+    private enum Mode { NONE, LOOK, ORBIT, PAN, FACE, BOX, STROKE, LASSO, HANDLE }
 
     private final EditorCounts counts = new EditorCounts();
     private final Brush brush = new Brush();
@@ -73,8 +77,17 @@ public final class EditorScreen extends Screen {
     /** The column under the pointer while a stroke is drawn, and the view it was read with. */
     private @Nullable BlockPos aimed;
     private @Nullable Aim aim;
-    /** Height of the tool strip and of the panel on the right. */
-    private int toolsHeight, panelHeight;
+    /** Height of the tool strip, the panel on the right and the small one beside the tools. */
+    private int toolsHeight, panelHeight, optionsHeight;
+    /** Where the button of the tool in use is. */
+    private int toolMark;
+    /** The loop being drawn, as screen x, y, x, y... */
+    private final DoubleArrayList loop = new DoubleArrayList();
+    /** A box being dragged out that is to be joined to the selection. */
+    private @Nullable BlockBox pending;
+    private @Nullable MoveTool.Handle handle;
+    private @Nullable Button matchButton, reachButton, surfaceButton, combineButton;
+    private @Nullable Button turnLeft, turnRight, flip, flipUp, copy, moveAir, apply, resetMove;
     private @Nullable Button heightLock, naturalOnly, clearPlants, inSelection, patternButton;
 
     private Mode mode = Mode.NONE;
@@ -107,6 +120,20 @@ public final class EditorScreen extends Screen {
         return brush.preview();
     }
 
+    @Nullable BlockBox pending() {
+        return pending;
+    }
+
+    /** The Move tool's handle under the cursor, or being pulled. */
+    MoveTool.@Nullable Handle litHandle() {
+        if (mode == Mode.HANDLE) return MoveTool.dragging();
+        return mode == Mode.NONE ? handle : null;
+    }
+
+    private static boolean picking(EditorSession.Pick pick) {
+        return EditorSession.tool == null && EditorSession.pick == pick;
+    }
+
     // -------------------------------------------------------------------------
     // Layout
     // -------------------------------------------------------------------------
@@ -115,12 +142,14 @@ public final class EditorScreen extends Screen {
         return width - SIDE_W - 4;
     }
 
-    private static final int SIDE_Y = TOP_H + 6, SELECT_H = 172, TOOLS_W = 60;
+    private static final int SIDE_Y = TOP_H + 6, SELECT_H = 172, TOOLS_W = 60, OPTIONS_X = TOOLS_W + 12, OPTIONS_W = 112;
 
     private boolean overPanel(double x, double y) {
         return y < TOP_H + 2 || y >= height - BOTTOM_H - 1
                 || x >= sideX() - 2 && y >= SIDE_Y - 2 && y < SIDE_Y + panelHeight + 2
-                || x < TOOLS_W + 8 && y >= SIDE_Y - 2 && y < SIDE_Y + toolsHeight + 2;
+                || x < TOOLS_W + 8 && y >= SIDE_Y - 2 && y < SIDE_Y + toolsHeight + 2
+                || optionsHeight > 0 && x >= OPTIONS_X - 2 && x < OPTIONS_X + OPTIONS_W + 2
+                && y >= SIDE_Y - 2 && y < SIDE_Y + optionsHeight + 2;
     }
 
     @Override
@@ -135,14 +164,27 @@ public final class EditorScreen extends Screen {
         topButton(x, 38, "undo", b -> PacketHandler.sendToServer(new UndoPacket()));
 
         int toolY = SIDE_Y + 4;
-        toolButton(toolY, null);
-        for (BrushTool tool : BrushTool.values()) toolButton(toolY += 18, tool);
-        toolsHeight = toolY + 20 - SIDE_Y;
+        toolY = toolButton(toolY, null, EditorSession.Pick.BOX, "select");
+        for (BrushTool tool : BrushTool.values()) toolY = toolButton(toolY, tool, EditorSession.pick, tool.key());
+        toolY += 6;
+        toolY = toolButton(toolY, null, EditorSession.Pick.WAND, "wand");
+        toolY = toolButton(toolY, null, EditorSession.Pick.LASSO, "lasso");
+        toolY = toolButton(toolY, null, EditorSession.Pick.MOVE, "move");
+        toolsHeight = toolY + 2 - SIDE_Y;
 
         heightLock = naturalOnly = clearPlants = inSelection = patternButton = null;
         fit = fill = fillMode = replace = keepShape = delete = null;
-        if (EditorSession.tool == null) initSelectPanel();
-        else initBrushPanel(EditorSession.tool);
+        matchButton = reachButton = surfaceButton = combineButton = null;
+        turnLeft = turnRight = flip = flipUp = copy = moveAir = apply = resetMove = null;
+        optionsHeight = 0;
+        if (EditorSession.tool != null) {
+            initBrushPanel(EditorSession.tool);
+        } else if (EditorSession.pick == EditorSession.Pick.MOVE) {
+            initMovePanel();
+        } else {
+            initSelectPanel();
+            initOptions();
+        }
 
         addRenderableWidget(new SpeedSlider(width - 94, height - BOTTOM_H + 2, 90, 16));
         stop = button(width - 134, height - BOTTOM_H + 2, 38, 16, text("stop"),
@@ -150,17 +192,80 @@ public final class EditorScreen extends Screen {
         updateWidgets();
     }
 
-    private void toolButton(int y, @Nullable BrushTool tool) {
-        String key = tool == null ? "select" : tool.key();
-        Button b = button(8, y, TOOLS_W - 4, 16, text("tool." + key), press -> useTool(tool));
+    private int toolButton(int y, @Nullable BrushTool tool, EditorSession.Pick pick, String key) {
+        Button b = button(8, y, TOOLS_W - 4, 16, text("tool." + key), press -> useTool(tool, pick));
         b.setTooltip(Tooltip.create(text("tool." + key + ".tooltip")));
+        if (tool == EditorSession.tool && (tool != null || pick == EditorSession.pick)) toolMark = y;
+        return y + 18;
     }
 
-    private void useTool(@Nullable BrushTool tool) {
+    private void useTool(@Nullable BrushTool tool, EditorSession.Pick pick) {
         brush.finish();
         brush.hover(null);
+        letGo();
+        MoveTool.reset();
+        handle = null;
         EditorSession.tool = tool;
+        EditorSession.pick = pick;
         rebuildWidgets();
+    }
+
+    /** The small panel beside the tools: how picking works. */
+    private void initOptions() {
+        int x = OPTIONS_X + 4, w = OPTIONS_W - 8, y = SIDE_Y + 4;
+        combineButton = button(x, y, w, 16, Component.empty(), b -> {
+            Region.Combine[] all = Region.Combine.values();
+            EditorSession.combine = all[(EditorSession.combine.ordinal() + 1) % all.length];
+        });
+        combineButton.setTooltip(Tooltip.create(text("combine.tooltip")));
+        y += 18;
+        if (EditorSession.pick == EditorSession.Pick.WAND) {
+            matchButton = button(x, y, w, 16, Component.empty(), b -> {
+                Picker.Match[] all = Picker.Match.values();
+                EditorSession.match = all[(EditorSession.match.ordinal() + 1) % all.length];
+            });
+            matchButton.setTooltip(Tooltip.create(text("match.tooltip")));
+            y += 18;
+            reachButton = button(x, y, w, 16, Component.empty(), b -> {
+                Wand.Reach[] all = Wand.Reach.values();
+                EditorSession.reach = all[(EditorSession.reach.ordinal() + 1) % all.length];
+            });
+            reachButton.setTooltip(Tooltip.create(text("reach.tooltip")));
+            y += 18;
+            surfaceButton = button(x, y, w, 16, Component.empty(), b -> EditorSession.surfaceOnly = !EditorSession.surfaceOnly);
+            surfaceButton.setTooltip(Tooltip.create(text("surface.tooltip")));
+            y += 18;
+        } else if (EditorSession.pick == EditorSession.Pick.LASSO) {
+            y = slider(x, y, w, "lasso_depth", 1, 64, () -> EditorSession.lassoDepth, v -> EditorSession.lassoDepth = v);
+        }
+        optionsHeight = y + 2 - SIDE_Y;
+    }
+
+    private void initMovePanel() {
+        int px = sideX() + 4, w = SIDE_W - 8, half = (w - 2) / 2, y = SIDE_Y + 46;
+        turnLeft = button(px, y, half, 16, text("turn_left"), b -> MoveTool.turn(-1));
+        turnRight = button(px + half + 2, y, half, 16, text("turn_right"), b -> MoveTool.turn(1));
+        y += 18;
+        flip = button(px, y, half, 16, text("flip"), b -> mirror());
+        flip.setTooltip(Tooltip.create(text("flip.tooltip")));
+        flipUp = button(px + half + 2, y, half, 16, text("flip_up"), b -> MoveTool.flip(Direction.Axis.Y));
+        flipUp.setTooltip(Tooltip.create(text("flip_up.tooltip")));
+        y += 18;
+        copy = button(px, y, w, 16, Component.empty(), b -> EditorSession.moveCopy = !EditorSession.moveCopy);
+        copy.setTooltip(Tooltip.create(text("copy.tooltip")));
+        y += 18;
+        moveAir = button(px, y, w, 16, Component.empty(), b -> EditorSession.moveAir = !EditorSession.moveAir);
+        moveAir.setTooltip(Tooltip.create(text("move_air.tooltip")));
+        y += 22;
+        apply = button(px, y, half, 16, text("apply"), b -> EditorSession.move());
+        resetMove = button(px + half + 2, y, half, 16, text("reset"), b -> MoveTool.reset());
+        panelHeight = y + 20 - SIDE_Y;
+    }
+
+    /** Mirrors left to right as seen. */
+    private void mirror() {
+        MoveTool.flip(Direction.fromYRot(EditorSession.camera().yaw()).getAxis() == Direction.Axis.Z
+                ? Direction.Axis.X : Direction.Axis.Z);
     }
 
     private void initBrushPanel(BrushTool tool) {
@@ -256,6 +361,7 @@ public final class EditorScreen extends Screen {
     private void typed(int row, int axis, String value) {
         BlockBox box = EditorSession.selection();
         if (syncing || box == null) return;
+        Region region = EditorSession.region();
         int number;
         try {
             number = Integer.parseInt(value);
@@ -265,9 +371,9 @@ public final class EditorScreen extends Screen {
         if (Math.abs(number) > 30_000_000) return;
         if (row == 0) {
             BlockPos min = box.min();
-            EditorSession.select(box.at(new BlockPos(axis == 0 ? number : min.getX(), axis == 1 ? number : min.getY(),
-                    axis == 2 ? number : min.getZ())));
-        } else if (number > 0) {
+            EditorSession.selectRegion(region.move(axis == 0 ? number - min.getX() : 0, axis == 1 ? number - min.getY() : 0,
+                    axis == 2 ? number - min.getZ() : 0));
+        } else if (number > 0 && region.isBox()) {
             int size = Math.min(number, 100_000);
             EditorSession.select(box.sized(axis == 0 ? size : box.sizeX(), axis == 1 ? size : box.sizeY(),
                     axis == 2 ? size : box.sizeZ()));
@@ -288,20 +394,30 @@ public final class EditorScreen extends Screen {
         fly();
         boolean overWorld = !overPanel(mouseX, mouseY);
         boolean selecting = EditorSession.tool == null;
-        hover = mode == Mode.NONE && overWorld && selecting ? faceUnder(mouseX, mouseY) : mode == Mode.NONE ? null : hover;
+        Region region = EditorSession.region();
+        if (picking(EditorSession.Pick.MOVE)) MoveTool.follow(region);
+        if (mode == Mode.NONE) {
+            hover = overWorld && resizable() ? faceUnder(mouseX, mouseY) : null;
+            handle = overWorld && picking(EditorSession.Pick.MOVE) ? MoveTool.handleAt(mouseX, mouseY, width, height) : null;
+        }
         if (!selecting) aimBrush(mouseX, mouseY, overWorld);
         // Inside solid ground the game would hide the chunks around the camera
         BlockPos eye = BlockPos.containing(EditorSession.camera().position());
         minecraft.smartCull = !minecraft.level.getBlockState(eye).isSolidRender(minecraft.level, eye);
         BlockBox box = EditorSession.selection();
-        if (selecting && box != null && box.volume() <= ServerConfig.INSTANCE.editorMaxBlocks) {
-            counts.update(minecraft.level, box, COUNT_PER_FRAME);
+        boolean moving = picking(EditorSession.Pick.MOVE);
+        if (selecting && !moving && region != null && region.size() <= ServerConfig.INSTANCE.editorMaxBlocks) {
+            counts.update(minecraft.level, region, COUNT_PER_FRAME);
         }
         updateWidgets();
 
-        if (box != null) sizeLabel(g, box);
+        if (moving && MoveTool.pending()) sizeLabel(g, MoveTool.destination(), null);
+        else if (pending != null) sizeLabel(g, pending, null);
+        else if (box != null) sizeLabel(g, box, region.isBox() ? null : text("volume", number(region.size())));
+        drawLoop(g);
         MenuSkin.window(g, 2, 2, width - 4, TOP_H - 4);
         MenuSkin.window(g, 6, SIDE_Y, TOOLS_W, toolsHeight);
+        if (optionsHeight > 0) MenuSkin.window(g, OPTIONS_X, SIDE_Y, OPTIONS_W, optionsHeight);
         MenuSkin.window(g, sideX(), SIDE_Y, SIDE_W, panelHeight);
         MenuSkin.window(g, 2, height - BOTTOM_H + 1, width - 4, BOTTOM_H - 3);
         super.render(g, mouseX, mouseY, partialTick);
@@ -309,17 +425,44 @@ public final class EditorScreen extends Screen {
         g.drawString(font, title, 8, 7, 0xFFFFFF);
         int px = sideX() + 4, y = SIDE_Y + 4;
         // The tool in use, marked beside its button
-        int row = EditorSession.tool == null ? 0 : EditorSession.tool.ordinal() + 1;
-        g.fill(6, SIDE_Y + 4 + row * 18, 8, SIDE_Y + 20 + row * 18, 0xFFFFFF55);
+        g.fill(6, toolMark, 8, toolMark + 16, 0xFFFFFF55);
         if (EditorSession.tool != null) {
             g.drawString(font, text("brush." + EditorSession.tool.key()), px, y, 0xFFFF55);
+        } else if (moving) {
+            g.drawString(font, text("move_title"), px, y, 0xFFFF55);
+            if (region == null) {
+                g.drawString(font, text("select_first"), px, y + 16, 0xA8A8A8);
+            } else {
+                g.drawString(font, text("volume", number(region.size())), px, y + 14, 0xFFFFFF);
+                g.drawString(font, text("offset", MoveTool.dx, MoveTool.dy, MoveTool.dz), px, y + 26, 0xA8A8A8);
+            }
         } else {
             g.drawString(font, text(box == null ? "no_selection" : "selection"), px, y, 0xFFFF55);
             g.drawString(font, text("corner"), px, y + 13, 0xA8A8A8);
             g.drawString(font, text("size"), px, y + 29, 0xA8A8A8);
-            if (box != null) g.drawString(font, text("volume", number(box.volume())), px, y + 45, 0xFFFFFF);
+            if (region != null) g.drawString(font, text("volume", number(region.size())), px, y + 45, 0xFFFFFF);
         }
         bottomBar(g, box);
+    }
+
+    private void drawLoop(GuiGraphics g) {
+        for (int i = 2; i < loop.size(); i += 2) {
+            line(g, loop.getDouble(i - 2), loop.getDouble(i - 1), loop.getDouble(i), loop.getDouble(i + 1), 0xFFFFFFFF);
+        }
+        // Where letting go would close it
+        if (loop.size() > 4) {
+            line(g, loop.getDouble(loop.size() - 2), loop.getDouble(loop.size() - 1), loop.getDouble(0),
+                    loop.getDouble(1), 0x80FFFFFF);
+        }
+    }
+
+    private static void line(GuiGraphics g, double x0, double y0, double x1, double y1, int colour) {
+        int steps = (int) Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)));
+        for (int i = 0; i <= steps; i++) {
+            double t = steps == 0 ? 0 : (double) i / steps;
+            int x = (int) Math.round(x0 + (x1 - x0) * t), y = (int) Math.round(y0 + (y1 - y0) * t);
+            g.fill(x, y, x + 1, y + 1, colour);
+        }
     }
 
     private void bottomBar(GuiGraphics g, @Nullable BlockBox box) {
@@ -345,11 +488,21 @@ public final class EditorScreen extends Screen {
             default -> 0xFFFFFF;
         };
         if (line == null) {
-            line = EditorSession.tool != null ? text("hint." + EditorSession.tool.key())
-                    : text(highlighted() != null ? "hint.face" : box == null ? "hint.world" : "hint.box");
+            line = text(hint(box));
             colour = 0xA8A8A8;
         }
         g.drawString(font, font.plainSubstrByWidth(line.getString(), room), left, y, colour);
+    }
+
+    private String hint(@Nullable BlockBox box) {
+        if (EditorSession.tool != null) return "hint." + EditorSession.tool.key();
+        return switch (EditorSession.pick) {
+            case WAND -> "hint.wand";
+            case LASSO -> "hint.lasso";
+            case MOVE -> box == null ? "hint.move_empty" : "hint.move";
+            case BOX -> highlighted() != null ? "hint.face" : box == null ? "hint.world"
+                    : EditorSession.region().isBox() ? "hint.box" : "hint.shape";
+        };
     }
 
     private record Aim(double mouseX, double mouseY, Vec3 from, float yaw, float pitch) {}
@@ -391,13 +544,13 @@ public final class EditorScreen extends Screen {
         return block == null ? null : block.getBlockPos();
     }
 
-    /** The box's size, written over it. */
-    private void sizeLabel(GuiGraphics g, BlockBox box) {
+    /** A box's size written over it, or what is to be said instead. */
+    private void sizeLabel(GuiGraphics g, BlockBox box, @Nullable Component instead) {
         Vec3 top = new Vec3(box.min().getX() + box.sizeX() / 2.0, box.max().getY() + 1, box.min().getZ() + box.sizeZ() / 2.0);
         double[] at = EditorSession.project(top);
         if (at == null || Math.abs(at[0]) > 1 || Math.abs(at[1]) > 1) return;
         int x = (int) ((at[0] + 1) / 2 * width), y = (int) ((1 - at[1]) / 2 * height) - 12;
-        String label = box.sizeX() + " × " + box.sizeY() + " × " + box.sizeZ();
+        String label = instead != null ? instead.getString() : box.sizeX() + " × " + box.sizeY() + " × " + box.sizeZ();
         int w = font.width(label);
         g.fill(x - w / 2 - 3, y - 2, x + w / 2 + 3, y + 10, 0xA0000000);
         g.drawString(font, label, x - w / 2, y, 0xFFFFFF);
@@ -413,13 +566,21 @@ public final class EditorScreen extends Screen {
             updateBrushWidgets();
             return;
         }
+        if (EditorSession.pick == EditorSession.Pick.MOVE) {
+            updateMoveWidgets();
+            return;
+        }
+        updateOptions();
+        Region region = EditorSession.region();
         BlockBox box = EditorSession.selection();
         syncing = true;
         for (int i = 0; i < fields.size(); i++) {
             EditBox field = fields.get(i);
-            field.active = box != null;
-            field.setEditable(box != null);
-            if (field.isFocused() && box != null) continue;
+            // Any shape can be moved by its corner; only a box can be given a size
+            boolean editable = box != null && (i < 3 || region.isBox());
+            field.active = editable;
+            field.setEditable(editable);
+            if (field.isFocused() && editable) continue;
             String value = box == null ? "" : String.valueOf(switch (i) {
                 case 0 -> box.min().getX();
                 case 1 -> box.min().getY();
@@ -432,7 +593,7 @@ public final class EditorScreen extends Screen {
         }
         syncing = false;
 
-        boolean tooBig = box != null && box.volume() > ServerConfig.INSTANCE.editorMaxBlocks;
+        boolean tooBig = region != null && region.size() > ServerConfig.INSTANCE.editorMaxBlocks;
         boolean ready = box != null && !tooBig && !EditorSession.running();
         fit.active = box != null;
         fill.active = ready;
@@ -443,6 +604,24 @@ public final class EditorScreen extends Screen {
         label(replace, "replace", box, tooBig || EditorSession.replaceFrom == null, counts.replace());
         fillMode.setMessage(text(EditorSession.airOnly ? "air_only" : "everything"));
         keepShape.setMessage(text(EditorSession.keepShape ? "keep_shape.on" : "keep_shape.off"));
+    }
+
+    private void updateOptions() {
+        if (combineButton != null) {
+            combineButton.setMessage(text("combine." + EditorSession.combine.name().toLowerCase(Locale.ROOT)));
+        }
+        if (matchButton != null) matchButton.setMessage(text("match." + EditorSession.match.name().toLowerCase(Locale.ROOT)));
+        if (reachButton != null) reachButton.setMessage(text("reach." + EditorSession.reach.name().toLowerCase(Locale.ROOT)));
+        if (surfaceButton != null) surfaceButton.setMessage(toggle("surface", EditorSession.surfaceOnly));
+    }
+
+    private void updateMoveWidgets() {
+        boolean any = EditorSession.region() != null;
+        for (Button b : new Button[]{turnLeft, turnRight, flip, flipUp}) b.active = any;
+        copy.setMessage(toggle("copy", EditorSession.moveCopy));
+        moveAir.setMessage(toggle("move_air", EditorSession.moveAir));
+        apply.active = MoveTool.pending() && !EditorSession.running();
+        resetMove.active = MoveTool.pending();
     }
 
     private void updateBrushWidgets() {
@@ -485,13 +664,17 @@ public final class EditorScreen extends Screen {
         long now = System.nanoTime();
         double seconds = lastFrame == 0 ? 0 : Math.min(0.1, (now - lastFrame) / 1e9);
         lastFrame = now;
-        if (getFocused() instanceof EditBox) return;
+        // A loop is drawn over a still view
+        if (getFocused() instanceof EditBox || mode == Mode.LASSO) return;
         var keys = minecraft.options;
         int ahead = (isDown(keys.keyUp) ? 1 : 0) - (isDown(keys.keyDown) ? 1 : 0);
         int side = (isDown(keys.keyRight) ? 1 : 0) - (isDown(keys.keyLeft) ? 1 : 0);
-        // Shift also moves a dragged box and its faces: it only means "down" when not pointing at those
+        // Shift also moves a dragged box and its faces, and with Ctrl takes away from the selection: it only
+        // means "down" when doing neither
+        boolean taking = hasControlDown() && ahead == 0 && side == 0
+                && (picking(EditorSession.Pick.WAND) || picking(EditorSession.Pick.LASSO));
         int rise = (isDown(keys.keyJump) ? 1 : 0)
-                - (isDown(keys.keyShift) && highlighted() == null && mode != Mode.PAN ? 1 : 0);
+                - (isDown(keys.keyShift) && highlighted() == null && mode != Mode.PAN && !taking ? 1 : 0);
         if (ahead == 0 && side == 0 && rise == 0) return;
         EditorCamera camera = EditorSession.camera();
         double step = FLY_SPEED * EditorSession.speed * (isDown(keys.keySprint) ? 3 : 1) * seconds;
@@ -538,8 +721,20 @@ public final class EditorScreen extends Screen {
 
     /** Shrinks the selection to the blocks in it. */
     private void fit() {
-        BlockBox box = EditorSession.selection();
-        if (box == null || box.volume() > 8_000_000) return;
+        Region region = EditorSession.region();
+        if (region == null || region.size() > 8_000_000) return;
+        BlockBox box = region.box();
+        if (!region.isBox()) {
+            // Any shape: just let go of its air
+            Voxels kept = new Voxels();
+            BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+            region.forEach((x, y, z) -> {
+                if (!minecraft.level.getBlockState(at.set(x, y, z)).isAir()) kept.add(x, y, z);
+            });
+            if (kept.isEmpty()) EditorSession.say(text("empty"), HudModel.Tone.BAD);
+            else EditorSession.selectRegion(Region.of(kept));
+            return;
+        }
         int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
         int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
         for (BlockPos pos : BlockPos.betweenClosed(box.min(), box.max())) {
@@ -566,7 +761,23 @@ public final class EditorScreen extends Screen {
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             if (hasAltDown()) eyedrop(mouseX, mouseY);
             else if (EditorSession.tool != null) strokeDown(mouseX, mouseY);
-            else leftDown(mouseX, mouseY);
+            else switch (EditorSession.pick) {
+                case BOX -> leftDown(mouseX, mouseY);
+                case WAND -> wand(mouseX, mouseY);
+                case LASSO -> {
+                    loop.clear();
+                    loop.add(mouseX);
+                    loop.add(mouseY);
+                    mode = Mode.LASSO;
+                }
+                case MOVE -> {
+                    MoveTool.Handle under = MoveTool.handleAt(mouseX, mouseY, width, height);
+                    if (under != null) {
+                        MoveTool.grab(under, from, ray(mouseX, mouseY));
+                        mode = Mode.HANDLE;
+                    }
+                }
+            }
         } else if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
             mode = Mode.LOOK;
             grab(true);
@@ -580,11 +791,18 @@ public final class EditorScreen extends Screen {
         return true;
     }
 
+    /** Whether the selection's faces can be dragged: a box, and picks replace it. */
+    private boolean resizable() {
+        Region region = EditorSession.region();
+        return picking(EditorSession.Pick.BOX) && region != null && region.isBox()
+                && EditorSession.combine == Region.Combine.REPLACE;
+    }
+
     private void leftDown(double mouseX, double mouseY) {
         BlockBox box = EditorSession.selection();
-        EditorMath.Hit face = faceUnder(mouseX, mouseY);
+        EditorMath.Hit face = resizable() ? faceUnder(mouseX, mouseY) : null;
         // Ctrl starts a new box even over the old one
-        if (box != null && face != null && !hasControlDown()) {
+        if (face != null && !hasControlDown()) {
             Vec3 anchor = EditorSession.camera().position().add(ray(mouseX, mouseY).scale(face.distance()));
             faceDrag = new EditorMath.FaceDrag(box, face.face(), anchor, hasShiftDown());
             mode = Mode.FACE;
@@ -593,8 +811,53 @@ public final class EditorScreen extends Screen {
         BlockHitResult block = blockUnder(mouseX, mouseY);
         if (block == null) return;
         boxStart = block.getBlockPos();
-        EditorSession.select(new BlockBox(boxStart, boxStart));
+        dragBox(boxStart);
         mode = Mode.BOX;
+    }
+
+    private void dragBox(BlockPos to) {
+        BlockBox box = new BlockBox(boxStart, to);
+        if (EditorSession.combine == Region.Combine.REPLACE) EditorSession.select(box);
+        else pending = box;
+    }
+
+    /** How a wand click or a loop joins the selection: Ctrl adds and Ctrl+Shift takes away, whatever is set. */
+    private static Region.Combine joining() {
+        if (!hasControlDown()) return EditorSession.combine;
+        return hasShiftDown() ? Region.Combine.SUBTRACT : Region.Combine.ADD;
+    }
+
+    private void wand(double mouseX, double mouseY) {
+        BlockHitResult block = blockUnder(mouseX, mouseY);
+        if (block == null) return;
+        Wand.Result result = Picker.wand(minecraft.level, block.getBlockPos(), EditorSession.match, EditorSession.reach,
+                EditorSession.surfaceOnly, Math.min(Picker.MOST, ServerConfig.INSTANCE.editorMaxBlocks));
+        picked(result.voxels(), joining(), result.limited());
+    }
+
+    private void finishLoop(double mouseX, double mouseY) {
+        loop.add(mouseX);
+        loop.add(mouseY);
+        double left = width, top = height, right = 0, bottom = 0;
+        for (int i = 0; i < loop.size(); i += 2) {
+            left = Math.min(left, loop.getDouble(i));
+            right = Math.max(right, loop.getDouble(i));
+            top = Math.min(top, loop.getDouble(i + 1));
+            bottom = Math.max(bottom, loop.getDouble(i + 1));
+        }
+        // A click is not a loop
+        if (right - left < 4 && bottom - top < 4) return;
+        Voxels found = Picker.lasso(minecraft.level, loop, EditorSession.camera().position(), this::ray,
+                this::blockUnder, EditorSession.lassoDepth);
+        if (found == null) found = new Voxels();
+        picked(found, joining(), found.size() >= Picker.MOST);
+    }
+
+    private void picked(Voxels found, Region.Combine how, boolean limited) {
+        EditorSession.join(Region.of(found), how);
+        if (limited) EditorSession.say(text("picked_limit", number(found.size())), HudModel.Tone.BAD);
+        else if (found.isEmpty()) EditorSession.say(text("empty"), HudModel.Tone.BAD);
+        else EditorSession.say(text("picked." + how.name().toLowerCase(Locale.ROOT), number(found.size())), HudModel.Tone.GOOD);
     }
 
     private void strokeDown(double mouseX, double mouseY) {
@@ -643,8 +906,16 @@ public final class EditorScreen extends Screen {
             }
             case BOX -> {
                 BlockHitResult block = blockUnder(mouseX, mouseY);
-                if (block != null) EditorSession.select(new BlockBox(boxStart, block.getBlockPos()));
+                if (block != null) dragBox(block.getBlockPos());
             }
+            case LASSO -> {
+                int last = loop.size() - 2;
+                if (Math.hypot(mouseX - loop.getDouble(last), mouseY - loop.getDouble(last + 1)) >= 3 && loop.size() < 2000) {
+                    loop.add(mouseX);
+                    loop.add(mouseY);
+                }
+            }
+            case HANDLE -> MoveTool.drag(camera.position(), ray(mouseX, mouseY));
             default -> {}
         }
         return true;
@@ -652,7 +923,11 @@ public final class EditorScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (mode != Mode.NONE && button == modeButton) letGo();
+        if (mode != Mode.NONE && button == modeButton) {
+            if (mode == Mode.LASSO) finishLoop(mouseX, mouseY);
+            else if (mode == Mode.BOX && pending != null) EditorSession.join(Region.of(pending), EditorSession.combine);
+            letGo();
+        }
         boolean handled = super.mouseReleased(mouseX, mouseY, button);
         // Only a text field keeps the keyboard; a clicked button would stay highlighted
         if (!(getFocused() instanceof EditBox)) setFocused(null);
@@ -671,8 +946,13 @@ public final class EditorScreen extends Screen {
             rebuildWidgets(); // the radius slider shows it
             return true;
         }
+        if (hasControlDown() && picking(EditorSession.Pick.LASSO)) {
+            EditorSession.lassoDepth = Math.clamp(EditorSession.lassoDepth + towards * (hasShiftDown() ? 5 : 1), 1, 64);
+            rebuildWidgets();
+            return true;
+        }
         BlockBox box = EditorSession.selection();
-        EditorMath.Hit face = EditorSession.tool == null ? faceUnder(mouseX, mouseY) : null;
+        EditorMath.Hit face = resizable() ? faceUnder(mouseX, mouseY) : null;
         if (hasControlDown()) {
             if (box != null && face != null) {
                 EditorSession.select(box.withFace(face.face(), towards * (hasShiftDown() ? 5 : 1)));
@@ -694,9 +974,12 @@ public final class EditorScreen extends Screen {
     void letGo() {
         if (mode == Mode.LOOK || mode == Mode.ORBIT || mode == Mode.PAN) grab(false);
         brush.finish();
+        MoveTool.release();
         mode = Mode.NONE;
         faceDrag = null;
         boxStart = null;
+        pending = null;
+        loop.clear();
     }
 
     // -------------------------------------------------------------------------
@@ -728,18 +1011,36 @@ public final class EditorScreen extends Screen {
         } else if (key == GLFW.GLFW_KEY_DELETE) {
             if (delete != null && delete.active) EditorSession.edit(EditOp.DELETE);
         } else if (key == GLFW.GLFW_KEY_F) {
-            if (box != null) EditorSession.camera().frame(box, EditorSession.tanHalfY());
-        } else if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_1 + BrushTool.values().length && mode == Mode.NONE) {
-            useTool(key == GLFW.GLFW_KEY_1 ? null : BrushTool.values()[key - GLFW.GLFW_KEY_1 - 1]);
+            BlockBox at = picking(EditorSession.Pick.MOVE) && MoveTool.pending() ? MoveTool.destination() : box;
+            if (at != null) EditorSession.camera().frame(at, EditorSession.tanHalfY());
+        } else if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) {
+            if (mode == Mode.NONE) numbered(key - GLFW.GLFW_KEY_1);
         } else if (box != null && EditorSession.tool == null) {
-            nudge(box, key, scanCode);
+            MoveTool.follow(EditorSession.region()); // the selection may be newer than the last frame
+            if (EditorSession.pick != EditorSession.Pick.MOVE) nudge(key, scanCode);
+            else if (key == GLFW.GLFW_KEY_R) MoveTool.turn(hasShiftDown() ? -1 : 1);
+            else if (key == GLFW.GLFW_KEY_M) mirror();
+            else if (key == GLFW.GLFW_KEY_U) MoveTool.flip(Direction.Axis.Y);
+            else if (key == GLFW.GLFW_KEY_C) EditorSession.moveCopy = !EditorSession.moveCopy;
+            else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) EditorSession.move();
+            else nudge(key, scanCode);
         }
         // Nothing else reaches the widgets: the movement keys are read every frame
         return true;
     }
 
-    /** Arrows move the box as seen from the camera, Page Up and Down move it up and down. */
-    private void nudge(BlockBox box, int key, int scanCode) {
+    /** The number keys, in the order the tool strip shows. */
+    private void numbered(int n) {
+        BrushTool[] brushes = BrushTool.values();
+        if (n == 0) useTool(null, EditorSession.Pick.BOX);
+        else if (n <= brushes.length) useTool(brushes[n - 1], EditorSession.pick);
+        else if (n - brushes.length < EditorSession.Pick.values().length) {
+            useTool(null, EditorSession.Pick.values()[n - brushes.length]);
+        }
+    }
+
+    /** Arrows move as seen from the camera, Page Up and Down move up and down. */
+    private void nudge(int key, int scanCode) {
         Direction ahead = Direction.fromYRot(EditorSession.camera().yaw());
         Direction way = KeyBindings.anchorForward.matches(key, scanCode) ? ahead
                 : KeyBindings.anchorBack.matches(key, scanCode) ? ahead.getOpposite()
@@ -749,7 +1050,14 @@ public final class EditorScreen extends Screen {
                 : KeyBindings.anchorDown.matches(key, scanCode) ? Direction.DOWN : null;
         if (way == null) return;
         int by = hasShiftDown() ? 5 : 1;
-        EditorSession.select(box.move(way.getStepX() * by, way.getStepY() * by, way.getStepZ() * by));
+        int x = way.getStepX() * by, y = way.getStepY() * by, z = way.getStepZ() * by;
+        if (EditorSession.pick == EditorSession.Pick.MOVE) {
+            MoveTool.dx += x;
+            MoveTool.dy += y;
+            MoveTool.dz += z;
+        } else {
+            EditorSession.selectRegion(EditorSession.region().move(x, y, z));
+        }
     }
 
     /** One step back: out of a field, out of a drag, out of the selection, out of the editor. */
@@ -759,10 +1067,15 @@ public final class EditorScreen extends Screen {
         } else if (mode == Mode.FACE && faceDrag != null) {
             EditorSession.select(faceDrag.start());
             letGo();
+        } else if (mode == Mode.HANDLE) {
+            MoveTool.cancelDrag();
+            letGo();
         } else if (mode != Mode.NONE) {
             letGo();
-        } else if (EditorSession.tool != null) {
-            useTool(null);
+        } else if (picking(EditorSession.Pick.MOVE) && MoveTool.pending()) {
+            MoveTool.reset();
+        } else if (EditorSession.tool != null || EditorSession.pick != EditorSession.Pick.BOX) {
+            useTool(null, EditorSession.Pick.BOX);
         } else if (EditorSession.selection() != null) {
             EditorSession.select(null);
         } else {

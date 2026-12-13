@@ -29,13 +29,14 @@ public record EditorEditC2SPacket(EditRequest request) implements CustomPacketPa
                 buf.writeNullable(r.from(), (b, id) -> b.writeResourceLocation(id));
                 buf.writeBoolean(r.airOnly());
                 buf.writeBoolean(r.keepShape());
+                buf.writeVarInt(r.selection());
             },
             buf -> {
                 int region = buf.readByte();
                 if (region != BOX) throw new IllegalArgumentException("Unknown editor region " + region);
                 BlockBox box = new BlockBox(buf.readBlockPos(), buf.readBlockPos());
                 return new EditorEditC2SPacket(new EditRequest(box, buf.readEnum(EditOp.class), buf.readVarInt(),
-                        buf.readNullable(b -> b.readResourceLocation()), buf.readBoolean(), buf.readBoolean()));
+                        buf.readNullable(b -> b.readResourceLocation()), buf.readBoolean(), buf.readBoolean(), buf.readVarInt()));
             }
     );
 

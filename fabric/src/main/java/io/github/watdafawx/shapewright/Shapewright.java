@@ -89,6 +89,10 @@ public class Shapewright implements ModInitializer {
                 io.github.watdafawx.shapewright.network.EditorEditC2SPacket.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorStrokeC2SPacket.TYPE,
                 io.github.watdafawx.shapewright.network.EditorStrokeC2SPacket.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket.TYPE,
+                io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorMoveC2SPacket.TYPE,
+                io.github.watdafawx.shapewright.network.EditorMoveC2SPacket.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorStopC2SPacket.TYPE,
                 io.github.watdafawx.shapewright.network.EditorStopC2SPacket.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorGotoC2SPacket.TYPE,
@@ -99,6 +103,10 @@ public class Shapewright implements ModInitializer {
                 context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleEdit(payload.request(), context.player())));
         ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorStrokeC2SPacket.TYPE, (payload, context) ->
                 context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleStroke(payload, context.player())));
+        ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket.TYPE, (payload, context) ->
+                context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleSelection(payload, context.player())));
+        ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorMoveC2SPacket.TYPE, (payload, context) ->
+                context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleMove(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorStopC2SPacket.TYPE, (payload, context) ->
                 context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleStop(context.player())));
         ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorGotoC2SPacket.TYPE, (payload, context) ->

@@ -4,6 +4,7 @@ import io.github.watdafawx.shapewright.clipboard.Clip;
 import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditOp;
 import io.github.watdafawx.shapewright.editor.EditRequest;
+import io.github.watdafawx.shapewright.editor.Region;
 import io.github.watdafawx.shapewright.editor.Slices;
 import io.github.watdafawx.shapewright.network.EditorStatusS2CPacket;
 import io.github.watdafawx.shapewright.network.HudMessageS2CPacket;
@@ -41,6 +42,8 @@ final class RegionJob implements EditJob {
     private final ServerLevel level;
     private final EditRequest request;
     private final BlockBox box;
+    /** The blocks to work on when not the whole box. */
+    private final Region region;
     private final Block from;
     private final BlockState with;
     private final EditRecord record;
@@ -56,11 +59,12 @@ final class RegionJob implements EditJob {
     private boolean recorded;
     private boolean cancelled;
 
-    RegionJob(ServerPlayer player, ServerLevel level, EditRequest request, BlockBox box, Runnable done) {
+    RegionJob(ServerPlayer player, ServerLevel level, EditRequest request, Region region, Runnable done) {
         this.player = player;
         this.level = level;
         this.request = request;
-        this.box = box;
+        this.region = region;
+        box = region.box();
         this.done = done;
         from = request.op() == EditOp.REPLACE ? BuiltInRegistries.BLOCK.get(request.from()) : Blocks.AIR;
         with = request.op() == EditOp.DELETE ? Blocks.AIR.defaultBlockState() : Block.stateById(request.state());
@@ -116,6 +120,7 @@ final class RegionJob implements EditJob {
         int sizeBefore = record.size();
         for (int z = slice.z0(); z <= slice.z1(); z++) {
             for (int x = slice.x0(); x <= slice.x1(); x++) {
+                if (!region.contains(x, slice.y(), z)) continue;
                 BlockState old = chunk.getBlockState(pos.set(x, slice.y(), z));
                 BlockState target = target(old);
                 if (target != null) change(pos, old, target);
@@ -139,7 +144,7 @@ final class RegionJob implements EditJob {
         BlockPos at = pos.immutable();
         // The other half of a door or bed goes too, even outside the box, and is undone with it
         BlockPos otherPos = Clip.partner(at, old);
-        BlockState other = otherPos != null && !box.contains(otherPos) ? level.getBlockState(otherPos) : null;
+        BlockState other = otherPos != null && !region.contains(otherPos) ? level.getBlockState(otherPos) : null;
         if (other != null && !other.is(old.getBlock())) other = null;
         BlockState otherTarget = null;
         if (other != null) {

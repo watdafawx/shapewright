@@ -4,9 +4,14 @@ import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditOp;
 import io.github.watdafawx.shapewright.editor.EditRequest;
+import io.github.watdafawx.shapewright.editor.MoveRequest;
+import io.github.watdafawx.shapewright.editor.Region;
+import io.github.watdafawx.shapewright.editor.Voxels;
 import io.github.watdafawx.shapewright.editor.brush.BrushSettings;
 import io.github.watdafawx.shapewright.editor.brush.BrushTool;
 import io.github.watdafawx.shapewright.editor.brush.Stroke;
+import io.github.watdafawx.shapewright.network.EditorMoveC2SPacket;
+import io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorStrokeC2SPacket;
 import io.github.watdafawx.shapewright.platform.Services;
 import io.github.watdafawx.shapewright.network.EditorGotoC2SPacket;
@@ -35,6 +40,19 @@ public final class EditorServer {
     private static final Map<UUID, EditJob> RUNNING = new HashMap<>();
     /** The last stroke each player started, so a late packet of an undone one does not begin it again. */
     private static final Map<UUID, Integer> STROKES = new HashMap<>();
+    /** The selection each player last sent, when it is not a plain box. */
+    private static final Map<UUID, Upload> UPLOADS = new HashMap<>();
+
+    private static final class Upload {
+        final int id, parts;
+        int next;
+        final Voxels voxels = new Voxels();
+
+        Upload(int id, int parts) {
+            this.id = id;
+            this.parts = parts;
+        }
+    }
 
     private EditorServer() {}
 
@@ -54,26 +72,97 @@ public final class EditorServer {
             refuse(player, "busy");
             return;
         }
-        BlockPos min = request.box().min(), max = request.box().max();
-        int bottom = level.getMinBuildHeight(), top = level.getMaxBuildHeight() - 1;
-        if (max.getY() < bottom || min.getY() > top) {
-            refuse(player, "outside_world");
-            return;
-        }
-        BlockBox box = new BlockBox(min.atY(Math.max(min.getY(), bottom)), max.atY(Math.min(max.getY(), top)));
-        if (box.volume() > ServerConfig.INSTANCE.editorMaxBlocks) {
-            refuse(player, "too_big", ServerConfig.INSTANCE.editorMaxBlocks);
-            return;
-        }
-        if (!level.hasChunksAt(box.min(), box.max())) {
-            refuse(player, "not_loaded");
-            return;
-        }
+        Region region = region(level, player, request.box(), request.selection());
+        if (region == null) return;
         if (!validBlocks(request, player)) return;
 
         UUID id = player.getUUID();
         RegionJob[] made = new RegionJob[1];
-        RegionJob job = made[0] = new RegionJob(player, level, request, box, () -> RUNNING.remove(id, made[0]));
+        RegionJob job = made[0] = new RegionJob(player, level, request, region, () -> RUNNING.remove(id, made[0]));
+        RUNNING.put(id, job);
+        BuildQueue.begin();
+        BuildQueue.submitBulk(player, job);
+    }
+
+    /** A part of a selection that is not a box, ahead of the edit that names it. */
+    public static void handleSelection(EditorSelectionC2SPacket packet, ServerPlayer player) {
+        if (!allowed(player)) return;
+        UUID id = player.getUUID();
+        Upload upload = UPLOADS.get(id);
+        if (packet.part() == 0) UPLOADS.put(id, upload = new Upload(packet.id(), packet.parts()));
+        if (upload == null || upload.id != packet.id() || upload.next != packet.part() || upload.voxels.size()
+                > ServerConfig.INSTANCE.editorMaxBlocks) {
+            UPLOADS.remove(id);
+            return;
+        }
+        upload.next++;
+        for (int i = 0; i < packet.cubes().length; i++) upload.voxels.addCube(packet.cubes()[i], packet.words()[i]);
+    }
+
+    /**
+     * What a request is about, checked: the box clamped to the world's height, or the uploaded selection.
+     * Says why and returns null when it cannot be worked on.
+     */
+    private static Region region(ServerLevel level, ServerPlayer player, BlockBox asked, int selection) {
+        Region region;
+        int bottom = level.getMinBuildHeight(), top = level.getMaxBuildHeight() - 1;
+        if (selection != 0) {
+            // Used once: each request sends its own
+            Upload upload = UPLOADS.remove(player.getUUID());
+            region = upload == null || upload.id != selection || upload.next != upload.parts
+                    ? null : Region.of(upload.voxels);
+            if (region == null || region.box().min().getY() < bottom || region.box().max().getY() > top) {
+                refuse(player, "no_selection_sent");
+                return null;
+            }
+        } else {
+            BlockPos min = asked.min(), max = asked.max();
+            if (max.getY() < bottom || min.getY() > top) {
+                refuse(player, "outside_world");
+                return null;
+            }
+            region = Region.of(new BlockBox(min.atY(Math.max(min.getY(), bottom)), max.atY(Math.min(max.getY(), top))));
+        }
+        if (region.size() > ServerConfig.INSTANCE.editorMaxBlocks) {
+            refuse(player, "too_big", ServerConfig.INSTANCE.editorMaxBlocks);
+            return null;
+        }
+        // A sparse selection can span far more than it holds, and every chunk of it is walked
+        if (region.box().sizeX() > 2048 || region.box().sizeZ() > 2048
+                || !level.hasChunksAt(region.box().min(), region.box().max())) {
+            refuse(player, "not_loaded");
+            return null;
+        }
+        return region;
+    }
+
+    public static void handleMove(EditorMoveC2SPacket packet, ServerPlayer player) {
+        MoveRequest move = packet.request();
+        ServerLevel level = player.serverLevel();
+        if (!allowed(player)) {
+            refuse(player, "not_allowed");
+            return;
+        }
+        if (RUNNING.containsKey(player.getUUID())) {
+            refuse(player, "busy");
+            return;
+        }
+        Region region = region(level, player, move.box(), move.selection());
+        if (region == null) return;
+        // Positions are worked out from the bounds the client saw
+        if (!region.box().equals(move.box())) {
+            refuse(player, "outside_world");
+            return;
+        }
+        BlockBox lands = move.destination();
+        if (lands.max().getY() < level.getMinBuildHeight() || lands.min().getY() >= level.getMaxBuildHeight()
+                || !level.hasChunksAt(lands.min(), lands.max())) {
+            refuse(player, "not_loaded");
+            return;
+        }
+        UUID id = player.getUUID();
+        MoveJob[] made = new MoveJob[1];
+        MoveJob job = made[0] = new MoveJob(player, level, move, region, () -> RUNNING.remove(id, made[0]));
         RUNNING.put(id, job);
         BuildQueue.begin();
         BuildQueue.submitBulk(player, job);
