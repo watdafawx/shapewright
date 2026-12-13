@@ -12,6 +12,7 @@ import io.github.watdafawx.shapewright.editor.Palette;
 import io.github.watdafawx.shapewright.editor.path.PathSettings;
 import io.github.watdafawx.shapewright.editor.path.PathPlan;
 import io.github.watdafawx.shapewright.editor.LevelView;
+import io.github.watdafawx.shapewright.editor.Scatter;
 import io.github.watdafawx.shapewright.editor.MoveRequest;
 import io.github.watdafawx.shapewright.editor.Region;
 import io.github.watdafawx.shapewright.editor.Voxels;
@@ -28,6 +29,8 @@ import io.github.watdafawx.shapewright.utilities.QuietBlocks;
 import io.github.watdafawx.shapewright.network.EditorPathC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorStrokeC2SPacket;
+import io.github.watdafawx.shapewright.network.EditorBiomeStrokeC2SPacket;
+import io.github.watdafawx.shapewright.network.EditorScatterC2SPacket;
 import io.github.watdafawx.shapewright.platform.Services;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import io.github.watdafawx.shapewright.shape.SchematicUploads;
@@ -59,6 +62,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 /** The server side of the world editor: checks what a client asks for and runs it. */
 public final class EditorServer {
@@ -73,6 +77,8 @@ public final class EditorServer {
     private static final Map<UUID, Symmetry> SYMMETRY = new HashMap<>();
     /** What each player last copied. */
     private static final Map<UUID, MoveJob.Copied> COPIES = new HashMap<>();
+    /** Where each player's scattered copies stand. */
+    private static final Map<UUID, ScatterSpots> SCATTERED = new HashMap<>();
     /** Blocks a copy may hold: it is read in one go, and kept. */
     public static final int MOST_COPIED = 500_000;
 
@@ -290,6 +296,7 @@ public final class EditorServer {
         COPIES.remove(player);
         SYMMETRY.remove(player);
         UPLOADS.remove(player);
+        SCATTERED.remove(player);
     }
 
     /** Keeps a copy of the selection, with what is in its chests. */
@@ -444,12 +451,68 @@ public final class EditorServer {
     /** More of a brush stroke. */
     public static void handleStroke(EditorStrokeC2SPacket packet, ServerPlayer player) {
         ServerLevel level = player.serverLevel();
+        brush(player, packet.id(), packet.dabs(), packet.end(), done -> {
+            BrushSettings settings = packet.settings();
+            if (settings.tool() == BrushTool.PAINT && (settings.mix().isEmpty() || !singleBlocks(settings.mix()))) {
+                refuse(player, "no_paint");
+                return null;
+            }
+            return settings.is3D()
+                    ? new SculptJob(player, level, packet.id(), settings, symmetry(player), done)
+                    : new StrokeJob(player, level, packet.id(), settings, symmetry(player), done);
+        });
+    }
+
+    /** More of a stroke of the biome brush. */
+    public static void handleBiomeStroke(EditorBiomeStrokeC2SPacket packet, ServerPlayer player) {
+        ServerLevel level = player.serverLevel();
+        brush(player, packet.id(), packet.dabs(), packet.end(), done -> {
+            var biome = level.registryAccess().registryOrThrow(Registries.BIOME)
+                    .getHolder(ResourceKey.create(Registries.BIOME, packet.biome()));
+            if (biome.isEmpty()) {
+                refuse(player, "no_biome");
+                return null;
+            }
+            return new BiomeJob(player, level, packet.id(), biome.get(), packet.radius(), packet.height(), packet.within(),
+                    symmetry(player), done);
+        });
+    }
+
+    /** More of a stroke of the scatter brush, with the copy this side holds. */
+    public static void handleScatter(EditorScatterC2SPacket packet, ServerPlayer player) {
+        ServerLevel level = player.serverLevel();
+        brush(player, packet.id(), packet.dabs(), packet.end(), done -> {
+            MoveJob.Copied copied = COPIES.get(player.getUUID());
+            long blocks = copied == null ? 0 : copied.clip().states().intStream()
+                    .filter(id -> !Block.stateById(id).isAir()).count();
+            if (blocks == 0) {
+                refuse(player, "scatter_nothing");
+                return null;
+            }
+            int most = Math.min(Scatter.MOST_BLOCKS, ServerConfig.INSTANCE.editorMaxBlocks);
+            if (blocks > most) {
+                refuse(player, "scatter_too_big", most);
+                return null;
+            }
+            return new ScatterJob(player, level, packet, copied.clip(),
+                    SCATTERED.computeIfAbsent(player.getUUID(), u -> new ScatterSpots()), symmetry(player), done);
+        });
+    }
+
+    /**
+     * Passes a stroke's dabs to its job, starting one for a stroke not seen before.
+     *
+     * @param make the job, given what to run when it ends; null when it refused
+     */
+    private static void brush(ServerPlayer player, int stroke, long[] dabs, boolean end,
+                              Function<Runnable, BrushJob> make) {
+        ServerLevel level = player.serverLevel();
         UUID id = player.getUUID();
         EditJob running = RUNNING.get(id);
-        BrushJob stroke = running instanceof BrushJob s && s.id() == packet.id() ? s : null;
-        if (stroke == null) {
-            if (packet.dabs().length == 0 || Integer.valueOf(packet.id()).equals(STROKES.get(id))) return;
-            STROKES.put(id, packet.id());
+        BrushJob job = running instanceof BrushJob b && b.id() == stroke ? b : null;
+        if (job == null) {
+            if (dabs.length == 0 || Integer.valueOf(stroke).equals(STROKES.get(id))) return;
+            STROKES.put(id, stroke);
             if (!allowed(player)) {
                 refuse(player, "not_allowed");
                 return;
@@ -459,27 +522,22 @@ public final class EditorServer {
                 refuse(player, "busy");
                 return;
             }
-            BrushSettings settings = packet.settings();
-            if (settings.tool() == BrushTool.PAINT && (settings.mix().isEmpty() || !singleBlocks(settings.mix()))) {
-                refuse(player, "no_paint");
-                return;
-            }
             BrushJob[] made = new BrushJob[1];
-            stroke = made[0] = settings.is3D()
-                    ? new SculptJob(player, level, packet.id(), settings, symmetry(player), () -> RUNNING.remove(id, made[0]))
-                    : new StrokeJob(player, level, packet.id(), settings, symmetry(player), () -> RUNNING.remove(id, made[0]));
-            RUNNING.put(id, stroke);
+            job = made[0] = make.apply(() -> RUNNING.remove(id, made[0]));
+            if (job == null) return;
+            RUNNING.put(id, job);
             BuildQueue.begin();
-            BuildQueue.submitBulk(player, stroke);
+            BuildQueue.submitBulk(player, job);
         }
-        stroke.heard();
-        boolean is3D = stroke instanceof SculptJob;
-        for (long dab : packet.dabs()) {
-            BlockPos at = is3D ? BlockPos.of(dab) : new BlockPos(Stroke.x(dab), level.getMinBuildHeight(), Stroke.z(dab));
-            if ((!is3D || !level.isOutsideBuildHeight(at.getY()))
-                    && level.getWorldBorder().isWithinBounds(at) && level.hasChunkAt(at)) stroke.dab(dab);
+        job.heard();
+        // Ground brushes name columns, the rest blocks
+        boolean columns = job instanceof StrokeJob;
+        for (long dab : dabs) {
+            BlockPos at = columns ? new BlockPos(Stroke.x(dab), level.getMinBuildHeight(), Stroke.z(dab)) : BlockPos.of(dab);
+            if ((columns || !level.isOutsideBuildHeight(at.getY()))
+                    && level.getWorldBorder().isWithinBounds(at) && level.hasChunkAt(at)) job.dab(dab);
         }
-        if (packet.end()) stroke.end();
+        if (end) job.end();
     }
 
     /** Whether claim mods let the player turn what is at {@code pos} into {@code target}. */

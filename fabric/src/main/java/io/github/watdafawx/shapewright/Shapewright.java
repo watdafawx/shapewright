@@ -99,6 +99,10 @@ public class Shapewright implements ModInitializer {
                 io.github.watdafawx.shapewright.network.EditorRegenC2SPacket.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorBiomeC2SPacket.TYPE,
                 io.github.watdafawx.shapewright.network.EditorBiomeC2SPacket.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorBiomeStrokeC2SPacket.TYPE,
+                io.github.watdafawx.shapewright.network.EditorBiomeStrokeC2SPacket.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorScatterC2SPacket.TYPE,
+                io.github.watdafawx.shapewright.network.EditorScatterC2SPacket.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorSymmetryC2SPacket.TYPE,
                 io.github.watdafawx.shapewright.network.EditorSymmetryC2SPacket.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorPathC2SPacket.TYPE,
@@ -125,6 +129,10 @@ public class Shapewright implements ModInitializer {
                 context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleRegen(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorBiomeC2SPacket.TYPE, (payload, context) ->
                 context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleBiome(payload, context.player())));
+        ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorBiomeStrokeC2SPacket.TYPE, (payload, context) ->
+                context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleBiomeStroke(payload, context.player())));
+        ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorScatterC2SPacket.TYPE, (payload, context) ->
+                context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleScatter(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorSymmetryC2SPacket.TYPE, (payload, context) ->
                 context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleSymmetry(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorPathC2SPacket.TYPE, (payload, context) ->

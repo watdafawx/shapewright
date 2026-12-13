@@ -6,6 +6,8 @@ import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditOp;
 import io.github.watdafawx.shapewright.editor.EditorClip;
 import io.github.watdafawx.shapewright.editor.EditorMath;
+import io.github.watdafawx.shapewright.editor.BiomeBrush;
+import io.github.watdafawx.shapewright.editor.Scatter;
 import io.github.watdafawx.shapewright.editor.path.PathSettings;
 import io.github.watdafawx.shapewright.editor.Noise;
 import io.github.watdafawx.shapewright.editor.Mix;
@@ -15,6 +17,7 @@ import io.github.watdafawx.shapewright.editor.Region;
 import io.github.watdafawx.shapewright.editor.SelectionShapes;
 import io.github.watdafawx.shapewright.editor.brush.BrushSettings;
 import io.github.watdafawx.shapewright.editor.brush.BrushTool;
+import io.github.watdafawx.shapewright.editor.brush.Stroke;
 import io.github.watdafawx.shapewright.hud.HudModel;
 import io.github.watdafawx.shapewright.hud.MenuSkin;
 import io.github.watdafawx.shapewright.mixin.KeyMappingAccessor;
@@ -43,6 +46,8 @@ import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.Util;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
@@ -113,6 +118,9 @@ public final class EditorScreen extends Screen {
     /** Where the pointer was last seen, for what a key press points at. */
     private double pointerX, pointerY;
     private @Nullable Button slopeToggle, sculptToggle, smoothModeButton;
+    private @Nullable Button paintModeButton, biomeButton, columnToggle, turnsToggle, mirrorToggle;
+    /** Where the scatter brush says what is copied. */
+    private int copyInfoY;
     private @Nullable Button heightLock, naturalOnly, clearPlants, inSelection, noiseButton;
     private @Nullable Button mixToggle, maskHeader, maskExcept, maskSurface, pathMode, pathLevel, pathReplace,
             pathPlants, pathNatural, buildPath, clearPath;
@@ -216,6 +224,7 @@ public final class EditorScreen extends Screen {
         toolsHeight = toolY + 2 - SIDE_Y;
 
         slopeToggle = sculptToggle = smoothModeButton = heightLock = naturalOnly = clearPlants = inSelection = noiseButton = null;
+        paintModeButton = biomeButton = columnToggle = turnsToggle = mirrorToggle = null;
         mixToggle = maskHeader = maskExcept = maskSurface = pathMode = pathLevel = pathReplace = null;
         pathPlants = pathNatural = buildPath = clearPath = null;
         fit = fill = fillMode = replace = keepShape = delete = null;
@@ -232,7 +241,8 @@ public final class EditorScreen extends Screen {
             panelHeight = view.height(panelRoom());
         } else if (EditorSession.tool != null) {
             initBrushPanel(EditorSession.tool);
-            initOptions();
+            // A biome takes no mask
+            if (!Brush.painting(EditorSession.PaintMode.BIOME)) initOptions();
         } else if (carries()) {
             initMovePanel();
         } else if (EditorSession.pick == EditorSession.Pick.PATH) {
@@ -618,6 +628,20 @@ public final class EditorScreen extends Screen {
 
     private void initBrushPanel(BrushTool tool) {
         int px = sideX() + 4, w = SIDE_W - 8, y = SIDE_Y + 18;
+        if (tool == BrushTool.PAINT) {
+            // Beside the title: the panel has no row to spare
+            paintModeButton = button(px + w - 66, SIDE_Y + 2, 66, 14, Component.empty(), b -> {
+                EditorSession.PaintMode[] all = EditorSession.PaintMode.values();
+                EditorSession.paintMode = all[(EditorSession.paintMode.ordinal() + 1) % all.length];
+                brush.hover(null);
+                rebuildWidgets();
+            });
+            paintModeButton.setTooltip(Tooltip.create(text("paint_mode.tooltip")));
+            if (EditorSession.paintMode != EditorSession.PaintMode.BLOCKS) {
+                initPaintModePanel(px, y, w);
+                return;
+            }
+        }
         y = slider(px, y, w, "radius", 1, BrushSettings.MAX_RADIUS, () -> EditorSession.radius, v -> EditorSession.radius = v);
         if (tool == BrushTool.FLATTEN) {
             y = slider(px, y, w, "flat", 0, 100, () -> EditorSession.flat, v -> EditorSession.flat = v);
@@ -663,13 +687,15 @@ public final class EditorScreen extends Screen {
             heightLock.setTooltip(Tooltip.create(text(EditorSession.slope ? "slope.from.tooltip" : "height.tooltip")));
             y += 18;
         }
+        // Paint has the most rows: set closer, or the panel reaches under the bottom bar on the smallest screen
+        int row = tool == BrushTool.PAINT ? 17 : 18;
         if (tool == BrushTool.PAINT) {
-            y = mixRows(px, y, w);
-            y = slider(px, y, w, "depth", 1, BrushSettings.MAX_DEPTH, () -> EditorSession.depth, v -> EditorSession.depth = v);
+            y = mixRows(px, y, w) - 1;
+            y = slider(px, y, w, "depth", 1, BrushSettings.MAX_DEPTH, () -> EditorSession.depth, v -> EditorSession.depth = v) - 1;
         }
         naturalOnly = button(px, y, w, 16, Component.empty(), b -> EditorSession.naturalOnly = !EditorSession.naturalOnly);
         naturalOnly.setTooltip(Tooltip.create(text("natural_only.tooltip")));
-        y += 18;
+        y += row;
         if (tool != BrushTool.PAINT) {
             clearPlants = button(px, y, w, 16, Component.empty(), b -> EditorSession.clearPlants = !EditorSession.clearPlants);
             clearPlants.setTooltip(Tooltip.create(text("clear_plants.tooltip")));
@@ -677,7 +703,42 @@ public final class EditorScreen extends Screen {
         }
         inSelection = button(px, y, w, 16, Component.empty(), b -> EditorSession.inSelection = !EditorSession.inSelection);
         inSelection.setTooltip(Tooltip.create(text("in_selection.tooltip")));
-        panelHeight = y + 20 - SIDE_Y;
+        panelHeight = y + row + 2 - SIDE_Y - (tool == BrushTool.PAINT ? 1 : 0);
+    }
+
+    /** The Paint brush painting a biome, or scattering copies. */
+    private void initPaintModePanel(int px, int y, int w) {
+        y = slider(px, y, w, "radius", 1, BrushSettings.MAX_RADIUS, () -> EditorSession.radius, v -> EditorSession.radius = v);
+        if (EditorSession.paintMode == EditorSession.PaintMode.BIOME) {
+            biomeButton = button(px, y, w, 16, Component.empty(), b -> EditorSession.visit(new BiomeScreen(this,
+                    EditorSession.brushBiome, biome -> EditorSession.brushBiome = biome)));
+            biomeButton.setTooltip(Tooltip.create(text("biome_brush.tooltip")));
+            y += 18;
+            y = slider(px, y, w, "biome_height", BiomeBrush.MIN_HEIGHT, BiomeBrush.MAX_HEIGHT,
+                    () -> EditorSession.biomeHeight, v -> EditorSession.biomeHeight = v);
+            columnToggle = button(px, y, w, 16, Component.empty(), b -> EditorSession.biomeColumn = !EditorSession.biomeColumn);
+            columnToggle.setTooltip(Tooltip.create(text("biome_column.tooltip")));
+            y += 18;
+        } else {
+            y = slider(px, y, w, "spacing", 0, Scatter.MAX_SPACING, () -> EditorSession.spacing, v -> EditorSession.spacing = v);
+            turnsToggle = button(px, y, w, 16, Component.empty(), b -> EditorSession.randomTurns = !EditorSession.randomTurns);
+            turnsToggle.setTooltip(Tooltip.create(text("random_turns.tooltip")));
+            y += 18;
+            mirrorToggle = button(px, y, w, 16, Component.empty(), b -> EditorSession.randomMirror = !EditorSession.randomMirror);
+            mirrorToggle.setTooltip(Tooltip.create(text("random_mirror.tooltip")));
+            y += 18;
+            naturalOnly = button(px, y, w, 16, Component.empty(), b -> EditorSession.naturalOnly = !EditorSession.naturalOnly);
+            naturalOnly.setTooltip(Tooltip.create(text("natural_only.tooltip")));
+            y += 18;
+        }
+        inSelection = button(px, y, w, 16, Component.empty(), b -> EditorSession.inSelection = !EditorSession.inSelection);
+        inSelection.setTooltip(Tooltip.create(text("in_selection.tooltip")));
+        y += 20;
+        if (EditorSession.paintMode == EditorSession.PaintMode.SCATTER) {
+            copyInfoY = y;
+            y += 24;
+        }
+        panelHeight = y - SIDE_Y;
     }
 
     private @Nullable IntSlider copiesSlider;
@@ -855,6 +916,7 @@ public final class EditorScreen extends Screen {
             view.draw(g, font, px, SIDE_Y, SIDE_W - 8, panelRoom());
         } else if (EditorSession.tool != null) {
             g.drawString(font, text("brush." + EditorSession.tool.key()), px, y, 0xFFFF55);
+            if (Brush.painting(EditorSession.PaintMode.SCATTER)) copyInfo(g, px, copyInfoY);
         } else if (pathing) {
             g.drawString(font, text("path.title", PathTool.points.size()), px, y, 0xFFFF55);
         } else if (pasting) {
@@ -887,6 +949,18 @@ public final class EditorScreen extends Screen {
         bottomBar(g, box);
         ViewPanel.readout(g, font, mouseX, mouseY, mouseY < SIDE_Y + panelHeight + 2 ? sideX() - 4 : width - 4,
                 height - BOTTOM_H - 2);
+    }
+
+    /** What the scatter brush would sprinkle, or that nothing is copied. */
+    private void copyInfo(GuiGraphics g, int x, int y) {
+        Scatter.Shape copy = EditorSession.copyShape();
+        if (copy == null || copy.isEmpty()) {
+            g.drawString(font, text("scatter.nothing"), x, y, 0xFF5555);
+            g.drawString(font, text("scatter.how"), x, y + 11, 0xA8A8A8);
+            return;
+        }
+        g.drawString(font, text("scatter.copy", copy.size().getX(), copy.size().getY(), copy.size().getZ()), x, y, 0xFFFFFF);
+        g.drawString(font, text("volume", number(copy.blocks().size())), x, y + 11, 0xA8A8A8);
     }
 
     private void drawLoop(GuiGraphics g) {
@@ -943,6 +1017,8 @@ public final class EditorScreen extends Screen {
 
     private String hint(@Nullable BlockBox box) {
         if (ViewAids.measuring()) return "hint.ruler";
+        if (Brush.painting(EditorSession.PaintMode.BIOME)) return "hint.paint_biome";
+        if (Brush.painting(EditorSession.PaintMode.SCATTER)) return "hint.paint_scatter";
         if (EditorSession.tool != null) {
             return switch (EditorSession.brushMode()) {
                 case SCULPT -> "hint.sculpt." + EditorSession.tool.key();
@@ -1017,7 +1093,7 @@ public final class EditorScreen extends Screen {
             brush.hover(aimed);
             return;
         }
-        BlockHitResult under = overWorld && mode == Mode.NONE ? blockUnder(mouseX, mouseY) : null;
+        BlockHitResult under = overWorld && mode == Mode.NONE ? brushTarget(mouseX, mouseY) : null;
         brush.hover(under == null ? null : under.getBlockPos());
     }
 
@@ -1034,6 +1110,10 @@ public final class EditorScreen extends Screen {
                 }
             }
         }
+        if (brush.followsGround()) {
+            BlockHitResult ground = brushTarget(mouseX, mouseY);
+            return ground == null ? null : ground.getBlockPos();
+        }
         Integer plane = brush.plane();
         if (plane != null) {
             Vec3 from = EditorSession.camera().position(), dir = ray(mouseX, mouseY);
@@ -1044,6 +1124,33 @@ public final class EditorScreen extends Screen {
         }
         BlockHitResult block = blockUnder(mouseX, mouseY);
         return block == null ? null : block.getBlockPos();
+    }
+
+    /**
+     * What a brush works on under the pointer. Scatter looks for the ground itself, through trees and leaves: the
+     * copies it has just put down must not draw the brush up to them.
+     */
+    private @Nullable BlockHitResult brushTarget(double mouseX, double mouseY) {
+        BlockHitResult block = blockUnder(mouseX, mouseY);
+        if (!Brush.painting(EditorSession.PaintMode.SCATTER)) return block;
+        Vec3 from = EditorSession.camera().position(), dir = ray(mouseX, mouseY);
+        double range = minecraft.options.getEffectiveRenderDistance() * 16 + 128;
+        long column = Long.MIN_VALUE;
+        int ground = Stroke.NONE;
+        for (double along = 0; along < range; along += 0.25) {
+            Vec3 at = from.add(dir.scale(along));
+            int x = (int) Math.floor(at.x), z = (int) Math.floor(at.z);
+            if (Stroke.column(x, z) != column) {
+                column = Stroke.column(x, z);
+                ground = Brush.ground(x, z, false);
+            }
+            if (ground != Stroke.NONE && at.y < ground + 1) {
+                // Under the ground at the very start: a cave, where the block pointed at is the better guess
+                if (along == 0) return block;
+                return new BlockHitResult(at, Direction.UP, new BlockPos(x, ground, z), false);
+            }
+        }
+        return block;
     }
 
     /** A box's size written over it, or what is to be said instead. */
@@ -1192,6 +1299,18 @@ public final class EditorScreen extends Screen {
                     : text("height.locked", EditorSession.lockedHeight));
             heightLock.active = EditorSession.lockedHeight != null;
         }
+        if (paintModeButton != null) {
+            paintModeButton.setMessage(text("paint_mode." + EditorSession.paintMode.name().toLowerCase(Locale.ROOT)));
+        }
+        if (biomeButton != null) {
+            ResourceLocation biome = EditorSession.brushBiome;
+            Component label = biome == null ? text("biome_brush.choose")
+                    : Component.translatable(Util.makeDescriptionId("biome", biome));
+            biomeButton.setMessage(Component.literal(font.plainSubstrByWidth(label.getString(), biomeButton.getWidth() - 8)));
+        }
+        if (columnToggle != null) columnToggle.setMessage(toggle("biome_column", EditorSession.biomeColumn));
+        if (turnsToggle != null) turnsToggle.setMessage(toggle("random_turns", EditorSession.randomTurns));
+        if (mirrorToggle != null) mirrorToggle.setMessage(toggle("random_mirror", EditorSession.randomMirror));
         if (naturalOnly != null) naturalOnly.setMessage(toggle("natural_only", EditorSession.naturalOnly));
         if (clearPlants != null) clearPlants.setMessage(toggle("clear_plants", EditorSession.clearPlants));
         if (inSelection != null) {
@@ -1468,7 +1587,7 @@ public final class EditorScreen extends Screen {
     }
 
     private void strokeDown(double mouseX, double mouseY) {
-        BlockHitResult block = blockUnder(mouseX, mouseY);
+        BlockHitResult block = brushTarget(mouseX, mouseY);
         if (block == null) return;
         brush.start(block);
         if (!brush.stroking()) return;
@@ -1489,7 +1608,13 @@ public final class EditorScreen extends Screen {
         } else if (EditorSession.tool == BrushTool.FLATTEN) {
             EditorSession.lockedHeight = null;
             EditorSession.lockedHeight = Brush.targetHeight(block.getBlockPos());
-        } else if (EditorSession.tool == BrushTool.PAINT) {
+        } else if (Brush.painting(EditorSession.PaintMode.BIOME)) {
+            minecraft.level.getBiome(block.getBlockPos()).unwrapKey().ifPresent(key -> {
+                EditorSession.brushBiome = key.location();
+                EditorSession.say(text("biome_brush.picked",
+                        Component.translatable(Util.makeDescriptionId("biome", key.location()))), HudModel.Tone.GOOD);
+            });
+        } else if (Brush.painting(EditorSession.PaintMode.BLOCKS)) {
             EditorSession.paint[paintSlot] = state;
         }
     }
@@ -1801,6 +1926,7 @@ public final class EditorScreen extends Screen {
         public void onPress() {
             // The mix is made in the Paint brush's panel
             if (EditorSession.useMix && index != 1) {
+                EditorSession.paintMode = EditorSession.PaintMode.BLOCKS;
                 useTool(BrushTool.PAINT, EditorSession.pick);
                 return;
             }

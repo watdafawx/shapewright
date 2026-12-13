@@ -35,6 +35,37 @@ final class BrushRenderer {
         lines(pose, preview, camX, camY, camZ, 0x45);
         RenderSystem.enableDepthTest();
         lines(pose, preview, camX, camY, camZ, 0xFF);
+        if (preview.cubes != null) {
+            RenderSystem.disableDepthTest();
+            edges(pose, preview.cubes, camX, camY, camZ, 0x45);
+            RenderSystem.enableDepthTest();
+            edges(pose, preview.cubes, camX, camY, camZ, 0xFF);
+        }
+    }
+
+    /** Around the cubes a biome brush reaches: the rim at the top and bottom, and posts between them. */
+    private static void edges(Matrix4f pose, Brush.Cubes cubes, double camX, double camY, double camZ, int alpha) {
+        BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
+        float low = (float) (cubes.low() - camY), high = (float) (cubes.high() + 1 - camY);
+        for (long key : cubes.columns()) {
+            int cx = Stroke.x(key), cz = Stroke.z(key);
+            float x0 = (float) (cx * 4 - camX), z0 = (float) (cz * 4 - camZ), x1 = x0 + 4, z1 = z0 + 4;
+            // A side is on the rim where no other reached cube lies across it
+            if (!cubes.columns().contains(Stroke.column(cx - 1, cz))) side(buffer, pose, x0, z0, x0, z1, low, high, alpha);
+            if (!cubes.columns().contains(Stroke.column(cx + 1, cz))) side(buffer, pose, x1, z0, x1, z1, low, high, alpha);
+            if (!cubes.columns().contains(Stroke.column(cx, cz - 1))) side(buffer, pose, x0, z0, x1, z0, low, high, alpha);
+            if (!cubes.columns().contains(Stroke.column(cx, cz + 1))) side(buffer, pose, x0, z1, x1, z1, low, high, alpha);
+        }
+        MeshData mesh = buffer.build();
+        if (mesh != null) BufferUploader.drawWithShader(mesh);
+    }
+
+    private static void side(BufferBuilder buffer, Matrix4f pose, float x0, float z0, float x1, float z1,
+                             float low, float high, int alpha) {
+        segment(buffer, pose, x0, low, z0, x1, low, z1, 0xC0, 0x80, 0xFF, alpha);
+        segment(buffer, pose, x0, high, z0, x1, high, z1, 0xC0, 0x80, 0xFF, alpha);
+        segment(buffer, pose, x0, low, z0, x0, high, z0, 0xC0, 0x80, 0xFF, alpha);
+        segment(buffer, pose, x1, low, z1, x1, high, z1, 0xC0, 0x80, 0xFF, alpha);
     }
 
     private static void sphere(Matrix4f pose, Brush.Sphere sphere, double camX, double camY, double camZ, int alpha) {

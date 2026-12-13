@@ -1,7 +1,9 @@
 package io.github.watdafawx.shapewright.editor.client;
 
+import io.github.watdafawx.shapewright.clipboard.Clip;
 import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditorClip;
+import io.github.watdafawx.shapewright.editor.Scatter;
 import io.github.watdafawx.shapewright.editor.Symmetry;
 import io.github.watdafawx.shapewright.network.EditorSymmetryC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorCopyC2SPacket;
@@ -107,6 +109,30 @@ public final class EditorSession {
     static boolean keepShape = true;
     /** Camera flying speed, as a factor of the usual. */
     static double speed = 1;
+
+    /** What the Paint brush puts down: blocks, a biome, or copies of the copy. */
+    enum PaintMode { BLOCKS, BIOME, SCATTER }
+
+    static PaintMode paintMode = PaintMode.BLOCKS;
+    /** The biome brush: what it paints, how far up and down, or the whole height. */
+    static @Nullable ResourceLocation brushBiome;
+    static int biomeHeight = 16;
+    static boolean biomeColumn;
+    /** The scatter brush: empty blocks between copies, and whether each is turned or mirrored by chance. */
+    static int spacing = 4;
+    static boolean randomTurns = true, randomMirror = true;
+    private static @Nullable EditorClip measured;
+    private static Scatter.@Nullable Shape shape;
+
+    /** The copy as the scatter brush would put it down, without its air; null when nothing is copied. */
+    static Scatter.@Nullable Shape copyShape() {
+        if (clip != measured) {
+            measured = clip;
+            shape = clip == null ? null
+                    : Scatter.shape(clip, id -> !Block.stateById(id).isAir(), Clip.Transform.NONE);
+        }
+        return shape;
+    }
 
     /** The brush in hand, or null while selecting. */
     static @Nullable BrushTool tool;

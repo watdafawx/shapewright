@@ -248,7 +248,17 @@ Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is 
 
 - A biome is kept per cube of 4 blocks, so every cube the selection touches gets it. Written as `/fillbiome` does, and the chunks' biomes are sent again to those watching.
 - One undo step that keeps each cube's old biome. Unloaded chunks and claimed columns are skipped and counted. The mask and symmetry do not apply.
-- Not built: a biome brush.
+
+## Paint modes: biome brush and scatter (built)
+
+Modes of the Paint brush (the button beside its title), as the tool strip is full. Each has its own stroke packet, a `BrushJob` that stays until the stroke ends, and one undo step a stroke.
+
+- **Biome** (`BiomeBrush`, `BiomeJob`): a dab takes the cubes whose middle is within the radius, plus the one pointed at, over a height around the pointed block or the whole world. The job is the one behind Select → Biome, fed cube by cube; the undo keeps what each cube was before the stroke. Inside selection and symmetry apply, the mask does not. A stroke holds at most `editorMaxBlocks` worth of cubes.
+- **Scatter** (`Scatter`, `ScatterJob`): copies of the server's editor copy. The columns under the brush are tried once a stroke, in a random order, so packing does not depend on how the pointer moved. A copy goes down whole or not at all: its non-air box stands on the lowest ground under its bottom layer (at most 2 blocks of rise), its blocks only go into air and plants (natural ground met inside a hill is left, up to a quarter of the copy), and every block passes the claim check. No block entity data and no entities are copied. A stroke places at most `editorMaxBlocks`; a copy holds at most 65,536 blocks.
+- **Never overlapping** across strokes: `ScatterSpots` remembers each footprint with one of its blocks, per player until logout; once that block is gone (undo) the place is free. After a restart only the "into air and plants" rule is left.
+- The pointer follows the ground through trees and leaves while scattering, so fresh copies do not pull the brush up.
+- Symmetry puts the turned or mirrored copy on the other sides, at the same height, all or none; the ground there is not looked up again.
+- Tests: `PaintModesTest`, `PaintModeGameTests`, `-Pebonly=editor-paint` (near x=2400).
 
 ## Selection operations (built)
 

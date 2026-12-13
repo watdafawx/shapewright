@@ -1,10 +1,15 @@
 package io.github.watdafawx.shapewright.editor.client;
 
+import io.github.watdafawx.shapewright.config.ServerConfig;
+import io.github.watdafawx.shapewright.editor.BiomeBrush;
+import io.github.watdafawx.shapewright.editor.Scatter;
 import io.github.watdafawx.shapewright.editor.brush.BrushSettings;
 import io.github.watdafawx.shapewright.editor.brush.BrushTool;
 import io.github.watdafawx.shapewright.editor.brush.Stroke;
 import io.github.watdafawx.shapewright.editor.brush.Terrain;
 import io.github.watdafawx.shapewright.hud.HudModel;
+import io.github.watdafawx.shapewright.network.EditorBiomeStrokeC2SPacket;
+import io.github.watdafawx.shapewright.network.EditorScatterC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorStrokeC2SPacket;
 import io.github.watdafawx.shapewright.platform.Services;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
@@ -13,6 +18,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -33,6 +39,14 @@ final class Brush {
     /** The surface plane locked when dragging a 3D sculpt stroke so it does not climb toward the camera. */
     record Plane(Vec3 point, Vec3 normal) {}
 
+    /** The cubes a biome brush reaches, as columns of cubes, and the heights they cover. */
+    record Cubes(LongOpenHashSet columns, int low, int high) {}
+
+    /** Makes the packets of one stroke, going by what was set when it began. */
+    private interface Sender {
+        CustomPacketPayload packet(int id, long[] dabs, boolean end);
+    }
+
     /** What is drawn over the world: a ground grid for column brushes, or a sphere outline for 3D brushes. */
     static final class Preview {
         /** Height now, by column. */
@@ -41,12 +55,16 @@ final class Brush {
         final Long2IntOpenHashMap next = new Long2IntOpenHashMap();
         long added, removed;
         @Nullable Sphere sphere;
+        @Nullable Cubes cubes;
     }
 
     /** A stroke id no earlier session of this client has used. */
     private int id = (int) System.nanoTime();
 
     private @Nullable BrushSettings stroking;
+    private @Nullable Sender sender;
+    /** The stroke's dabs name blocks (3D, biome and scatter brushes), not columns. */
+    private boolean blockDabs;
     private final LongArrayList queued = new LongArrayList();
     private int lastX, lastY, lastZ, ticks;
     private @Nullable Integer plane;
@@ -55,6 +73,11 @@ final class Brush {
     private @Nullable Preview preview;
     private long previewKey, previewAt;
     private @Nullable BrushSettings previewSettings;
+
+    /** Whether the brush in hand is Paint set to {@code mode}. */
+    static boolean painting(EditorSession.PaintMode mode) {
+        return EditorSession.tool == BrushTool.PAINT && EditorSession.paintMode == mode;
+    }
 
     static int ground(int x, int z, boolean naturalOnly) {
         var level = Minecraft.getInstance().level;
@@ -111,6 +134,10 @@ final class Brush {
         }
         // During a stroke only the outline: the ground under it is already changing
         BrushSettings settings = stroking != null ? stroking : startingAt(at);
+        if (painting(EditorSession.PaintMode.BIOME)) {
+            hoverBiome(at, settings);
+            return;
+        }
         if (settings.is3D()) {
             long key = at.asLong();
             if (preview != null && preview.sphere != null && key == previewKey && settings.equals(previewSettings)) return;
@@ -124,7 +151,7 @@ final class Brush {
         }
         long column = Stroke.column(at.getX(), at.getZ());
         long time = System.currentTimeMillis();
-        if (preview != null && preview.sphere == null && column == previewKey
+        if (preview != null && preview.sphere == null && preview.cubes == null && column == previewKey
                 && settings.equals(previewSettings) && time - previewAt < 250) return;
         previewKey = column;
         previewSettings = settings;
@@ -162,6 +189,42 @@ final class Brush {
         preview = result;
     }
 
+    /** The ground under every cube the biome brush would reach, and how far up and down it goes. */
+    private void hoverBiome(BlockPos at, BrushSettings settings) {
+        Level level = Minecraft.getInstance().level;
+        if (level == null) return;
+        int radius = settings.radius(), height = EditorSession.biomeColumn ? 0 : EditorSession.biomeHeight;
+        long time = System.currentTimeMillis();
+        long key = at.asLong() * 31 + radius * 131L + height;
+        if (preview != null && preview.cubes != null && key == previewKey && settings.equals(previewSettings)
+                && time - previewAt < 250) return;
+        previewKey = key;
+        previewSettings = settings;
+        previewAt = time;
+
+        int min = level.getMinBuildHeight(), max = level.getMaxBuildHeight() - 1;
+        int low = height == 0 ? min : Math.max(min, at.getY() - height) & ~3;
+        int high = height == 0 ? max : Math.min(max, at.getY() + height) | 3;
+        var box = settings.within();
+        LongOpenHashSet columns = new LongOpenHashSet();
+        Preview result = new Preview();
+        BiomeBrush.cubes(at.getX(), at.getY(), at.getZ(), radius, height, min, max, (cx, cy, cz) -> {
+            if (box != null && (cx * 4 + 3 < box.min().getX() || cx * 4 > box.max().getX()
+                    || cz * 4 + 3 < box.min().getZ() || cz * 4 > box.max().getZ())) return;
+            if (!columns.add(Stroke.column(cx, cz))) return;
+            for (int x = cx * 4; x < cx * 4 + 4; x++) {
+                for (int z = cz * 4; z < cz * 4 + 4; z++) {
+                    int ground = ground(x, z, false);
+                    if (ground == Stroke.NONE) ground = at.getY();
+                    result.now.put(Stroke.column(x, z), ground);
+                    result.next.put(Stroke.column(x, z), ground);
+                }
+            }
+        });
+        result.cubes = new Cubes(columns, low, high);
+        preview = result;
+    }
+
     @Nullable Preview preview() {
         return preview;
     }
@@ -174,6 +237,11 @@ final class Brush {
         return stroking != null;
     }
 
+    /** Whether the stroke follows the ground under the pointer, looking through what stands on it. */
+    boolean followsGround() {
+        return stroking != null && painting(EditorSession.PaintMode.SCATTER);
+    }
+
     void start(BlockHitResult hit) {
         if (EditorSession.tool == null) return;
         BlockPos at = hit.getBlockPos();
@@ -182,14 +250,20 @@ final class Brush {
             slopeFrom(at);
             return;
         }
-        stroking = startingAt(at);
+        BrushSettings settings = startingAt(at);
+        Sender packets = sender(settings);
+        if (packets == null) return;
+        stroking = settings;
+        sender = packets;
+        blockDabs = settings.is3D() || settings.tool() == BrushTool.PAINT
+                && EditorSession.paintMode != EditorSession.PaintMode.BLOCKS;
         id++;
         ticks = 0;
         lastX = at.getX();
         lastY = at.getY();
         lastZ = at.getZ();
         queued.clear();
-        if (stroking.is3D()) {
+        if (blockDabs) {
             plane = null;
             // Lock dragging to the clicked face's plane for Sculpt so raised/carved blocks do not pull the aim
             plane3d = stroking.mode() == BrushSettings.Mode.SCULPT
@@ -209,6 +283,41 @@ final class Brush {
         send(false);
     }
 
+    /** How a stroke that begins now is sent, or null when it cannot begin, which is said. */
+    private static @Nullable Sender sender(BrushSettings settings) {
+        if (painting(EditorSession.PaintMode.BIOME)) {
+            var biome = EditorSession.brushBiome;
+            if (biome == null) {
+                refuse("biome_brush.pick_first");
+                return null;
+            }
+            int radius = settings.radius(), height = EditorSession.biomeColumn ? 0 : EditorSession.biomeHeight;
+            var within = settings.within();
+            return (stroke, dabs, end) -> new EditorBiomeStrokeC2SPacket(stroke, biome, radius, height, within, dabs, end);
+        }
+        if (painting(EditorSession.PaintMode.SCATTER)) {
+            Scatter.Shape copy = EditorSession.copyShape();
+            if (copy == null || copy.isEmpty()) {
+                refuse("scatter_nothing");
+                return null;
+            }
+            int most = Math.min(Scatter.MOST_BLOCKS, ServerConfig.INSTANCE.editorMaxBlocks);
+            if (copy.blocks().size() > most) {
+                refuse("scatter_too_big", most);
+                return null;
+            }
+            int spacing = EditorSession.spacing;
+            boolean turn = EditorSession.randomTurns, mirror = EditorSession.randomMirror;
+            return (stroke, dabs, end) -> new EditorScatterC2SPacket(stroke, settings.radius(), spacing, turn, mirror,
+                    settings.naturalOnly(), settings.within(), settings.mask(), dabs, end);
+        }
+        return (stroke, dabs, end) -> new EditorStrokeC2SPacket(stroke, settings, dabs, end);
+    }
+
+    private static void refuse(String key, Object... args) {
+        EditorSession.say(Component.translatable("shapewright.editor." + key, args), HudModel.Tone.BAD);
+    }
+
     /**
      * The height the pointer is read at while drawing, for the ground brushes that move the ground: picking the
      * changing ground itself would walk the brush toward or away from the camera. Null to pick blocks.
@@ -226,7 +335,7 @@ final class Brush {
     void moveTo(BlockPos at) {
         if (stroking == null) return;
         int step = Math.max(1, stroking.radius() / 3);
-        if (stroking.is3D()) {
+        if (blockDabs) {
             int dx = at.getX() - lastX, dy = at.getY() - lastY, dz = at.getZ() - lastZ;
             double distance = Math.sqrt((double) dx * dx + (double) dy * dy + (double) dz * dz);
             if (distance < step) return;
@@ -258,7 +367,7 @@ final class Brush {
         boolean repeats = stroking.tool() == BrushTool.RAISE || stroking.tool() == BrushTool.LOWER
                 || stroking.mode() == BrushSettings.Mode.MELT;
         if (repeats && queued.isEmpty() && ticks % 2 == 0) {
-            queued.add(stroking.is3D() ? BlockPos.asLong(lastX, lastY, lastZ) : Stroke.column(lastX, lastZ));
+            queued.add(blockDabs ? BlockPos.asLong(lastX, lastY, lastZ) : Stroke.column(lastX, lastZ));
         }
         // A quiet packet now and then keeps a held, still stroke from being given up on
         if (!queued.isEmpty() || ticks % 20 == 0) send(false);
@@ -268,6 +377,7 @@ final class Brush {
         if (stroking == null) return;
         send(true);
         stroking = null;
+        sender = null;
         plane = null;
         plane3d = null;
         preview = null;
@@ -279,6 +389,6 @@ final class Brush {
         long[] dabs = new long[count];
         queued.getElements(0, dabs, 0, count);
         queued.removeElements(0, count);
-        Services.NETWORK.sendPayloadToServer(new EditorStrokeC2SPacket(id, stroking, dabs, end));
+        Services.NETWORK.sendPayloadToServer(sender.packet(id, dabs, end));
     }
 }

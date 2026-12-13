@@ -153,6 +153,7 @@ public final class SelfTest {
         out.add(AnchorUxTest.scenario());
         out.add(CopyPasteTest.scenario());
         out.add(WorldEditorTest.scenario());
+        out.add(PaintEditorTest.scenario());
         out.add(OpsEditorTest.scenario());
         out.add(SculptEditorTest.scenario());
         out.add(EntitiesEditorTest.scenario());

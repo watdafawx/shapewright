@@ -20,13 +20,16 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
-/** Every biome of the world, to give one to the selection. The one in its middle is marked. */
+/** Every biome of the world, to give one to the selection or the biome brush. One of them is marked. */
 public final class BiomeScreen extends ListScreen {
 
     private record Row(ResourceLocation id, Component name, Biome biome) {}
 
-    private final Region region;
+    private final Consumer<ResourceLocation> picked;
+    /** The selection whose middle biome is marked, or null when the brush asks. */
+    private final @Nullable Region region;
     private final List<Row> all = new ArrayList<>();
     private List<Row> shown = all;
     private @Nullable ResourceLocation here;
@@ -35,6 +38,15 @@ public final class BiomeScreen extends ListScreen {
     BiomeScreen(Screen back, Region region) {
         super(Component.translatable("shapewright.editor.biome.title"), back, 52);
         this.region = region;
+        picked = biome -> EditorSession.setBiome(region, biome);
+    }
+
+    /** For the brush: picking only chooses, painting comes after. */
+    BiomeScreen(Screen back, @Nullable ResourceLocation current, Consumer<ResourceLocation> picked) {
+        super(Component.translatable("shapewright.editor.biome_brush.title"), back, 52);
+        region = null;
+        here = current;
+        this.picked = picked;
     }
 
     @Override
@@ -46,10 +58,12 @@ public final class BiomeScreen extends ListScreen {
                 all.add(new Row(id, Component.translatable(Util.makeDescriptionId("biome", id)), e.getValue()));
             });
             all.sort(Comparator.comparing(r -> r.name().getString()));
-            BlockPos middle = new BlockPos((region.box().min().getX() + region.box().max().getX()) / 2,
-                    (region.box().min().getY() + region.box().max().getY()) / 2,
-                    (region.box().min().getZ() + region.box().max().getZ()) / 2);
-            here = minecraft.level.getBiome(middle).unwrapKey().map(k -> k.location()).orElse(null);
+            if (region != null) {
+                BlockPos middle = new BlockPos((region.box().min().getX() + region.box().max().getX()) / 2,
+                        (region.box().min().getY() + region.box().max().getY()) / 2,
+                        (region.box().min().getZ() + region.box().max().getZ()) / 2);
+                here = minecraft.level.getBiome(middle).unwrapKey().map(k -> k.location()).orElse(null);
+            }
             search = new EditBox(font, 0, 0, W - 16, 14, Component.translatable("shapewright.editor.biome.search"));
             search.setHint(search.getMessage());
             search.setResponder(typed -> {
@@ -92,7 +106,7 @@ public final class BiomeScreen extends ListScreen {
 
         @Override
         public void onPress() {
-            EditorSession.setBiome(region, row.id());
+            picked.accept(row.id());
             BiomeScreen.this.onClose();
         }
 

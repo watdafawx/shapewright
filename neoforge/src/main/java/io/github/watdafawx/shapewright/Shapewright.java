@@ -235,6 +235,16 @@ public class Shapewright {
                     (payload, context) -> context.enqueueWork(() ->
                             io.github.watdafawx.shapewright.editor.server.EditorServer.handleBiome(payload, (ServerPlayer) context.player())));
             registrar.playToServer(
+                    io.github.watdafawx.shapewright.network.EditorBiomeStrokeC2SPacket.TYPE,
+                    io.github.watdafawx.shapewright.network.EditorBiomeStrokeC2SPacket.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            io.github.watdafawx.shapewright.editor.server.EditorServer.handleBiomeStroke(payload, (ServerPlayer) context.player())));
+            registrar.playToServer(
+                    io.github.watdafawx.shapewright.network.EditorScatterC2SPacket.TYPE,
+                    io.github.watdafawx.shapewright.network.EditorScatterC2SPacket.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            io.github.watdafawx.shapewright.editor.server.EditorServer.handleScatter(payload, (ServerPlayer) context.player())));
+            registrar.playToServer(
                     io.github.watdafawx.shapewright.network.EditorSymmetryC2SPacket.TYPE,
                     io.github.watdafawx.shapewright.network.EditorSymmetryC2SPacket.STREAM_CODEC,
                     (payload, context) -> context.enqueueWork(() ->
