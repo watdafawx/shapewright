@@ -29,6 +29,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import io.github.watdafawx.shapewright.drones.config.ClientConfig;
 import io.github.watdafawx.shapewright.drones.construction.ObstacleMode;
@@ -41,6 +42,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import io.github.watdafawx.shapewright.screen.SchematicLibraryScreen;
 import io.github.watdafawx.shapewright.screen.SchematicThumbs;
+import io.github.watdafawx.shapewright.utilities.ItemQuery;
+import org.lwjgl.glfw.GLFW;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
@@ -62,7 +65,9 @@ import java.util.List;
  * count) and opens Shapewright's schematic library to choose another (search, folders, previews; the picked file is
  * uploaded to the station in pieces), <i>Materials</i> shows the build's bill
  * from {@link MaterialsPacket}, asked for again once a second, with a Skip button per material while building; above
- * it, the blocks this game doesn't have, each with a block to build instead (see {@link ReplaceBlockPacket}).
+ * it, the blocks this game doesn't have, each with a block to build instead (see {@link ReplaceBlockPacket}). A search
+ * box (JEI's syntax, see {@link MaterialSearch}; right-click clears, Ctrl+F focuses) and a "Show" button (all, missing,
+ * craftable, no pattern) narrow the list.
  * Holding Alt scrolls a page at a time.
  * Footer: the "Blocks in the way" mode, Preview, Build / Stop / Resume, and for creative or operator players the
  * OP override button.
@@ -86,7 +91,31 @@ public class DroneStationScreen extends Screen {
     private static final int COLOR_DIM = 0xFFA0A0A0;
     private static final int COLOR_LOADED = StationStatusText.CYAN; // same cyan as the preview wireframe
 
+    private static final int SEARCH_ROW = 20;
+    private static final int SHOW_WIDTH = 96;
+
     private enum Tab { SCHEMATICS, MATERIALS }
+
+    /** Which materials the list shows. "Missing" = the network holds fewer than are still to be placed. */
+    private enum Show {
+        ALL("All", "Every material."),
+        MISSING("Missing", "What the ME network doesn't hold enough of, and blocks this game doesn't have that nothing was picked for."),
+        CRAFTABLE("Craftable", "Missing, but the network has a pattern for it (or is crafting it)."),
+        NO_PATTERN("No pattern", "Missing and can't be auto-crafted: these you have to get yourself.");
+
+        private final String label, description;
+
+        Show(String label, String description) {
+            this.label = label;
+            this.description = description;
+        }
+
+        private boolean accepts(MaterialsPacket.Entry e) {
+            if (this == ALL) return true;
+            if (e.stored() >= e.remaining()) return false;
+            return this == MISSING || (this == CRAFTABLE) == (e.craftable() || e.crafting());
+        }
+    }
 
     /** Remembered between openings for convenience. */
     // Remembered in the client config, so they survive a restart
@@ -97,6 +126,7 @@ public class DroneStationScreen extends Screen {
     private static int edgeChoice = ClientConfig.read(ClientConfig.EDGE_WIDTH, 8);
     private static final int[] EDGE_WIDTHS = {0, 4, 8, 16, 32};
     private static Tab lastTab = Tab.SCHEMATICS;
+    private static Show show = Show.ALL;
 
     private final BlockPos stationPos;
     /** The library file each station was last given from this client, so its card can show the right picture. */
@@ -110,6 +140,13 @@ public class DroneStationScreen extends Screen {
     @Nullable private List<MaterialsPacket.Entry> shownMaterials;
     /** The parsed schematic the list's unknown-block rows came from. */
     @Nullable private BlueprintParser.Blueprint shownBlueprint;
+    private final MaterialSearch materialSearch = new MaterialSearch();
+    private String search = "";
+    @Nullable private EditBox searchBox;
+    /** The search or the filter changed: the rows need picking again. */
+    private boolean rowsDirty;
+    /** The search or the filter left nothing of a list that isn't empty. */
+    private boolean allHidden;
     /** Where the list was before the block picker opened, or -1. */
     private double returnScroll = -1;
     private int ticksUntilRefresh = 0;
@@ -177,6 +214,7 @@ public class DroneStationScreen extends Screen {
         // The list for the current tab.
         this.materialList = null;
         this.chooseButton = null;
+        this.searchBox = null;
         if (this.tab == Tab.SCHEMATICS) {
             if (this.currentThumb != null) this.currentThumb.close();
             this.currentThumb = new SchematicThumbs();
@@ -185,7 +223,8 @@ public class DroneStationScreen extends Screen {
                 .tooltip(Tooltip.create(Component.literal("Search, browse folders and preview every schematic file.")))
                 .build());
         } else {
-            this.materialList = new MaterialList(this.minecraft, PANEL_WIDTH, listHeight(), LIST_TOP);
+            addSearchRow(left);
+            this.materialList = new MaterialList(this.minecraft, PANEL_WIDTH, listHeight() - SEARCH_ROW, LIST_TOP + SEARCH_ROW);
             this.materialList.setX(left);
             this.shownMaterials = null;
             this.shownBlueprint = null;
@@ -250,6 +289,59 @@ public class DroneStationScreen extends Screen {
             .pos(left, y).size(PANEL_WIDTH, BUTTON_HEIGHT).build());
 
         updateButtons();
+    }
+
+    private void addSearchRow(int left) {
+        EditBox box = new EditBox(this.font, left + 1, LIST_TOP + 1, PANEL_WIDTH - SHOW_WIDTH - 6, 16,
+                Component.literal("Search materials"));
+        box.setMaxLength(128);
+        box.setHint(Component.literal("Search  @mod #tag $tooltip"));
+        box.setValue(this.search);
+        box.setResponder(text -> {
+            this.search = text;
+            refilter();
+        });
+        box.setTooltip(Tooltip.create(Component.literal("Words match the name or tooltip.\n@ mod, # tag, $ tooltip, & id, "
+                + "% creative tab\n-word leaves out, a|b either one, \"two words\" together\nRight-click clears.")));
+        this.searchBox = this.addRenderableWidget(box);
+        this.addRenderableWidget(Button.builder(showLabel(), b -> {
+                show = Show.values()[(show.ordinal() + 1) % Show.values().length];
+                b.setMessage(showLabel());
+                b.setTooltip(Tooltip.create(Component.literal(show.description + "\nClick to change.")));
+                refilter();
+            })
+            .pos(left + PANEL_WIDTH - SHOW_WIDTH, LIST_TOP).size(SHOW_WIDTH, 18)
+            .tooltip(Tooltip.create(Component.literal(show.description + "\nClick to change."))).build());
+    }
+
+    private static Component showLabel() {
+        return Component.literal("Show: " + show.label);
+    }
+
+    private void refilter() {
+        if (this.materialList == null) return;
+        this.rowsDirty = true;
+        refreshMaterials();
+        this.materialList.setScrollAmount(0);
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 1 && this.searchBox != null && this.searchBox.isMouseOver(mouseX, mouseY)) {
+            this.searchBox.setValue("");
+            this.setFocused(this.searchBox);
+            return true;
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (this.searchBox != null && Screen.hasControlDown() && keyCode == GLFW.GLFW_KEY_F) {
+            this.setFocused(this.searchBox);
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     private void switchTab(Tab newTab) {
@@ -475,17 +567,31 @@ public class DroneStationScreen extends Screen {
         BlueprintParser.Blueprint blueprint = station == null ? null : station.getBlueprint();
         if (blueprint == null && station != null && station.isBlueprintLoading()) return; // being read again: keep what's shown
         List<MaterialsPacket.Entry> latest = MaterialsPacket.CLIENT_CACHE.get(this.stationPos);
-        if (latest == this.shownMaterials && blueprint == this.shownBlueprint) return;
+        if (!this.rowsDirty && latest == this.shownMaterials && blueprint == this.shownBlueprint) return;
+        this.rowsDirty = false;
         this.shownMaterials = latest;
         this.shownBlueprint = blueprint;
         List<Row> rows = new ArrayList<>();
+        ItemQuery query = ItemQuery.parse(this.search);
+        boolean any = latest != null && !latest.isEmpty();
         if (blueprint != null) {
             blueprint.missing().entrySet().stream()
                 .filter(e -> e.getValue() > 0)
                 .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
-                .forEach(e -> rows.add(new MissingEntry(e.getKey(), e.getValue())));
+                .map(e -> new MissingEntry(e.getKey(), e.getValue()))
+                .forEach(row -> {
+                    Block block = row.replacement();
+                    boolean wanted = show == Show.ALL || show == Show.MISSING && block == null;
+                    if (wanted && this.materialSearch.matches(query, row.id, block)) rows.add(row);
+                });
+            any |= blueprint.missing().values().stream().anyMatch(count -> count > 0);
         }
-        if (latest != null) for (MaterialsPacket.Entry entry : latest) rows.add(new MaterialEntry(entry));
+        if (latest != null) {
+            for (MaterialsPacket.Entry entry : latest) {
+                if (show.accepts(entry) && this.materialSearch.matches(query, entry.key())) rows.add(new MaterialEntry(entry));
+            }
+        }
+        this.allHidden = any && rows.isEmpty();
         this.materialList.replaceEntries(rows);
     }
 
@@ -571,7 +677,7 @@ public class DroneStationScreen extends Screen {
             if (station != null && station.isBlueprintLoading()) message = "Reading schematic...";
             else if (station == null || station.getBlueprint() == null) message = "Select a schematic first";
             else if (this.shownMaterials == null) message = "Loading...";
-            else message = "Nothing to place";
+            else message = this.allHidden ? "Nothing matches" : "Nothing to place";
             graphics.drawCenteredString(this.font, message, this.width / 2, listCenterY - 4, COLOR_DIM);
         }
 
@@ -1000,6 +1106,12 @@ public class DroneStationScreen extends Screen {
 
     public int materialMaxScroll() {
         return this.materialList == null ? 0 : this.materialList.getMaxScroll();
+    }
+
+    /** The names in the materials list, top to bottom. */
+    public List<String> shownRows() {
+        return this.materialList == null ? List.of()
+                : this.materialList.children().stream().map(row -> row.getNarration().getString()).toList();
     }
 
     /** Presses "Choose schematic..." if it is there and enabled; false otherwise. */

@@ -23,7 +23,8 @@ import java.util.List;
 
 /**
  * The Drone Station's Materials tab with a schematic from a newer game: its unknown blocks head the list, one click
- * opens the block picker and the choice reaches server and client, and the scrollbar can be clicked and dragged.
+ * opens the block picker and the choice reaches server and client, the scrollbar can be clicked and dragged, and the
+ * search box and "Show" button narrow the list.
  * Runs only with AE2 in the run's mods.
  */
 final class DroneReplaceTest {
@@ -76,6 +77,29 @@ final class DroneReplaceTest {
         var screen = Minecraft.getInstance().screen;
         screen.mouseClicked(x, y, 0);
         screen.mouseReleased(x, y, 0);
+    }
+
+    private static void type(String text) {
+        var screen = Minecraft.getInstance().screen;
+        click(left() + 40, 65); // the search box
+        for (char c : text.toCharArray()) screen.charTyped(c, 0);
+    }
+
+    private static void clearSearch() {
+        Minecraft.getInstance().screen.mouseClicked(left() + 40, 65, 1);
+    }
+
+    /** Clicks "Show" and lists what is wrong if the list then doesn't have {@code rows} rows. */
+    private static List<String> nextShow(DroneStationScreen station, int rows) {
+        click(left() + 232, 65);
+        return station.shownRows().size() == rows ? List.of()
+                : List.of("expected " + rows + " rows, got " + station.shownRows());
+    }
+
+    private static List<String> found(DroneStationScreen station, int rows, String part) {
+        var shown = station.shownRows();
+        return shown.size() == rows && shown.stream().allMatch(n -> n.toLowerCase(java.util.Locale.ROOT).contains(part))
+                ? List.of() : List.of("expected " + rows + " '" + part + "' rows, got " + shown);
     }
 
     // The station screen's layout: a 280 wide panel, the list from y = 56 down to the footer
@@ -133,7 +157,28 @@ final class DroneReplaceTest {
                 })
                 .check("drone-replace-drag", () -> station[0].materialScroll() == 0
                         ? List.of() : List.of("still scrolled " + station[0].materialScroll()))
-                .run(() -> click(left() + 100, 70)) // the first row: the trapdoor
+                // Search and filter. There is no ME network, so everything is missing and nothing craftable
+                .run(() -> type("granite"))
+                .check("drone-search-name", () -> found(station[0], 2, "granite"))
+                .run(() -> {
+                    clearSearch();
+                    type("#base_stone_overworld -granite");
+                })
+                .check("drone-search-tag", () -> station[0].shownRows().contains("Stone") && station[0].shownRows().contains("Diorite")
+                        && station[0].shownRows().stream().noneMatch(n -> n.contains("Granite"))
+                        ? List.of() : List.of("got " + station[0].shownRows()))
+                .run(() -> {
+                    clearSearch();
+                    type("@create");
+                })
+                .check("drone-search-none", () -> station[0].shownRows().isEmpty()
+                        ? List.of() : List.of("got " + station[0].shownRows()))
+                .run(DroneReplaceTest::clearSearch)
+                .check("drone-show-missing", () -> nextShow(station[0], KNOWN + 2))
+                .check("drone-show-craftable", () -> nextShow(station[0], 0))
+                .check("drone-show-no-pattern", () -> nextShow(station[0], KNOWN))
+                .check("drone-show-all", () -> nextShow(station[0], KNOWN + 2))
+                .run(() -> click(left() + 100, 90)) // the first row: the trapdoor
                 .waitTicks(10)
                 .check("drone-replace-picker", () -> Minecraft.getInstance().screen instanceof BlockPickerScreen
                         ? List.of() : List.of("no block picker, screen is " + Minecraft.getInstance().screen))

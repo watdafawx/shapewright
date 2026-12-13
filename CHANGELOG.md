@@ -1,3 +1,10 @@
+## 5.19.31
+
+Only the client needs updating.
+
+- **Drone Station: search the Materials list.** It works like JEI's search: words match the name or tooltip, `@mod`, `#tag`, `$tooltip`, `&id`, `%creative tab`, `-word` to leave out, `a|b` for either. Right-click clears it, Ctrl+F jumps to it.
+- **Show button** next to it: All, Missing (the ME network doesn't have enough), Craftable (missing, but there is a pattern) or No pattern (you have to get it yourself).
+
 ## 5.19.30
 
 Update the server and the client.
