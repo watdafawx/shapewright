@@ -91,6 +91,10 @@ public class Shapewright implements ModInitializer {
                 io.github.watdafawx.shapewright.network.EditorStrokeC2SPacket.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket.TYPE,
                 io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorCopyC2SPacket.TYPE,
+                io.github.watdafawx.shapewright.network.EditorCopyC2SPacket.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorPasteC2SPacket.TYPE,
+                io.github.watdafawx.shapewright.network.EditorPasteC2SPacket.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorPathC2SPacket.TYPE,
                 io.github.watdafawx.shapewright.network.EditorPathC2SPacket.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(io.github.watdafawx.shapewright.network.EditorMoveC2SPacket.TYPE,
@@ -107,6 +111,10 @@ public class Shapewright implements ModInitializer {
                 context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleStroke(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket.TYPE, (payload, context) ->
                 context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleSelection(payload, context.player())));
+        ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorCopyC2SPacket.TYPE, (payload, context) ->
+                context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handleCopy(payload, context.player())));
+        ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorPasteC2SPacket.TYPE, (payload, context) ->
+                context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handlePaste(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorPathC2SPacket.TYPE, (payload, context) ->
                 context.server().execute(() -> io.github.watdafawx.shapewright.editor.server.EditorServer.handlePath(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.EditorMoveC2SPacket.TYPE, (payload, context) ->
@@ -188,6 +196,7 @@ public class Shapewright implements ModInitializer {
             io.github.watdafawx.shapewright.shape.SchematicUploads.clear(player.getUUID());
             UndoManager.clearPlayer(player.getUUID());
             io.github.watdafawx.shapewright.clipboard.ClipboardServer.forget(player.getUUID());
+            io.github.watdafawx.shapewright.editor.server.EditorServer.forget(player.getUUID());
             PlacedBlockTracker.clearPlayer(player.getUUID());
         });
 

@@ -1,3 +1,10 @@
+## 5.19.14
+
+Update the server and the client.
+
+- **World editor: copy, cut and paste** (Ctrl+C, Ctrl+X, Ctrl+V). The copy shows as see-through blocks you can move, turn and mirror before pasting, with chest contents.
+- **Save a selection** as `.schem`, `.litematic` or `.nbt`.
+
 ## 5.19.13
 
 Update the server and the client.

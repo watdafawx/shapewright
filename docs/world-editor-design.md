@@ -189,6 +189,14 @@ Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is 
 - **Path**: Catmull-Rom through up to 64 points, 2,000 blocks. Roads are a heightfield like the brushes (ground seen from the sky, so no tunnels, and built-over columns are skipped with *natural* on). Tubes are balls along the curve with a parabolic sag per stretch.
 - Not done: stairs and slabs on slopes, tunnels and bridges' supports, mask rules combined with OR, saved mask or mix presets.
 
+## Clipboard and save (built)
+
+- **Copy** keeps two copies: the client's for the ghost, the server's with block entity data (only of blocks the player may break, so a claim's chest is copied empty). Kept until logout; at most 500,000 blocks.
+- **Paste** reuses the Move tool: the copy is stood on the pointed block, turned about its middle, and placed by a `MoveJob` that skips reading and removing. One undo step; the pasted blocks end up selected.
+- **Cut** is copy followed by Delete, ignoring the mask so that what goes is what was copied.
+- **Save** is client side, like the Shape Generator's export: blocks only.
+- Not built: freehand selection, several clipboards, a clipboard that survives a restart (save it instead).
+
 ## Decisions to confirm
 
 1. **Hotkey** Right Shift, as in Axiom. It would clash if Axiom itself were installed.

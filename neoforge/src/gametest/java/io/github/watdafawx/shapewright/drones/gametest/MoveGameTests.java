@@ -6,6 +6,8 @@ import io.github.watdafawx.shapewright.editor.EditRequest;
 import io.github.watdafawx.shapewright.editor.MoveRequest;
 import io.github.watdafawx.shapewright.editor.Voxels;
 import io.github.watdafawx.shapewright.editor.server.EditorServer;
+import io.github.watdafawx.shapewright.network.EditorCopyC2SPacket;
+import io.github.watdafawx.shapewright.network.EditorPasteC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorMoveC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket;
 import io.github.watdafawx.shapewright.network.PacketHandler;
@@ -236,6 +238,82 @@ public class MoveGameTests {
         EditorServer.handleEdit(EditRequest.delete(ends.bounds()).withSelection(99), player);
         BuildQueue.finish(player.getUUID());
         same(helper, before, "unknown selection");
+        helper.succeed();
+    }
+
+    private static void copy(ServerPlayer player, BlockBox box) {
+        EditorServer.handleCopy(new EditorCopyC2SPacket(box, 0), player);
+    }
+
+    private static void paste(ServerPlayer player, BlockPos to, Clip.Transform turned, boolean air) {
+        EditorServer.handlePaste(new EditorPasteC2SPacket(to, turned, air), player);
+        BuildQueue.finish(player.getUUID());
+    }
+
+    /** What was copied is pasted as it was then, chest contents and all, however the original has changed. */
+    @GameTest(template = "empty8")
+    public static void editorPastesACopy(GameTestHelper helper) {
+        furnish(helper);
+        ServerPlayer player = creator(helper, "editor-paste");
+        // Only the door's lower half is selected: the upper one comes along
+        copy(player, box(helper, 1, 2, 1, 3, 2, 1));
+        // Emptied first, or taking the chest away would spill it
+        ((ChestBlockEntity) helper.getBlockEntity(new BlockPos(1, 2, 1))).clearContent();
+        helper.setBlock(new BlockPos(1, 2, 1), Blocks.AIR);
+        helper.setBlock(new BlockPos(2, 2, 4), Blocks.STONE);
+        Map<BlockPos, String> before = snapshot(helper);
+
+        paste(player, helper.absolutePos(new BlockPos(1, 2, 4)), Clip.Transform.NONE, false);
+        diamonds(helper, 1, 2, 4);
+        at(helper, 2, 2, 4, Blocks.OAK_STAIRS);
+        at(helper, 3, 2, 4, Blocks.OAK_DOOR);
+        at(helper, 3, 3, 4, Blocks.OAK_DOOR);
+        noDrops(helper);
+        Map<BlockPos, String> pasted = snapshot(helper);
+        undo(player);
+        same(helper, before, "undo paste");
+        PacketHandler.handleRedo(player, 1);
+        BuildQueue.finish(player.getUUID());
+        same(helper, pasted, "redo paste");
+        undo(player);
+
+        // The copy's air (beside the door's upper half) clears only when asked for
+        helper.setBlock(new BlockPos(1, 3, 4), Blocks.STONE);
+        paste(player, helper.absolutePos(new BlockPos(1, 2, 4)), Clip.Transform.NONE, false);
+        at(helper, 1, 3, 4, Blocks.STONE);
+        undo(player);
+        helper.setBlock(new BlockPos(1, 3, 4), Blocks.AIR);
+
+        // Turned a quarter: the row runs along z, the stairs facing south
+        paste(player, helper.absolutePos(new BlockPos(6, 2, 3)), Clip.Transform.NONE.turn(1), false);
+        diamonds(helper, 6, 2, 3);
+        at(helper, 6, 2, 4, Blocks.OAK_STAIRS);
+        helper.assertTrue(helper.getBlockState(new BlockPos(6, 2, 4)).getValue(StairBlock.FACING) == Direction.SOUTH,
+                "not turned");
+        at(helper, 6, 3, 5, Blocks.OAK_DOOR);
+        helper.succeed();
+    }
+
+    /** A claimed chest is copied empty, and a claimed place is not pasted over. */
+    @GameTest(template = "empty8")
+    public static void editorCopyLeavesClaimsAlone(GameTestHelper helper) {
+        furnish(helper);
+        helper.setBlock(new BlockPos(2, 2, 4), Blocks.STONE);
+        ServerPlayer player = creator(helper, "editor-copy-claim");
+        BlockPos chest = helper.absolutePos(new BlockPos(1, 2, 1)), stone = helper.absolutePos(new BlockPos(2, 2, 4));
+        Consumer<BlockEvent.BreakEvent> claim = event -> {
+            if (event.getPos().equals(chest) || event.getPos().equals(stone)) event.setCanceled(true);
+        };
+        NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, BlockEvent.BreakEvent.class, claim);
+        try {
+            copy(player, box(helper, 1, 2, 1, 2, 2, 1));
+            paste(player, helper.absolutePos(new BlockPos(1, 2, 4)), Clip.Transform.NONE, false);
+        } finally {
+            NeoForge.EVENT_BUS.unregister(claim);
+        }
+        at(helper, 1, 2, 4, Blocks.CHEST);
+        helper.assertTrue(((ChestBlockEntity) helper.getBlockEntity(new BlockPos(1, 2, 4))).isEmpty(), "contents copied out");
+        at(helper, 2, 2, 4, Blocks.STONE);
         helper.succeed();
     }
 

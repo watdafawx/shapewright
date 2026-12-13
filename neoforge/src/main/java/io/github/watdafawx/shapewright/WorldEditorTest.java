@@ -3,6 +3,7 @@ package io.github.watdafawx.shapewright;
 import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.client.EditorSession;
 import io.github.watdafawx.shapewright.utilities.KeyBindings;
+import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
@@ -17,6 +18,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -385,6 +388,70 @@ final class WorldEditorTest {
                     f.addAll(expectBox(SLAB));
                     return f;
                 })
+                // --- copy, cut, paste and save --------------------------------------------------------------
+                // The wall is copied and stood, turned, on the ground in the middle of the view
+                .run(() -> {
+                    key(GLFW.GLFW_KEY_1);
+                    EditorSession.select(WALL);
+                })
+                .waitTicks(5)
+                .run(() -> press("clip.copy"))
+                .run(() -> EditorSession.camera().place(new Vec3(250.5, GROUND + 14, 225.5), 0, 90))
+                .waitTicks(20)
+                // A button press pastes at what the pointer is over
+                .run(() -> point(new Vec3(250.5, GROUND + 1, 225.5)))
+                .waitTicks(5)
+                .run(() -> press("paste"))
+                .run(() -> key(GLFW.GLFW_KEY_R))
+                .waitTicks(10)
+                .screenshotStep("paste-ghost")
+                .run(() -> key(GLFW.GLFW_KEY_ENTER))
+                .waitTicks(30)
+                .check("paste-puts-the-copy-down", () -> {
+                    BlockBox pasted = new BlockBox(new BlockPos(250, GROUND + 1, 223), new BlockPos(250, GROUND + 3, 227));
+                    List<String> f = new ArrayList<>(expectCount(pasted, Blocks.STONE_BRICKS, 15));
+                    f.addAll(expectCount(WALL, Blocks.STONE_BRICKS, 15));
+                    f.addAll(expectBox(pasted));
+                    return f;
+                })
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                // Cut takes the slab away, paste brings it here
+                .run(() -> EditorSession.select(SLAB))
+                .waitTicks(5)
+                .run(() -> press("clip.cut"))
+                .waitTicks(30)
+                .check("cut-takes-it-out", () -> expectCount(SLAB, Blocks.COBBLESTONE, 0))
+                .run(() -> press("paste"))
+                .waitTicks(5)
+                .run(() -> press("paste"))
+                .waitTicks(30)
+                .check("cut-copy-is-pasted", () -> expectCount(new BlockBox(new BlockPos(249, GROUND + 1, 224),
+                        new BlockPos(250, GROUND + 1, 225)), Blocks.COBBLESTONE, 4))
+                .run(() -> press("undo"))
+                .waitTicks(20)
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                .check("undo-undoes-cut-and-paste", () -> expectCount(SLAB, Blocks.COBBLESTONE, 4))
+                .run(() -> {
+                    try {
+                        Files.deleteIfExists(SchematicLibrary.EXPORT_FOLDER.resolve("editor_test.schem"));
+                    } catch (IOException e) {
+                        SelfTest.fail("world-editor", "cannot clear the old save: " + e);
+                    }
+                    EditorSession.select(WALL);
+                })
+                .waitTicks(5)
+                .run(() -> press("save"))
+                .waitTicks(5)
+                .run(() -> type("save.name", "editor test"))
+                .waitTicks(5)
+                .screenshotStep("save-row")
+                .run(() -> press("save.confirm"))
+                .waitTicks(5)
+                .check("save-writes-a-schematic", () ->
+                        Files.exists(SchematicLibrary.EXPORT_FOLDER.resolve("editor_test.schem")) ? List.of()
+                                : List.of("no editor_test.schem"))
                 // --- mix, mask and paths --------------------------------------------------------------------
                 .onServerRun(p -> mound(p.serverLevel()))
                 .run(() -> {

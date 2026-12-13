@@ -1,6 +1,7 @@
 package io.github.watdafawx.shapewright.editor.server;
 
 import io.github.watdafawx.shapewright.clipboard.Clip;
+import io.github.watdafawx.shapewright.editor.EditorClip;
 import io.github.watdafawx.shapewright.editor.MoveRequest;
 import io.github.watdafawx.shapewright.editor.Region;
 import io.github.watdafawx.shapewright.network.EditorStatusS2CPacket;
@@ -18,19 +19,17 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.ChestType;
 
 import java.util.Locale;
 
 /**
- * Moves or copies a selection: first everything is read, then the originals are taken away, then the blocks
- * are put down, so the two places may overlap. One undo step.
+ * Moves or copies a selection, or pastes one copied earlier: first everything is read, then the originals
+ * are taken away, then the blocks are put down, so the two places may overlap. One undo step.
  */
 final class MoveJob implements EditJob {
 
@@ -40,6 +39,7 @@ final class MoveJob implements EditJob {
 
     private final ServerPlayer player;
     private final ServerLevel level;
+    /** Null when pasting: then what goes where is known from the start. */
     private final MoveRequest move;
     private final Runnable done;
     private final EditRecord record = new EditRecord(true);
@@ -68,6 +68,34 @@ final class MoveJob implements EditJob {
             listed.add(key);
         });
     }
+
+    /** Pastes a copy: nothing to read or take away, only to put down. */
+    MoveJob(ServerPlayer player, ServerLevel level, Copied copied, BlockPos at, Clip.Transform transform, boolean air,
+            Runnable done) {
+        this.player = player;
+        this.level = level;
+        this.move = null;
+        this.done = done;
+        EditorClip clip = copied.clip();
+        for (int i = 0; i < clip.positions().size(); i++) {
+            BlockState state = Block.stateById(clip.states().getInt(i));
+            if (state.isAir() && !air) continue;
+            BlockPos lands = clip.placed(i, transform, at);
+            if (level.isOutsideBuildHeight(lands) || !level.getWorldBorder().isWithinBounds(lands) || !level.hasChunkAt(lands)) {
+                skipped++;
+                continue;
+            }
+            CompoundTag held = copied.data().get(i);
+            if (held != null) data.put(to.size(), held.copy());
+            from.add(lands.asLong());
+            to.add(lands.asLong());
+            states.add(Block.getId(transform.apply(state)));
+        }
+        stage = Stage.PLACE;
+    }
+
+    /** What the server keeps of a copy: the blocks, and by the same index what the chests among them hold. */
+    record Copied(EditorClip clip, Int2ObjectOpenHashMap<CompoundTag> data) {}
 
     @Override
     public boolean recorded() {
@@ -105,9 +133,9 @@ final class MoveJob implements EditJob {
         boolean complete = cancelled || stage == Stage.JOIN && next >= from.size();
         if (complete) finish();
         else if (ticks++ % REPORT_EVERY == 0) {
+            long all = Math.max(1, Math.max(positions.size(), from.size()));
             EditorStatusS2CPacket.send(player, Component.translatable("shapewright.editor.working", number(record.size())),
-                    HudMessageS2CPacket.Tone.PLAIN, stage.ordinal() * (long) positions.size() + next,
-                    4L * positions.size());
+                    HudMessageS2CPacket.Tone.PLAIN, stage.ordinal() * all + next, 4 * all);
         }
         return complete;
     }
@@ -116,10 +144,17 @@ final class MoveJob implements EditJob {
         switch (stage) {
             case READ -> read(i);
             case REMOVE -> {
-                if (!move.copy()) set(BlockPos.of(from.getLong(i)), Blocks.AIR.defaultBlockState(), null);
+                if (move != null && !move.copy()) set(BlockPos.of(from.getLong(i)), Blocks.AIR.defaultBlockState(), null);
             }
             case PLACE -> {
-                set(BlockPos.of(to.getLong(i)), Block.stateById(states.getInt(i)), data.get(i));
+                BlockPos at = BlockPos.of(to.getLong(i));
+                BlockState target = Block.stateById(states.getInt(i));
+                // A move asks while reading; a paste has read nothing
+                if (move == null && !EditorServer.mayChange(player, level, at, level.getBlockState(at), target)) {
+                    skipped++;
+                    break;
+                }
+                set(at, target, data.get(i));
                 moved++;
             }
             case JOIN -> join(BlockPos.of(to.getLong(i)));
@@ -130,10 +165,7 @@ final class MoveJob implements EditJob {
         BlockPos pos = BlockPos.of(positions.getLong(i));
         BlockState state = level.getBlockState(pos);
         if (state.isAir() && !move.air()) return;
-        BlockPos partner = Clip.partner(pos, state);
-        if (partner == null && state.hasProperty(ChestBlock.TYPE) && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE) {
-            partner = pos.relative(ChestBlock.getConnectedDirection(state));
-        }
+        BlockPos partner = EditorClip.otherHalf(pos, state);
         // The other half comes along, even from outside the selection
         if (partner != null && level.getBlockState(partner).is(state.getBlock()) && listed.add(partner.asLong())) {
             positions.add(partner.asLong());
@@ -150,7 +182,10 @@ final class MoveJob implements EditJob {
             skipped++;
             return;
         }
-        CompoundTag held = state.hasBlockEntity() ? QuietBlocks.save(level, pos) : null;
+        // A copy takes the contents only of what may be broken: a claim's chest is not for duplicating
+        CompoundTag held = state.hasBlockEntity()
+                && (!move.copy() || EditorServer.mayChange(player, level, pos, state, Blocks.AIR.defaultBlockState()))
+                ? QuietBlocks.save(level, pos) : null;
         if (held != null) data.put(from.size(), held);
         from.add(pos.asLong());
         to.add(at.asLong());
@@ -189,7 +224,8 @@ final class MoveJob implements EditJob {
         if (finished) return;
         finished = true;
         done.run();
-        String key = cancelled ? "shapewright.editor.stopped" : move.copy() ? "shapewright.editor.copied" : "shapewright.editor.moved";
+        String key = cancelled ? "shapewright.editor.stopped" : move == null ? "shapewright.editor.pasted"
+                : move.copy() ? "shapewright.editor.copied" : "shapewright.editor.moved";
         Component message = skipped == 0 ? Component.translatable(key, number(moved))
                 : Component.translatable(key + "_skipped", number(moved), number(skipped));
         // What the edit ran to, so the client counts it as ended

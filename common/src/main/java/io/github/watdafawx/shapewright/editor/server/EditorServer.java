@@ -3,7 +3,9 @@ package io.github.watdafawx.shapewright.editor.server;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditOp;
+import io.github.watdafawx.shapewright.clipboard.Clip;
 import io.github.watdafawx.shapewright.editor.EditRequest;
+import io.github.watdafawx.shapewright.editor.EditorClip;
 import io.github.watdafawx.shapewright.editor.Mix;
 import io.github.watdafawx.shapewright.editor.path.PathSettings;
 import io.github.watdafawx.shapewright.editor.path.PathPlan;
@@ -14,7 +16,10 @@ import io.github.watdafawx.shapewright.editor.Voxels;
 import io.github.watdafawx.shapewright.editor.brush.BrushSettings;
 import io.github.watdafawx.shapewright.editor.brush.BrushTool;
 import io.github.watdafawx.shapewright.editor.brush.Stroke;
+import io.github.watdafawx.shapewright.network.EditorCopyC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorMoveC2SPacket;
+import io.github.watdafawx.shapewright.network.EditorPasteC2SPacket;
+import io.github.watdafawx.shapewright.utilities.QuietBlocks;
 import io.github.watdafawx.shapewright.network.EditorPathC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorStrokeC2SPacket;
@@ -24,7 +29,10 @@ import io.github.watdafawx.shapewright.network.EditorStatusS2CPacket;
 import io.github.watdafawx.shapewright.network.HudMessageS2CPacket;
 import io.github.watdafawx.shapewright.network.PacketHandler;
 import io.github.watdafawx.shapewright.utilities.BuildQueue;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import java.util.Locale;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -49,6 +57,10 @@ public final class EditorServer {
     private static final Map<UUID, Integer> STROKES = new HashMap<>();
     /** The selection each player last sent, when it is not a plain box. */
     private static final Map<UUID, Upload> UPLOADS = new HashMap<>();
+    /** What each player last copied. */
+    private static final Map<UUID, MoveJob.Copied> COPIES = new HashMap<>();
+    /** Blocks a copy may hold: it is read in one go, and kept. */
+    public static final int MOST_COPIED = 500_000;
 
     private static final class Upload {
         final int id, parts;
@@ -211,6 +223,70 @@ public final class EditorServer {
         UUID id = player.getUUID();
         PlanJob[] made = new PlanJob[1];
         PlanJob job = made[0] = new PlanJob(player, level, plan, () -> RUNNING.remove(id, made[0]));
+        RUNNING.put(id, job);
+        BuildQueue.begin();
+        BuildQueue.submitBulk(player, job);
+    }
+
+    /** A player left: their copy and half sent selection go. */
+    public static void forget(UUID player) {
+        COPIES.remove(player);
+        UPLOADS.remove(player);
+    }
+
+    /** Keeps a copy of the selection, with what is in its chests. */
+    public static void handleCopy(EditorCopyC2SPacket packet, ServerPlayer player) {
+        ServerLevel level = player.serverLevel();
+        if (!allowed(player)) {
+            refuse(player, "not_allowed");
+            return;
+        }
+        Region region = region(level, player, packet.box(), packet.selection());
+        if (region == null) return;
+        int most = Math.min(MOST_COPIED, ServerConfig.INSTANCE.editorMaxBlocks);
+        if (region.size() > most) {
+            refuse(player, "too_big", most);
+            return;
+        }
+        EditorClip.Taken taken = EditorClip.take(level, region);
+        Int2ObjectOpenHashMap<CompoundTag> data = new Int2ObjectOpenHashMap<>();
+        for (int i = 0; i < taken.clip().positions().size(); i++) {
+            BlockState state = Block.stateById(taken.clip().states().getInt(i));
+            if (!state.hasBlockEntity()) continue;
+            BlockPos pos = taken.clip().placed(i, Clip.Transform.NONE, taken.corner());
+            // Contents only of what may be broken: a claim's chest is not for duplicating
+            if (!mayChange(player, level, pos, state, Blocks.AIR.defaultBlockState())) continue;
+            CompoundTag held = QuietBlocks.save(level, pos);
+            if (held != null) data.put(i, held);
+        }
+        COPIES.put(player.getUUID(), new MoveJob.Copied(taken.clip(), data));
+        EditorStatusS2CPacket.send(player, Component.translatable("shapewright.editor.clipped",
+                String.format(Locale.ROOT, "%,d", taken.clip().positions().size())), HudMessageS2CPacket.Tone.GOOD, 0, 0);
+    }
+
+    public static void handlePaste(EditorPasteC2SPacket packet, ServerPlayer player) {
+        ServerLevel level = player.serverLevel();
+        if (!allowed(player)) {
+            refuse(player, "not_allowed");
+            return;
+        }
+        if (RUNNING.containsKey(player.getUUID())) {
+            refuse(player, "busy");
+            return;
+        }
+        MoveJob.Copied copied = COPIES.get(player.getUUID());
+        if (copied == null) {
+            refuse(player, "nothing_copied");
+            return;
+        }
+        if (copied.clip().positions().size() > ServerConfig.INSTANCE.editorMaxBlocks) {
+            refuse(player, "too_big", ServerConfig.INSTANCE.editorMaxBlocks);
+            return;
+        }
+        UUID id = player.getUUID();
+        MoveJob[] made = new MoveJob[1];
+        MoveJob job = made[0] = new MoveJob(player, level, copied, packet.to(), packet.transform(), packet.air(),
+                () -> RUNNING.remove(id, made[0]));
         RUNNING.put(id, job);
         BuildQueue.begin();
         BuildQueue.submitBulk(player, job);

@@ -1,6 +1,15 @@
 package io.github.watdafawx.shapewright.editor.client;
 
 import io.github.watdafawx.shapewright.editor.BlockBox;
+import io.github.watdafawx.shapewright.editor.EditorClip;
+import io.github.watdafawx.shapewright.network.EditorCopyC2SPacket;
+import io.github.watdafawx.shapewright.network.EditorPasteC2SPacket;
+import io.github.watdafawx.shapewright.shape.SchematicLibrary;
+import io.github.watdafawx.shapewright.shape.SchematicWriter;
+import io.github.watdafawx.shapewright.shape.ShapeGenerator;
+import net.minecraft.core.BlockPos;
+import java.io.IOException;
+import java.nio.file.Path;
 import io.github.watdafawx.shapewright.network.EditorPathC2SPacket;
 import io.github.watdafawx.shapewright.editor.path.PathSettings;
 import io.github.watdafawx.shapewright.editor.Noise;
@@ -54,7 +63,7 @@ public final class EditorSession {
     private static int uploads = (int) System.nanoTime();
 
     /** What the mouse does while no brush is in hand. */
-    enum Pick { BOX, WAND, LASSO, MOVE, PATH }
+    enum Pick { BOX, WAND, LASSO, MOVE, PATH, PASTE }
 
     static Pick pick = Pick.BOX;
     /** How the next pick joins the selection. */
@@ -63,7 +72,10 @@ public final class EditorSession {
     static Wand.Reach reach = Wand.Reach.FACES;
     static boolean surfaceOnly;
     static int lassoDepth = 1;
-    static boolean moveCopy, moveAir;
+    static boolean moveCopy, moveAir, pasteAir;
+    /** What was last copied, and the low corner it came from; kept until the world is left. */
+    static @Nullable EditorClip clip;
+    static BlockPos clipCorner = BlockPos.ZERO;
 
     static BlockState fillWith = Blocks.STONE.defaultBlockState();
     static @Nullable Block replaceFrom;
@@ -276,7 +288,10 @@ public final class EditorSession {
     /** Every client tick. */
     public static void tick() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) SELECTIONS.clear();
+        if (mc.level == null) {
+            SELECTIONS.clear();
+            clip = null;
+        }
         if (screen == null) return;
         if (mc.player == null || mc.level == null || mc.level.dimension() != dimension
                 || mc.player.isDeadOrDying() || !EditorServer.allowed(mc.player)) {
@@ -360,6 +375,90 @@ public final class EditorSession {
         Services.NETWORK.sendPayloadToServer(new EditorMoveC2SPacket(request));
         selectRegion(request.moved(region));
         MoveTool.follow(region());
+    }
+
+    /**
+     * Keeps a copy of the selection: the server its own, with what the chests hold, and this side one to show.
+     *
+     * @return whether there is now a copy of the selection
+     */
+    static boolean copy() {
+        Region region = region();
+        Level level = Minecraft.getInstance().level;
+        if (region == null || level == null || !readable(level, region)) return false;
+        int id = upload(region);
+        if (id < 0) return false;
+        Services.NETWORK.sendPayloadToServer(new EditorCopyC2SPacket(region.box(), id));
+        EditorClip.Taken taken = EditorClip.take(level, region);
+        clip = taken.clip();
+        clipCorner = taken.corner();
+        return true;
+    }
+
+    /** Whether the selection is small enough to copy or save, saying so when not. */
+    private static boolean readable(Level level, Region region) {
+        int most = Math.min(EditorServer.MOST_COPIED, ServerConfig.INSTANCE.editorMaxBlocks);
+        BlockBox box = region.box();
+        // A schematic file holds every place in the box around, however few are selected
+        if (region.size() > most || box.volume() > 16L * most) {
+            say(Component.translatable("shapewright.editor.too_big", most), HudModel.Tone.BAD);
+            return false;
+        }
+        if (!level.hasChunksAt(box.min(), box.max())) {
+            say(Component.translatable("shapewright.editor.not_loaded"), HudModel.Tone.BAD);
+            return false;
+        }
+        return true;
+    }
+
+    /** Copies the selection and takes it out of the world, mask or no mask. */
+    static void cut() {
+        Region region = region();
+        if (region == null || running() || !copy()) return;
+        int id = upload(region);
+        if (id >= 0) {
+            Services.NETWORK.sendPayloadToServer(new EditorEditC2SPacket(EditRequest.delete(region.box()).withSelection(id)));
+        }
+    }
+
+    /** Sends the copy down where the Move tool's ghost is, and selects it. */
+    static boolean paste() {
+        Level level = Minecraft.getInstance().level;
+        BlockBox lands = MoveTool.destination();
+        if (clip == null || level == null || lands == null || running()) return false;
+        if (lands.max().getY() < level.getMinBuildHeight() || lands.min().getY() >= level.getMaxBuildHeight()) {
+            say(Component.translatable("shapewright.editor.outside_world"), HudModel.Tone.BAD);
+            return false;
+        }
+        Services.NETWORK.sendPayloadToServer(new EditorPasteC2SPacket(lands.min(), MoveTool.transform, pasteAir));
+        selectRegion(clip.placedAt(MoveTool.transform, lands.min()));
+        return true;
+    }
+
+    /** Writes the selection's blocks into the schematics folder; what is in chests is not part of it. */
+    static void save(String name, String extension) {
+        Region region = region();
+        Level level = Minecraft.getInstance().level;
+        if (region == null || level == null || !readable(level, region)) return;
+        EditorClip.Taken taken = EditorClip.take(level, region);
+        Map<ShapeGenerator.Cell, BlockState> blocks = new HashMap<>();
+        for (int i = 0; i < taken.clip().positions().size(); i++) {
+            BlockState state = Block.stateById(taken.clip().states().getInt(i));
+            if (state.isAir()) continue;
+            BlockPos at = BlockPos.of(taken.clip().positions().getLong(i));
+            blocks.put(new ShapeGenerator.Cell(at.getX(), at.getY(), at.getZ()), state);
+        }
+        if (blocks.isEmpty()) {
+            say(Component.translatable("shapewright.editor.empty"), HudModel.Tone.BAD);
+            return;
+        }
+        try {
+            Path file = SchematicWriter.writeNew(SchematicLibrary.EXPORT_FOLDER,
+                    SchematicWriter.safeName(name.isBlank() ? "selection" : name), extension, blocks);
+            say(Component.translatable("shapewright.message.exported", file.toString()), HudModel.Tone.GOOD);
+        } catch (IOException e) {
+            say(Component.translatable("shapewright.message.export_failed", e.getMessage()), HudModel.Tone.BAD);
+        }
     }
 
     static void say(Component message, HudModel.Tone tone) {

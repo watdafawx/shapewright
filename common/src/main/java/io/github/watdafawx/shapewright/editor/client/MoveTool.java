@@ -9,6 +9,7 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import io.github.watdafawx.shapewright.clipboard.Clip;
 import io.github.watdafawx.shapewright.editor.BlockBox;
+import io.github.watdafawx.shapewright.editor.EditorClip;
 import io.github.watdafawx.shapewright.editor.EditorMath;
 import io.github.watdafawx.shapewright.editor.MoveRequest;
 import io.github.watdafawx.shapewright.editor.Region;
@@ -19,6 +20,7 @@ import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -28,8 +30,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Carrying the selection somewhere else: how far, turned how, the see-through blocks showing where they would
- * land, and the arrows and ring to pull it around by.
+ * Carrying the selection, or a copy being pasted: how far, turned how, the see-through blocks showing where
+ * they would land, and the arrows and ring to pull it around by.
  */
 final class MoveTool {
 
@@ -42,6 +44,8 @@ final class MoveTool {
     private record GhostKey(Region source, Clip.Transform transform, int edits, ClientLevel level) {}
 
     private static @Nullable Region source;
+    /** The copy being pasted, {@link #source} then being where it came from; null while moving a selection. */
+    private static @Nullable EditorClip pasting;
     static int dx, dy, dz;
     static Clip.Transform transform = Clip.Transform.NONE;
 
@@ -58,9 +62,26 @@ final class MoveTool {
 
     /** Starts over when the selection is no longer the one being carried. */
     static void follow(@Nullable Region selection) {
-        if (selection == source) return;
+        if (selection == source && pasting == null) return;
+        pasting = null;
         source = selection;
         reset();
+    }
+
+    /** Takes up a copy to paste, to start with where it came from. */
+    static void carry(EditorClip clip, BlockPos corner) {
+        pasting = clip;
+        source = clip.placedAt(Clip.Transform.NONE, corner);
+        reset();
+    }
+
+    /** Stands the middle of what is carried on a block. */
+    static void standOn(BlockPos at) {
+        BlockBox to = destination();
+        if (to == null) return;
+        dx += at.getX() - (to.min().getX() + to.sizeX() / 2);
+        dy += at.getY() - to.min().getY();
+        dz += at.getZ() - (to.min().getZ() + to.sizeZ() / 2);
     }
 
     static void reset() {
@@ -71,7 +92,12 @@ final class MoveTool {
 
     /** Whether it would go anywhere. */
     static boolean pending() {
-        return source != null && (dx != 0 || dy != 0 || dz != 0 || !transform.equals(Clip.Transform.NONE));
+        return source != null && (pasting != null || dx != 0 || dy != 0 || dz != 0 || !transform.equals(Clip.Transform.NONE));
+    }
+
+    /** Whether there is something to turn and pull around. */
+    static boolean carrying() {
+        return source != null;
     }
 
     static @Nullable BlockBox destination() {
@@ -98,6 +124,7 @@ final class MoveTool {
         ghost = null;
         ghostKey = null;
         source = null;
+        pasting = null;
         reset();
     }
 
@@ -248,7 +275,12 @@ final class MoveTool {
         Vec3i size = MoveRequest.size(box);
         BlockPos min = box.min();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        region.forEach((x, y, z) -> {
+        if (pasting != null) {
+            for (int i = 0; i < pasting.positions().size() && blocks.size() <= GHOSTED; i++) {
+                BlockState state = Block.stateById(pasting.states().getInt(i));
+                if (!state.isAir()) blocks.put(pasting.placed(i, turned, min), turned.apply(state));
+            }
+        } else region.forEach((x, y, z) -> {
             if (blocks.size() > GHOSTED) return;
             BlockState state = level.getBlockState(pos.set(x, y, z));
             if (state.isAir()) return;

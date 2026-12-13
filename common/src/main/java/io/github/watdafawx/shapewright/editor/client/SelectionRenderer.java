@@ -27,7 +27,8 @@ public final class SelectionRenderer {
         EditorScreen screen = net.minecraft.client.Minecraft.getInstance().screen instanceof EditorScreen open ? open : null;
         Brush.Preview brush = screen == null ? null : screen.preview();
         Region region = EditorSession.region();
-        boolean moving = EditorSession.tool == null && EditorSession.pick == EditorSession.Pick.MOVE;
+        boolean pasting = EditorSession.tool == null && EditorSession.pick == EditorSession.Pick.PASTE;
+        boolean moving = pasting || EditorSession.tool == null && EditorSession.pick == EditorSession.Pick.MOVE;
         Matrix4f pose = poseStack.last().pose();
         if (EditorSession.tool == null && EditorSession.pick == EditorSession.Pick.PATH) {
             PathTool.render(poseStack, camX, camY, camZ);
@@ -45,7 +46,7 @@ public final class SelectionRenderer {
         BlockBox pending = screen == null ? null : screen.pending();
         if (pending != null) box(pose, pending, null, camX, camY, camZ, 0x55FF77, true);
         if (moving) {
-            MoveTool.follow(region);
+            if (!pasting) MoveTool.follow(region);
             if (MoveTool.pending()) {
                 MoveTool.renderGhost(poseStack, camX, camY, camZ);
                 box(pose, MoveTool.destination(), null, camX, camY, camZ, 0x55FF77, false);

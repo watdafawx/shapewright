@@ -215,6 +215,16 @@ public class Shapewright {
                     (payload, context) -> context.enqueueWork(() ->
                             io.github.watdafawx.shapewright.editor.server.EditorServer.handleSelection(payload, (ServerPlayer) context.player())));
             registrar.playToServer(
+                    io.github.watdafawx.shapewright.network.EditorCopyC2SPacket.TYPE,
+                    io.github.watdafawx.shapewright.network.EditorCopyC2SPacket.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            io.github.watdafawx.shapewright.editor.server.EditorServer.handleCopy(payload, (ServerPlayer) context.player())));
+            registrar.playToServer(
+                    io.github.watdafawx.shapewright.network.EditorPasteC2SPacket.TYPE,
+                    io.github.watdafawx.shapewright.network.EditorPasteC2SPacket.STREAM_CODEC,
+                    (payload, context) -> context.enqueueWork(() ->
+                            io.github.watdafawx.shapewright.editor.server.EditorServer.handlePaste(payload, (ServerPlayer) context.player())));
+            registrar.playToServer(
                     io.github.watdafawx.shapewright.network.EditorPathC2SPacket.TYPE,
                     io.github.watdafawx.shapewright.network.EditorPathC2SPacket.STREAM_CODEC,
                     (payload, context) -> context.enqueueWork(() ->
@@ -268,6 +278,7 @@ public class Shapewright {
             io.github.watdafawx.shapewright.shape.SchematicUploads.clear(event.getEntity().getUUID());
             UndoManager.clearPlayer(event.getEntity().getUUID());
             io.github.watdafawx.shapewright.clipboard.ClipboardServer.forget(event.getEntity().getUUID());
+            io.github.watdafawx.shapewright.editor.server.EditorServer.forget(event.getEntity().getUUID());
             PlacedBlockTracker.clearPlayer(event.getEntity().getUUID());
         });
 

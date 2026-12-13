@@ -88,6 +88,15 @@ public final class EditorScreen extends Screen {
     private @Nullable MoveTool.Handle handle;
     private @Nullable Button matchButton, reachButton, surfaceButton, combineButton;
     private @Nullable Button turnLeft, turnRight, flip, flipUp, copy, moveAir, apply, resetMove;
+    private @Nullable Button copySelection, cutSelection, pasteCopy, saveSelection;
+    /** The row for naming the schematic to save is up. */
+    private boolean saving;
+    private @Nullable EditBox saveName;
+    private static final String[] FORMATS = {".schem", ".litematic", ".nbt"};
+    private static int format;
+    private static String lastName = "";
+    /** Where the pointer was last seen, for what a key press points at. */
+    private double pointerX, pointerY;
     private @Nullable Button heightLock, naturalOnly, clearPlants, inSelection, noiseButton;
     private @Nullable Button mixToggle, maskHeader, maskExcept, maskSurface, pathMode, pathLevel, pathReplace,
             pathPlants, pathNatural, buildPath, clearPath;
@@ -145,7 +154,7 @@ public final class EditorScreen extends Screen {
         return width - SIDE_W - 4;
     }
 
-    private static final int SIDE_Y = TOP_H + 6, SELECT_H = 172, TOOLS_W = 60, OPTIONS_X = TOOLS_W + 12, OPTIONS_W = 112;
+    private static final int SIDE_Y = TOP_H + 6, SELECT_H = 190, TOOLS_W = 60, OPTIONS_X = TOOLS_W + 12, OPTIONS_W = 112;
 
     private boolean overPanel(double x, double y) {
         return y < TOP_H + 2 || y >= height - BOTTOM_H - 1
@@ -167,6 +176,7 @@ public final class EditorScreen extends Screen {
         topButton(x, 38, "undo", b -> PacketHandler.sendToServer(new UndoPacket()));
 
         int toolY = SIDE_Y + 4;
+        toolMark = -1;
         toolY = toolButton(toolY, null, EditorSession.Pick.BOX, "select");
         for (BrushTool tool : BrushTool.values()) toolY = toolButton(toolY, tool, EditorSession.pick, tool.key());
         toolY += 6;
@@ -182,11 +192,13 @@ public final class EditorScreen extends Screen {
         fit = fill = fillMode = replace = keepShape = delete = null;
         matchButton = reachButton = surfaceButton = combineButton = null;
         turnLeft = turnRight = flip = flipUp = copy = moveAir = apply = resetMove = null;
+        copySelection = cutSelection = pasteCopy = saveSelection = null;
+        saveName = null;
         optionsHeight = 0;
         if (EditorSession.tool != null) {
             initBrushPanel(EditorSession.tool);
             initOptions();
-        } else if (EditorSession.pick == EditorSession.Pick.MOVE) {
+        } else if (carries()) {
             initMovePanel();
         } else if (EditorSession.pick == EditorSession.Pick.PATH) {
             initPathPanel();
@@ -213,8 +225,9 @@ public final class EditorScreen extends Screen {
         brush.finish();
         brush.hover(null);
         letGo();
-        MoveTool.reset();
+        MoveTool.close();
         handle = null;
+        saving = false;
         EditorSession.tool = tool;
         EditorSession.pick = pick;
         rebuildWidgets();
@@ -348,6 +361,7 @@ public final class EditorScreen extends Screen {
 
     private void initMovePanel() {
         int px = sideX() + 4, w = SIDE_W - 8, half = (w - 2) / 2, y = SIDE_Y + 46;
+        boolean pasting = picking(EditorSession.Pick.PASTE);
         turnLeft = button(px, y, half, 16, text("turn_left"), b -> MoveTool.turn(-1));
         turnRight = button(px + half + 2, y, half, 16, text("turn_right"), b -> MoveTool.turn(1));
         y += 18;
@@ -356,15 +370,65 @@ public final class EditorScreen extends Screen {
         flipUp = button(px + half + 2, y, half, 16, text("flip_up"), b -> MoveTool.flip(Direction.Axis.Y));
         flipUp.setTooltip(Tooltip.create(text("flip_up.tooltip")));
         y += 18;
-        copy = button(px, y, w, 16, Component.empty(), b -> EditorSession.moveCopy = !EditorSession.moveCopy);
-        copy.setTooltip(Tooltip.create(text("copy.tooltip")));
-        y += 18;
-        moveAir = button(px, y, w, 16, Component.empty(), b -> EditorSession.moveAir = !EditorSession.moveAir);
-        moveAir.setTooltip(Tooltip.create(text("move_air.tooltip")));
+        if (!pasting) {
+            copy = button(px, y, w, 16, Component.empty(), b -> EditorSession.moveCopy = !EditorSession.moveCopy);
+            copy.setTooltip(Tooltip.create(text("copy.tooltip")));
+            y += 18;
+        }
+        moveAir = button(px, y, w, 16, Component.empty(), b -> {
+            if (pasting) EditorSession.pasteAir = !EditorSession.pasteAir;
+            else EditorSession.moveAir = !EditorSession.moveAir;
+        });
+        moveAir.setTooltip(Tooltip.create(text(pasting ? "paste.air.tooltip" : "move_air.tooltip")));
         y += 22;
-        apply = button(px, y, half, 16, text("apply"), b -> EditorSession.move());
-        resetMove = button(px + half + 2, y, half, 16, text("reset"), b -> MoveTool.reset());
+        apply = button(px, y, half, 16, text(pasting ? "paste" : "apply"), b -> {
+            if (pasting) paste();
+            else EditorSession.move();
+        });
+        resetMove = button(px + half + 2, y, half, 16, text(pasting ? "cancel" : "reset"), b -> {
+            if (pasting) useTool(null, EditorSession.Pick.BOX);
+            else MoveTool.reset();
+        });
         panelHeight = y + 20 - SIDE_Y;
+    }
+
+    /** Whether the Move tool's ghost and handles are up, for a move or a paste. */
+    private static boolean carries() {
+        return picking(EditorSession.Pick.MOVE) || picking(EditorSession.Pick.PASTE);
+    }
+
+    /** Takes up the copy, standing on what is pointed at, else on what is in the middle of the view. */
+    private void startPaste() {
+        if (EditorSession.clip == null) {
+            EditorSession.say(text("nothing_copied"), HudModel.Tone.BAD);
+            return;
+        }
+        useTool(null, EditorSession.Pick.PASTE);
+        MoveTool.carry(EditorSession.clip, EditorSession.clipCorner);
+        BlockHitResult block = overPanel(pointerX, pointerY) ? blockUnder(width / 2.0, height / 2.0)
+                : blockUnder(pointerX, pointerY);
+        if (block != null) standOn(block);
+    }
+
+    private void standOn(BlockHitResult block) {
+        MoveTool.standOn(block.getBlockPos().relative(block.getDirection()));
+    }
+
+    private void paste() {
+        if (EditorSession.paste()) useTool(null, EditorSession.Pick.BOX);
+    }
+
+    private void setSaving(boolean on) {
+        saving = on;
+        rebuildWidgets();
+        if (on) setFocused(saveName);
+    }
+
+    private void saveNow() {
+        if (saveName == null) return;
+        lastName = saveName.getValue();
+        EditorSession.save(lastName, FORMATS[format]);
+        setSaving(false);
     }
 
     /** Mirrors left to right as seen. */
@@ -439,6 +503,30 @@ public final class EditorScreen extends Screen {
         keepShape.setTooltip(Tooltip.create(text("keep_shape.tooltip")));
 
         delete = button(px, y + 148, w, 16, text("delete"), b -> EditorSession.edit(EditOp.DELETE));
+        if (saving) {
+            saveName = new EditBox(font, px + 1, y + 168, w - 90, 14, text("save.name"));
+            saveName.setMaxLength(60);
+            saveName.setHint(text("save.name"));
+            saveName.setValue(lastName);
+            addRenderableWidget(saveName);
+            button(px + w - 86, y + 167, 52, 16, Component.literal(FORMATS[format]), b -> {
+                format = (format + 1) % FORMATS.length;
+                b.setMessage(Component.literal(FORMATS[format]));
+            });
+            saveSelection = button(px + w - 32, y + 167, 32, 16, text("save.confirm"), b -> saveNow());
+            saveSelection.setTooltip(Tooltip.create(text("save.tooltip")));
+            return;
+        }
+        int quarter = (w - 6) / 4;
+        copySelection = button(px, y + 167, quarter, 16, text("clip.copy"), b -> EditorSession.copy());
+        copySelection.setTooltip(Tooltip.create(text("clip.copy.tooltip")));
+        cutSelection = button(px + quarter + 2, y + 167, quarter, 16, text("clip.cut"), b -> EditorSession.cut());
+        cutSelection.setTooltip(Tooltip.create(text("clip.cut.tooltip")));
+        pasteCopy = button(px + 2 * (quarter + 2), y + 167, quarter, 16, text("paste"), b -> startPaste());
+        pasteCopy.setTooltip(Tooltip.create(text("clip.paste.tooltip")));
+        saveSelection = button(px + 3 * (quarter + 2), y + 167, w - 3 * (quarter + 2), 16, text("save"),
+                b -> setSaving(true));
+        saveSelection.setTooltip(Tooltip.create(text("save.tooltip")));
     }
 
     private static Component text(String key, Object... args) {
@@ -496,6 +584,8 @@ public final class EditorScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         if (minecraft == null || minecraft.level == null || minecraft.player == null) return;
+        pointerX = mouseX;
+        pointerY = mouseY;
         fly();
         boolean overWorld = !overPanel(mouseX, mouseY);
         boolean selecting = EditorSession.tool == null;
@@ -504,14 +594,15 @@ public final class EditorScreen extends Screen {
         if (picking(EditorSession.Pick.PATH)) PathTool.follow(minecraft.level);
         if (mode == Mode.NONE) {
             hover = overWorld && resizable() ? faceUnder(mouseX, mouseY) : null;
-            handle = overWorld && picking(EditorSession.Pick.MOVE) ? MoveTool.handleAt(mouseX, mouseY, width, height) : null;
+            handle = overWorld && carries() ? MoveTool.handleAt(mouseX, mouseY, width, height) : null;
         }
         if (!selecting) aimBrush(mouseX, mouseY, overWorld);
         // Inside solid ground the game would hide the chunks around the camera
         BlockPos eye = BlockPos.containing(EditorSession.camera().position());
         minecraft.smartCull = !minecraft.level.getBlockState(eye).isSolidRender(minecraft.level, eye);
         BlockBox box = EditorSession.selection();
-        boolean moving = picking(EditorSession.Pick.MOVE);
+        boolean pasting = picking(EditorSession.Pick.PASTE);
+        boolean moving = pasting || picking(EditorSession.Pick.MOVE);
         boolean pathing = picking(EditorSession.Pick.PATH);
         if (selecting && !moving && !pathing && region != null && region.size() <= ServerConfig.INSTANCE.editorMaxBlocks) {
             counts.update(minecraft.level, region, COUNT_PER_FRAME);
@@ -532,11 +623,18 @@ public final class EditorScreen extends Screen {
         g.drawString(font, title, 8, 7, 0xFFFFFF);
         int px = sideX() + 4, y = SIDE_Y + 4;
         // The tool in use, marked beside its button
-        g.fill(6, toolMark, 8, toolMark + 16, 0xFFFFFF55);
+        if (toolMark >= 0) g.fill(6, toolMark, 8, toolMark + 16, 0xFFFFFF55);
         if (EditorSession.tool != null) {
             g.drawString(font, text("brush." + EditorSession.tool.key()), px, y, 0xFFFF55);
         } else if (pathing) {
             g.drawString(font, text("path.title", PathTool.points.size()), px, y, 0xFFFF55);
+        } else if (pasting) {
+            g.drawString(font, text("paste.title"), px, y, 0xFFFF55);
+            BlockBox to = MoveTool.destination();
+            if (to != null && EditorSession.clip != null) {
+                g.drawString(font, text("volume", number(EditorSession.clip.positions().size())), px, y + 14, 0xFFFFFF);
+                g.drawString(font, text("paste.at", to.min().getX(), to.min().getY(), to.min().getZ()), px, y + 26, 0xA8A8A8);
+            }
         } else if (moving) {
             g.drawString(font, text("move_title"), px, y, 0xFFFF55);
             if (region == null) {
@@ -612,6 +710,7 @@ public final class EditorScreen extends Screen {
             case WAND -> "hint.wand";
             case LASSO -> "hint.lasso";
             case MOVE -> box == null ? "hint.move_empty" : "hint.move";
+            case PASTE -> "hint.paste";
             case PATH -> PathTool.tooBig ? "path.too_big" : PathTool.points.size() < 2 ? "hint.path_start" : "hint.path";
             case BOX -> highlighted() != null ? "hint.face" : box == null ? "hint.world"
                     : EditorSession.region().isBox() ? "hint.box" : "hint.shape";
@@ -684,7 +783,7 @@ public final class EditorScreen extends Screen {
             updatePathWidgets();
             return;
         }
-        if (EditorSession.pick == EditorSession.Pick.MOVE) {
+        if (carries()) {
             updateMoveWidgets();
             return;
         }
@@ -719,6 +818,12 @@ public final class EditorScreen extends Screen {
         label(fill, "fill", box, tooBig, counts.fill());
         label(delete, "delete", box, tooBig, counts.delete());
         label(replace, "replace", box, tooBig || EditorSession.replaceFrom == null, counts.replace());
+        if (copySelection != null) {
+            copySelection.active = box != null;
+            cutSelection.active = ready;
+            pasteCopy.active = EditorSession.clip != null;
+        }
+        saveSelection.active = box != null;
         fillMode.setMessage(text(EditorSession.airOnly ? "air_only" : "everything"));
         keepShape.setMessage(text(EditorSession.keepShape ? "keep_shape.on" : "keep_shape.off"));
         mixToggle.setMessage(text(EditorSession.useMix ? "mix.on" : "mix"));
@@ -741,12 +846,12 @@ public final class EditorScreen extends Screen {
     }
 
     private void updateMoveWidgets() {
-        boolean any = EditorSession.region() != null;
-        for (Button b : new Button[]{turnLeft, turnRight, flip, flipUp}) b.active = any;
-        copy.setMessage(toggle("copy", EditorSession.moveCopy));
-        moveAir.setMessage(toggle("move_air", EditorSession.moveAir));
+        boolean pasting = picking(EditorSession.Pick.PASTE);
+        for (Button b : new Button[]{turnLeft, turnRight, flip, flipUp}) b.active = MoveTool.carrying();
+        if (copy != null) copy.setMessage(toggle("copy", EditorSession.moveCopy));
+        moveAir.setMessage(pasting ? toggle("paste.air", EditorSession.pasteAir) : toggle("move_air", EditorSession.moveAir));
         apply.active = MoveTool.pending() && !EditorSession.running();
-        resetMove.active = MoveTool.pending();
+        resetMove.active = pasting || MoveTool.pending();
     }
 
     private void updatePathWidgets() {
@@ -903,11 +1008,15 @@ public final class EditorScreen extends Screen {
                     mode = Mode.LASSO;
                 }
                 case PATH -> pathDown(mouseX, mouseY);
-                case MOVE -> {
+                case MOVE, PASTE -> {
                     MoveTool.Handle under = MoveTool.handleAt(mouseX, mouseY, width, height);
                     if (under != null) {
                         MoveTool.grab(under, from, ray(mouseX, mouseY));
                         mode = Mode.HANDLE;
+                    } else if (EditorSession.pick == EditorSession.Pick.PASTE) {
+                        // A click puts the copy there; the button or Enter pastes it
+                        BlockHitResult block = blockUnder(mouseX, mouseY);
+                        if (block != null) standOn(block);
                     }
                 }
             }
@@ -1154,6 +1263,7 @@ public final class EditorScreen extends Screen {
         }
         if (getFocused() instanceof EditBox) {
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                if (getFocused() == saveName) saveNow();
                 setFocused(null);
                 return true;
             }
@@ -1167,29 +1277,45 @@ public final class EditorScreen extends Screen {
             PacketHandler.sendToServer(new UndoPacket());
         } else if (hasControlDown() && KeyBindings.redo.matches(key, scanCode)) {
             PacketHandler.sendToServer(new RedoPacket());
+        } else if (hasControlDown() && key == GLFW.GLFW_KEY_C) {
+            if (mode == Mode.NONE) EditorSession.copy();
+        } else if (hasControlDown() && key == GLFW.GLFW_KEY_X) {
+            if (mode == Mode.NONE) EditorSession.cut();
+        } else if (hasControlDown() && key == GLFW.GLFW_KEY_V) {
+            if (mode == Mode.NONE) startPaste();
         } else if (hasControlDown() && key == GLFW.GLFW_KEY_F) {
             if (fill != null && fill.active) EditorSession.edit(EditOp.FILL);
         } else if (key == GLFW.GLFW_KEY_DELETE) {
             if (delete != null && delete.active) EditorSession.edit(EditOp.DELETE);
         } else if (key == GLFW.GLFW_KEY_F) {
-            BlockBox at = picking(EditorSession.Pick.MOVE) && MoveTool.pending() ? MoveTool.destination() : box;
+            BlockBox at = carries() && MoveTool.pending() ? MoveTool.destination() : box;
             if (at != null) EditorSession.camera().frame(at, EditorSession.tanHalfY());
         } else if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) {
             if (mode == Mode.NONE) numbered(key - GLFW.GLFW_KEY_1);
         } else if (key == GLFW.GLFW_KEY_0) {
             if (mode == Mode.NONE) useTool(null, EditorSession.Pick.PATH);
+        } else if (picking(EditorSession.Pick.PASTE)) {
+            carryKey(key, scanCode);
         } else if (box != null && EditorSession.tool == null && EditorSession.pick != EditorSession.Pick.PATH) {
             MoveTool.follow(EditorSession.region()); // the selection may be newer than the last frame
             if (EditorSession.pick != EditorSession.Pick.MOVE) nudge(key, scanCode);
-            else if (key == GLFW.GLFW_KEY_R) MoveTool.turn(hasShiftDown() ? -1 : 1);
-            else if (key == GLFW.GLFW_KEY_M) mirror();
-            else if (key == GLFW.GLFW_KEY_U) MoveTool.flip(Direction.Axis.Y);
-            else if (key == GLFW.GLFW_KEY_C) EditorSession.moveCopy = !EditorSession.moveCopy;
-            else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) EditorSession.move();
-            else nudge(key, scanCode);
+            else carryKey(key, scanCode);
         }
         // Nothing else reaches the widgets: the movement keys are read every frame
         return true;
+    }
+
+    /** The keys that work on what the Move tool carries. */
+    private void carryKey(int key, int scanCode) {
+        boolean pasting = picking(EditorSession.Pick.PASTE);
+        if (key == GLFW.GLFW_KEY_R) MoveTool.turn(hasShiftDown() ? -1 : 1);
+        else if (key == GLFW.GLFW_KEY_M) mirror();
+        else if (key == GLFW.GLFW_KEY_U) MoveTool.flip(Direction.Axis.Y);
+        else if (key == GLFW.GLFW_KEY_C && !pasting) EditorSession.moveCopy = !EditorSession.moveCopy;
+        else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+            if (pasting) paste();
+            else EditorSession.move();
+        } else nudge(key, scanCode);
     }
 
     /** The keys that work on the path's points. */
@@ -1230,7 +1356,7 @@ public final class EditorScreen extends Screen {
     private void nudge(int key, int scanCode) {
         BlockPos step = step(key, scanCode);
         if (step == null) return;
-        if (EditorSession.pick == EditorSession.Pick.MOVE) {
+        if (carries()) {
             MoveTool.dx += step.getX();
             MoveTool.dy += step.getY();
             MoveTool.dz += step.getZ();
@@ -1241,7 +1367,9 @@ public final class EditorScreen extends Screen {
 
     /** One step back: out of a field, out of a drag, out of the selection, out of the editor. */
     private void escape() {
-        if (getFocused() instanceof EditBox) {
+        if (saving) {
+            setSaving(false);
+        } else if (getFocused() instanceof EditBox) {
             setFocused(null);
         } else if (mode == Mode.FACE && faceDrag != null) {
             EditorSession.select(faceDrag.start());
