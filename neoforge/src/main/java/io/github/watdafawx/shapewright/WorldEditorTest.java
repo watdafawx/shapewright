@@ -8,6 +8,8 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
@@ -162,6 +164,101 @@ final class WorldEditorTest {
                 .run(() -> press("undo"))
                 .waitTicks(100)
                 .check("big-undo", () -> expectCount(big(), Blocks.STONE, 0))
+                // --- brushes: a hill with a tree on it, flattened by dragging across it ----------------------
+                .onServerRun(p -> hill(p.serverLevel()))
+                .run(() -> {
+                    EditorSession.select(null);
+                    EditorSession.camera().place(new Vec3(240.5, GROUND + 18, 194), 0, 45);
+                    key(GLFW.GLFW_KEY_2);
+                })
+                .waitTicks(30)
+                .run(() -> point(new Vec3(240.5, GROUND + 5, 210.5)))
+                .waitTicks(10)
+                .screenshotStep("flatten-preview")
+                .run(() -> {
+                    double[] at = point(new Vec3(232.5, GROUND + 1, 210.5));
+                    screen().mouseClicked(at[0], at[1], 0);
+                });
+        for (int x = 233; x <= 247; x++) {
+            int to = x;
+            seq.run(() -> point(new Vec3(to + 0.5, GROUND + 1, 210.5))).waitTicks(3);
+        }
+        seq.run(() -> {
+                    double[] at = point(new Vec3(247.5, GROUND + 1, 210.5));
+                    screen().mouseReleased(at[0], at[1], 0);
+                })
+                .waitTicks(30)
+                .check("flatten-levels-the-hill", () -> {
+                    List<String> f = new ArrayList<>(expectCount(new BlockBox(new BlockPos(236, GROUND + 1, 209),
+                            new BlockPos(244, GROUND + 8, 211)), Blocks.AIR, 9 * 8 * 3));
+                    f.addAll(expectCount(new BlockBox(new BlockPos(236, GROUND, 209), new BlockPos(244, GROUND, 211)),
+                            Blocks.GRASS_BLOCK, 27));
+                    return f;
+                })
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                .check("undo-brings-the-hill-back", () -> {
+                    List<String> f = new ArrayList<>(expectCount(one(240, GROUND + 4, 210), Blocks.GRASS_BLOCK, 1));
+                    f.addAll(expectCount(one(240, GROUND + 7, 210), Blocks.OAK_LEAVES, 1));
+                    return f;
+                })
+                // Raise: held still on level ground, it keeps building
+                .run(() -> key(GLFW.GLFW_KEY_3))
+                .waitTicks(5)
+                .run(() -> {
+                    double[] at = point(new Vec3(228.5, GROUND + 1, 205.5));
+                    screen().mouseClicked(at[0], at[1], 0);
+                })
+                .waitTicks(30)
+                .run(() -> {
+                    double[] at = point(new Vec3(228.5, GROUND + 1, 205.5));
+                    screen().mouseReleased(at[0], at[1], 0);
+                })
+                .waitTicks(30)
+                .screenshotStep("raised")
+                .check("raise-builds-up", () -> {
+                    int high = SelfTest.onServer(p -> {
+                        int y = GROUND;
+                        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+                        for (int x = 222; x <= 234; x++) {
+                            for (int z = 199; z <= 211; z++) {
+                                while (!p.serverLevel().getBlockState(pos.set(x, y + 1, z)).isAir()) y++;
+                            }
+                        }
+                        return y - GROUND;
+                    });
+                    return high >= 3 ? List.of() : List.of("only " + high + " blocks higher");
+                })
+                // The pointer did not move, so the brush must not have crept toward the camera
+                .check("raise-stays-put", () -> expectCount(new BlockBox(new BlockPos(222, GROUND + 1, 193),
+                        new BlockPos(234, GROUND + 3, 197)), Blocks.AIR, 13 * 3 * 5))
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                .check("undo-takes-the-mound-away", () -> expectCount(new BlockBox(new BlockPos(222, GROUND + 1, 199),
+                        new BlockPos(232, GROUND + 6, 209)), Blocks.AIR, 11 * 6 * 11))
+                // Paint: one dab
+                .run(() -> key(GLFW.GLFW_KEY_6))
+                .waitTicks(5)
+                .run(() -> {
+                    double[] at = point(new Vec3(228.5, GROUND + 1, 205.5));
+                    screen().mouseClicked(at[0], at[1], 0);
+                    screen().mouseReleased(at[0], at[1], 0);
+                })
+                .waitTicks(30)
+                .screenshotStep("painted")
+                .check("paint-repaints-the-surface", () -> {
+                    int left = count(new BlockBox(new BlockPos(226, GROUND, 203), new BlockPos(230, GROUND, 207)),
+                            Blocks.GRASS_BLOCK);
+                    return left == 0 ? List.of() : List.of(left + " of the middle 25 are still grass");
+                })
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                // Back to selecting for the rest
+                .run(() -> {
+                    key(GLFW.GLFW_KEY_1);
+                    EditorSession.select(big());
+                })
+                .waitTicks(10)
                 .run(() -> press("goto"))
                 .waitTicks(20)
                 .check("go-there-brings-the-player", () -> {
@@ -190,6 +287,44 @@ final class WorldEditorTest {
                     return f;
                 });
         return seq;
+    }
+
+    /** A mound of dirt under grass, with a small tree on top. */
+    private static void hill(ServerLevel level) {
+        for (int x = -5; x <= 5; x++) {
+            for (int z = -5; z <= 5; z++) {
+                int high = (int) Math.round(Math.max(0, 4.4 - Math.sqrt(x * x + z * z)));
+                for (int y = 0; y <= high; y++) {
+                    level.setBlockAndUpdate(new BlockPos(240 + x, GROUND + y, 210 + z),
+                            (y == high ? Blocks.GRASS_BLOCK : Blocks.DIRT).defaultBlockState());
+                }
+            }
+        }
+        for (int y = 5; y <= 6; y++) level.setBlockAndUpdate(new BlockPos(240, GROUND + y, 210), Blocks.OAK_LOG.defaultBlockState());
+        level.setBlockAndUpdate(new BlockPos(240, GROUND + 7, 210), Blocks.OAK_LEAVES.defaultBlockState()
+                .setValue(LeavesBlock.PERSISTENT, true));
+    }
+
+    /** Moves the game's idea of the pointer onto a point of the world. @return it in GUI coordinates */
+    private static double[] point(Vec3 at) {
+        double[] gui = gui(at);
+        var window = mc().getWindow();
+        try {
+            for (var axis : new String[]{"xpos", "ypos"}) {
+                var field = net.minecraft.client.MouseHandler.class.getDeclaredField(axis);
+                field.setAccessible(true);
+                field.setDouble(mc().mouseHandler, axis.equals("xpos")
+                        ? gui[0] * window.getScreenWidth() / window.getGuiScaledWidth()
+                        : gui[1] * window.getScreenHeight() / window.getGuiScaledHeight());
+            }
+        } catch (ReflectiveOperationException e) {
+            SelfTest.fail("world-editor", "cannot place the pointer: " + e);
+        }
+        return gui;
+    }
+
+    private static BlockBox one(int x, int y, int z) {
+        return new BlockBox(new BlockPos(x, y, z), new BlockPos(x, y, z));
     }
 
     private static Minecraft mc() {

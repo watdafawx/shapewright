@@ -4,11 +4,14 @@ import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditOp;
 import io.github.watdafawx.shapewright.editor.EditRequest;
 import io.github.watdafawx.shapewright.editor.EditorMath;
+import io.github.watdafawx.shapewright.editor.brush.BrushSettings;
+import io.github.watdafawx.shapewright.editor.brush.BrushTool;
 import io.github.watdafawx.shapewright.editor.server.EditorServer;
 import io.github.watdafawx.shapewright.hud.BuildHud;
 import io.github.watdafawx.shapewright.hud.HudModel;
 import io.github.watdafawx.shapewright.network.EditorEditC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorStatusS2CPacket;
+import io.github.watdafawx.shapewright.palette.PalettePattern;
 import io.github.watdafawx.shapewright.platform.Services;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -22,7 +25,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -42,6 +47,25 @@ public final class EditorSession {
     static boolean keepShape = true;
     /** Camera flying speed, as a factor of the usual. */
     static double speed = 1;
+
+    /** The brush in hand, or null while selecting. */
+    static @Nullable BrushTool tool;
+    static int radius = 6, flat = 100, smooth = 50, natural = 40, strength = 50, depth = 1, band = 3;
+    /** FLATTEN levels to this instead of to where the stroke starts. */
+    static @Nullable Integer lockedHeight;
+    static final @Nullable BlockState[] paint = {Blocks.GRAVEL.defaultBlockState(), Blocks.COARSE_DIRT.defaultBlockState(), null};
+    static PalettePattern pattern = PalettePattern.NOISE;
+    static boolean naturalOnly = true, clearPlants = true, inSelection;
+
+    /** What a stroke started now would go by. */
+    static BrushSettings settings(int targetY) {
+        List<Integer> blocks = new ArrayList<>();
+        for (BlockState state : paint) {
+            if (state != null) blocks.add(Block.getId(state));
+        }
+        return new BrushSettings(tool, radius, flat, smooth, natural, strength, targetY, depth, blocks, pattern, band,
+                naturalOnly, clearPlants, inSelection ? selection() : null);
+    }
 
     private static @Nullable EditorScreen screen;
     private static @Nullable ResourceKey<Level> dimension;

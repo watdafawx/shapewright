@@ -1,36 +1,36 @@
 package io.github.watdafawx.shapewright.editor.server;
 
-import io.github.watdafawx.shapewright.editor.BlockBox;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * What an edit changed, in the order it changed it: position, old state and new state as three ints a
- * block, plus block entity contents where there were some. A {@code Map<BlockPos, BlockChange>}, as the
- * build modes keep, is far too heavy for millions of blocks.
+ * What an edit changed, in the order it changed it: position, old state and new state a block, plus block
+ * entity contents where there were some. A {@code Map<BlockPos, BlockChange>}, as the build modes keep, is
+ * far too heavy for millions of blocks.
  */
 public final class EditRecord {
 
-    // Positions are kept as an index into the box grown by one block: the other half of a door or bed can
-    // lie just outside the selection
-    private final int originX, originY, originZ;
-    private final long width, depth;
-
-    private final IntArrayList positions = new IntArrayList();
+    private final LongArrayList positions = new LongArrayList();
     private final IntArrayList before = new IntArrayList();
     private final IntArrayList after = new IntArrayList();
     private final Int2ObjectOpenHashMap<CompoundTag> beforeData = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<CompoundTag> afterData = new Int2ObjectOpenHashMap<>();
+    /** Where each position is in the lists, for an edit that comes back to blocks it has changed before. */
+    private final @Nullable Long2IntOpenHashMap seen;
 
-    public EditRecord(BlockBox box) {
-        originX = box.min().getX() - 1;
-        originY = box.min().getY() - 1;
-        originZ = box.min().getZ() - 1;
-        width = box.sizeX() + 2L;
-        depth = box.sizeZ() + 2L;
+    public EditRecord() {
+        this(false);
+    }
+
+    /** @param revisits the edit may change a block more than once, as a brush stroke does */
+    public EditRecord(boolean revisits) {
+        seen = revisits ? new Long2IntOpenHashMap() : null;
+        if (seen != null) seen.defaultReturnValue(-1);
     }
 
     public int size() {
@@ -38,18 +38,23 @@ public final class EditRecord {
     }
 
     public void add(BlockPos pos, int oldState, int newState, @Nullable CompoundTag data) {
+        long key = pos.asLong();
+        if (seen != null) {
+            int i = seen.get(key);
+            if (i >= 0) {
+                after.set(i, newState); // what it was before the edit stays
+                return;
+            }
+            seen.put(key, positions.size());
+        }
         if (data != null) beforeData.put(positions.size(), data);
-        positions.add(Math.toIntExact((pos.getY() - originY) * width * depth
-                + (pos.getZ() - originZ) * width + (pos.getX() - originX)));
+        positions.add(key);
         before.add(oldState);
         after.add(newState);
     }
 
     public BlockPos.MutableBlockPos pos(int i, BlockPos.MutableBlockPos into) {
-        long index = positions.getInt(i);
-        long layer = width * depth;
-        return into.set(originX + (int) (index % width), originY + (int) (index / layer),
-                originZ + (int) (index % layer / width));
+        return into.set(positions.getLong(i));
     }
 
     public int before(int i) {

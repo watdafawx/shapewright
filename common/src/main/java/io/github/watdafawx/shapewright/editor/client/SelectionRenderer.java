@@ -23,10 +23,14 @@ public final class SelectionRenderer {
         Matrix4f projection = RenderSystem.getProjectionMatrix();
         EditorSession.setView(1 / projection.m11(), projection.m11() / projection.m00());
 
+        EditorScreen screen = net.minecraft.client.Minecraft.getInstance().screen instanceof EditorScreen open ? open : null;
+        Brush.Preview brush = screen == null ? null : screen.preview();
         BlockBox box = EditorSession.selection();
-        if (box == null) return;
-        Direction highlighted = net.minecraft.client.Minecraft.getInstance().screen instanceof EditorScreen screen
-                ? screen.highlighted() : null;
+        if (box == null) {
+            if (brush != null) draw(poseStack.last().pose(), brush, camX, camY, camZ);
+            return;
+        }
+        Direction highlighted = screen == null ? null : screen.highlighted();
         float grow = grow(box, camX, camY, camZ);
         float[] low = {(float) (box.min().getX() - camX) - grow, (float) (box.min().getY() - camY) - grow,
                 (float) (box.min().getZ() - camZ) - grow};
@@ -48,6 +52,17 @@ public final class SelectionRenderer {
         edges(pose, low, high, 0xFF);
         RenderSystem.depthMask(true);
         RenderSystem.enableCull();
+        RenderSystem.disableBlend();
+        if (brush != null) draw(pose, brush, camX, camY, camZ);
+    }
+
+    private static void draw(Matrix4f pose, Brush.Preview brush, double camX, double camY, double camZ) {
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.depthMask(false);
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        BrushRenderer.render(pose, brush, camX, camY, camZ);
+        RenderSystem.depthMask(true);
         RenderSystem.disableBlend();
     }
 

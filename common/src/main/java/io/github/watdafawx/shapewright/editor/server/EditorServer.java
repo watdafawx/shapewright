@@ -4,6 +4,11 @@ import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditOp;
 import io.github.watdafawx.shapewright.editor.EditRequest;
+import io.github.watdafawx.shapewright.editor.brush.BrushSettings;
+import io.github.watdafawx.shapewright.editor.brush.BrushTool;
+import io.github.watdafawx.shapewright.editor.brush.Stroke;
+import io.github.watdafawx.shapewright.network.EditorStrokeC2SPacket;
+import io.github.watdafawx.shapewright.platform.Services;
 import io.github.watdafawx.shapewright.network.EditorGotoC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorStatusS2CPacket;
 import io.github.watdafawx.shapewright.network.HudMessageS2CPacket;
@@ -26,8 +31,10 @@ import java.util.UUID;
 /** The server side of the world editor: checks what a client asks for and runs it. */
 public final class EditorServer {
 
-    /** One edit at a time per player. */
-    private static final Map<UUID, RegionJob> RUNNING = new HashMap<>();
+    /** The newest edit of each player that is still running: one box edit at a time, strokes follow each other. */
+    private static final Map<UUID, EditJob> RUNNING = new HashMap<>();
+    /** The last stroke each player started, so a late packet of an undone one does not begin it again. */
+    private static final Map<UUID, Integer> STROKES = new HashMap<>();
 
     private EditorServer() {}
 
@@ -65,10 +72,55 @@ public final class EditorServer {
         if (!validBlocks(request, player)) return;
 
         UUID id = player.getUUID();
-        RegionJob job = new RegionJob(player, level, request, box, () -> RUNNING.remove(id));
+        RegionJob[] made = new RegionJob[1];
+        RegionJob job = made[0] = new RegionJob(player, level, request, box, () -> RUNNING.remove(id, made[0]));
         RUNNING.put(id, job);
         BuildQueue.begin();
         BuildQueue.submitBulk(player, job);
+    }
+
+    /** More of a brush stroke. */
+    public static void handleStroke(EditorStrokeC2SPacket packet, ServerPlayer player) {
+        ServerLevel level = player.serverLevel();
+        UUID id = player.getUUID();
+        EditJob running = RUNNING.get(id);
+        StrokeJob stroke = running instanceof StrokeJob s && s.id == packet.id() ? s : null;
+        if (stroke == null) {
+            if (packet.dabs().length == 0 || Integer.valueOf(packet.id()).equals(STROKES.get(id))) return;
+            STROKES.put(id, packet.id());
+            if (!allowed(player)) {
+                refuse(player, "not_allowed");
+                return;
+            }
+            if (running instanceof StrokeJob earlier) earlier.end();
+            else if (running != null) {
+                refuse(player, "busy");
+                return;
+            }
+            BrushSettings settings = packet.settings();
+            if (settings.tool() == BrushTool.PAINT && (settings.paint().isEmpty() || settings.paint().stream()
+                    .map(Block::stateById).anyMatch(state -> state.isAir() || EditRequest.isTwoBlocks(state)))) {
+                refuse(player, "no_paint");
+                return;
+            }
+            StrokeJob[] made = new StrokeJob[1];
+            stroke = made[0] = new StrokeJob(player, level, packet.id(), settings, () -> RUNNING.remove(id, made[0]));
+            RUNNING.put(id, stroke);
+            BuildQueue.begin();
+            BuildQueue.submitBulk(player, stroke);
+        }
+        stroke.heard();
+        for (long dab : packet.dabs()) {
+            BlockPos at = new BlockPos(Stroke.x(dab), level.getMinBuildHeight(), Stroke.z(dab));
+            if (level.getWorldBorder().isWithinBounds(at) && level.hasChunkAt(at)) stroke.dab(dab);
+        }
+        if (packet.end()) stroke.end();
+    }
+
+    /** Whether claim mods let the player turn what is at {@code pos} into {@code target}. */
+    static boolean mayChange(ServerPlayer player, ServerLevel level, BlockPos pos, BlockState old, BlockState target) {
+        if (!old.isAir() && !Services.PLATFORM.mayBreak(player, pos, old)) return false;
+        return target.isAir() ? level.mayInteract(player, pos) : Services.PLATFORM.mayPlace(player, pos);
     }
 
     private static boolean validBlocks(EditRequest request, ServerPlayer player) {
@@ -96,7 +148,7 @@ public final class EditorServer {
 
     /** The Stop button: the running edit ends and what it did is taken back. */
     public static void handleStop(ServerPlayer player) {
-        RegionJob job = RUNNING.get(player.getUUID());
+        EditJob job = RUNNING.get(player.getUUID());
         if (job == null) return;
         if (job.recorded()) PacketHandler.handleUndo(player, 1);
         else job.cancel();
@@ -109,7 +161,7 @@ public final class EditorServer {
      * @return true when that is what happened
      */
     public static boolean cancelUnstarted(ServerPlayer player) {
-        RegionJob job = RUNNING.get(player.getUUID());
+        EditJob job = RUNNING.get(player.getUUID());
         if (job == null || job.recorded()) return false;
         job.cancel();
         return true;

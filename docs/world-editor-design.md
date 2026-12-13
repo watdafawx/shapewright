@@ -157,16 +157,21 @@ compile; its testing comes later (it also still lacks a place-protection check, 
 **Done when** those pass and, in the ATM10 pack, a box can be selected from the air, adjusted by its faces, filled and
 undone without typing a coordinate.
 
-## Phase 2 outline (for fit, not to build now)
+## Phase 2: brushes (built)
 
-- A stroke is a stream of dabs (centre, radius, settings); the server computes the changes from the loaded terrain,
-  per column, with code shared with the client preview. One `EditRecord` per stroke, open from mouse down to mouse up.
-- **Flatten:** a round brush dragged over the ground. The target height is where the stroke started, or a locked
-  height. Each column moves toward it, keeping its own surface block and subsoil, cutting above and filling below.
-  Settings: *flat* (how far a column goes toward the target), *smooth* (blend with its neighbours), *natural* (soft
-  edge and slight roughness, as `TerrainBlender` already does). Preview before applying shows the surface wireframe
-  and `+added / -removed`.
-- Then raise/lower, smooth (keeping the block count) and paint (reusing `PalettePattern`).
+Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is drawn.
+
+- **Height math** (`brush/Stroke`): a column's new height comes from its height before the stroke and the weight the
+  brush has given it (the most for Flatten and Smooth, the sum for Raise and Lower), so dragging back and forth does
+  not pile up and the preview is what you get. *Flat* is how far toward the target, *smooth* a 5x5 blend with the
+  neighbours, *natural* a soft falloff with a ragged rim.
+- **Server** (`StrokeJob`): the client sends dabs; the job is a `BuildQueue` bulk step that stays at the head until
+  the stroke ends (or goes quiet for 5 s). Columns are cut or filled with their own surface block and subsoil, water
+  stays water, claim checks apply, and the whole stroke is one `EditRecord` that keeps each block's first state.
+- **Guards:** *natural ground only* leaves columns topped by anything built; *clear plants* removes vegetation and
+  trees; *inside selection* limits to the box's sides.
+- **Preview:** a grid at the heights one click would give, with the +/- block counts. No preview of a whole drag.
+- **Limits:** height based, so overhangs and caves are not shaped. Radius up to 48.
 
 ## Decisions to confirm
 

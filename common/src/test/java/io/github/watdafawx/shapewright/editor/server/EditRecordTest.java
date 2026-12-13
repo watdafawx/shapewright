@@ -12,7 +12,7 @@ class EditRecordTest {
     @Test
     void keepsPositionsStatesAndData() {
         BlockBox box = new BlockBox(new BlockPos(-30, -64, 100), new BlockPos(-10, 319, 140));
-        EditRecord record = new EditRecord(box);
+        EditRecord record = new EditRecord();
         CompoundTag data = new CompoundTag();
         data.putString("id", "chest");
         // Both corners, and the block beyond each: where the other half of a door can be
@@ -30,5 +30,17 @@ class EditRecordTest {
         assertNull(record.beforeData(0));
         record.setAfter(2, 7);
         assertEquals(7, record.after(2));
+    }
+
+    @Test
+    void aRevisitedBlockKeepsWhatItWasFirst() {
+        EditRecord record = new EditRecord(true);
+        BlockPos pos = new BlockPos(5, -20, -7);
+        record.add(pos, 1, 2, null);
+        record.add(pos.above(), 3, 4, null);
+        record.add(pos, 2, 9, null);
+        assertEquals(2, record.size());
+        assertEquals(1, record.before(0));
+        assertEquals(9, record.after(0));
     }
 }

@@ -1,3 +1,9 @@
+## 5.19.11
+
+Update the server and the client.
+
+- **World editor brushes: Flatten, Raise, Lower, Smooth and Paint** (keys 2 to 6). The ground changes as you drag. Flatten levels to the height you start on, or to one you lock with Alt+click, with Flat, Smooth and Natural sliders, and shows a grid of the result with the blocks it would add and take before you click. Paint mixes up to three blocks in patches. Each stroke is one undo. By default the brushes leave anything built alone and clear grass and trees out of the way.
+
 ## 5.19.10
 
 Update the server and the client.

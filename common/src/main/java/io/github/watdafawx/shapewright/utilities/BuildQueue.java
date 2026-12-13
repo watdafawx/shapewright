@@ -41,6 +41,9 @@ public final class BuildQueue {
         /** Does up to about {@code budget} blocks, not running past {@code deadline} (nanoTime); true when done. */
         boolean work(int budget, long deadline);
 
+        /** No more is coming (the queue is being finished): work that waits for input stops waiting. */
+        default void end() {}
+
         /** Taken out of the queue unfinished. */
         default void dropped() {}
     }
@@ -100,6 +103,7 @@ public final class BuildQueue {
     public static void submitBulk(ServerPlayer player, Bulk bulk) {
         Job job = jobs.computeIfAbsent(player.getUUID(), id -> new Job());
         job.pending.add(new Step(nextOperation, null, null, null, () -> {
+            bulk.end();
             boolean done = false;
             while (!done) done = bulk.work(Integer.MAX_VALUE, Long.MAX_VALUE);
         }, bulk));

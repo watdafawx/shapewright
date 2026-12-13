@@ -57,7 +57,7 @@ public enum PalettePattern {
      * Smooth 3D value noise in [0, 1): random values on a lattice {@code scale} blocks apart,
      * blended with smoothstep between them. Stable per position.
      */
-    static double valueNoise(int x, int y, int z, double scale) {
+    public static double valueNoise(int x, int y, int z, double scale) {
         double fx = x / scale, fy = y / scale, fz = z / scale;
         int x0 = (int) Math.floor(fx), y0 = (int) Math.floor(fy), z0 = (int) Math.floor(fz);
         double tx = smooth(fx - x0), ty = smooth(fy - y0), tz = smooth(fz - z0);

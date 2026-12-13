@@ -7,8 +7,6 @@ import io.github.watdafawx.shapewright.editor.EditRequest;
 import io.github.watdafawx.shapewright.editor.Slices;
 import io.github.watdafawx.shapewright.network.EditorStatusS2CPacket;
 import io.github.watdafawx.shapewright.network.HudMessageS2CPacket;
-import io.github.watdafawx.shapewright.platform.Services;
-import io.github.watdafawx.shapewright.utilities.BuildQueue;
 import io.github.watdafawx.shapewright.utilities.QuietBlocks;
 import io.github.watdafawx.shapewright.utilities.UndoManager;
 import net.minecraft.core.BlockPos;
@@ -34,7 +32,7 @@ import java.util.Locale;
  * One running edit. Unlike a build mode it never lists its positions up front: it walks the box a slice at
  * a time, reading the world as it goes, so a few million blocks cost no more memory than what they change.
  */
-final class RegionJob implements BuildQueue.Bulk {
+final class RegionJob implements EditJob {
 
     /** How often the client hears how far the edit is, in ticks. */
     private static final int REPORT_EVERY = 4;
@@ -66,18 +64,18 @@ final class RegionJob implements BuildQueue.Bulk {
         this.done = done;
         from = request.op() == EditOp.REPLACE ? BuiltInRegistries.BLOCK.get(request.from()) : Blocks.AIR;
         with = request.op() == EditOp.DELETE ? Blocks.AIR.defaultBlockState() : Block.stateById(request.state());
-        record = new EditRecord(box);
+        record = new EditRecord();
         // Removing goes from the top, so nothing is left hanging for the next tick; placing from the ground up
         slices = new Slices(box, with.isAir());
     }
 
-    /** Whether the edit has changed anything, and so has its place in the history. */
-    boolean recorded() {
+    @Override
+    public boolean recorded() {
         return recorded;
     }
 
-    /** Stops where it is. What was changed stays, in the history. */
-    void cancel() {
+    @Override
+    public void cancel() {
         cancelled = true;
     }
 
@@ -150,17 +148,13 @@ final class RegionJob implements BuildQueue.Bulk {
                     ? target(other) : Blocks.AIR.defaultBlockState();
             if (otherTarget == null) other = null;
         }
-        if (!allowed(at, old, target) || other != null && !allowed(otherPos, other, otherTarget)) {
+        if (!EditorServer.mayChange(player, level, at, old, target)
+                || other != null && !EditorServer.mayChange(player, level, otherPos, other, otherTarget)) {
             skipped++;
             return;
         }
         set(at, old, target);
         if (other != null) set(otherPos, other, otherTarget);
-    }
-
-    private boolean allowed(BlockPos pos, BlockState old, BlockState target) {
-        if (!old.isAir() && !Services.PLATFORM.mayBreak(player, pos, old)) return false;
-        return target.isAir() ? level.mayInteract(player, pos) : Services.PLATFORM.mayPlace(player, pos);
     }
 
     private void set(BlockPos pos, BlockState old, BlockState target) {
