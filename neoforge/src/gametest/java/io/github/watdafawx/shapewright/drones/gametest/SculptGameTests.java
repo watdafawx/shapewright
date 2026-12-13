@@ -181,28 +181,32 @@ public class SculptGameTests {
         Map<BlockPos, String> before = snapshot(helper);
 
         BrushSettings roughen = settings(helper, BrushTool.SMOOTH, BrushSettings.Mode.ROUGHEN, 3, 100, true, Mask.NONE, within);
-        stroke(helper, player, roughen, 2, 4, 3, 1);
+        // The noise follows the stroke's number and the plot's place in the world, and a patch this small can
+        // come out all bumps or all dents: try a few strokes, none of which may leave a block floating
+        boolean added = false, carved = false;
+        for (int attempt = 0; attempt < 8 && !(added && carved); attempt++) {
+            stroke(helper, player, roughen, 2, 4, 3, 1);
+            added |= count(helper, 3, 1, 0, 6, 7, 7, Blocks.STONE) > 0;
+            carved |= count(helper, 2, 1, 0, 2, 7, 7, Blocks.AIR) > 0;
 
-        int added = count(helper, 3, 1, 0, 6, 7, 7, Blocks.STONE);
-        int carved = count(helper, 2, 1, 0, 2, 7, 7, Blocks.AIR);
-        helper.assertTrue(added > 0, "roughen added no blocks in front of the wall");
-        helper.assertTrue(carved > 0, "roughen carved no dents into the wall");
-
-        // Every solid block inside the plot must have at least one face-connected solid neighbour
-        for (BlockPos pos : BlockPos.betweenClosed(1, 2, 1, 6, 6, 6)) {
-            if (!helper.getBlockState(pos).is(Blocks.STONE)) continue;
-            boolean attached = false;
-            for (Direction dir : Direction.values()) {
-                if (helper.getBlockState(pos.relative(dir)).is(Blocks.STONE)) {
-                    attached = true;
-                    break;
+            // Every solid block inside the plot must have at least one face-connected solid neighbour
+            for (BlockPos pos : BlockPos.betweenClosed(1, 2, 1, 6, 6, 6)) {
+                if (!helper.getBlockState(pos).is(Blocks.STONE)) continue;
+                boolean attached = false;
+                for (Direction dir : Direction.values()) {
+                    if (helper.getBlockState(pos.relative(dir)).is(Blocks.STONE)) {
+                        attached = true;
+                        break;
+                    }
                 }
+                helper.assertTrue(attached, "floating single stone block at " + pos);
             }
-            helper.assertTrue(attached, "floating single stone block at " + pos);
-        }
 
-        undo(player);
-        same(helper, before, "undo roughen");
+            undo(player);
+            same(helper, before, "undo roughen");
+        }
+        helper.assertTrue(added, "roughen never added a block in front of the wall");
+        helper.assertTrue(carved, "roughen never carved a dent into the wall");
         helper.succeed();
     }
 
