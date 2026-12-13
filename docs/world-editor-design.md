@@ -285,6 +285,13 @@ Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is 
 - **Toggle:** **Entities** in the Move and Paste panel. Copy always keeps them, so a paste can still choose.
 - Not built: the ghost does not show entities; armour stand poses and items in frames are not mirrored.
 
+## View aids (built)
+
+- The **View** button swaps the right panel for its own, so no tool button or window is needed. Everything is client side; no packets, no mixins.
+- **Ruler** (`Measure`, unit tested): block middle to block middle, at most 64 points. It only takes clicks while the View panel is up; picking a tool ends it, and the line stays drawn until cleared or the editor closes. The total's length is the legs added up, its offsets are first point to last.
+- **Full bright** is a night vision effect given to the client's player alone and taken back on close (only if it is still the one given). The gamma option is never written, so a crash leaves nothing behind.
+- **Unseen blocks**: barrier, light and structure void within 5 chunks of the camera (4,000 at most), found by section palette. The ruler and readout pick them, light blocks included; selecting does not.
+
 ## Decisions to confirm
 
 1. **Hotkey** Right Shift, as in Axiom. It would clash if Axiom itself were installed.

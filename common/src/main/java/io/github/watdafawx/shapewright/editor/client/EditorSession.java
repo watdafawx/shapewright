@@ -313,6 +313,7 @@ public final class EditorSession {
         away = false;
         screen = new EditorScreen();
         mc.setScreen(screen);
+        ViewAids.relight();
     }
 
     public static void close() {
@@ -323,6 +324,7 @@ public final class EditorSession {
         mc.options.hideGui = hidGui;
         mc.smartCull = cullBefore;
         closing.letGo();
+        ViewAids.close();
         MoveTool.close();
         SelectionMask.close();
         PathTool.drop();
@@ -343,6 +345,7 @@ public final class EditorSession {
             clip = null;
             slopeFrom = null;
             dimension = null;
+            ViewAids.forget();
         }
         if (screen == null) return;
         if (mc.player == null || mc.level == null || mc.level.dimension() != dimension
@@ -350,6 +353,8 @@ public final class EditorSession {
             close();
             return;
         }
+        // The player may have been made anew, or real night vision run out
+        ViewAids.relight();
         if (mc.screen == screen) away = false;
         else if (!away) close(); // something else took over
         else if (mc.screen == null) mc.setScreen(screen);

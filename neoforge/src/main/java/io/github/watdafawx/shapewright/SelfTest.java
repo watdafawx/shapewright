@@ -156,6 +156,7 @@ public final class SelfTest {
         out.add(OpsEditorTest.scenario());
         out.add(SculptEditorTest.scenario());
         out.add(EntitiesEditorTest.scenario());
+        out.add(ViewEditorTest.scenario());
         out.add(ReadmeShots.looksScenario());
         if (GhostBridgeTest.present()) out.add(GhostBridgeTest.scenario());
         // EB_SELFTEST_ONLY=shape-ui (comma separated) runs just those scenarios, for quick iteration

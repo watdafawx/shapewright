@@ -40,6 +40,7 @@ public class RenderHandler {
         if (EditorSession.isOpen()) {
             BuildAnimations.render(poseStack, bufferSource, camX, camY, camZ);
             SelectionRenderer.render(poseStack, camX, camY, camZ);
+            io.github.watdafawx.shapewright.editor.client.ViewRenderer.render(poseStack, camX, camY, camZ);
             return;
         }
         io.github.watdafawx.shapewright.living.client.LivingClient.renderWorld(poseStack, bufferSource, camX, camY, camZ);
