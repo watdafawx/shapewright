@@ -24,6 +24,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.GameMasterBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.WallBlock;
@@ -113,6 +114,11 @@ final class MoveJob implements EditJob {
         for (int i = 0; i < clip.positions().size(); i++) {
             BlockState state = Block.stateById(clip.states().getInt(i));
             if (state.isAir() && !air) continue;
+            // Command, structure and jigsaw blocks only for those the game lets place them
+            if (state.getBlock() instanceof GameMasterBlock && !player.canUseGameMasterBlocks()) {
+                skipped++;
+                continue;
+            }
             BlockPos lands = clip.placed(i, transform, at);
             if (level.isOutsideBuildHeight(lands) || !level.getWorldBorder().isWithinBounds(lands) || !level.hasChunkAt(lands)) {
                 skipped++;

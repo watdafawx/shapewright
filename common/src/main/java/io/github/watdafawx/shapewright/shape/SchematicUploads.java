@@ -15,6 +15,8 @@ public final class SchematicUploads {
 
     /** Uploads kept per player; the least recently used one goes first. */
     private static final int PER_PLAYER = 8;
+    /** The name the world editor sends the schematic it is about to paste under: no library file can have it. */
+    public static final String PASTE = "editor:paste";
 
     /** A finished upload. */
     public record Upload(long hash, Map<Cell, String> blocks) {}
@@ -68,12 +70,19 @@ public final class SchematicUploads {
         }
         Map<String, Upload> mine = uploads.computeIfAbsent(player, k -> new LinkedHashMap<>(16, 0.75f, true));
         mine.put(name, new Upload(hash, blocks));
-        while (mine.size() > PER_PLAYER) mine.remove(mine.keySet().iterator().next());
+        // One waiting to be pasted does not push out what builds use: it is taken right after
+        while (mine.size() > PER_PLAYER + (mine.containsKey(PASTE) ? 1 : 0)) mine.remove(mine.keySet().iterator().next());
     }
 
     public static synchronized @Nullable Upload get(UUID player, String name) {
         Map<String, Upload> mine = uploads.get(player);
         return mine == null ? null : mine.get(name);
+    }
+
+    /** Like {@link #get}, and forgets it. */
+    public static synchronized @Nullable Upload take(UUID player, String name) {
+        Map<String, Upload> mine = uploads.get(player);
+        return mine == null ? null : mine.remove(name);
     }
 
     public static synchronized void clear(UUID player) {

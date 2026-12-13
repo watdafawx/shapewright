@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditOp;
+import io.github.watdafawx.shapewright.editor.EditorClip;
 import io.github.watdafawx.shapewright.editor.EditorMath;
 import io.github.watdafawx.shapewright.editor.path.PathSettings;
 import io.github.watdafawx.shapewright.editor.Noise;
@@ -24,6 +25,9 @@ import io.github.watdafawx.shapewright.network.RedoPacket;
 import io.github.watdafawx.shapewright.network.UndoPacket;
 import io.github.watdafawx.shapewright.platform.Services;
 import io.github.watdafawx.shapewright.screen.BlockPickerScreen;
+import io.github.watdafawx.shapewright.screen.SchematicLibraryFilter;
+import io.github.watdafawx.shapewright.screen.SchematicLibraryScreen;
+import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import io.github.watdafawx.shapewright.screen.ScreenWidgets;
 import io.github.watdafawx.shapewright.screen.UndoHistoryScreen;
 import io.github.watdafawx.shapewright.utilities.KeyBindings;
@@ -104,6 +108,8 @@ public final class EditorScreen extends Screen {
     private static final String[] FORMATS = {".schem", ".litematic", ".nbt"};
     private static int format;
     private static String lastName = "";
+    /** The schematic last picked, shown selected in the library. */
+    private static String lastSchematic = "";
     /** Where the pointer was last seen, for what a key press points at. */
     private double pointerX, pointerY;
     private @Nullable Button slopeToggle, sculptToggle, smoothModeButton;
@@ -258,6 +264,7 @@ public final class EditorScreen extends Screen {
         handle = null;
         saving = false;
         ViewAids.panelOpen = ViewAids.ruler = false;
+        EditorSession.schematic = null;
         EditorSession.tool = tool;
         EditorSession.pick = pick;
         rebuildWidgets();
@@ -565,6 +572,23 @@ public final class EditorScreen extends Screen {
         if (block != null) standOn(block);
     }
 
+    private void browseSchematics() {
+        EditorSession.visit(new SchematicLibraryScreen(this, lastSchematic, text("schematic.title"),
+                SchematicLibrary::entries, entry -> null, this::startSchematic));
+    }
+
+    /** Takes up a schematic of the library, standing on what is in the middle of the view. */
+    private void startSchematic(String name) {
+        lastSchematic = name;
+        SchematicPaste picked = SchematicPaste.read(name);
+        if (picked == null) return;
+        useTool(null, EditorSession.Pick.PASTE);
+        EditorSession.schematic = picked;
+        MoveTool.carry(picked.clip(), BlockPos.containing(EditorSession.camera().position()));
+        BlockHitResult block = blockUnder(width / 2.0, height / 2.0);
+        if (block != null) standOn(block);
+    }
+
     private void standOn(BlockHitResult block) {
         MoveTool.standOn(block.getBlockPos().relative(block.getDirection()));
     }
@@ -669,6 +693,9 @@ public final class EditorScreen extends Screen {
         for (int row = 0; row < 2; row++) {
             for (int axis = 0; axis < 3; axis++) addField(px + 26 + axis * 46, y + 10 + row * 16, row, axis);
         }
+        // Beside the title, where it needs no selection and no row of its own
+        button(px + w - 62, SIDE_Y + 1, 62, 12, text("schematic"), b -> browseSchematics())
+                .setTooltip(Tooltip.create(text("schematic.tooltip")));
         fit = button(px + w - 40, y + 42, 40, 14, text("fit"), b -> fit());
         fit.setTooltip(Tooltip.create(text("fit.tooltip")));
 
@@ -831,10 +858,16 @@ public final class EditorScreen extends Screen {
         } else if (pathing) {
             g.drawString(font, text("path.title", PathTool.points.size()), px, y, 0xFFFF55);
         } else if (pasting) {
-            g.drawString(font, text("paste.title"), px, y, 0xFFFF55);
+            if (EditorSession.schematic == null) {
+                g.drawString(font, text("paste.title"), px, y, 0xFFFF55);
+            } else {
+                g.drawString(font, font.plainSubstrByWidth(SchematicLibraryFilter.leafName(EditorSession.schematic.name()),
+                        SIDE_W - 8), px, y, 0xFFFF55);
+            }
             BlockBox to = MoveTool.destination();
-            if (to != null && EditorSession.clip != null) {
-                g.drawString(font, text("volume", number(EditorSession.clip.positions().size())), px, y + 14, 0xFFFFFF);
+            EditorClip carried = EditorSession.carried();
+            if (to != null && carried != null) {
+                g.drawString(font, text("volume", number(carried.positions().size())), px, y + 14, 0xFFFFFF);
                 g.drawString(font, text("paste.at", to.min().getX(), to.min().getY(), to.min().getZ()), px, y + 26, 0xA8A8A8);
             }
         } else if (moving) {

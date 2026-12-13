@@ -97,6 +97,8 @@ public final class EditorSession {
     /** What was last copied, and the low corner it came from; kept until the world is left. */
     static @Nullable EditorClip clip;
     static BlockPos clipCorner = BlockPos.ZERO;
+    /** The library schematic being placed, null when the paste is of what was copied. */
+    static @Nullable SchematicPaste schematic;
 
     static BlockState fillWith = Blocks.STONE.defaultBlockState();
     static @Nullable Block replaceFrom;
@@ -326,6 +328,7 @@ public final class EditorSession {
         closing.letGo();
         ViewAids.close();
         MoveTool.close();
+        schematic = null;
         SelectionMask.close();
         PathTool.drop();
         if (mc.screen == closing) mc.setScreen(null);
@@ -343,6 +346,7 @@ public final class EditorSession {
         if (mc.level == null) {
             SELECTIONS.clear();
             clip = null;
+            schematic = null;
             slopeFrom = null;
             dimension = null;
             ViewAids.forget();
@@ -529,17 +533,31 @@ public final class EditorSession {
         }
     }
 
+    /** What a paste would put down: the schematic taken up, or else what was copied. */
+    static @Nullable EditorClip carried() {
+        return schematic != null ? schematic.clip() : clip;
+    }
+
     /** Sends the copy down where the Move tool's ghost is, and selects it. */
     static boolean paste() {
         Level level = Minecraft.getInstance().level;
         BlockBox lands = MoveTool.destination();
-        if (clip == null || level == null || lands == null || running()) return false;
+        EditorClip carried = carried();
+        if (carried == null || level == null || lands == null || running()) return false;
         if (lands.max().getY() < level.getMinBuildHeight() || lands.min().getY() >= level.getMaxBuildHeight()) {
             say(Component.translatable("shapewright.editor.outside_world"), HudModel.Tone.BAD);
             return false;
         }
-        Services.NETWORK.sendPayloadToServer(new EditorPasteC2SPacket(lands.min(), MoveTool.transform, pasteAir, entities));
-        selectRegion(clip.placedAt(MoveTool.transform, lands.min()));
+        long sent = 0;
+        // With its air a schematic clears the whole of its box, which the server holds to the limit too
+        boolean wholeBox = schematic != null && pasteAir;
+        if (wholeBox && carried.volume() > ServerConfig.INSTANCE.editorMaxBlocks) {
+            say(Component.translatable("shapewright.editor.too_big", ServerConfig.INSTANCE.editorMaxBlocks), HudModel.Tone.BAD);
+            return false;
+        }
+        if (schematic != null) sent = schematic.send();
+        Services.NETWORK.sendPayloadToServer(new EditorPasteC2SPacket(lands.min(), MoveTool.transform, pasteAir, entities, sent));
+        selectRegion(wholeBox ? Region.of(lands) : carried.placedAt(MoveTool.transform, lands.min()));
         return true;
     }
 

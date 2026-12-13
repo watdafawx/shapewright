@@ -1,6 +1,7 @@
 package io.github.watdafawx.shapewright.editor;
 
 import io.github.watdafawx.shapewright.clipboard.Clip;
+import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -11,6 +12,13 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ChestType;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.function.ToIntFunction;
 
 /**
  * A selection copied out of the world, by place relative to the low corner of its bounds. The client keeps
@@ -64,6 +72,66 @@ public record EditorClip(Vec3i size, LongArrayList positions, IntArrayList state
     }
 
     public record Taken(EditorClip clip, BlockPos corner) {}
+
+    /** The widest and tallest a schematic may be: a packed position holds no more height. */
+    public static final int MOST_SIDE = 2048;
+
+    /**
+     * A schematic as a copy, bottom layer first, its low corner at the lowest of its blocks. Only blocks: a
+     * schematic brings no block entity data.
+     *
+     * @param blocks what is at each offset, as the library reads them
+     * @return null when there is nothing in it, or it spans more than {@link #MOST_SIDE}
+     */
+    public static <T> @Nullable EditorClip of(Map<Cell, T> blocks, ToIntFunction<T> stateId) {
+        if (blocks.isEmpty()) return null;
+        int[] low = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
+        int[] high = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+        for (Cell cell : blocks.keySet()) {
+            int[] at = {cell.x(), cell.y(), cell.z()};
+            for (int a = 0; a < 3; a++) {
+                low[a] = Math.min(low[a], at[a]);
+                high[a] = Math.max(high[a], at[a]);
+            }
+        }
+        for (int a = 0; a < 3; a++) {
+            if ((long) high[a] - low[a] >= MOST_SIDE) return null;
+        }
+        List<Map.Entry<Cell, T>> sorted = new ArrayList<>(blocks.entrySet());
+        sorted.sort(Comparator.comparingInt((Map.Entry<Cell, T> e) -> e.getKey().y())
+                .thenComparingInt(e -> e.getKey().z()).thenComparingInt(e -> e.getKey().x()));
+        LongArrayList positions = new LongArrayList(sorted.size());
+        IntArrayList states = new IntArrayList(sorted.size());
+        for (var e : sorted) {
+            Cell cell = e.getKey();
+            positions.add(BlockPos.asLong(cell.x() - low[0], cell.y() - low[1], cell.z() - low[2]));
+            states.add(stateId.applyAsInt(e.getValue()));
+        }
+        return new EditorClip(new Vec3i(high[0] - low[0] + 1, high[1] - low[1] + 1, high[2] - low[2] + 1), positions, states);
+    }
+
+    /** Places in the box around it. */
+    public long volume() {
+        return (long) size.getX() * size.getY() * size.getZ();
+    }
+
+    /** With air in every place of the box that holds nothing, so that pasting the air clears the whole box. */
+    public EditorClip withAir() {
+        LongArrayList all = new LongArrayList(positions);
+        IntArrayList ids = new IntArrayList(states);
+        LongOpenHashSet held = new LongOpenHashSet(positions);
+        for (int y = 0; y < size.getY(); y++) {
+            for (int z = 0; z < size.getZ(); z++) {
+                for (int x = 0; x < size.getX(); x++) {
+                    long at = BlockPos.asLong(x, y, z);
+                    if (held.contains(at)) continue;
+                    all.add(at);
+                    ids.add(0); // air's state id
+                }
+            }
+        }
+        return new EditorClip(size, all, ids);
+    }
 
     /** The other half of a door, bed, tall plant or double chest, or null. */
     public static BlockPos otherHalf(BlockPos pos, BlockState state) {

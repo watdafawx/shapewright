@@ -29,6 +29,9 @@ import io.github.watdafawx.shapewright.network.EditorPathC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorStrokeC2SPacket;
 import io.github.watdafawx.shapewright.platform.Services;
+import io.github.watdafawx.shapewright.shape.SchematicLibrary;
+import io.github.watdafawx.shapewright.shape.SchematicUploads;
+import io.github.watdafawx.shapewright.shape.ShapeGenerator;
 import io.github.watdafawx.shapewright.network.EditorGotoC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorStatusS2CPacket;
 import io.github.watdafawx.shapewright.network.HudMessageS2CPacket;
@@ -335,14 +338,20 @@ public final class EditorServer {
             refuse(player, "busy");
             return;
         }
-        MoveJob.Copied copied = COPIES.get(player.getUUID());
-        if (copied == null) {
-            refuse(player, "nothing_copied");
-            return;
-        }
-        if (copied.clip().positions().size() > ServerConfig.INSTANCE.editorMaxBlocks) {
-            refuse(player, "too_big", ServerConfig.INSTANCE.editorMaxBlocks);
-            return;
+        MoveJob.Copied copied;
+        if (packet.schematic() != 0) {
+            copied = schematic(packet, player, level);
+            if (copied == null) return;
+        } else {
+            copied = COPIES.get(player.getUUID());
+            if (copied == null) {
+                refuse(player, "nothing_copied");
+                return;
+            }
+            if (copied.clip().positions().size() > ServerConfig.INSTANCE.editorMaxBlocks) {
+                refuse(player, "too_big", ServerConfig.INSTANCE.editorMaxBlocks);
+                return;
+            }
         }
         UUID id = player.getUUID();
         MoveJob[] made = new MoveJob[1];
@@ -352,6 +361,42 @@ public final class EditorServer {
         RUNNING.put(id, job);
         BuildQueue.begin();
         BuildQueue.submitBulk(player, job);
+    }
+
+    /**
+     * The schematic a client sent ahead of a paste, as a copy. All of it is the client's word: the size is
+     * capped, every state must be a block of this world, and there is no block entity data to take.
+     *
+     * @return null when it cannot be pasted, having said why
+     */
+    private static MoveJob.Copied schematic(EditorPasteC2SPacket packet, ServerPlayer player, ServerLevel level) {
+        SchematicUploads.Upload upload = SchematicUploads.take(player.getUUID(), SchematicUploads.PASTE);
+        if (upload == null || upload.hash() != packet.schematic()) {
+            refuse(player, "no_schematic_sent");
+            return null;
+        }
+        int most = ServerConfig.INSTANCE.editorMaxBlocks;
+        if (upload.blocks().size() > most) {
+            refuse(player, "too_big", most);
+            return null;
+        }
+        Map<ShapeGenerator.Cell, BlockState> states = SchematicLibrary.parseStates(upload.blocks());
+        EditorClip clip = states.size() < upload.blocks().size() || states.values().stream()
+                .anyMatch(state -> !state.getBlock().isEnabled(level.enabledFeatures()))
+                ? null : EditorClip.of(states, Block::getId);
+        if (clip == null) {
+            refuse(player, "bad_schematic");
+            return null;
+        }
+        if (packet.air()) {
+            // The empty places are cleared too, so they count
+            if (clip.volume() > most) {
+                refuse(player, "too_big", most);
+                return null;
+            }
+            clip = clip.withAir();
+        }
+        return new MoveJob.Copied(clip, new Int2ObjectOpenHashMap<>(), List.of(), BlockPos.ZERO);
     }
 
     public static void handleRegen(EditorRegenC2SPacket packet, ServerPlayer player) {

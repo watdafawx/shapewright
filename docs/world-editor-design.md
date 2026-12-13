@@ -197,6 +197,13 @@ Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is 
 - **Save** is client side, like the Shape Generator's export: blocks only.
 - Not built: freehand selection, several clipboards, a clipboard that survives a restart (save it instead).
 
+## Pasting a schematic (built)
+
+- The library is `screen/SchematicLibraryScreen`; `client/SchematicPaste` turns the picked file into an `EditorClip`, carried by the Move tool like a copy.
+- The server need not have the file: the client sends the blocks through the schematic upload path under `SchematicUploads.PASTE`, then an `EditorPasteC2SPacket` naming them by fingerprint. The server takes (and forgets) the upload.
+- All of it is the client's word: at most `editorMaxBlocks`, every state must parse to an enabled block or the whole paste is refused, and there is no block entity data at all. Command, structure and jigsaw blocks are left out unless `canUseGameMasterBlocks` (the same rule holds for pasted copies).
+- "Air too" clears the rest of the schematic's box, so then the box counts against the limit. The library does not tell air from "leave as it is".
+
 ## Regenerate (built)
 
 - World gen runs in a temporary dimension with the real one's generator, so the real chunks are never unloaded or deleted, and any selection shape can be taken from it.

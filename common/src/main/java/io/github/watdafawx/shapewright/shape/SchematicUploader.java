@@ -52,14 +52,24 @@ public final class SchematicUploader {
                 sent.put(name, version); // don't retry every click
                 continue;
             }
-            long hash = SchematicTransfer.hash(data);
-            int total = Math.max(1, (data.length + SchematicTransfer.CHUNK - 1) / SchematicTransfer.CHUNK);
-            for (int i = 0; i < total; i++) {
-                int from = i * SchematicTransfer.CHUNK;
-                byte[] piece = Arrays.copyOfRange(data, from, Math.min(data.length, from + SchematicTransfer.CHUNK));
-                Services.NETWORK.sendPayloadToServer(new SchematicUploadC2SPacket(name, hash, i, total, piece));
-            }
+            send(name, data);
             sent.put(name, version);
         }
+    }
+
+    /**
+     * Sends packed blocks ({@link SchematicTransfer#encode}) to the server in pieces, under a name.
+     *
+     * @return their fingerprint
+     */
+    public static long send(String name, byte[] data) {
+        long hash = SchematicTransfer.hash(data);
+        int total = Math.max(1, (data.length + SchematicTransfer.CHUNK - 1) / SchematicTransfer.CHUNK);
+        for (int i = 0; i < total; i++) {
+            int from = i * SchematicTransfer.CHUNK;
+            byte[] piece = Arrays.copyOfRange(data, from, Math.min(data.length, from + SchematicTransfer.CHUNK));
+            Services.NETWORK.sendPayloadToServer(new SchematicUploadC2SPacket(name, hash, i, total, piece));
+        }
+        return hash;
     }
 }
