@@ -66,6 +66,9 @@ public final class SelectionRenderer {
             MoveTool.renderHandles(pose, screen == null ? null : screen.litHandle(), camX, camY, camZ);
         }
         if (brush != null) draw(pose, brush, camX, camY, camZ);
+        // The far end of a ramp
+        BlockPos from = EditorSession.slopeFrom;
+        if (from != null && Brush.sloping()) box(pose, new BlockBox(from, from), null, camX, camY, camZ, 0xFF55FF, true);
     }
 
     /** The line everything is mirrored or turned about, and the mirrors themselves. */

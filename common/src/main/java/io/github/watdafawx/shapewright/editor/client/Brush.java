@@ -4,6 +4,7 @@ import io.github.watdafawx.shapewright.editor.brush.BrushSettings;
 import io.github.watdafawx.shapewright.editor.brush.BrushTool;
 import io.github.watdafawx.shapewright.editor.brush.Stroke;
 import io.github.watdafawx.shapewright.editor.brush.Terrain;
+import io.github.watdafawx.shapewright.hud.HudModel;
 import io.github.watdafawx.shapewright.network.EditorStrokeC2SPacket;
 import io.github.watdafawx.shapewright.platform.Services;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
@@ -11,6 +12,7 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -50,9 +52,31 @@ final class Brush {
         return Terrain.ground(level, x, z, level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1, naturalOnly);
     }
 
+    /** Whether Flatten is making ramps. */
+    static boolean sloping() {
+        return EditorSession.tool == BrushTool.FLATTEN && EditorSession.slope;
+    }
+
+    /** Takes the ground of a column as the end a ramp leads from. */
+    static void slopeFrom(BlockPos at) {
+        BlockPos end = new BlockPos(at.getX(), targetHeight(at), at.getZ());
+        EditorSession.slopeFrom = end;
+        EditorSession.say(Component.translatable("shapewright.editor.slope.set", end.getX(), end.getY(), end.getZ()),
+                HudModel.Tone.GOOD);
+    }
+
+    /** What a stroke started at {@code at} would go by. */
+    private static BrushSettings startingAt(BlockPos at) {
+        int height = targetHeight(at);
+        BlockPos from = EditorSession.slopeFrom;
+        return EditorSession.settings(height, !sloping() || from == null ? null : new BrushSettings.Slope(
+                from.getX(), from.getY(), from.getZ(), at.getX(), height, at.getZ()));
+    }
+
     /** The height FLATTEN would level to for a stroke started at {@code at}. */
     static int targetHeight(BlockPos at) {
-        if (EditorSession.lockedHeight != null) return EditorSession.lockedHeight;
+        // A ramp ends on the ground as it is
+        if (!sloping() && EditorSession.lockedHeight != null) return EditorSession.lockedHeight;
         int ground = ground(at.getX(), at.getZ(), EditorSession.naturalOnly);
         return ground == Stroke.NONE ? at.getY() : ground;
     }
@@ -69,7 +93,7 @@ final class Brush {
         }
         long column = Stroke.column(at.getX(), at.getZ());
         // During a stroke only the outline: the ground under it is already changing
-        BrushSettings settings = EditorSession.settings(stroking != null ? stroking.targetY() : targetHeight(at));
+        BrushSettings settings = stroking != null ? stroking : startingAt(at);
         long time = System.currentTimeMillis();
         if (preview != null && column == previewColumn && settings.equals(previewSettings) && time - previewAt < 250) return;
         previewColumn = column;
@@ -92,7 +116,9 @@ final class Brush {
         LongOpenHashSet columns = new LongOpenHashSet();
         stroke.dab(at.getX(), at.getZ(), columns);
         Preview result = new Preview();
-        boolean reshapes = stroking == null && (settings.tool() == BrushTool.FLATTEN || settings.tool() == BrushTool.SMOOTH);
+        // With no far end yet there is no ramp to show
+        boolean reshapes = stroking == null && !(sloping() && settings.slope() == null)
+                && (settings.tool() == BrushTool.FLATTEN || settings.tool() == BrushTool.SMOOTH);
         for (long key : columns) {
             int x = Stroke.x(key), z = Stroke.z(key);
             int now = stroke.original(x, z);
@@ -120,7 +146,12 @@ final class Brush {
 
     void start(BlockPos at) {
         if (EditorSession.tool == null) return;
-        stroking = EditorSession.settings(targetHeight(at));
+        // The first click of a ramp only marks its far end
+        if (sloping() && EditorSession.slopeFrom == null) {
+            slopeFrom(at);
+            return;
+        }
+        stroking = startingAt(at);
         id++;
         ticks = 0;
         lastX = at.getX();

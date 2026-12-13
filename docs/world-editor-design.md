@@ -232,6 +232,11 @@ Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is 
 - Client side and by block, not state. Unloaded chunks are reported and left out. The mask does not apply.
 - A click on a row only sets Replace's source; nothing changes in the world.
 
+## Slope (built)
+
+- A mode of Flatten, as there is no room or number key for another brush. `BrushSettings.Slope` holds both ends; a column's level is its place along the line between them, level beyond the ends.
+- The far end is set by the first click (or Alt+click) and kept until cleared; the near end is where each stroke starts.
+
 ## Decisions to confirm
 
 1. **Hotkey** Right Shift, as in Axiom. It would clash if Axiom itself were installed.

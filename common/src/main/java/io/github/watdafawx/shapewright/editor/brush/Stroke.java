@@ -158,7 +158,10 @@ public final class Stroke {
     private double goal(int x, int z, int original) {
         float w = weights.get(column(x, z));
         return switch (settings.tool()) {
-            case FLATTEN -> original + (settings.targetY() - original) * (settings.flat() / 100.0) * w;
+            case FLATTEN -> {
+                double level = settings.slope() == null ? settings.targetY() : settings.slope().height(x, z);
+                yield original + (level - original) * (settings.flat() / 100.0) * w;
+            }
             case RAISE -> original + w;
             case LOWER -> original - w;
             case SMOOTH, PAINT -> original;

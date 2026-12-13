@@ -20,10 +20,29 @@ import org.jetbrains.annotations.Nullable;
  * @param clearPlants take plants and trees out of the way
  * @param within      only columns inside this box's sides, or null
  * @param mask        which blocks may be touched
+ * @param slope       FLATTEN: a ramp to level to instead of {@code targetY}, or null
  */
 public record BrushSettings(BrushTool tool, int radius, int flat, int smooth, int natural, int strength, int targetY,
                             int depth, Mix mix, boolean naturalOnly, boolean clearPlants, @Nullable BlockBox within,
-                            Mask mask) {
+                            Mask mask, @Nullable Slope slope) {
+
+    /** A ramp between two blocks of ground. */
+    public record Slope(int x0, int y0, int z0, int x1, int y1, int z1) {
+        /** The ramp's height beside a column; level beyond either end. */
+        public double height(int x, int z) {
+            double dx = (double) x1 - x0, dz = (double) z1 - z0, length = dx * dx + dz * dz;
+            if (length == 0) return y0;
+            double along = Math.clamp((((double) x - x0) * dx + ((double) z - z0) * dz) / length, 0, 1);
+            return y0 + ((double) y1 - y0) * along;
+        }
+    }
+
+    public BrushSettings(BrushTool tool, int radius, int flat, int smooth, int natural, int strength, int targetY,
+                         int depth, Mix mix, boolean naturalOnly, boolean clearPlants, @Nullable BlockBox within,
+                         Mask mask) {
+        this(tool, radius, flat, smooth, natural, strength, targetY, depth, mix, naturalOnly, clearPlants, within,
+                mask, null);
+    }
 
     public static final int MAX_RADIUS = 48, MAX_DEPTH = 8;
 
@@ -58,6 +77,10 @@ public record BrushSettings(BrushTool tool, int radius, int flat, int smooth, in
             buf.writeBlockPos(within.max());
         }
         mask.write(buf);
+        buf.writeBoolean(slope != null);
+        if (slope != null) {
+            for (int value : new int[]{slope.x0, slope.y0, slope.z0, slope.x1, slope.y1, slope.z1}) buf.writeInt(value);
+        }
     }
 
     public static BrushSettings read(FriendlyByteBuf buf) {
@@ -67,7 +90,10 @@ public record BrushSettings(BrushTool tool, int radius, int flat, int smooth, in
         Mix mix = Mix.read(buf);
         boolean naturalOnly = buf.readBoolean(), clearPlants = buf.readBoolean();
         BlockBox within = buf.readBoolean() ? new BlockBox(buf.readBlockPos(), buf.readBlockPos()) : null;
+        Mask mask = Mask.read(buf);
+        Slope slope = buf.readBoolean() ? new Slope(buf.readInt(), buf.readInt(), buf.readInt(),
+                buf.readInt(), buf.readInt(), buf.readInt()) : null;
         return new BrushSettings(tool, radius, flat, smooth, natural, strength, targetY, depth, mix,
-                naturalOnly, clearPlants, within, Mask.read(buf));
+                naturalOnly, clearPlants, within, mask, slope);
     }
 }

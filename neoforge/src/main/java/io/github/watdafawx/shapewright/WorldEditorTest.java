@@ -736,6 +736,66 @@ final class WorldEditorTest {
                         ? List.of() : List.of("replace is " + EditorSession.replaceFrom()))
                 .run(() -> EditorSession.select(POND))
                 .waitTicks(5)
+                // A ramp: from the top of a block of earth 8 high, down to the flat 16 away
+                .onServerRun(p -> {
+                    for (BlockPos pos : BlockPos.betweenClosed(249, GROUND + 1, 269, 251, GROUND + 8, 271)) {
+                        p.serverLevel().setBlockAndUpdate(pos,
+                                (pos.getY() == GROUND + 8 ? Blocks.GRASS_BLOCK : Blocks.DIRT).defaultBlockState());
+                    }
+                })
+                .run(() -> {
+                    EditorSession.select(null);
+                    key(GLFW.GLFW_KEY_2);
+                    EditorSession.camera().place(new Vec3(258.5, GROUND + 34, 270.5), 0, 90);
+                })
+                .waitTicks(20)
+                .run(() -> press("slope.off"))
+                .waitTicks(5)
+                .run(() -> slide("radius", 4, 1, 48))
+                .run(() -> slide("smooth", 0, 0, 100))
+                .run(() -> slide("natural", 0, 0, 100))
+                .run(() -> click(new Vec3(250.5, GROUND + 9, 270.5)))
+                .waitTicks(5)
+                .run(() -> point(new Vec3(266.5, GROUND + 1, 270.5)))
+                .waitTicks(10)
+                .screenshotStep("slope-preview")
+                .run(() -> {
+                    double[] at = point(new Vec3(266.5, GROUND + 1, 270.5));
+                    screen().mouseClicked(at[0], at[1], 0);
+                })
+                .waitTicks(3)
+                .run(() -> point(new Vec3(264.5, GROUND + 1, 270.5)))
+                .waitTicks(3)
+                .run(() -> point(new Vec3(262.5, GROUND + 1, 270.5)))
+                .waitTicks(3)
+                .run(() -> point(new Vec3(260.5, GROUND + 1, 270.5)))
+                .waitTicks(3)
+                .run(() -> point(new Vec3(258.5, GROUND + 1, 270.5)))
+                .waitTicks(3)
+                .run(() -> point(new Vec3(256.5, GROUND + 1, 270.5)))
+                .waitTicks(3)
+                .run(() -> point(new Vec3(254.5, GROUND + 1, 270.5)))
+                .waitTicks(3)
+                .run(() -> point(new Vec3(252.5, GROUND + 1, 270.5)))
+                .waitTicks(3)
+                .run(() -> {
+                    double[] at = point(new Vec3(252.5, GROUND + 1, 270.5));
+                    screen().mouseReleased(at[0], at[1], 0);
+                })
+                .waitTicks(30)
+                .screenshotStep("slope-done")
+                .check("the-ramp-steps-down", () -> {
+                    List<String> f = new ArrayList<>(expectCount(one(254, GROUND + 6, 270), Blocks.GRASS_BLOCK, 1));
+                    f.addAll(expectCount(one(258, GROUND + 4, 270), Blocks.GRASS_BLOCK, 1));
+                    f.addAll(expectCount(one(258, GROUND + 5, 270), Blocks.AIR, 1));
+                    f.addAll(expectCount(one(262, GROUND + 2, 270), Blocks.GRASS_BLOCK, 1));
+                    return f;
+                })
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                .check("undo-takes-the-ramp-away", () -> expectCount(one(258, GROUND + 4, 270), Blocks.AIR, 1))
+                .run(() -> press("slope.on"))
+                .run(() -> key(GLFW.GLFW_KEY_1))
                 .run(() -> press("adjust.open"))
                 // Back to selecting for the rest
                 .run(() -> {

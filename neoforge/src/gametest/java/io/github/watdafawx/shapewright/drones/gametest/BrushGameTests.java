@@ -139,6 +139,29 @@ public class BrushGameTests {
     }
 
     @GameTest(template = "empty8", skyAccess = true)
+    public static void brushFlattenMakesARamp(GameTestHelper helper) {
+        ServerPlayer player = creator(helper, "SlopeTester");
+        meadow(helper);
+        Map<BlockPos, String> before = snapshot(helper);
+        BrushSettings level = settings(helper, BrushTool.FLATTEN, 8, 50, List.of());
+        BlockPos high = helper.absolutePos(new BlockPos(0, GROUND + 3, 3));
+        BlockPos low = helper.absolutePos(new BlockPos(3, GROUND, 3));
+        BrushSettings ramp = new BrushSettings(level.tool(), level.radius(), 100, 0, 0, 50, low.getY(), 1, level.mix(),
+                true, true, level.within(), Mask.NONE, new BrushSettings.Slope(high.getX(), high.getY(), high.getZ(),
+                low.getX(), low.getY(), low.getZ()));
+        stroke(helper, player, ramp, 3, 3, 1);
+        for (int x = 0; x < SIZE; x++) {
+            int top = GROUND + Math.max(0, 3 - x);
+            check(helper, x, top, 3, Blocks.GRASS_BLOCK, "ramp");
+            check(helper, x, top + 1, 3, Blocks.AIR, "over the ramp");
+        }
+        PacketHandler.handleUndo(player, 1);
+        BuildQueue.finish(player.getUUID());
+        same(helper, before, "undo");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty8", skyAccess = true)
     public static void brushRaiseLowerAndPaint(GameTestHelper helper) {
         ServerPlayer player = creator(helper, "RaiseTester");
         meadow(helper);

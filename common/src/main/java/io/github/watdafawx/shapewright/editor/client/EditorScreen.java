@@ -104,6 +104,7 @@ public final class EditorScreen extends Screen {
     private static String lastName = "";
     /** Where the pointer was last seen, for what a key press points at. */
     private double pointerX, pointerY;
+    private @Nullable Button slopeToggle;
     private @Nullable Button heightLock, naturalOnly, clearPlants, inSelection, noiseButton;
     private @Nullable Button mixToggle, maskHeader, maskExcept, maskSurface, pathMode, pathLevel, pathReplace,
             pathPlants, pathNatural, buildPath, clearPath;
@@ -203,7 +204,7 @@ public final class EditorScreen extends Screen {
         toolY = toolButton(toolY, null, EditorSession.Pick.PATH, "path");
         toolsHeight = toolY + 2 - SIDE_Y;
 
-        heightLock = naturalOnly = clearPlants = inSelection = noiseButton = null;
+        slopeToggle = heightLock = naturalOnly = clearPlants = inSelection = noiseButton = null;
         mixToggle = maskHeader = maskExcept = maskSurface = pathMode = pathLevel = pathReplace = null;
         pathPlants = pathNatural = buildPath = clearPath = null;
         fit = fill = fillMode = replace = keepShape = delete = null;
@@ -565,8 +566,17 @@ public final class EditorScreen extends Screen {
         }
         y = slider(px, y, w, "natural", 0, 100, () -> EditorSession.natural, v -> EditorSession.natural = v);
         if (tool == BrushTool.FLATTEN) {
-            heightLock = button(px, y, w, 16, Component.empty(), b -> EditorSession.lockedHeight = null);
-            heightLock.setTooltip(Tooltip.create(text("height.tooltip")));
+            slopeToggle = button(px, y, w, 16, Component.empty(), b -> {
+                EditorSession.slope = !EditorSession.slope;
+                rebuildWidgets();
+            });
+            slopeToggle.setTooltip(Tooltip.create(text("slope.tooltip")));
+            y += 18;
+            heightLock = button(px, y, w, 16, Component.empty(), b -> {
+                if (EditorSession.slope) EditorSession.slopeFrom = null;
+                else EditorSession.lockedHeight = null;
+            });
+            heightLock.setTooltip(Tooltip.create(text(EditorSession.slope ? "slope.from.tooltip" : "height.tooltip")));
             y += 18;
         }
         if (tool == BrushTool.PAINT) {
@@ -1032,7 +1042,13 @@ public final class EditorScreen extends Screen {
     }
 
     private void updateBrushWidgets() {
-        if (heightLock != null) {
+        if (slopeToggle != null) slopeToggle.setMessage(text(EditorSession.slope ? "slope.on" : "slope.off"));
+        if (heightLock != null && EditorSession.slope) {
+            BlockPos from = EditorSession.slopeFrom;
+            heightLock.setMessage(from == null ? text("slope.pick")
+                    : text("slope.from", from.getX(), from.getY(), from.getZ()));
+            heightLock.active = from != null;
+        } else if (heightLock != null) {
             heightLock.setMessage(EditorSession.lockedHeight == null ? text("height.stroke")
                     : text("height.locked", EditorSession.lockedHeight));
             heightLock.active = EditorSession.lockedHeight != null;
@@ -1300,6 +1316,7 @@ public final class EditorScreen extends Screen {
         BlockHitResult block = blockUnder(mouseX, mouseY);
         if (block == null) return;
         brush.start(block.getBlockPos());
+        if (!brush.stroking()) return;
         aimed = block.getBlockPos();
         aim = aimNow(mouseX, mouseY);
         mode = Mode.STROKE;
@@ -1312,7 +1329,9 @@ public final class EditorScreen extends Screen {
         BlockState state = minecraft.level.getBlockState(block.getBlockPos());
         if (picking(EditorSession.Pick.PATH)) EditorSession.paint[paintSlot] = state;
         else if (EditorSession.tool == null) pick(slot, state);
-        else if (EditorSession.tool == BrushTool.FLATTEN) {
+        else if (Brush.sloping()) {
+            Brush.slopeFrom(block.getBlockPos());
+        } else if (EditorSession.tool == BrushTool.FLATTEN) {
             EditorSession.lockedHeight = null;
             EditorSession.lockedHeight = Brush.targetHeight(block.getBlockPos());
         } else if (EditorSession.tool == BrushTool.PAINT) {

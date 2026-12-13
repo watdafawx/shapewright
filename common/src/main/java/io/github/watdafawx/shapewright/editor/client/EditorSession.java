@@ -107,6 +107,10 @@ public final class EditorSession {
     static int radius = 6, flat = 100, smooth = 50, natural = 40, strength = 50, depth = 1, band = 3;
     /** FLATTEN levels to this instead of to where the stroke starts. */
     static @Nullable Integer lockedHeight;
+    /** FLATTEN runs a ramp from {@link #slopeFrom} to where the stroke starts. */
+    static boolean slope;
+    /** The block of ground the ramp leads from. */
+    static @Nullable BlockPos slopeFrom;
     /** The mix Paint and paths use, and Fill and Replace when asked: blocks, each with its share. */
     static final @Nullable BlockState[] paint = {Blocks.GRAVEL.defaultBlockState(), Blocks.COARSE_DIRT.defaultBlockState(), null, null};
     static final int[] shares = {60, 40, 30, 20};
@@ -159,9 +163,9 @@ public final class EditorSession {
     }
 
     /** What a stroke started now would go by. */
-    static BrushSettings settings(int targetY) {
+    static BrushSettings settings(int targetY, @Nullable BrushSettings.Slope ramp) {
         return new BrushSettings(tool, radius, flat, smooth, natural, strength, targetY, depth, mix(), naturalOnly,
-                clearPlants, inSelection ? selection() : null, mask());
+                clearPlants, inSelection ? selection() : null, mask(), ramp);
     }
 
     /** Sends the path to be built, and clears its points for the next. */
@@ -279,6 +283,7 @@ public final class EditorSession {
         if (mc.level.dimension() != dimension) {
             symmetry = Symmetry.NONE;
             symmetryPlaced = false;
+            slopeFrom = null;
         }
         setSymmetry(symmetry);
         hidGui = mc.options.hideGui;
@@ -318,6 +323,7 @@ public final class EditorSession {
         if (mc.level == null) {
             SELECTIONS.clear();
             clip = null;
+            slopeFrom = null;
             dimension = null;
         }
         if (screen == null) return;

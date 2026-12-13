@@ -32,6 +32,20 @@ class StrokeTest {
     }
 
     @Test
+    void aSlopeRunsFromOneEndToTheOtherAndLevelsOffBeyond() {
+        BrushSettings.Slope slope = new BrushSettings.Slope(-10, 80, 0, 10, 60, 0);
+        assertEquals(70, slope.height(0, 5), "beside the middle");
+        assertEquals(75, slope.height(-5, 0));
+        assertEquals(80, slope.height(-30, 0));
+        assertEquals(60, slope.height(30, 0));
+        assertEquals(80, new BrushSettings.Slope(1, 80, 1, 1, 60, 1).height(9, 9), "no length, no ramp");
+        Stroke stroke = dabbed(new Stroke(new BrushSettings(BrushTool.FLATTEN, 12, 100, 0, 0, 50, 64, 1, Mix.NONE,
+                true, true, null, Mask.NONE, slope), STEP), 1);
+        assertEquals(75, stroke.target(-5, 0));
+        assertEquals(65, stroke.target(5, 2));
+    }
+
+    @Test
     void goingOverTheSameGroundDoesNotPileUp() {
         Stroke stroke = dabbed(new Stroke(settings(BrushTool.FLATTEN, 4, 50, 0, 0, 50), STEP), 20);
         assertEquals(62, stroke.target(-2, 0), "half way, however often");

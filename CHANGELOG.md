@@ -1,3 +1,9 @@
+## 5.19.21
+
+Update the server and the client.
+
+- **World editor: slopes.** Flatten can make a ramp between two points.
+
 ## 5.19.20
 
 Update the client; the server does not need it.
