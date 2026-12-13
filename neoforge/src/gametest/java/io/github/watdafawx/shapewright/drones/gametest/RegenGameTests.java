@@ -131,6 +131,9 @@ public class RegenGameTests {
         ServerPlayer player = creator(nether, "editor-regen-batches");
         BlockBox box = new BlockBox(new BlockPos(6000, 20, 6000), new BlockPos(6000 + 19 * 16 - 1, 40, 6015));
         for (int x = 6000; x <= box.max().getX(); x += 16) nether.getChunk(new BlockPos(x, 20, 6000));
+        // The test world is kept between runs: start from what world gen makes of it
+        regen(player, box, false, false);
+        UndoManager.clearPlayer(player.getUUID());
         Map<BlockPos, BlockState> before = snapshot(nether, box);
         // Something to repair in every chunk
         for (int x = 6000; x <= box.max().getX(); x += 16) {
@@ -142,7 +145,9 @@ public class RegenGameTests {
 
         regen(player, box, false, false);
         int left = differing(nether, before);
-        helper.assertTrue(left < before.size() / 200, left + " blocks still differ");
+        helper.assertTrue(left < before.size() / 200, left + " blocks still differ " + before.entrySet().stream()
+                .filter(e -> nether.getBlockState(e.getKey()) != e.getValue()).limit(3)
+                .map(e -> e.getKey() + " was " + e.getValue() + " is " + nether.getBlockState(e.getKey())).toList());
         undo(player);
         helper.assertTrue(differing(nether, damaged) == 0, "one undo left " + differing(nether, damaged));
         helper.succeed();

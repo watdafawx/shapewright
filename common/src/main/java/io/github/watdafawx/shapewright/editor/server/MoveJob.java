@@ -4,6 +4,7 @@ import io.github.watdafawx.shapewright.clipboard.Clip;
 import io.github.watdafawx.shapewright.editor.EditorClip;
 import io.github.watdafawx.shapewright.editor.MoveRequest;
 import io.github.watdafawx.shapewright.editor.Region;
+import io.github.watdafawx.shapewright.editor.Symmetry;
 import io.github.watdafawx.shapewright.network.EditorStatusS2CPacket;
 import io.github.watdafawx.shapewright.network.HudMessageS2CPacket;
 import io.github.watdafawx.shapewright.utilities.QuietBlocks;
@@ -25,6 +26,7 @@ import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -43,6 +45,7 @@ final class MoveJob implements EditJob {
     private final MoveRequest move;
     private final Runnable done;
     private final EditRecord record = new EditRecord(true);
+    private final List<Symmetry.Image> images;
 
     /** The selected positions, plus the other halves of doors and beds cut by the selection. */
     private final LongArrayList positions = new LongArrayList();
@@ -57,7 +60,9 @@ final class MoveJob implements EditJob {
     private int skipped, moved, ticks;
     private boolean recorded, cancelled, finished;
 
-    MoveJob(ServerPlayer player, ServerLevel level, MoveRequest move, Region selection, Runnable done) {
+    MoveJob(ServerPlayer player, ServerLevel level, MoveRequest move, Region selection, Symmetry symmetry,
+            Runnable done) {
+        this.images = symmetry.images();
         this.player = player;
         this.level = level;
         this.move = move;
@@ -71,7 +76,8 @@ final class MoveJob implements EditJob {
 
     /** Pastes a copy: nothing to read or take away, only to put down. */
     MoveJob(ServerPlayer player, ServerLevel level, Copied copied, BlockPos at, Clip.Transform transform, boolean air,
-            Runnable done) {
+            Symmetry symmetry, Runnable done) {
+        this.images = symmetry.images();
         this.player = player;
         this.level = level;
         this.move = null;
@@ -192,7 +198,21 @@ final class MoveJob implements EditJob {
         states.add(Block.getId(turned));
     }
 
+    /** Changes a block, and its like on the other sides. */
     private void set(BlockPos pos, BlockState target, CompoundTag contents) {
+        setOne(pos, target, contents);
+        for (Symmetry.Image image : images) {
+            BlockPos at = image.at(pos);
+            BlockState turned = image.turn(target);
+            if (!level.hasChunkAt(at) || !EditorServer.mayChange(player, level, at, level.getBlockState(at), turned)) {
+                skipped++;
+                continue;
+            }
+            setOne(at, turned, null); // never what is in a chest: that would be making more of it
+        }
+    }
+
+    private void setOne(BlockPos pos, BlockState target, CompoundTag contents) {
         BlockState old = level.getBlockState(pos);
         if (old == target && contents == null) return;
         CompoundTag before = old.hasBlockEntity() ? QuietBlocks.save(level, pos) : null;

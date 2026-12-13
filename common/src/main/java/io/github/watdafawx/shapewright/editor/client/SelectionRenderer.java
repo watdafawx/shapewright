@@ -9,6 +9,7 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.Region;
+import io.github.watdafawx.shapewright.editor.Symmetry;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -31,6 +32,7 @@ public final class SelectionRenderer {
         boolean pasting = EditorSession.tool == null && EditorSession.pick == EditorSession.Pick.PASTE;
         boolean moving = pasting || EditorSession.tool == null && EditorSession.pick == EditorSession.Pick.MOVE;
         Matrix4f pose = poseStack.last().pose();
+        if (EditorSession.symmetry.on()) symmetry(pose, EditorSession.symmetry, EditorSession.symmetryY, camX, camY, camZ);
         if (EditorSession.tool == null && EditorSession.pick == EditorSession.Pick.PATH) {
             PathTool.render(poseStack, camX, camY, camZ);
             return; // the selection has no part in a path
@@ -64,6 +66,31 @@ public final class SelectionRenderer {
             MoveTool.renderHandles(pose, screen == null ? null : screen.litHandle(), camX, camY, camZ);
         }
         if (brush != null) draw(pose, brush, camX, camY, camZ);
+    }
+
+    /** The line everything is mirrored or turned about, and the mirrors themselves. */
+    private static void symmetry(Matrix4f pose, Symmetry symmetry, int y, double camX, double camY, double camZ) {
+        float x = (float) (symmetry.x2() / 2.0 - camX), z = (float) (symmetry.z2() / 2.0 - camZ);
+        float low = (float) (y - camY), reach = 24;
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.disableCull();
+        RenderSystem.depthMask(false);
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        RenderSystem.disableDepthTest();
+        boolean both = symmetry.mode() == Symmetry.Mode.BOTH;
+        // A mirror is a thin upright sheet; the line is drawn for every kind
+        if (both || symmetry.mode() == Symmetry.Mode.EAST_WEST) {
+            edges(pose, new float[]{x, low, z - reach}, new float[]{x, low + 5, z + reach}, 0xFF55FF, 0xC0);
+        }
+        if (both || symmetry.mode() == Symmetry.Mode.NORTH_SOUTH) {
+            edges(pose, new float[]{x - reach, low, z}, new float[]{x + reach, low + 5, z}, 0xFF55FF, 0xC0);
+        }
+        edges(pose, new float[]{x - 0.05f, low - 2, z - 0.05f}, new float[]{x + 0.05f, low + 12, z + 0.05f}, 0xFF55FF, 0xFF);
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthMask(true);
+        RenderSystem.enableCull();
+        RenderSystem.disableBlend();
     }
 
     /** A box's edges in {@code colour}, with its faces too when {@code solid}. */

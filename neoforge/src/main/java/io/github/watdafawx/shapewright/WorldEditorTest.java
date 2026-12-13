@@ -628,6 +628,58 @@ final class WorldEditorTest {
                 .waitTicks(3)
                 .run(() -> press("surface"))
                 .run(() -> press("lasso_draw.brush"))
+                // Symmetry: the line goes through the block in the middle of the view, x = 270
+                .run(() -> {
+                    key(GLFW.GLFW_KEY_1);
+                    EditorSession.select(null);
+                    EditorSession.camera().place(new Vec3(270.5, GROUND + 20, 250.5), 0, 90);
+                })
+                .waitTicks(20)
+                .run(() -> press("symmetry.none"))
+                .waitTicks(3)
+                .run(() -> {
+                    EditorSession.select(new BlockBox(new BlockPos(265, GROUND + 1, 250), new BlockPos(266, GROUND + 1, 250)));
+                    EditorSession.camera().place(new Vec3(270.5, GROUND + 14, 236), 0, 45);
+                })
+                .waitTicks(20)
+                .run(() -> press("fill"))
+                .waitTicks(30)
+                .screenshotStep("symmetry-filled")
+                .check("fill-is-mirrored", () -> {
+                    List<String> f = new ArrayList<>(expectCount(MIRRORED, Blocks.STONE, 4));
+                    f.addAll(expectCount(one(274, GROUND + 1, 250), Blocks.STONE, 1));
+                    f.addAll(expectCount(one(275, GROUND + 1, 250), Blocks.STONE, 1));
+                    return f;
+                })
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                .check("undo-takes-both-sides", () -> expectCount(MIRRORED, Blocks.STONE, 0))
+                // On round to quarter turns
+                .run(() -> press("symmetry.none"))
+                .waitTicks(3)
+                .run(() -> press("symmetry.none"))
+                .waitTicks(3)
+                .run(() -> press("symmetry.none"))
+                .waitTicks(3)
+                .run(() -> press("symmetry.none"))
+                .waitTicks(3)
+                .run(() -> EditorSession.select(one(272, GROUND + 1, 250)))
+                .waitTicks(5)
+                .run(() -> press("fill"))
+                .waitTicks(30)
+                .screenshotStep("symmetry-quarters")
+                .check("fill-is-turned-four-ways", () -> {
+                    List<String> f = new ArrayList<>(expectCount(MIRRORED, Blocks.STONE, 4));
+                    f.addAll(expectCount(one(270, GROUND + 1, 252), Blocks.STONE, 1));
+                    f.addAll(expectCount(one(268, GROUND + 1, 250), Blocks.STONE, 1));
+                    f.addAll(expectCount(one(270, GROUND + 1, 248), Blocks.STONE, 1));
+                    return f;
+                })
+                .run(() -> press("undo"))
+                .waitTicks(30)
+                .run(() -> press("symmetry.none"))
+                .waitTicks(3)
+                .check("symmetry-is-off-again", () -> hasButton("symmetry.none", ""))
                 // Back to selecting for the rest
                 .run(() -> {
                     key(GLFW.GLFW_KEY_1);
@@ -692,6 +744,8 @@ final class WorldEditorTest {
     }
 
     private static final BlockBox PATCH = new BlockBox(new BlockPos(282, GROUND, 196), new BlockPos(302, GROUND, 216));
+
+    private static final BlockBox MIRRORED = new BlockBox(new BlockPos(262, GROUND + 1, 242), new BlockPos(278, GROUND + 1, 258));
 
     private static final BlockBox AIRY = new BlockBox(new BlockPos(340, GROUND + 10, 210), new BlockPos(342, GROUND + 12, 212));
 

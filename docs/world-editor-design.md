@@ -214,6 +214,14 @@ Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is 
 - Adjust is by one block a press. A box stays a box when grown or shrunk; a part of a selection is told by the sides each block has outside it (`SelectionShapes`).
 - Not built: smooth or distort a selection, moving a selection's outline with arrows of its own.
 
+## Symmetry (built)
+
+- Set per player on the server, so the other requests did not change.
+- What changes is repeated, mirrored or turned, not worked out again from the other side's ground. Simple and exact on flat or already symmetric ground; on uneven ground a brush's copy can float or dig.
+- Fill, Replace and Delete run on each side, so Air only and Replace's block test apply to each side's own blocks. The mask is judged on the worked side only.
+- Copies never take chest contents. Brushes leave built blocks on the other side alone when Natural ground only is on.
+- Regenerate ignores it. The brush preview shows the worked side only.
+
 ## Decisions to confirm
 
 1. **Hotkey** Right Shift, as in Axiom. It would clash if Axiom itself were installed.

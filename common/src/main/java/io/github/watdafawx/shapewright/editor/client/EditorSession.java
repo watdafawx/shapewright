@@ -2,6 +2,8 @@ package io.github.watdafawx.shapewright.editor.client;
 
 import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditorClip;
+import io.github.watdafawx.shapewright.editor.Symmetry;
+import io.github.watdafawx.shapewright.network.EditorSymmetryC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorCopyC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorPasteC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorRegenC2SPacket;
@@ -83,6 +85,11 @@ public final class EditorSession {
     /** The lasso paints over blocks instead of drawing a loop. */
     static boolean lassoBrush;
     static int selectRadius = 3;
+    /** Where else edits are made, and the height to show it at. */
+    static Symmetry symmetry = Symmetry.NONE;
+    static int symmetryY;
+    /** Whether a line has been placed, in this dimension. */
+    private static boolean symmetryPlaced;
     /** What was last copied, and the low corner it came from; kept until the world is left. */
     static @Nullable EditorClip clip;
     static BlockPos clipCorner = BlockPos.ZERO;
@@ -264,6 +271,11 @@ public final class EditorSession {
         CAMERA.place(view.isInitialized() ? view.getPosition() : mc.player.getEyePosition(),
                 mc.player.getYRot(), mc.player.getXRot());
         MoveTool.close();
+        if (mc.level.dimension() != dimension) {
+            symmetry = Symmetry.NONE;
+            symmetryPlaced = false;
+        }
+        setSymmetry(symmetry);
         hidGui = mc.options.hideGui;
         cullBefore = mc.smartCull;
         mc.options.hideGui = true;
@@ -301,6 +313,7 @@ public final class EditorSession {
         if (mc.level == null) {
             SELECTIONS.clear();
             clip = null;
+            dimension = null;
         }
         if (screen == null) return;
         if (mc.player == null || mc.level == null || mc.level.dimension() != dimension
@@ -366,6 +379,29 @@ public final class EditorSession {
             Services.NETWORK.sendPayloadToServer(new EditorSelectionC2SPacket(uploads, part, parts, some, words));
         }
         return uploads;
+    }
+
+    static void setSymmetry(Symmetry next) {
+        symmetry = next;
+        Services.NETWORK.sendPayloadToServer(new EditorSymmetryC2SPacket(next));
+    }
+
+    /** Puts the line through the middle of the selection, or else through {@code at}. */
+    static void centreSymmetry(Symmetry.Mode mode, BlockPos at) {
+        BlockBox box = selection();
+        int x2 = box != null ? box.min().getX() + box.max().getX() + 1 : 2 * at.getX() + 1;
+        int z2 = box != null ? box.min().getZ() + box.max().getZ() + 1 : 2 * at.getZ() + 1;
+        symmetryY = box != null ? box.min().getY() : at.getY();
+        symmetryPlaced = true;
+        setSymmetry(new Symmetry(mode, x2, z2));
+    }
+
+    /** On to the next kind, about the same line; the first time it is placed. */
+    static void cycleSymmetry(BlockPos at) {
+        Symmetry.Mode[] all = Symmetry.Mode.values();
+        Symmetry.Mode next = all[(symmetry.mode().ordinal() + 1) % all.length];
+        if (symmetryPlaced) setSymmetry(new Symmetry(next, symmetry.x2(), symmetry.z2()));
+        else centreSymmetry(next, at);
     }
 
     /** Grows, shrinks or thins the selection. */

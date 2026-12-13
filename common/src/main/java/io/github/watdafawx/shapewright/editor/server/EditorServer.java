@@ -5,6 +5,7 @@ import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditOp;
 import io.github.watdafawx.shapewright.clipboard.Clip;
 import io.github.watdafawx.shapewright.editor.EditRequest;
+import io.github.watdafawx.shapewright.editor.Symmetry;
 import io.github.watdafawx.shapewright.editor.EditorClip;
 import io.github.watdafawx.shapewright.editor.Mix;
 import io.github.watdafawx.shapewright.editor.path.PathSettings;
@@ -20,6 +21,7 @@ import io.github.watdafawx.shapewright.network.EditorCopyC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorMoveC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorPasteC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorRegenC2SPacket;
+import io.github.watdafawx.shapewright.network.EditorSymmetryC2SPacket;
 import io.github.watdafawx.shapewright.utilities.QuietBlocks;
 import io.github.watdafawx.shapewright.network.EditorPathC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket;
@@ -58,6 +60,8 @@ public final class EditorServer {
     private static final Map<UUID, Integer> STROKES = new HashMap<>();
     /** The selection each player last sent, when it is not a plain box. */
     private static final Map<UUID, Upload> UPLOADS = new HashMap<>();
+    /** Where else each player's edits are made. */
+    private static final Map<UUID, Symmetry> SYMMETRY = new HashMap<>();
     /** What each player last copied. */
     private static final Map<UUID, MoveJob.Copied> COPIES = new HashMap<>();
     /** Blocks a copy may hold: it is read in one go, and kept. */
@@ -98,7 +102,7 @@ public final class EditorServer {
 
         UUID id = player.getUUID();
         RegionJob[] made = new RegionJob[1];
-        RegionJob job = made[0] = new RegionJob(player, level, request, region, () -> RUNNING.remove(id, made[0]));
+        RegionJob job = made[0] = new RegionJob(player, level, request, region, symmetry(player), () -> RUNNING.remove(id, made[0]));
         RUNNING.put(id, job);
         BuildQueue.begin();
         BuildQueue.submitBulk(player, job);
@@ -182,7 +186,7 @@ public final class EditorServer {
         }
         UUID id = player.getUUID();
         MoveJob[] made = new MoveJob[1];
-        MoveJob job = made[0] = new MoveJob(player, level, move, region, () -> RUNNING.remove(id, made[0]));
+        MoveJob job = made[0] = new MoveJob(player, level, move, region, symmetry(player), () -> RUNNING.remove(id, made[0]));
         RUNNING.put(id, job);
         BuildQueue.begin();
         BuildQueue.submitBulk(player, job);
@@ -223,15 +227,25 @@ public final class EditorServer {
         }
         UUID id = player.getUUID();
         PlanJob[] made = new PlanJob[1];
-        PlanJob job = made[0] = new PlanJob(player, level, plan, () -> RUNNING.remove(id, made[0]));
+        PlanJob job = made[0] = new PlanJob(player, level, plan, symmetry(player), () -> RUNNING.remove(id, made[0]));
         RUNNING.put(id, job);
         BuildQueue.begin();
         BuildQueue.submitBulk(player, job);
     }
 
-    /** A player left: their copy and half sent selection go. */
+    public static void handleSymmetry(EditorSymmetryC2SPacket packet, ServerPlayer player) {
+        if (packet.symmetry().on()) SYMMETRY.put(player.getUUID(), packet.symmetry());
+        else SYMMETRY.remove(player.getUUID());
+    }
+
+    private static Symmetry symmetry(ServerPlayer player) {
+        return SYMMETRY.getOrDefault(player.getUUID(), Symmetry.NONE);
+    }
+
+    /** A player left: their copy, symmetry and half sent selection go. */
     public static void forget(UUID player) {
         COPIES.remove(player);
+        SYMMETRY.remove(player);
         UPLOADS.remove(player);
     }
 
@@ -287,6 +301,7 @@ public final class EditorServer {
         UUID id = player.getUUID();
         MoveJob[] made = new MoveJob[1];
         MoveJob job = made[0] = new MoveJob(player, level, copied, packet.to(), packet.transform(), packet.air(),
+                symmetry(player),
                 () -> RUNNING.remove(id, made[0]));
         RUNNING.put(id, job);
         BuildQueue.begin();
@@ -359,7 +374,7 @@ public final class EditorServer {
                 return;
             }
             StrokeJob[] made = new StrokeJob[1];
-            stroke = made[0] = new StrokeJob(player, level, packet.id(), settings, () -> RUNNING.remove(id, made[0]));
+            stroke = made[0] = new StrokeJob(player, level, packet.id(), settings, symmetry(player), () -> RUNNING.remove(id, made[0]));
             RUNNING.put(id, stroke);
             BuildQueue.begin();
             BuildQueue.submitBulk(player, stroke);

@@ -124,6 +124,7 @@ public final class EditorScreen extends Screen {
     /** Set while the fields are written from the selection, so that does not count as typing. */
     private boolean syncing;
     private Button fit, fill, fillMode, replace, keepShape, delete, stop;
+    private Button symmetry, symmetryCentre;
 
     EditorScreen() {
         super(Component.translatable("shapewright.editor.title"));
@@ -184,7 +185,12 @@ public final class EditorScreen extends Screen {
         x = topButton(x, 58, "goto", b -> goThere());
         x = topButton(x, 50, "history", b -> EditorSession.visit(new UndoHistoryScreen()));
         x = topButton(x, 38, "redo", b -> PacketHandler.sendToServer(new RedoPacket()));
-        topButton(x, 38, "undo", b -> PacketHandler.sendToServer(new UndoPacket()));
+        x = topButton(x, 38, "undo", b -> PacketHandler.sendToServer(new UndoPacket()));
+        symmetry = button(x - 62, 3, 60, 16, Component.empty(), b -> EditorSession.cycleSymmetry(inView()));
+        symmetry.setTooltip(Tooltip.create(text("symmetry.tooltip")));
+        symmetryCentre = button(x - 104, 3, 40, 16, text("symmetry.centre"),
+                b -> EditorSession.centreSymmetry(EditorSession.symmetry.mode(), inView()));
+        symmetryCentre.setTooltip(Tooltip.create(text("symmetry.centre.tooltip")));
 
         int toolY = SIDE_Y + 4;
         toolMark = -1;
@@ -891,6 +897,8 @@ public final class EditorScreen extends Screen {
 
     private void updateWidgets() {
         stop.visible = EditorSession.running();
+        symmetry.setMessage(text("symmetry." + EditorSession.symmetry.mode().name().toLowerCase(Locale.ROOT)));
+        symmetryCentre.visible = EditorSession.symmetry.on();
         updateOptions();
         if (EditorSession.tool != null) {
             updateBrushWidgets();
@@ -1080,6 +1088,12 @@ public final class EditorScreen extends Screen {
         Vec3 at = camera.position();
         Services.NETWORK.sendPayloadToServer(new EditorGotoC2SPacket(at.x, at.y - minecraft.player.getEyeHeight(), at.z,
                 camera.yaw(), camera.pitch()));
+    }
+
+    /** The block in the middle of the view, or where the camera is when that is the sky. */
+    private BlockPos inView() {
+        BlockHitResult block = blockUnder(width / 2.0, height / 2.0);
+        return block != null ? block.getBlockPos() : BlockPos.containing(EditorSession.camera().position());
     }
 
     /** Shrinks the selection to the blocks in it. */

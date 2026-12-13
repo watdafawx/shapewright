@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.editor.server;
 
+import io.github.watdafawx.shapewright.editor.Symmetry;
 import io.github.watdafawx.shapewright.editor.path.PathPlan;
 import io.github.watdafawx.shapewright.network.EditorStatusS2CPacket;
 import io.github.watdafawx.shapewright.network.HudMessageS2CPacket;
@@ -20,6 +21,7 @@ import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.util.List;
 import java.util.Locale;
 
 /** Puts down a list of blocks worked out beforehand (a path), then lets fences and the like join. One undo step. */
@@ -33,11 +35,13 @@ final class PlanJob implements EditJob {
     private final IntArrayList states = new IntArrayList();
     private final Runnable done;
     private final EditRecord record = new EditRecord(true);
+    private final List<Symmetry.Image> images;
 
     private int next, joining, skipped, ticks;
     private boolean recorded, cancelled, finished;
 
-    PlanJob(ServerPlayer player, ServerLevel level, PathPlan.Plan plan, Runnable done) {
+    PlanJob(ServerPlayer player, ServerLevel level, PathPlan.Plan plan, Symmetry symmetry, Runnable done) {
+        this.images = symmetry.images();
         this.player = player;
         this.level = level;
         this.done = done;
@@ -88,7 +92,17 @@ final class PlanJob implements EditJob {
         return complete;
     }
 
+    /** Changes a block, and its like on the other sides. */
     private void set(BlockPos pos, BlockState target) {
+        setOne(pos, target);
+        for (Symmetry.Image image : images) {
+            BlockPos at = image.at(pos);
+            if (level.hasChunkAt(at)) setOne(at, image.turn(target));
+            else skipped++;
+        }
+    }
+
+    private void setOne(BlockPos pos, BlockState target) {
         BlockState old = level.getBlockState(pos);
         if (old == target) return;
         if (!EditorServer.mayChange(player, level, pos, old, target)) {

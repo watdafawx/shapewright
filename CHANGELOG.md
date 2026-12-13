@@ -1,3 +1,9 @@
+## 5.19.18
+
+Update the server and the client.
+
+- **World editor: symmetry.** Mirror or rotate every edit about a line: fill, replace, delete, brushes, paths, move and paste.
+
 ## 5.19.17
 
 Update the client.

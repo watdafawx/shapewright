@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.editor.server;
 
+import io.github.watdafawx.shapewright.editor.Symmetry;
 import io.github.watdafawx.shapewright.editor.brush.BrushSettings;
 import io.github.watdafawx.shapewright.editor.brush.BrushTool;
 import io.github.watdafawx.shapewright.editor.brush.Stroke;
@@ -21,6 +22,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -49,6 +51,7 @@ final class StrokeJob implements EditJob {
     private final Stroke stroke;
     private final Runnable done;
     private final EditRecord record = new EditRecord(true);
+    private final List<Symmetry.Image> images;
 
     private final LongArrayFIFOQueue dabs = new LongArrayFIFOQueue();
     private final LongLinkedOpenHashSet pending = new LongLinkedOpenHashSet();
@@ -58,7 +61,8 @@ final class StrokeJob implements EditJob {
     private long skipped;
     private int quiet, ticks, reported;
 
-    StrokeJob(ServerPlayer player, ServerLevel level, int id, BrushSettings settings, Runnable done) {
+    StrokeJob(ServerPlayer player, ServerLevel level, int id, BrushSettings settings, Symmetry symmetry, Runnable done) {
+        this.images = symmetry.images();
         this.player = player;
         this.level = level;
         this.id = id;
@@ -269,7 +273,31 @@ final class StrokeJob implements EditJob {
         }
     }
 
+    /** Changes a block, and its like on the other sides. */
     private void set(BlockPos at, BlockState target) {
+        BlockPos source = at.immutable();
+        setOne(source, target);
+        for (Symmetry.Image image : images) {
+            BlockPos there = image.at(source);
+            if (level.getChunkSource().getChunkNow(there.getX() >> 4, there.getZ() >> 4) == null) {
+                skipped++;
+                continue;
+            }
+            // Should the brush get there too, it must still work from what the ground was before
+            long key = Stroke.column(there.getX(), there.getZ());
+            if (!columns.containsKey(key)) {
+                int original = stroke.original(there.getX(), there.getZ());
+                if (original != Stroke.NONE) columns.put(key, read(there.getX(), there.getZ(), original));
+            }
+            BlockState old = level.getBlockState(there);
+            // What is built over there is left alone, as under the brush itself
+            if (settings.naturalOnly() && !old.isAir() && !Terrain.isNatural(old) && !Terrain.isVegetation(old)
+                    && old.getFluidState().isEmpty()) continue;
+            setOne(there, image.turn(target));
+        }
+    }
+
+    private void setOne(BlockPos at, BlockState target) {
         BlockState old = level.getBlockState(at);
         if (old == target) return;
         BlockPos pos = at.immutable();

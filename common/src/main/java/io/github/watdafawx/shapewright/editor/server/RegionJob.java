@@ -8,12 +8,14 @@ import io.github.watdafawx.shapewright.editor.LevelView;
 import io.github.watdafawx.shapewright.editor.Mask;
 import io.github.watdafawx.shapewright.editor.Region;
 import io.github.watdafawx.shapewright.editor.Slices;
+import io.github.watdafawx.shapewright.editor.Symmetry;
 import io.github.watdafawx.shapewright.editor.Voxels;
 import io.github.watdafawx.shapewright.network.EditorStatusS2CPacket;
 import io.github.watdafawx.shapewright.network.HudMessageS2CPacket;
 import io.github.watdafawx.shapewright.utilities.QuietBlocks;
 import io.github.watdafawx.shapewright.utilities.UndoManager;
 import net.minecraft.core.BlockPos;
+import java.util.List;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -56,6 +58,7 @@ final class RegionJob implements EditJob {
     private final Block from;
     private final BlockState with;
     private final EditRecord record;
+    private final List<Symmetry.Image> images;
     private Slices slices;
     private final Runnable done;
 
@@ -68,7 +71,8 @@ final class RegionJob implements EditJob {
     private boolean recorded;
     private boolean cancelled;
 
-    RegionJob(ServerPlayer player, ServerLevel level, EditRequest request, Region region, Runnable done) {
+    RegionJob(ServerPlayer player, ServerLevel level, EditRequest request, Region region, Symmetry symmetry,
+              Runnable done) {
         this.player = player;
         this.level = level;
         this.request = request;
@@ -79,7 +83,9 @@ final class RegionJob implements EditJob {
         world = LevelView.of(level, false);
         from = request.op() == EditOp.REPLACE ? BuiltInRegistries.BLOCK.get(request.from()) : Blocks.AIR;
         with = request.op() == EditOp.DELETE ? Blocks.AIR.defaultBlockState() : Block.stateById(request.state());
-        record = new EditRecord();
+        images = symmetry.images();
+        // The other sides may come back to blocks already changed
+        record = new EditRecord(symmetry.on());
         // Removing goes from the top, so nothing is left hanging for the next tick; placing from the ground up
         slices = new Slices(box, with.isAir());
     }
@@ -159,17 +165,37 @@ final class RegionJob implements EditJob {
             for (int x = slice.x0(); x <= slice.x1(); x++) {
                 if (!region.contains(x, slice.y(), z)) continue;
                 BlockState old = chunk.getBlockState(pos.set(x, slice.y(), z));
-                BlockState target = target(pos, old);
+                BlockState target = target(pick(pos), old);
                 if (target != null) change(pos, old, target);
+                if (!images.isEmpty()) mirrored(pos.immutable());
             }
         }
         return blocks / 8 + (record.size() - sizeBefore) + 1;
     }
 
-    /** What belongs where {@code old} is, or null to leave it. */
-    private @Nullable BlockState target(BlockPos pos, BlockState old) {
-        BlockState put = request.mix().isEmpty() ? with
+    /** The same operation on the other sides of the line, with the mix as it falls on the worked side. */
+    private void mirrored(BlockPos source) {
+        BlockState put = pick(source);
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (Symmetry.Image image : images) {
+            pos.set(image.at(source));
+            if (!level.hasChunkAt(pos)) {
+                skipped++;
+                continue;
+            }
+            BlockState old = level.getBlockState(pos);
+            BlockState target = target(image.turn(put), old);
+            if (target != null) change(pos, old, target);
+        }
+    }
+
+    private BlockState pick(BlockPos pos) {
+        return request.mix().isEmpty() ? with
                 : Block.stateById(request.mix().pickIn(asked, pos.getX(), pos.getY(), pos.getZ()));
+    }
+
+    /** What belongs where {@code old} is when {@code put} is what is put down, or null to leave it. */
+    private @Nullable BlockState target(BlockState put, BlockState old) {
         BlockState target = switch (request.op()) {
             case DELETE -> with;
             case FILL -> !request.airOnly() || old.canBeReplaced() ? put : null;
@@ -189,7 +215,7 @@ final class RegionJob implements EditJob {
         if (other != null) {
             // Swapping one door for another keeps the door whole; anything else takes the half away
             otherTarget = request.op() == EditOp.REPLACE && EditRequest.isTwoBlocks(target)
-                    ? target(otherPos, other) : Blocks.AIR.defaultBlockState();
+                    ? target(pick(otherPos), other) : Blocks.AIR.defaultBlockState();
             if (otherTarget == null) other = null;
         }
         if (!EditorServer.mayChange(player, level, at, old, target)
