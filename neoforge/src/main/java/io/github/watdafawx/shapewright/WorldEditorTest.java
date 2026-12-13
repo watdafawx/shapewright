@@ -719,6 +719,23 @@ final class WorldEditorTest {
                 .run(() -> press("undo"))
                 .waitTicks(30)
                 .check("undo-brings-the-water-back", () -> expectCount(POND, Blocks.WATER, 3))
+                // Counting: the pond and one block of the grass beside it
+                .run(() -> EditorSession.select(new BlockBox(POND.min(), POND.max().east())))
+                .waitTicks(10)
+                .run(() -> press("analyze"))
+                .waitTicks(10)
+                .screenshotStep("analyze")
+                .check("water-and-grass-are-counted", () -> {
+                    List<String> missing = new ArrayList<>(hasRow(Blocks.WATER, 3));
+                    missing.addAll(hasRow(Blocks.GRASS_BLOCK, 1));
+                    return missing;
+                })
+                .run(() -> clickRow(Blocks.WATER))
+                .waitTicks(5)
+                .check("a-row-sets-up-replace", () -> EditorSession.replaceFrom() == Blocks.WATER && EditorSession.isOpen()
+                        ? List.of() : List.of("replace is " + EditorSession.replaceFrom()))
+                .run(() -> EditorSession.select(POND))
+                .waitTicks(5)
                 .run(() -> press("adjust.open"))
                 // Back to selecting for the rest
                 .run(() -> {
@@ -826,6 +843,31 @@ final class WorldEditorTest {
             }
         }
         SelfTest.fail("world-editor", "no field " + key);
+    }
+
+    private static AbstractWidget row(Block block) {
+        String name = block.getName().getString() + " ";
+        for (var child : screen().children()) {
+            if (child instanceof AbstractWidget w && w.getMessage().getString().startsWith(name)) return w;
+        }
+        return null;
+    }
+
+    private static List<String> hasRow(Block block, int count) {
+        AbstractWidget row = row(block);
+        String want = block.getName().getString() + " " + count;
+        return row != null && row.getMessage().getString().equals(want) ? List.of()
+                : List.of("no row \"" + want + "\"" + (row == null ? "" : ", but " + row.getMessage().getString()));
+    }
+
+    private static void clickRow(Block block) {
+        AbstractWidget row = row(block);
+        if (row == null) {
+            SelfTest.fail("world-editor", "no row for " + block);
+            return;
+        }
+        double x = row.getX() + row.getWidth() / 2.0, y = row.getY() + row.getHeight() / 2.0;
+        screen().mouseClicked(x, y, 0);
     }
 
     /** Clicks a slider where a value of it lies. */

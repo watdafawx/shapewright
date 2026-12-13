@@ -1,3 +1,9 @@
+## 5.19.20
+
+Update the client; the server does not need it.
+
+- **World editor: count blocks.** List what a selection is made of, and click a block to replace it.
+
 ## 5.19.19
 
 Update the server and the client.

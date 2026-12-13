@@ -227,6 +227,11 @@ Flatten, Raise, Lower, Smooth and Paint; the ground changes while the stroke is 
 - **Stacking** is a Move with up to 64 copies (32 on the slider), each a whole offset further on, one undo step. Selection size times copies is held to `editorMaxBlocks`. Pasting does not stack.
 - **Drain** takes fluids out of the selection: waterlogged blocks stay, dry; kelp and seagrass go with their water. The mask and symmetry apply. It does not follow water that leaves the selection.
 
+## Count blocks (built)
+
+- Client side and by block, not state. Unloaded chunks are reported and left out. The mask does not apply.
+- A click on a row only sets Replace's source; nothing changes in the world.
+
 ## Decisions to confirm
 
 1. **Hotkey** Right Shift, as in Axiom. It would clash if Axiom itself were installed.

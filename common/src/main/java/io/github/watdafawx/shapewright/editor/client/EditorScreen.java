@@ -329,6 +329,16 @@ public final class EditorScreen extends Screen {
         // This one changes the world: everything above only changes what is selected
         button(x, y, w, 16, text("drain"), b -> EditorSession.edit(EditOp.DRAIN))
                 .setTooltip(Tooltip.create(text("drain.tooltip")));
+        y += 18;
+        button(x, y, w, 16, text("analyze"), b -> {
+            Region region = EditorSession.region();
+            if (region == null) return;
+            if (region.size() > ServerConfig.INSTANCE.editorMaxBlocks) {
+                EditorSession.say(text("too_big", ServerConfig.INSTANCE.editorMaxBlocks), HudModel.Tone.BAD);
+                return;
+            }
+            EditorSession.visit(new AnalyzeScreen(this, region));
+        }).setTooltip(Tooltip.create(text("analyze.tooltip")));
         return y + 18;
     }
 

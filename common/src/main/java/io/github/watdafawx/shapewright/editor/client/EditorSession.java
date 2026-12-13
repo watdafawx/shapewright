@@ -195,6 +195,11 @@ public final class EditorSession {
 
     private EditorSession() {}
 
+    /** The block Replace changes, null when none is set. */
+    public static @Nullable Block replaceFrom() {
+        return replaceFrom;
+    }
+
     public static boolean isOpen() {
         return screen != null;
     }
