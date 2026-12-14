@@ -126,9 +126,10 @@ public class PacketHandler {
     }
 
     /** Called on the server when the history screen asks for the undo/redo lists. */
-    public static void handleUndoHistory(ServerPlayer player) {
-        Services.NETWORK.sendPayloadToClient(player,
-                new UndoHistoryS2CPacket(UndoManager.history(player, false), UndoManager.history(player, true)));
+    public static void handleUndoHistory(ServerPlayer player, boolean editor) {
+        UndoManager.Scope scope = editor ? UndoManager.Scope.EDITOR : UndoManager.Scope.BUILD;
+        Services.NETWORK.sendPayloadToClient(player, new UndoHistoryS2CPacket(
+                UndoManager.history(player, false, scope), UndoManager.history(player, true, scope)));
     }
 
     /** Called on the client when the undo/redo lists arrive. */
@@ -618,19 +619,27 @@ public class PacketHandler {
 
     /** Undoes the last {@code steps} operations (the history screen can go back several at once). */
     public static void handleUndo(ServerPlayer player, int steps) {
+        handleUndo(player, steps, UndoManager.Scope.ANY);
+    }
+
+    public static void handleUndo(ServerPlayer player, int steps, UndoManager.Scope scope) {
         if (BuildQueue.isRestoring(player.getUUID())) {
             HudMessageS2CPacket.send(player, Component.translatable("shapewright.message.still_undoing"), HudMessageS2CPacket.Tone.QUIET);
             return;
         }
-        if (io.github.watdafawx.shapewright.editor.server.EditorServer.cancelUnstarted(player)) return;
+        if (scope != UndoManager.Scope.BUILD
+                && io.github.watdafawx.shapewright.editor.server.EditorServer.cancelUnstarted(player)) return;
         // A build in progress: when undoing it moves no items, what is left is simply dropped; otherwise it
         // finishes first, so every block paid for is there to be refunded
-        if (UndoManager.nextUndoIsFree(player)) BuildQueue.abandonNewest(player.getUUID());
+        // Only what is newest in the queue may be dropped, so it has to be of the history being undone
+        boolean dropped = UndoManager.nextUndoIsFree(player, scope) && (scope == UndoManager.Scope.ANY
+                || BuildQueue.newestIsBulk(player.getUUID()) == (scope == UndoManager.Scope.EDITOR));
+        if (dropped) BuildQueue.abandonNewest(player.getUUID());
         else BuildQueue.finish(player.getUUID());
         int count = -1;
         for (int i = 0; i < Math.clamp(steps, 1, 64); i++) {
             BuildQueue.begin();
-            int restored = UndoManager.undo(player);
+            int restored = UndoManager.undo(player, scope);
             if (restored < 0) break;
             count = Math.max(count, 0) + restored;
             if (BuildQueue.isRestoring(player.getUUID())) break; // a big one is spread over ticks
@@ -652,6 +661,10 @@ public class PacketHandler {
 
     /** Redoes the next {@code steps} undone operations. */
     public static void handleRedo(ServerPlayer player, int steps) {
+        handleRedo(player, steps, UndoManager.Scope.ANY);
+    }
+
+    public static void handleRedo(ServerPlayer player, int steps, UndoManager.Scope scope) {
         if (BuildQueue.isRestoring(player.getUUID())) {
             HudMessageS2CPacket.send(player, Component.translatable("shapewright.message.still_undoing"), HudMessageS2CPacket.Tone.QUIET);
             return;
@@ -660,7 +673,7 @@ public class PacketHandler {
         int count = -1;
         for (int i = 0; i < Math.clamp(steps, 1, 64); i++) {
             BuildQueue.begin();
-            int restored = UndoManager.redo(player);
+            int restored = UndoManager.redo(player, scope);
             if (restored < 0) break;
             count = Math.max(count, 0) + restored;
             if (BuildQueue.isRestoring(player.getUUID())) break; // a big one is spread over ticks

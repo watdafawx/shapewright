@@ -37,6 +37,7 @@ While the player is mid-sequence (between clicks), `BuildPipelineClient.getPrevi
 
 ## Gradual and huge builds
 - `BuildQueue` spreads world changes over ticks (items are paid and undo recorded up front). With `animateBuilds`, placements are announced (`BuildAnimationS2CPacket`, drawn by `BuildAnimations`) and land 8 ticks later. `layerNewest` orders them ground-up; keep that, or sand falls. Undo restores top-down. Queued changes are already paid for, so `finishAll` runs on server stopping (before the save) and `finish` on logout.
+- Two histories (`UndoManager.Scope`): editor edits (`recordEdit`) and everything else. Packets say which; `ANY` (the no-scope Java calls) takes the newest of both and is for tests. `MixinKeyboardHandler` takes the editor's undo/redo keys ahead of every other listener.
 - Above `BigGhost.THRESHOLD` blocks the client no longer computes the `BlockSet`: `BigGhost` prepares the preview on a worker thread and the click sends the packet directly.
 - The server still prepares a build in one tick (2M blocks: about 14 s). BlockPos-keyed hash maps collide heavily at that size.
 - The preview shader drops fragments below 10% alpha, texture alpha included (`checkerboard.png` is 58/255).

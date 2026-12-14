@@ -1,3 +1,11 @@
+## 5.19.34
+
+Update the server and the client (both, or the client is refused).
+
+- **The World Editor has its own undo history.** Undo, Redo, History and Ctrl+Z / Ctrl+Y inside the editor only ever touch editor edits. Outside it they only touch your builds. So to take back an editor edit, do it from the editor.
+- **No other mod's undo goes off in the editor.** The editor takes its undo and redo keys before anything else hears them.
+- **Editor edits are faster to write.** Each block no longer reads and notifies its neighbours (writing 17,000 blocks went from 35 ms to 8 ms in a test world).
+
 ## 5.19.33
 
 Update the server and the client.

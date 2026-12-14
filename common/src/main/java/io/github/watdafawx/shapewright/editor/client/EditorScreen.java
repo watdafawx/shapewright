@@ -203,9 +203,9 @@ public final class EditorScreen extends Screen {
         int x = width - 4;
         x = topButton(x, 44, "close", b -> EditorSession.close());
         x = topButton(x, 58, "goto", b -> goThere());
-        x = topButton(x, 50, "history", b -> EditorSession.visit(new UndoHistoryScreen()));
-        x = topButton(x, 38, "redo", b -> PacketHandler.sendToServer(new RedoPacket()));
-        x = topButton(x, 38, "undo", b -> PacketHandler.sendToServer(new UndoPacket()));
+        x = topButton(x, 50, "history", b -> EditorSession.visit(new UndoHistoryScreen(true)));
+        x = topButton(x, 38, "redo", b -> redo());
+        x = topButton(x, 38, "undo", b -> undo());
         symmetry = button(x - 62, 3, 60, 16, Component.empty(), b -> EditorSession.cycleSymmetry(inView()));
         symmetry.setTooltip(Tooltip.create(text("symmetry.tooltip")));
         symmetryCentre = button(x - 104, 3, 40, 16, text("symmetry.centre"),
@@ -1865,10 +1865,8 @@ public final class EditorScreen extends Screen {
         if (picking(EditorSession.Pick.PATH) && pathKey(key, scanCode)) return true;
         if (KeyBindings.openWorldEditor.matches(key, scanCode)) {
             EditorSession.close();
-        } else if (hasControlDown() && KeyBindings.undo.matches(key, scanCode)) {
-            PacketHandler.sendToServer(new UndoPacket());
-        } else if (hasControlDown() && KeyBindings.redo.matches(key, scanCode)) {
-            PacketHandler.sendToServer(new RedoPacket());
+        } else if (undoKey(key, scanCode)) {
+            return true;
         } else if (hasControlDown() && key == GLFW.GLFW_KEY_C) {
             if (mode == Mode.NONE) EditorSession.copy();
         } else if (hasControlDown() && key == GLFW.GLFW_KEY_X) {
@@ -1895,6 +1893,31 @@ public final class EditorScreen extends Screen {
         }
         // Nothing else reaches the widgets: the movement keys are read every frame
         return true;
+    }
+
+    /**
+     * Ctrl with the undo or redo key, which in here is the editor's alone: undo and redo of its own edits.
+     * Also called before anything else hears the key, so that no other undo goes off with it.
+     *
+     * @return whether it was one of the two
+     */
+    boolean undoKey(int key, int scanCode) {
+        if (!hasControlDown()) return false;
+        boolean back = KeyBindings.undo.matches(key, scanCode);
+        if (!back && !KeyBindings.redo.matches(key, scanCode)) return false;
+        if (!(getFocused() instanceof EditBox)) {
+            if (back) undo();
+            else redo();
+        }
+        return true;
+    }
+
+    private static void undo() {
+        PacketHandler.sendToServer(new UndoPacket(1, true));
+    }
+
+    private static void redo() {
+        PacketHandler.sendToServer(new RedoPacket(1, true));
     }
 
     /** The keys that work on what the Move tool carries. */

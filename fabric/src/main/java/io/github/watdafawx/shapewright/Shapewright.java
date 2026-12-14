@@ -175,14 +175,16 @@ public class Shapewright implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(BreakBuildModePacket.TYPE, (payload, context) ->
                 context.server().execute(() -> PacketHandler.handleBreakBuildMode(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(UndoPacket.TYPE, (payload, context) ->
-                context.server().execute(() -> PacketHandler.handleUndo(context.player(), payload.steps())));
+                context.server().execute(() -> PacketHandler.handleUndo(context.player(), payload.steps(),
+                        io.github.watdafawx.shapewright.utilities.UndoManager.Scope.of(payload.editor()))));
         ServerPlayNetworking.registerGlobalReceiver(RedoPacket.TYPE, (payload, context) ->
-                context.server().execute(() -> PacketHandler.handleRedo(context.player(), payload.steps())));
+                context.server().execute(() -> PacketHandler.handleRedo(context.player(), payload.steps(),
+                        io.github.watdafawx.shapewright.utilities.UndoManager.Scope.of(payload.editor()))));
         ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.ClipboardC2SPacket.TYPE, (payload, context) ->
                 context.server().execute(() ->
                         io.github.watdafawx.shapewright.clipboard.ClipboardServer.handle(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(io.github.watdafawx.shapewright.network.UndoHistoryC2SPacket.TYPE, (payload, context) ->
-                context.server().execute(() -> PacketHandler.handleUndoHistory(context.player())));
+                context.server().execute(() -> PacketHandler.handleUndoHistory(context.player(), payload.editor())));
         ServerPlayNetworking.registerGlobalReceiver(UpdateModifiersC2SPacket.TYPE, (payload, context) ->
                 context.server().execute(() -> PacketHandler.handleUpdateModifiers(payload, context.player())));
         ServerPlayNetworking.registerGlobalReceiver(UpdateServerConfigC2SPacket.TYPE, (payload, context) ->

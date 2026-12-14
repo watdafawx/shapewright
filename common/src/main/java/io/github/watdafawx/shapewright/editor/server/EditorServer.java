@@ -26,6 +26,7 @@ import io.github.watdafawx.shapewright.network.EditorBiomeC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorRegenC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorSymmetryC2SPacket;
 import io.github.watdafawx.shapewright.utilities.QuietBlocks;
+import io.github.watdafawx.shapewright.utilities.UndoManager;
 import io.github.watdafawx.shapewright.network.EditorPathC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorStrokeC2SPacket;
@@ -621,7 +622,7 @@ public final class EditorServer {
     public static void handleStop(ServerPlayer player) {
         EditJob job = RUNNING.get(player.getUUID());
         if (job == null) return;
-        if (job.recorded()) PacketHandler.handleUndo(player, 1);
+        if (job.recorded()) PacketHandler.handleUndo(player, 1, UndoManager.Scope.EDITOR);
         else job.cancel();
     }
 

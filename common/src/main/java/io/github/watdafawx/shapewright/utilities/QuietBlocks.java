@@ -16,7 +16,9 @@ public final class QuietBlocks {
     private QuietBlocks() {}
 
     public static void put(ServerLevel level, BlockPos pos, BlockState state, @Nullable CompoundTag data) {
-        level.removeBlockEntity(pos); // so a chest does not drop what is in it
+        // So a chest does not drop what is in it. Only where there is one: the call also reads and tells all the
+        // neighbours, which was most of the cost of writing a block
+        if (level.getBlockState(pos).hasBlockEntity()) level.removeBlockEntity(pos);
         level.setBlock(pos, state, FLAGS);
         load(level, pos, data);
     }

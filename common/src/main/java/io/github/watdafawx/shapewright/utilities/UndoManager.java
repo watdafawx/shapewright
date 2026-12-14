@@ -21,7 +21,8 @@ import java.util.*;
 
 /**
  * Server-side per-player undo/redo stacks.
- * Each entry records the block positions with their old and new states.
+ * Each entry records the block positions with their old and new states. Edits of the world editor and
+ * everything else are two histories ({@link Scope}): undo and redo in one never touch the other.
  * <p>
  * Item accounting follows the game mode the operation was made in, not the current one:
  * a survival placement is refunded on undo and paid again on redo; a creative one is free both ways,
@@ -85,7 +86,21 @@ public class UndoManager {
      *                     updated as undo refunds them and redo pays again
      */
     public record UndoEntry(ResourceKey<Level> dimension, Map<BlockPos, BlockChange> changes,
-                            boolean free, Map<Item, Integer> networkDebit, long time, @Nullable Reversal reversal) {}
+                            boolean free, Map<Item, Integer> networkDebit, long time, @Nullable Reversal reversal,
+                            boolean editor) {}
+
+    /** Which of a player's two histories an undo, redo or listing is about; {@link #ANY} takes the newest of both. */
+    public enum Scope {
+        ANY, BUILD, EDITOR;
+
+        public static Scope of(boolean editor) {
+            return editor ? EDITOR : BUILD;
+        }
+
+        boolean has(UndoEntry entry) {
+            return this == ANY || entry.editor() == (this == EDITOR);
+        }
+    }
 
     /**
      * An operation that takes itself back and does itself again, for those the block-by-block accounting
@@ -127,12 +142,13 @@ public class UndoManager {
     }
 
     /** The undo stack (newest first) or the redo stack (next redo first), summarized. */
-    public static List<Summary> history(ServerPlayer player, boolean redo) {
+    public static List<Summary> history(ServerPlayer player, boolean redo, Scope scope) {
         Deque<UndoEntry> stack = (redo ? redoStacks : undoStacks).get(player.getUUID());
         if (stack == null) return List.of();
         long now = System.currentTimeMillis();
         List<Summary> out = new ArrayList<>(stack.size());
         for (UndoEntry entry : stack) {
+            if (!scope.has(entry)) continue;
             Reversal own = entry.reversal();
             if (own != null && own.size() >= 0) {
                 out.add(new Summary(own.icon(), own.size(), own.kind(),
@@ -186,7 +202,7 @@ public class UndoManager {
      */
     public static void recordOperation(ServerPlayer player, ResourceKey<Level> dimension,
                                        Map<BlockPos, BlockChange> changes, Map<Item, Integer> networkDebit) {
-        record(player, new UndoEntry(dimension, changes, player.isCreative(), new HashMap<>(networkDebit), System.currentTimeMillis(), null));
+        record(player, new UndoEntry(dimension, changes, player.isCreative(), new HashMap<>(networkDebit), System.currentTimeMillis(), null, false));
     }
 
     /**
@@ -195,15 +211,15 @@ public class UndoManager {
      */
     public static void recordReversible(ServerPlayer player, ResourceKey<Level> dimension,
                                         Map<BlockPos, BlockChange> changes, Reversal reversal) {
-        record(player, new UndoEntry(dimension, changes, player.isCreative(), new HashMap<>(), System.currentTimeMillis(), reversal));
+        record(player, new UndoEntry(dimension, changes, player.isCreative(), new HashMap<>(), System.currentTimeMillis(), reversal, false));
     }
 
     /**
      * Record a world editor edit: it moves no items and keeps what it changed itself, filling in while it
-     * runs. Clears the redo stack.
+     * runs. Goes in the editor's own history, and clears what that one could redo.
      */
     public static void recordEdit(ServerPlayer player, ResourceKey<Level> dimension, Reversal reversal) {
-        record(player, new UndoEntry(dimension, Map.of(), true, new HashMap<>(), System.currentTimeMillis(), reversal));
+        record(player, new UndoEntry(dimension, Map.of(), true, new HashMap<>(), System.currentTimeMillis(), reversal, true));
     }
 
     /**
@@ -212,7 +228,7 @@ public class UndoManager {
      */
     public static void recordFreeOperation(ServerPlayer player, ResourceKey<Level> dimension,
                                            Map<BlockPos, BlockChange> changes) {
-        record(player, new UndoEntry(dimension, changes, true, new HashMap<>(), System.currentTimeMillis(), null));
+        record(player, new UndoEntry(dimension, changes, true, new HashMap<>(), System.currentTimeMillis(), null, false));
     }
 
     private static void record(ServerPlayer player, UndoEntry entry) {
@@ -221,8 +237,8 @@ public class UndoManager {
         UUID id = player.getUUID();
         push(undoStacks.computeIfAbsent(id, k -> new ArrayDeque<>()), entry);
 
-        // New operation invalidates redo history
-        redoStacks.computeIfAbsent(id, k -> new ArrayDeque<>()).clear();
+        // New operation invalidates redo history, of its own kind only
+        redoStacks.computeIfAbsent(id, k -> new ArrayDeque<>()).removeIf(kept -> kept.editor() == entry.editor());
     }
 
     // -------------------------------------------------------------------------
@@ -230,9 +246,17 @@ public class UndoManager {
     // -------------------------------------------------------------------------
 
     /** Whether undoing the newest operation moves no items (creative, tools, fluids). */
-    public static boolean nextUndoIsFree(ServerPlayer player) {
-        Deque<UndoEntry> stack = undoStacks.get(player.getUUID());
-        return stack != null && !stack.isEmpty() && stack.peek().free();
+    public static boolean nextUndoIsFree(ServerPlayer player, Scope scope) {
+        UndoEntry next = newest(undoStacks.get(player.getUUID()), scope);
+        return next != null && next.free();
+    }
+
+    private static @Nullable UndoEntry newest(@Nullable Deque<UndoEntry> stack, Scope scope) {
+        if (stack == null) return null;
+        for (UndoEntry entry : stack) {
+            if (scope.has(entry)) return entry;
+        }
+        return null;
     }
 
     /** Restores right away, or over several ticks when the operation is too big for one. */
@@ -268,11 +292,15 @@ public class UndoManager {
      * is skipped if the player can't pay (a replaced position is left as air).
      */
     public static int undo(ServerPlayer player) {
+        return undo(player, Scope.ANY);
+    }
+
+    public static int undo(ServerPlayer player, Scope scope) {
         UUID id = player.getUUID();
         Deque<UndoEntry> undoStack = undoStacks.get(id);
-        if (undoStack == null || undoStack.isEmpty()) return -1;
-
-        UndoEntry entry = undoStack.pop();
+        UndoEntry entry = newest(undoStack, scope);
+        if (entry == null) return -1;
+        remove(undoStack, entry);
         ServerLevel level = player.server.getLevel(entry.dimension());
         if (level == null) {
             Constants.LOG.warn("[Shapewright] Cannot undo: dimension {} no longer loaded", entry.dimension());
@@ -359,11 +387,15 @@ public class UndoManager {
      * can't pay; re-breaking gives the item back.
      */
     public static int redo(ServerPlayer player) {
+        return redo(player, Scope.ANY);
+    }
+
+    public static int redo(ServerPlayer player, Scope scope) {
         UUID id = player.getUUID();
         Deque<UndoEntry> redoStack = redoStacks.get(id);
-        if (redoStack == null || redoStack.isEmpty()) return -1;
-
-        UndoEntry entry = redoStack.pop();
+        UndoEntry entry = newest(redoStack, scope);
+        if (entry == null) return -1;
+        remove(redoStack, entry);
         ServerLevel level = player.server.getLevel(entry.dimension());
         if (level == null) {
             Constants.LOG.warn("[Shapewright] Cannot redo: dimension {} no longer loaded", entry.dimension());
@@ -439,12 +471,22 @@ public class UndoManager {
     // Internal helpers
     // -------------------------------------------------------------------------
 
+    private static void remove(Deque<UndoEntry> stack, UndoEntry entry) {
+        stack.removeIf(kept -> kept == entry);
+    }
+
+    /** Adds to the top, and forgets the oldest of the same kind past what one history holds. */
     private static void push(Deque<UndoEntry> stack, UndoEntry entry) {
         stack.push(entry);
-        if (stack.size() > MAX_STACK_SIZE) stack.removeLast();
+        int entries = 0;
         long blocks = 0;
-        for (UndoEntry kept : stack) blocks += blocks(kept);
-        while (blocks > MAX_STACK_BLOCKS && stack.size() > 1) blocks -= blocks(stack.removeLast());
+        for (Iterator<UndoEntry> it = stack.iterator(); it.hasNext(); ) {
+            UndoEntry kept = it.next();
+            if (kept.editor() != entry.editor()) continue;
+            entries++;
+            blocks += blocks(kept);
+            if (entries > MAX_STACK_SIZE || entries > 1 && blocks > MAX_STACK_BLOCKS) it.remove();
+        }
     }
 
     private static Item itemOf(BlockState state) {

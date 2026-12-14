@@ -271,6 +271,13 @@ public final class BuildQueue {
         finish(player);
     }
 
+    /** Whether the player's newest queued operation is bulk work, which outside undo and redo is an editor edit. */
+    public static boolean newestIsBulk(UUID player) {
+        Job job = jobs.get(player);
+        if (job == null) return false;
+        return job.pending.stream().anyMatch(step -> step.operation() == job.operation && step.bulk() != null);
+    }
+
     public static boolean isBuilding(UUID player) {
         return jobs.containsKey(player);
     }

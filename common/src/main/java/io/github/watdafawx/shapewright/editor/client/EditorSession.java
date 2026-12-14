@@ -259,6 +259,15 @@ public final class EditorSession {
         return screen != null;
     }
 
+    /**
+     * Ahead of every other listener for a key press: with the editor up, undo and redo keys end here.
+     *
+     * @return true when the press was taken
+     */
+    public static boolean takeUndoKey(int key, int scanCode) {
+        return screen != null && Minecraft.getInstance().screen == screen && screen.undoKey(key, scanCode);
+    }
+
     public static EditorCamera camera() {
         return CAMERA;
     }

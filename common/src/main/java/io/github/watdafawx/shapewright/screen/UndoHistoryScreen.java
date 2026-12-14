@@ -49,8 +49,16 @@ public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> {
     private FlowLayout list;
     private KeepScroll listScroll;
 
+    /** Opened from the world editor: its history, not the building one. */
+    private final boolean editor;
+
     public UndoHistoryScreen() {
+        this(false);
+    }
+
+    public UndoHistoryScreen(boolean editor) {
         super(Component.translatable("shapewright.screen.undo_history"));
+        this.editor = editor;
     }
 
     /** Called when the server sends the lists; refreshes the open screen. */
@@ -86,7 +94,7 @@ public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> {
         root.child(box);
 
         fillList();
-        if (!loaded && minecraft != null && minecraft.getConnection() != null) PacketHandler.sendToServer(new UndoHistoryC2SPacket());
+        if (!loaded && minecraft != null && minecraft.getConnection() != null) PacketHandler.sendToServer(new UndoHistoryC2SPacket(editor));
     }
 
     private void refresh() {
@@ -139,10 +147,10 @@ public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> {
         line.mouseLeave().subscribe(() -> { if (hovered == index) { hovered = -1; paintRows(); } });
         line.mouseDown().subscribe((x, y, button) -> {
             if (button != 0) return false;
-            if (row.undone()) PacketHandler.sendToServer(new RedoPacket(row.steps()));
-            else PacketHandler.sendToServer(new UndoPacket(row.steps()));
+            if (row.undone()) PacketHandler.sendToServer(new RedoPacket(row.steps(), editor));
+            else PacketHandler.sendToServer(new UndoPacket(row.steps(), editor));
             // Handled in order on the server, so this answer already shows the change
-            PacketHandler.sendToServer(new UndoHistoryC2SPacket());
+            PacketHandler.sendToServer(new UndoHistoryC2SPacket(editor));
             return true;
         });
         rowLayouts.add(line);

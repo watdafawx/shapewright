@@ -117,6 +117,44 @@ public class EditorGameTests {
                 new AABB(box.min()).minmax(new AABB(box.max())).inflate(3)).size();
     }
 
+    /** The editor's undo takes back editor edits only, and the building one never those. */
+    @GameTest(template = "empty8")
+    public static void editorHistoryIsItsOwn(GameTestHelper helper) {
+        furnish(helper);
+        ServerPlayer player = creator(helper, "editor-history");
+        BlockBox box = room(helper);
+        Map<BlockPos, String> before = snapshot(helper);
+        edit(player, EditRequest.fill(box, Blocks.STONE.defaultBlockState(), false));
+        Map<BlockPos, String> filled = snapshot(helper);
+
+        // A build afterwards, which is then the newest thing of the two
+        BlockPos built = new BlockPos(5, 2, 5);
+        helper.setBlock(built, Blocks.GOLD_BLOCK);
+        UndoManager.recordFreeOperation(player, helper.getLevel().dimension(), new java.util.HashMap<>(Map.of(
+                helper.absolutePos(built), new UndoManager.BlockChange(Blocks.AIR.defaultBlockState(),
+                        Blocks.GOLD_BLOCK.defaultBlockState()))));
+
+        PacketHandler.handleUndo(player, 1, UndoManager.Scope.EDITOR);
+        BuildQueue.finish(player.getUUID());
+        helper.assertBlockPresent(Blocks.GOLD_BLOCK, built);
+        helper.setBlock(built, Blocks.AIR);
+        same(helper, before, "editor undo");
+
+        helper.setBlock(built, Blocks.GOLD_BLOCK);
+        PacketHandler.handleUndo(player, 5, UndoManager.Scope.EDITOR);
+        helper.assertBlockPresent(Blocks.GOLD_BLOCK, built);
+        helper.assertTrue(UndoManager.history(player, false, UndoManager.Scope.BUILD).size() == 1, "build history touched");
+
+        PacketHandler.handleRedo(player, 1, UndoManager.Scope.EDITOR);
+        BuildQueue.finish(player.getUUID());
+        PacketHandler.handleUndo(player, 5, UndoManager.Scope.BUILD);
+        BuildQueue.finish(player.getUUID());
+        helper.assertBlockPresent(Blocks.AIR, built);
+        same(helper, filled, "build undo left the fill");
+        helper.assertTrue(UndoManager.history(player, false, UndoManager.Scope.EDITOR).size() == 1, "editor history touched");
+        helper.succeed();
+    }
+
     @GameTest(template = "empty8")
     public static void editorFillUndoRedo(GameTestHelper helper) {
         furnish(helper);

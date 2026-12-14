@@ -110,12 +110,14 @@ public class Shapewright {
                     UndoPacket.TYPE,
                     UndoPacket.STREAM_CODEC,
                     (payload, context) -> context.enqueueWork(() ->
-                            PacketHandler.handleUndo((ServerPlayer) context.player(), payload.steps())));
+                            PacketHandler.handleUndo((ServerPlayer) context.player(), payload.steps(),
+                                    io.github.watdafawx.shapewright.utilities.UndoManager.Scope.of(payload.editor()))));
             registrar.playToServer(
                     RedoPacket.TYPE,
                     RedoPacket.STREAM_CODEC,
                     (payload, context) -> context.enqueueWork(() ->
-                            PacketHandler.handleRedo((ServerPlayer) context.player(), payload.steps())));
+                            PacketHandler.handleRedo((ServerPlayer) context.player(), payload.steps(),
+                                    io.github.watdafawx.shapewright.utilities.UndoManager.Scope.of(payload.editor()))));
             registrar.playToServer(
                     io.github.watdafawx.shapewright.network.SchematicUploadC2SPacket.TYPE,
                     io.github.watdafawx.shapewright.network.SchematicUploadC2SPacket.STREAM_CODEC,
@@ -125,7 +127,7 @@ public class Shapewright {
                     io.github.watdafawx.shapewright.network.UndoHistoryC2SPacket.TYPE,
                     io.github.watdafawx.shapewright.network.UndoHistoryC2SPacket.STREAM_CODEC,
                     (payload, context) -> context.enqueueWork(() ->
-                            PacketHandler.handleUndoHistory((ServerPlayer) context.player())));
+                            PacketHandler.handleUndoHistory((ServerPlayer) context.player(), payload.editor())));
             registrar.playToClient(
                     io.github.watdafawx.shapewright.network.UndoHistoryS2CPacket.TYPE,
                     io.github.watdafawx.shapewright.network.UndoHistoryS2CPacket.STREAM_CODEC,

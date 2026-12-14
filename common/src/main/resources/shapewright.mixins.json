@@ -11,6 +11,7 @@
   "client": [
     "KeyMappingAccessor",
     "MixinCamera",
+    "MixinKeyboardHandler",
     "MixinGameRenderer",
     "MixinMouseHandler",
     "MixinMinecraft"
