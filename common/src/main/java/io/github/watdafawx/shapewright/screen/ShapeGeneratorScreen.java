@@ -596,6 +596,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         search = Components.textBox(Sizing.fill(100));
         w(search).verticalSizing(Sizing.fixed(CONTROL_H)).margins(Insets.bottom(4));
         search.setHint(Component.translatable("shapewright.screen.search"));
+        Ui.clearOnRightClick(search);
         search.text(filter);
         search.onChanged().subscribe(text -> {
             filter = text;

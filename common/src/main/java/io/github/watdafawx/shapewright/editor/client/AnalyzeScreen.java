@@ -4,6 +4,8 @@ import io.github.watdafawx.shapewright.editor.Region;
 import io.github.watdafawx.shapewright.editor.Slices;
 import io.github.watdafawx.shapewright.hud.HudModel;
 import io.github.watdafawx.shapewright.hud.MenuSkin;
+import io.github.watdafawx.shapewright.screen.BlockSearch;
+import io.github.watdafawx.shapewright.utilities.ItemQuery;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import net.minecraft.client.gui.GuiGraphics;
@@ -39,6 +41,9 @@ public final class AnalyzeScreen extends ListScreen {
     private final LongArrayList blocks = new LongArrayList();
     private final Object2LongOpenHashMap<Block> counts = new Object2LongOpenHashMap<>();
     private final List<Row> rows = new ArrayList<>();
+    /** The rows the search leaves. */
+    private List<Row> shown = rows;
+    private ItemQuery query = ItemQuery.parse("");
     private long next, walked, unloaded;
     private boolean done;
 
@@ -78,6 +83,7 @@ public final class AnalyzeScreen extends ListScreen {
             // Air last: it is usually most of a selection and seldom what is being looked for
             rows.sort(Comparator.<Row, Boolean>comparing(r -> r.block().defaultBlockState().isAir())
                     .thenComparing(Comparator.comparingLong(Row::count).reversed()));
+            searched(query);
             rebuildWidgets();
         }
     }
@@ -94,12 +100,23 @@ public final class AnalyzeScreen extends ListScreen {
 
     @Override
     int rowCount() {
-        return rows.size();
+        return shown.size();
+    }
+
+    @Override
+    Component searchHint() {
+        return Component.translatable("shapewright.screen.palette_search");
+    }
+
+    @Override
+    void searched(ItemQuery typed) {
+        query = typed;
+        shown = rows.stream().filter(r -> BlockSearch.matches(typed, r.block())).toList();
     }
 
     @Override
     AbstractWidget row(int index, int x, int y, int w) {
-        return new BlockRow(x, y, w, rows.get(index));
+        return new BlockRow(x, y, w, shown.get(index));
     }
 
     @Override

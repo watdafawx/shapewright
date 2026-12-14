@@ -288,4 +288,13 @@ public final class Ui {
     public static io.wispforest.owo.ui.core.Component w(Object widget) {
         return (io.wispforest.owo.ui.core.Component) widget;
     }
+
+    /** An owo search field, like {@link SearchBox}: a right click clears it. */
+    static void clearOnRightClick(io.wispforest.owo.ui.component.TextBoxComponent box) {
+        w(box).mouseDown().subscribe((x, y, button) -> {
+            if (button != 1) return false;
+            box.text("");
+            return true;
+        });
+    }
 }

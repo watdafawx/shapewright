@@ -123,9 +123,7 @@ public class SchematicLibraryScreen extends Screen {
         panelH = Math.min(height - 16, 500);
         int px = panelX(), py = panelY();
 
-        search = new EditBox(font, px + 6, py + 22, 150, 18, Component.translatable("shapewright.library.search"));
-        search.setHint(Component.translatable("shapewright.library.search"));
-        search.setMaxLength(100);
+        search = new SearchBox(font, px + 6, py + 22, 150, 18, Component.translatable("shapewright.library.search"));
         search.setValue(query);
         search.setResponder(text -> {
             query = text;

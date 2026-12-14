@@ -20,6 +20,8 @@ import io.github.watdafawx.shapewright.network.EditorPathC2SPacket;
 import io.github.watdafawx.shapewright.editor.path.PathSettings;
 import io.github.watdafawx.shapewright.editor.Noise;
 import io.github.watdafawx.shapewright.editor.Mix;
+import io.github.watdafawx.shapewright.editor.PaletteFill;
+import io.github.watdafawx.shapewright.palette.BlockPalette;
 import io.github.watdafawx.shapewright.editor.Mask;
 import io.github.watdafawx.shapewright.network.EditorSelectionC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorMoveC2SPacket;
@@ -39,6 +41,7 @@ import io.github.watdafawx.shapewright.network.EditorEditC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorStatusS2CPacket;
 import io.github.watdafawx.shapewright.platform.Services;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -105,6 +108,8 @@ public final class EditorSession {
     static BlockState fillWith = Blocks.STONE.defaultBlockState();
     static @Nullable Block replaceFrom;
     static BlockState replaceTo = Blocks.COBBLESTONE.defaultBlockState();
+    /** A building palette in place of {@link #fillWith} (slot 0) or {@link #replaceTo} (slot 2), by slot. */
+    static final @Nullable BlockPalette[] patterns = new BlockPalette[3];
     static boolean airOnly;
     static boolean keepShape = true;
     /** Camera flying speed, as a factor of the usual. */
@@ -168,6 +173,14 @@ public final class EditorSession {
     static int pathWidth = 3, pathBlend = 3, pathOffset, pathSag;
     static boolean pathLevel = true, pathReplace, pathSteps;
     static boolean naturalOnly = true, clearPlants = true, inSelection;
+
+    /** The palette a slot fills from, with the blocks the player holds now; null when it names one block. */
+    static @Nullable PaletteFill patternFill(int slot) {
+        Player player = Minecraft.getInstance().player;
+        if (useMix || patterns[slot] == null || player == null) return null;
+        PaletteFill fill = PaletteFill.of(patterns[slot], player);
+        return fill.isEmpty() ? null : fill;
+    }
 
     static Mix mix() {
         List<Integer> states = new ArrayList<>(), portions = new ArrayList<>();
@@ -430,6 +443,14 @@ public final class EditorSession {
                 return;
             }
             request = request.withMix(mix());
+        }
+        int slot = op == EditOp.FILL ? 0 : op == EditOp.REPLACE ? 2 : -1;
+        if (!useMix && slot >= 0 && patterns[slot] != null) {
+            if (patternFill(slot) == null) {
+                say(Component.translatable("shapewright.editor.empty_palette"), HudModel.Tone.BAD);
+                return;
+            }
+            request = request.withPattern(patterns[slot]);
         }
         edit(request);
     }

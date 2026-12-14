@@ -9,6 +9,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import io.github.watdafawx.shapewright.palette.BlockColorCache;
 import io.github.watdafawx.shapewright.palette.PaletteSuggester;
+import io.github.watdafawx.shapewright.utilities.ItemQuery;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
@@ -30,6 +31,9 @@ public class BlockGrid {
     private String search = "";
     private boolean hideCopies = true;
     private int scroll = 0;
+    private final ScrollBar bar = new ScrollBar();
+    private List<Item> allItems;
+    private int warmed;
 
     // Big packs have 18k+ blocks: filter and sort only when something changes
     private List<Item> cache = List.of();
@@ -68,17 +72,29 @@ public class BlockGrid {
         Map<Item, Integer> colors = every ? Map.of() : hideCopies ? BlockColorCache.distinctColors() : BlockColorCache.colors();
         Object key = List.of(System.identityHashCode(colors), colors.size(), search, hideCopies);
         if (!key.equals(cacheKey)) {
-            String q = search.toLowerCase(Locale.ROOT).trim();
+            ItemQuery query = ItemQuery.parse(search);
             List<Item> list = new ArrayList<>();
-            for (Item item : every ? BuiltInRegistries.ITEM.stream().filter(i -> i instanceof BlockItem).toList() : colors.keySet()) {
-                if (q.isEmpty() || BuiltInRegistries.ITEM.getKey(item).toString().contains(q)
-                        || item.getDescription().getString().toLowerCase(Locale.ROOT).contains(q)) list.add(item);
+            for (Item item : every ? allItems() : colors.keySet()) {
+                if (BlockSearch.matches(query, item)) list.add(item);
             }
             if (!every) list.sort(Comparator.comparingDouble(item -> hueKey(colors.get(item))));
             cache = list;
             cacheKey = key;
         }
         return cache;
+    }
+
+    private List<Item> allItems() {
+        if (allItems == null) allItems = BuiltInRegistries.ITEM.stream().filter(i -> i instanceof BlockItem).toList();
+        return allItems;
+    }
+
+    /** Call each tick: reads tooltips a bit at a time, so the first search of a big pack does not stall. */
+    public void warm() {
+        int size = every ? allItems().size() : BlockColorCache.colors().size();
+        if (warmed < size) {
+            warmed = BlockSearch.warm(every ? allItems() : List.copyOf(BlockColorCache.colors().keySet()), warmed, 4_000_000);
+        }
     }
 
     private static double hueKey(int rgb) {
@@ -88,7 +104,7 @@ public class BlockGrid {
         return 1 + Math.floor(lch[2] / 15) + lch[0] / 101.0;
     }
 
-    /** Draws the visible part of the grid; returns the block under the mouse, if any. */
+    /** Draws the visible part of the grid and its scrollbar; returns the block under the mouse, if any. */
     public @Nullable Item render(GuiGraphics g, Font font, int x, int y, int w, int h, int mouseX, int mouseY,
                                  String emptyText) {
         List<Item> grid = items();
@@ -104,6 +120,7 @@ public class BlockGrid {
             g.renderItem(new ItemStack(item), sx + 1, sy + 1);
             if (mouseX >= sx && mouseX < sx + SLOT - 2 && mouseY >= sy && mouseY < sy + SLOT - 2) hovered = item;
         }
+        bar.render(g, barX(x, w), y, rows * SLOT, totalRows(w), rows, scroll, mouseX, mouseY);
         if (grid.isEmpty()) g.drawString(font, emptyText, x, y + 4, 0x888888);
         return hovered;
     }
@@ -117,6 +134,21 @@ public class BlockGrid {
         return index < grid.size() ? grid.get(index) : null;
     }
 
+    /** @return true when the click was on the scrollbar */
+    public boolean pressBar(double mouseX, double mouseY, int x, int y, int w, int h) {
+        int rows = rows(h);
+        return bar.press(mouseX, mouseY, barX(x, w), y, rows * SLOT, totalRows(w), rows, scroll, v -> scroll = v);
+    }
+
+    public boolean dragBar(double mouseY, int y, int w, int h) {
+        int rows = rows(h);
+        return bar.drag(mouseY, y, rows * SLOT, totalRows(w), rows, v -> scroll = v);
+    }
+
+    public void releaseBar() {
+        bar.release();
+    }
+
     /** Scrolls one row per wheel notch, or a few rows at once while Alt is held. */
     public void scroll(double scrollY, int w, int h) {
         scroll = Math.max(0, Math.min(maxScroll(w, h), scroll + (scrollY > 0 ? -1 : 1) * scrollStep(rows(h))));
@@ -127,10 +159,17 @@ public class BlockGrid {
         return Screen.hasAltDown() ? Math.max(3, visibleRows - 1) : 1;
     }
 
-    private int maxScroll(int w, int h) {
-        return Math.max(0, (items().size() + cols(w) - 1) / cols(w) - rows(h));
+    private int totalRows(int w) {
+        return (items().size() + cols(w) - 1) / cols(w);
     }
 
-    public static int cols(int w) { return Math.max(1, w / SLOT); }
+    private int maxScroll(int w, int h) {
+        return Math.max(0, totalRows(w) - rows(h));
+    }
+
+    private static int barX(int x, int w) { return x + w - ScrollBar.WIDTH; }
+
+    /** Columns that fit beside the scrollbar. */
+    public static int cols(int w) { return Math.max(1, (w - ScrollBar.WIDTH - 2) / SLOT); }
     public static int rows(int h) { return Math.max(1, h / SLOT); }
 }

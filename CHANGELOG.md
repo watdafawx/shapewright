@@ -1,3 +1,13 @@
+## 5.19.35
+
+Update the server and the client (both, or the client is refused).
+
+- **Block lists search like JEI.** The block picker, the palette's block grid, Materials, and the World Editor's Analyze and Biomes windows read `@mod`, `#tag`, `$tooltip`, `&id`, `%tab`, `-exclude`, `a|b` and `"two words"`. A plain word looks at the name, id and tooltip. The web editor's block picker reads `@mod`, `&id`, `#category`, `-` and `|`.
+- **Scrollbars you can drag** on the block picker, the palette grid, Materials and the World Editor's list windows.
+- **Right-click a search box to clear it.**
+- **World Editor: fill and replace from a palette.** Click **Fill with** or **Replace with**, then **Palette…**: hotbar slots or picked blocks, every pattern, your favorites and the presets, as in build modes. Picking a single block again takes the palette off the slot.
+- The web editor's block picker no longer stops at 600 blocks; more load as you scroll.
+
 ## 5.19.34
 
 Update the server and the client (both, or the client is refused).

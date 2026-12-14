@@ -3,7 +3,6 @@ package io.github.watdafawx.shapewright.screen;
 import io.github.watdafawx.shapewright.hud.MenuSkin;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
@@ -25,6 +24,7 @@ public class BlockPickerScreen extends Screen {
     private final Consumer<@Nullable Item> onPick;
     private final BlockGrid grid;
     private int panelW, panelH;
+    private @Nullable Runnable openPalette;
 
     public BlockPickerScreen(Screen parent, Component title, Consumer<@Nullable Item> onPick) {
         this(parent, title, new BlockGrid(), onPick);
@@ -44,6 +44,12 @@ public class BlockPickerScreen extends Screen {
         return new BlockPickerScreen(parent, title, grid, onPick);
     }
 
+    /** Adds a button to fill from a palette in place of one block. */
+    public BlockPickerScreen offerPalette(Runnable open) {
+        this.openPalette = open;
+        return this;
+    }
+
     @Override
     protected void init() {
         BlockColorCache.ensureReady();
@@ -51,26 +57,35 @@ public class BlockPickerScreen extends Screen {
         panelH = Math.min(height - 16, 460);
         int px = panelX(), py = panelY();
 
-        EditBox search = new EditBox(font, px + 6, py + 20, 160, 16, Component.translatable("shapewright.screen.palette_search"));
-        search.setHint(Component.translatable("shapewright.screen.palette_search"));
+        SearchBox search = new SearchBox(font, px + 6, py + 20, 160, 16,
+                Component.translatable("shapewright.screen.palette_search")).explainSyntax();
         search.setValue(grid.search());
         search.setResponder(grid::setSearch);
         addRenderableWidget(search);
         setInitialFocus(search);
+        int bx = px + 172;
         // Copies are told apart by their texture, which only the color scan knows
         if (!grid.showsEveryBlock()) {
             addRenderableWidget(Button.builder(Component.literal((grid.hideCopies() ? "☑ " : "☐ ")
                                     + I18n.get("shapewright.screen.palette_hide_copies")),
                             b -> { grid.toggleHideCopies(); rebuildWidgets(); })
-                    .bounds(px + 172, py + 20, 90, 16).build());
+                    .bounds(bx, py + 20, 90, 16).build());
+            bx += 96;
         }
         addRenderableWidget(Button.builder(Component.translatable("shapewright.screen.picker_held"), b -> {
                     if (minecraft != null && minecraft.player != null
                             && minecraft.player.getMainHandItem().getItem() instanceof BlockItem held) pick(held);
                 })
-                .bounds(px + 268, py + 20, 90, 16).build());
+                .bounds(bx, py + 20, 90, 16).build());
+        bx += 94;
         addRenderableWidget(Button.builder(Component.translatable("shapewright.screen.picker_none"), b -> pick(null))
-                .bounds(px + 362, py + 20, 50, 16).build());
+                .bounds(bx, py + 20, 50, 16).build());
+        bx += 54;
+        if (openPalette != null) {
+            addRenderableWidget(Button.builder(Component.translatable("shapewright.screen.picker_palette"),
+                            b -> openPalette.run())
+                    .bounds(bx, py + 20, 70, 16).build());
+        }
         addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), b -> onClose())
                 .bounds(px + panelW - 76, py + panelH - 20, 70, 16).build());
     }
@@ -83,12 +98,30 @@ public class BlockPickerScreen extends Screen {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (super.mouseClicked(mouseX, mouseY, button)) return true;
+        if (button == 0 && grid.pressBar(mouseX, mouseY, gridX(), gridY(), gridW(), gridH())) return true;
         Item item = grid.itemAt(mouseX, mouseY, gridX(), gridY(), gridW(), gridH());
         if (item != null) {
             pick(item);
             return true;
         }
         return false;
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
+        if (grid.dragBar(mouseY, gridY(), gridW(), gridH())) return true;
+        return super.mouseDragged(mouseX, mouseY, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        grid.releaseBar();
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public void tick() {
+        grid.warm();
     }
 
     @Override

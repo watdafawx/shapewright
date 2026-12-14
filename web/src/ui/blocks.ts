@@ -54,6 +54,35 @@ export function paintThumb(el: HTMLElement, id: string, size = 24): void {
 
 // ------------------------------------------------------------------------------------------------ picker
 
+/**
+ * A search read the way JEI's search bar reads it, as the mod's ItemQuery does: words must all match, `|` separates
+ * alternatives, a leading `-` excludes, `"two words"` stays together. `@` asks for the mod, `&` for the id, `#` for
+ * the category or shape (the catalog has no tags).
+ */
+export function matchesBlockQuery(query: string, b: { id: string; name: string; category: string; shape: string }): boolean {
+  const words = query.toLowerCase().match(/(?:[^\s|"]+|"[^"]*"?)+|\|/g) ?? [];
+  const alternatives: string[][] = [[]];
+  for (const w of words) {
+    if (w === '|') alternatives.push([]);
+    else alternatives[alternatives.length - 1].push(w.replaceAll('"', ''));
+  }
+  const used = alternatives.filter((a) => a.length > 0);
+  return used.length === 0 || used.some((terms) => terms.every((term) => {
+    const excluded = term.startsWith('-');
+    let text = excluded ? term.slice(1) : term;
+    const prefix = '@&#'.includes(text.charAt(0)) ? text.charAt(0) : '';
+    text = text.slice(prefix.length);
+    if (!text) return true; // still being typed
+    const hay = prefix === '@' ? b.id.slice(0, b.id.indexOf(':'))
+      : prefix === '#' ? `${b.category}\n${b.shape}`
+      : prefix === '&' ? b.id : `${b.name.toLowerCase()}\n${b.id}`;
+    return hay.includes(text) !== excluded;
+  }));
+}
+
+/** Blocks added to the grid at a time; more come as it is scrolled near its end. */
+const PICKER_PAGE = 600;
+
 let pickerCategory = 'all';
 let pickerShape = 'cube';
 
@@ -65,7 +94,7 @@ export function openBlockPicker(anchor: HTMLElement, current: string | null, onP
   if (nsCounts.size) { cats.push('modded'); for (const ns of [...nsCounts.keys()].sort()) cats.push(`ns:${ns}`); }
   const catLabel = (c: string): string => c === 'all' ? 'All categories' : c === 'modded' ? `Modded (${[...nsCounts.values()].reduce((a, b) => a + b, 0)})` : c.startsWith('ns:') ? `  ${c.slice(3)} (${nsCounts.get(c.slice(3))})` : humanize(c);
   // combobox pattern: DOM focus stays in the search box, Up / Down / Home / End move the active option (aria-activedescendant), Enter picks it
-  const search = h('input', { class: 'input', type: 'search', placeholder: 'Search blocks', 'aria-label': 'Search blocks', spellcheck: 'false', autocomplete: 'off',
+  const search = h('input', { class: 'input', type: 'search', placeholder: 'Search blocks', title: '@mod  &id  #category  -exclude  a|b. Right-click clears', 'aria-label': 'Search blocks', spellcheck: 'false', autocomplete: 'off',
     role: 'combobox', 'aria-autocomplete': 'list', 'aria-haspopup': 'listbox', 'aria-expanded': 'true', 'aria-controls': 'block-picker-list' });
   const grid = h('div', { class: 'bgrid', role: 'listbox', id: 'block-picker-list', 'aria-label': 'Blocks' });
   const count = h('span', { class: 'muted' });
@@ -87,28 +116,35 @@ export function openBlockPicker(anchor: HTMLElement, current: string | null, onP
     options: () => Array.from(grid.children) as HTMLElement[],
     onChoose: (el) => { const id = el.dataset.block; if (id) { pop.close(); onPick(id); } },
   });
-  const render = (): void => {
-    const q = search.value.trim().toLowerCase();
-    pickerCategory = catSel.value;
-    pickerShape = shapeSel.value;
-    clear(grid);
-    let n = 0;
+  let found: typeof blocks = [];
+  const more = (): void => {
     const frag = document.createDocumentFragment();
-    for (const b of blocks) {
-      if (pickerCategory === 'modded' ? !b.modded : pickerCategory.startsWith('ns:') ? !b.id.startsWith(`${pickerCategory.slice(3)}:`) : pickerCategory !== 'all' && b.category !== pickerCategory) continue;
-      if (pickerShape !== 'all' && b.shape !== pickerShape) continue;
-      if (q && !b.name.toLowerCase().includes(q) && !b.id.includes(q)) continue;
-      n++;
-      if (n > 600) continue;
+    for (const b of found.slice(grid.children.length, grid.children.length + PICKER_PAGE)) {
       const btn = h('button', { class: `bcell${b.id === current ? ' sel' : ''}`, type: 'button', role: 'option', title: b.name, 'aria-label': b.name, tabindex: -1,
         'aria-selected': b.id === current ? 'true' : 'false', onClick: () => { pop.close(); onPick(b.id); } }, blockThumb(b.id, 32));
       btn.dataset.block = b.id;
       frag.appendChild(btn);
     }
     grid.appendChild(frag);
-    nav.reset(grid.querySelector('.bcell.sel') ? Array.from(grid.children).findIndex((c) => (c as HTMLElement).classList.contains('sel')) : -1);
-    count.textContent = n === 0 ? 'No blocks match' : `${n} block${n === 1 ? '' : 's'}${n > 600 ? ' (first 600 shown)' : ''}`;
   };
+  const render = (): void => {
+    pickerCategory = catSel.value;
+    pickerShape = shapeSel.value;
+    found = blocks.filter((b) =>
+      !(pickerCategory === 'modded' ? !b.modded : pickerCategory.startsWith('ns:') ? !b.id.startsWith(`${pickerCategory.slice(3)}:`) : pickerCategory !== 'all' && b.category !== pickerCategory)
+      && (pickerShape === 'all' || b.shape === pickerShape)
+      && matchesBlockQuery(search.value, b));
+    clear(grid);
+    grid.scrollTop = 0;
+    more();
+    nav.reset(grid.querySelector('.bcell.sel') ? Array.from(grid.children).findIndex((c) => (c as HTMLElement).classList.contains('sel')) : -1);
+    const n = found.length;
+    count.textContent = n === 0 ? 'No blocks match' : `${n} block${n === 1 ? '' : 's'}`;
+  };
+  grid.addEventListener('scroll', () => {
+    if (grid.children.length < found.length && grid.scrollTop + grid.clientHeight > grid.scrollHeight - 200) more();
+  });
+  search.addEventListener('contextmenu', (e) => { e.preventDefault(); search.value = ''; render(); search.focus(); });
   search.addEventListener('input', render);
   catSel.addEventListener('change', render);
   shapeSel.addEventListener('change', render);

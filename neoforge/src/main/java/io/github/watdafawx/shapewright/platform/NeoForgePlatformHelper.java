@@ -31,6 +31,11 @@ public class NeoForgePlatformHelper implements IPlatformHelper {
     }
 
     @Override
+    public String modName(String modId) {
+        return ModList.get().getModContainerById(modId).map(c -> c.getModInfo().getDisplayName()).orElse(modId);
+    }
+
+    @Override
     public boolean mayBreak(ServerPlayer player, BlockPos pos, BlockState state) {
         return player.serverLevel().mayInteract(player, pos)
                 && !NeoForge.EVENT_BUS.post(new BlockEvent.BreakEvent(player.serverLevel(), pos, state, player)).isCanceled();

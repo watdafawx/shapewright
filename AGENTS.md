@@ -79,6 +79,9 @@ Design and phases: `docs/world-editor-design.md`; feature reference: `docs/axiom
 - Permission: `EditorServer.allowed` (creative or operator, not spectator).
 - Check: `-Pebonly=world-editor` (`WorldEditorTest`) and the `editor*` (incl. `MoveGameTests`) and `brush*` GameTests (`-PbigEdit` adds the 1M-block timing).
 
+## Block lists
+Every list of blocks searches with `utilities/ItemQuery` (JEI's syntax) through `screen/BlockSearch`, scrolls with a draggable `screen/ScrollBar`, and every search field clears on right click (`screen/SearchBox`; `Ui.clearOnRightClick` for owo). New lists use these. The block grid is `screen/BlockGrid`; the editor's list windows get search and bar from `ListScreen`. The World Editor's Fill and Replace take a building `BlockPalette` per slot (`EditRequest.pattern`, `editor/PaletteFill`, shared by server and counts; hotbar slots are read on the server). Check: `-Pebonly=block-lists` (`BlockListTest`).
+
 ## UI looks
 One setting (`hud/HudLook`, `hudLook` in the client config) skins everything. Screens draw through `hud/MenuSkin` (panels, buttons; owo screens via `screen/Ui`), the in-world HUD through `hud/BuildHud` and `hud/HudSkins`. Don't hand-draw new panel or button colours in a screen.
 

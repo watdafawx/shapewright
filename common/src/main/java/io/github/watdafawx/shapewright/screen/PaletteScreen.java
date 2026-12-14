@@ -40,6 +40,7 @@ import io.github.watdafawx.shapewright.utilities.ShareCode;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 import static io.github.watdafawx.shapewright.screen.Ui.*;
@@ -61,6 +62,9 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
     private enum Tab { ALL, FAVORITES, PRESETS }
 
     private final Screen parent;
+    /** Set when the palette is being picked for someone else: the building palette is left alone. */
+    private final @Nullable Consumer<BlockPalette> use;
+    private @Nullable ButtonComponent useButton;
     private BlockPalette palette;
     private boolean enabled;
 
@@ -94,8 +98,18 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
     public PaletteScreen(@Nullable Screen parent) {
         super(Component.translatable("shapewright.screen.palette"));
         this.parent = parent;
+        this.use = null;
         this.palette = PaletteClientState.getPalette();
         this.enabled = PaletteClientState.isEnabled();
+    }
+
+    /** Picks a palette and hands it to {@code use}, with the same favorites and presets as for building. */
+    public PaletteScreen(Screen parent, BlockPalette start, Consumer<BlockPalette> use) {
+        super(Component.translatable("shapewright.screen.palette"));
+        this.parent = parent;
+        this.use = use;
+        this.palette = start;
+        this.enabled = true;
     }
 
     @Override
@@ -135,7 +149,17 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
         FlowLayout bottom = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
         bottom.verticalAlignment(VerticalAlignment.CENTER).margins(Insets.top(6));
         bottom.child(hspace());
-        bottom.child(w(Ui.flatBtn(Component.translatable("gui.done"), b -> onClose())).horizontalSizing(Sizing.fixed(70)));
+        if (use == null) {
+            bottom.child(w(Ui.flatBtn(Component.translatable("gui.done"), b -> onClose())).horizontalSizing(Sizing.fixed(70)));
+        } else {
+            bottom.gap(6);
+            bottom.child(w(Ui.flatBtn(Component.translatable("gui.cancel"), b -> onClose())).horizontalSizing(Sizing.fixed(70)));
+            useButton = Ui.flatBtn(Component.translatable("shapewright.screen.palette_use"), b -> {
+                use.accept(palette);
+                onClose();
+            });
+            bottom.child(w(useButton).horizontalSizing(Sizing.fixed(90)));
+        }
         root.child(bottom);
 
         refresh();
@@ -150,6 +174,8 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
         searchRow.gap(6).verticalAlignment(VerticalAlignment.CENTER);
         TextBoxComponent search = Components.textBox(Sizing.fixed(150));
         search.setHint(Component.translatable("shapewright.screen.palette_search"));
+        search.setMaxLength(100);
+        Ui.clearOnRightClick(search);
         search.text(grid.search());
         search.onChanged().subscribe(s -> {
             grid.setSearch(s);
@@ -211,7 +237,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
 
     private void fillLeft() {
         left.clearChildren();
-        left.child(settingRow("shapewright.screen.palette_enabled", w(Ui.flatBtn(
+        if (use == null) left.child(settingRow("shapewright.screen.palette_enabled", w(Ui.flatBtn(
                 Component.translatable(enabled ? "options.on" : "options.off"), b -> { enabled = !enabled; apply(); refresh(); }))
                 .sizing(Sizing.fixed(110), Sizing.fixed(16))));
         left.child(settingRow("shapewright.screen.palette_source", w(choice(this, root, I18n.get(palette.source().getNameKey()),
@@ -401,6 +427,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
     // =========================================================================
 
     private void apply() {
+        if (use != null) return;
         PaletteClientState.setPalette(palette);
         PaletteClientState.setEnabled(enabled);
     }
@@ -504,7 +531,14 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
         String text = BlockColorCache.isScanning() ? I18n.get("shapewright.screen.palette_scanning")
                 : I18n.get("shapewright.screen.palette_block_count", grid.items().size());
         if (status != null && !text.equals(shownStatus)) { shownStatus = text; status.text(Component.literal(text)); }
+        if (useButton != null) useButton.active(!currentBlocks().isEmpty());
         super.render(g, mouseX, mouseY, partialTick);
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        grid.warm();
     }
 
     @Override
@@ -641,7 +675,25 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
         }
 
         @Override
+        public boolean canFocus(FocusSource source) {
+            // Drags of the scrollbar only reach a focused component
+            return source == FocusSource.MOUSE_CLICK;
+        }
+
+        @Override
+        public boolean onMouseDrag(double mouseX, double mouseY, double deltaX, double deltaY, int button) {
+            return grid.dragBar(y + mouseY, y, width, height);
+        }
+
+        @Override
+        public boolean onMouseUp(double mouseX, double mouseY, int button) {
+            grid.releaseBar();
+            return true;
+        }
+
+        @Override
         public boolean onMouseDown(double mouseX, double mouseY, int button) {
+            if (button == 0 && grid.pressBar(x + mouseX, y + mouseY, x, y, width, height)) return true;
             Item item = grid.itemAt(x + mouseX, y + mouseY, x, y, width, height);
             if (item == null) return false;
             addCustom(item);

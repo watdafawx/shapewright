@@ -30,6 +30,9 @@ import io.github.watdafawx.shapewright.network.RedoPacket;
 import io.github.watdafawx.shapewright.network.UndoPacket;
 import io.github.watdafawx.shapewright.platform.Services;
 import io.github.watdafawx.shapewright.screen.BlockPickerScreen;
+import io.github.watdafawx.shapewright.screen.PaletteScreen;
+import io.github.watdafawx.shapewright.palette.PaletteClientState;
+import io.github.watdafawx.shapewright.palette.BlockPalette;
 import io.github.watdafawx.shapewright.screen.SchematicLibraryFilter;
 import io.github.watdafawx.shapewright.screen.SchematicLibraryScreen;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
@@ -52,6 +55,8 @@ import net.minecraft.Util;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
@@ -1722,6 +1727,7 @@ public final class EditorScreen extends Screen {
     }
 
     private void pick(int into, BlockState state) {
+        EditorSession.patterns[into] = null;
         switch (into) {
             case 0 -> EditorSession.fillWith = state;
             case 1 -> EditorSession.replaceFrom = state.getBlock();
@@ -2057,13 +2063,24 @@ public final class EditorScreen extends Screen {
                 return;
             }
             slot = index;
-            EditorSession.visit(BlockPickerScreen.everyBlock(EditorScreen.this, text("slot." + index), "", item -> {
+            BlockPickerScreen picker = BlockPickerScreen.everyBlock(EditorScreen.this, text("slot." + index), "", item -> {
                 Block picked = item instanceof BlockItem blockItem ? blockItem.getBlock() : null;
                 if (picked != null) pick(index, picked.defaultBlockState());
                 // "None": nothing to replace, or replace with air
                 else if (index == 1) EditorSession.replaceFrom = null;
-                else if (index == 2) EditorSession.replaceTo = Blocks.AIR.defaultBlockState();
-            }));
+                else {
+                    EditorSession.patterns[index] = null;
+                    if (index == 2) EditorSession.replaceTo = Blocks.AIR.defaultBlockState();
+                }
+            });
+            // What is replaced is one block; what goes in can be a whole palette
+            if (index != 1) picker.offerPalette(() -> {
+                BlockPalette start = EditorSession.patterns[index];
+                Minecraft.getInstance().setScreen(new PaletteScreen(EditorScreen.this,
+                        start != null ? start : PaletteClientState.getPalette(),
+                        chosen -> EditorSession.patterns[index] = chosen));
+            });
+            EditorSession.visit(picker);
         }
 
         @Override
@@ -2078,6 +2095,11 @@ public final class EditorScreen extends Screen {
                         : Block.stateById(EditorSession.mix().states().getFirst()).getBlock();
                 ItemStack first = shown == null ? ItemStack.EMPTY : new ItemStack(shown);
                 if (!first.isEmpty()) g.renderItem(first, getX() + 2, getY());
+            } else if (index != 1 && EditorSession.patterns[index] != null) {
+                BlockPalette palette = EditorSession.patterns[index];
+                List<Item> blocks = palette.resolve(minecraft.player);
+                if (!blocks.isEmpty()) g.renderItem(new ItemStack(blocks.getFirst()), getX() + 2, getY());
+                name = text("slot.palette", blocks.size(), Component.translatable(palette.pattern().getNameKey()));
             } else if (shown != null) {
                 ItemStack stack = new ItemStack(shown);
                 if (!stack.isEmpty()) g.renderItem(stack, getX() + 2, getY());

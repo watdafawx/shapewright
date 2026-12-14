@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.editor;
 
+import io.github.watdafawx.shapewright.palette.BlockPalette;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -17,27 +18,34 @@ import org.jetbrains.annotations.Nullable;
  * @param selection the id of the uploaded selection, or 0 when the whole box is selected
  * @param mix       FILL, REPLACE: several blocks to use in place of {@code state}, when not empty
  * @param mask      which blocks may be touched
+ * @param pattern   FILL, REPLACE: a building palette to use in place of {@code state}
  */
 public record EditRequest(BlockBox box, EditOp op, int state, @Nullable ResourceLocation from,
-                          boolean airOnly, boolean keepShape, int selection, Mix mix, Mask mask, Palette palette) {
+                          boolean airOnly, boolean keepShape, int selection, Mix mix, Mask mask, Palette palette,
+                          @Nullable BlockPalette pattern) {
 
     public EditRequest(BlockBox box, EditOp op, int state, @Nullable ResourceLocation from,
                        boolean airOnly, boolean keepShape, int selection, Mix mix, Mask mask) {
-        this(box, op, state, from, airOnly, keepShape, selection, mix, mask, Palette.NONE);
+        this(box, op, state, from, airOnly, keepShape, selection, mix, mask, Palette.NONE, null);
     }
 
     public EditRequest withSelection(int id) {
-        return new EditRequest(box, op, state, from, airOnly, keepShape, id, mix, mask, palette);
+        return new EditRequest(box, op, state, from, airOnly, keepShape, id, mix, mask, palette, pattern);
     }
 
     /** Using a mix in place of the one block; its first stands in where one block is wanted. */
     public EditRequest withMix(Mix blocks) {
         int first = blocks.isEmpty() ? state : blocks.states().getFirst();
-        return new EditRequest(box, op, first, from, airOnly, keepShape, selection, blocks, mask, palette);
+        return new EditRequest(box, op, first, from, airOnly, keepShape, selection, blocks, mask, palette, pattern);
     }
 
     public EditRequest withMask(Mask only) {
-        return new EditRequest(box, op, state, from, airOnly, keepShape, selection, mix, only, palette);
+        return new EditRequest(box, op, state, from, airOnly, keepShape, selection, mix, only, palette, pattern);
+    }
+
+    /** Using a building palette in place of the one block. */
+    public EditRequest withPattern(BlockPalette blocks) {
+        return new EditRequest(box, op, state, from, airOnly, keepShape, selection, mix, mask, palette, blocks);
     }
 
     public static EditRequest operation(BlockBox box, EditOp op, BlockState with) {
@@ -52,7 +60,7 @@ public record EditRequest(BlockBox box, EditOp op, int state, @Nullable Resource
     }
 
     public static EditRequest palette(BlockBox box, Palette palette) {
-        return new EditRequest(box, EditOp.PALETTE, 0, null, false, true, 0, Mix.NONE, Mask.NONE, palette);
+        return new EditRequest(box, EditOp.PALETTE, 0, null, false, true, 0, Mix.NONE, Mask.NONE, palette, null);
     }
 
     public static EditRequest family(BlockBox box, Block from, Block to) {

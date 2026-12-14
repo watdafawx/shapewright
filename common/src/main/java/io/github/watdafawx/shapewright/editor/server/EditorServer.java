@@ -9,6 +9,7 @@ import io.github.watdafawx.shapewright.editor.Symmetry;
 import io.github.watdafawx.shapewright.editor.EditorClip;
 import io.github.watdafawx.shapewright.editor.Mix;
 import io.github.watdafawx.shapewright.editor.Palette;
+import io.github.watdafawx.shapewright.editor.PaletteFill;
 import io.github.watdafawx.shapewright.editor.path.PathSettings;
 import io.github.watdafawx.shapewright.editor.path.PathPlan;
 import io.github.watdafawx.shapewright.editor.LevelView;
@@ -585,6 +586,7 @@ public final class EditorServer {
                 return false;
             }
         }
+        if (request.pattern() != null) return validPattern(request, player);
         if (!validState(request.state())) {
             refuse(player, "no_paint");
             return false;
@@ -609,6 +611,25 @@ public final class EditorServer {
         if (EditRequest.isTwoBlocks(with) && !(request.keepShape()
                 && Set.copyOf(from.getProperties()).equals(Set.copyOf(with.getProperties())))) {
             refuse(player, "two_blocks");
+            return false;
+        }
+        return true;
+    }
+
+    /** A building palette stands for the block: fill and replace only, and only blocks that stand on their own. */
+    private static boolean validPattern(EditRequest request, ServerPlayer player) {
+        PaletteFill fill = PaletteFill.of(request.pattern(), player);
+        if (request.op() != EditOp.FILL && request.op() != EditOp.REPLACE || !request.mix().isEmpty() || fill.isEmpty()) {
+            refuse(player, "no_paint");
+            return false;
+        }
+        if (fill.states().stream().anyMatch(EditRequest::isTwoBlocks)) {
+            refuse(player, "two_blocks");
+            return false;
+        }
+        if (request.op() == EditOp.REPLACE
+                && (request.from() == null || !BuiltInRegistries.BLOCK.containsKey(request.from()))) {
+            refuse(player, "no_source");
             return false;
         }
         return true;

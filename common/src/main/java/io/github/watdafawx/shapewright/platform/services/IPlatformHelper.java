@@ -21,6 +21,11 @@ public interface IPlatformHelper {
      */
     boolean isModLoaded(String modId);
 
+    /** The mod's display name, or its id where that is all there is. */
+    default String modName(String modId) {
+        return modId;
+    }
+
     /**
      * Check if the game is currently in a development environment.
      *

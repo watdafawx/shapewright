@@ -13,6 +13,7 @@ import io.github.watdafawx.shapewright.drones.config.StationConfig;
 import io.github.watdafawx.shapewright.drones.network.MaterialsPacket;
 import io.github.watdafawx.shapewright.drones.network.ReplaceBlockPacket;
 import io.github.watdafawx.shapewright.screen.BlockPickerScreen;
+import io.github.watdafawx.shapewright.screen.SearchBox;
 import io.github.watdafawx.shapewright.screen.MissingBlocks;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -293,7 +294,7 @@ public class DroneStationScreen extends Screen {
     }
 
     private void addSearchRow(int left) {
-        EditBox box = new EditBox(this.font, left + 1, LIST_TOP + 1, PANEL_WIDTH - SHOW_WIDTH - 6, 16,
+        EditBox box = new SearchBox(this.font, left + 1, LIST_TOP + 1, PANEL_WIDTH - SHOW_WIDTH - 6, 16,
                 Component.literal("Search materials"));
         box.setMaxLength(128);
         box.setHint(Component.literal("Search  @mod #tag $tooltip"));
@@ -416,11 +417,6 @@ public class DroneStationScreen extends Screen {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button == 0 && clickCards(mouseX, mouseY)) return true;
-        if (button == 1 && this.searchBox != null && this.searchBox.isMouseOver(mouseX, mouseY)) {
-            this.searchBox.setValue("");
-            this.setFocused(this.searchBox);
-            return true;
-        }
         return super.mouseClicked(mouseX, mouseY, button);
     }
 

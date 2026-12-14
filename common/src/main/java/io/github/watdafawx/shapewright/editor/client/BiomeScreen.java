@@ -2,11 +2,12 @@ package io.github.watdafawx.shapewright.editor.client;
 
 import io.github.watdafawx.shapewright.editor.Region;
 import io.github.watdafawx.shapewright.hud.MenuSkin;
+import io.github.watdafawx.shapewright.screen.BlockSearch;
+import io.github.watdafawx.shapewright.utilities.ItemQuery;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
@@ -21,6 +22,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /** Every biome of the world, to give one to the selection or the biome brush. One of them is marked. */
 public final class BiomeScreen extends ListScreen {
@@ -33,17 +35,17 @@ public final class BiomeScreen extends ListScreen {
     private final List<Row> all = new ArrayList<>();
     private List<Row> shown = all;
     private @Nullable ResourceLocation here;
-    private @Nullable EditBox search;
+    private boolean read;
 
     BiomeScreen(Screen back, Region region) {
-        super(Component.translatable("shapewright.editor.biome.title"), back, 52);
+        super(Component.translatable("shapewright.editor.biome.title"), back, 32);
         this.region = region;
         picked = biome -> EditorSession.setBiome(region, biome);
     }
 
     /** For the brush: picking only chooses, painting comes after. */
     BiomeScreen(Screen back, @Nullable ResourceLocation current, Consumer<ResourceLocation> picked) {
-        super(Component.translatable("shapewright.editor.biome_brush.title"), back, 52);
+        super(Component.translatable("shapewright.editor.biome_brush.title"), back, 32);
         region = null;
         here = current;
         this.picked = picked;
@@ -51,7 +53,8 @@ public final class BiomeScreen extends ListScreen {
 
     @Override
     protected void init() {
-        if (search == null) {
+        if (!read) {
+            read = true;
             var registry = minecraft.level.registryAccess().registryOrThrow(Registries.BIOME);
             registry.entrySet().forEach(e -> {
                 ResourceLocation id = e.getKey().location();
@@ -64,20 +67,29 @@ public final class BiomeScreen extends ListScreen {
                         (region.box().min().getZ() + region.box().max().getZ()) / 2);
                 here = minecraft.level.getBiome(middle).unwrapKey().map(k -> k.location()).orElse(null);
             }
-            search = new EditBox(font, 0, 0, W - 16, 14, Component.translatable("shapewright.editor.biome.search"));
-            search.setHint(search.getMessage());
-            search.setResponder(typed -> {
-                String want = typed.toLowerCase(Locale.ROOT);
-                shown = all.stream().filter(r -> r.id().toString().contains(want)
-                        || r.name().getString().toLowerCase(Locale.ROOT).contains(want)).toList();
-                scrollToTop();
-                rebuildWidgets();
-            });
         }
-        search.setPosition(left() + 8, top() + 33);
-        addRenderableWidget(search);
         super.init();
-        setFocused(search);
+    }
+
+    @Override
+    Component searchHint() {
+        return Component.translatable("shapewright.editor.biome.search");
+    }
+
+    @Override
+    void searched(ItemQuery query) {
+        shown = all.stream().filter(r -> matches(query, r)).toList();
+    }
+
+    private boolean matches(ItemQuery query, Row r) {
+        return query.isEmpty() || query.matches(field -> (switch (field) {
+            case NAME -> r.name().getString() + "\n" + r.id();
+            case ID -> r.id().toString();
+            case MOD -> BlockSearch.mod(r.id().getNamespace());
+            case TAG -> minecraft.level.registryAccess().registryOrThrow(Registries.BIOME).wrapAsHolder(r.biome())
+                    .tags().map(tag -> tag.location().toString()).collect(Collectors.joining("\n"));
+            case TOOLTIP, TAB -> "";
+        }).toLowerCase(Locale.ROOT));
     }
 
     @Override

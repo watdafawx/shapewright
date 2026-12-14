@@ -3,6 +3,7 @@ package io.github.watdafawx.shapewright.editor.client;
 import io.github.watdafawx.shapewright.editor.Region;
 import io.github.watdafawx.shapewright.editor.Mix;
 import io.github.watdafawx.shapewright.editor.Mask;
+import io.github.watdafawx.shapewright.editor.PaletteFill;
 import io.github.watdafawx.shapewright.editor.LevelView;
 import io.github.watdafawx.shapewright.editor.Slices;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -17,7 +18,7 @@ import org.jetbrains.annotations.Nullable;
 final class EditorCounts {
 
     private record Key(Region region, BlockState fill, boolean airOnly, @Nullable Block from, int edits, Mask mask,
-                       @Nullable Mix mix) {}
+                       @Nullable Mix mix, @Nullable PaletteFill pattern) {}
 
     private @Nullable Key key;
     /** A box is walked by chunk slices, any other shape by the list of its blocks. */
@@ -36,7 +37,8 @@ final class EditorCounts {
     void update(Level level, Region region, int budget) {
         Mix mix = EditorSession.useMix ? EditorSession.mix() : null;
         Key now = new Key(region, EditorSession.fillWith, EditorSession.airOnly, EditorSession.replaceFrom,
-                EditorSession.finishedEdits(), EditorSession.mask(), mix == null || mix.isEmpty() ? null : mix);
+                EditorSession.finishedEdits(), EditorSession.mask(), mix == null || mix.isEmpty() ? null : mix,
+                EditorSession.patternFill(0));
         // The world changes under it too (water flows, someone else builds): look again now and then
         // Soon for a small one: block changes can reach the client just after the message that the edit ended
         boolean stale = passDone() && System.currentTimeMillis() - countedAt > 500 + region.size() / 500;
@@ -70,8 +72,10 @@ final class EditorCounts {
 
     private void count(BlockState state, BlockPos pos, Key now) {
         if (!now.mask().isEmpty() && !now.mask().test(world, pos.getX(), pos.getY(), pos.getZ())) return;
-        BlockState put = now.mix() == null ? now.fill()
-                : Block.stateById(now.mix().pickIn(now.region().box(), pos.getX(), pos.getY(), pos.getZ()));
+        BlockState put = now.mix() != null
+                ? Block.stateById(now.mix().pickIn(now.region().box(), pos.getX(), pos.getY(), pos.getZ()))
+                : now.pattern() != null ? now.pattern().pick(now.region().box(), pos.getX(), pos.getY(), pos.getZ())
+                : now.fill();
         if (!state.isAir()) delete++;
         if (now.from() != null && state.is(now.from())) replace++;
         if (state != put && (!now.airOnly() || state.canBeReplaced())) fill++;

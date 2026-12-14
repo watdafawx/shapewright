@@ -5,6 +5,7 @@ import io.github.watdafawx.shapewright.editor.BlockBox;
 import io.github.watdafawx.shapewright.editor.EditOp;
 import io.github.watdafawx.shapewright.editor.EditRequest;
 import io.github.watdafawx.shapewright.editor.Palette;
+import io.github.watdafawx.shapewright.editor.PaletteFill;
 import io.github.watdafawx.shapewright.editor.LevelView;
 import io.github.watdafawx.shapewright.editor.Mask;
 import io.github.watdafawx.shapewright.editor.Region;
@@ -66,6 +67,8 @@ final class RegionJob implements EditJob {
     private long nextMatch;
     private final Block from;
     private final BlockState with;
+    /** A building palette in place of {@link #with}, as the player held it when the edit began. */
+    private final @Nullable PaletteFill fill;
     private final Map<Block, Block> palette;
     /** Overlapping symmetry images must not feed a palette's output back into its input. */
     private final @Nullable Voxels replaced;
@@ -98,8 +101,10 @@ final class RegionJob implements EditJob {
         matched = request.mask().isEmpty() ? null : new Voxels();
         world = LevelView.of(level, false);
         from = request.op() == EditOp.REPLACE ? BuiltInRegistries.BLOCK.get(request.from()) : Blocks.AIR;
+        fill = request.pattern() == null ? null : PaletteFill.of(request.pattern(), player);
         with = request.op() == EditOp.DELETE || request.op() == EditOp.DRAIN
-                ? Blocks.AIR.defaultBlockState() : Block.stateById(request.state());
+                ? Blocks.AIR.defaultBlockState()
+                : fill != null ? fill.states().getFirst() : Block.stateById(request.state());
         palette = request.op() == EditOp.PALETTE ? request.palette().blocks()
                 : request.op() == EditOp.FAMILY ? Palette.family(request.from(), BuiltInRegistries.BLOCK.getKey(with.getBlock()))
                 : Map.of();
@@ -251,6 +256,7 @@ final class RegionJob implements EditJob {
     }
 
     private BlockState pick(BlockPos pos) {
+        if (fill != null) return fill.pick(asked, pos.getX(), pos.getY(), pos.getZ());
         return request.mix().isEmpty() ? with
                 : Block.stateById(request.mix().pickIn(asked, pos.getX(), pos.getY(), pos.getZ()));
     }

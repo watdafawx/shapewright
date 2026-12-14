@@ -7,6 +7,7 @@ import io.github.watdafawx.shapewright.editor.EditRequest;
 import io.github.watdafawx.shapewright.editor.Mask;
 import io.github.watdafawx.shapewright.editor.Mix;
 import io.github.watdafawx.shapewright.editor.Palette;
+import io.github.watdafawx.shapewright.palette.BlockPalette;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -36,6 +37,7 @@ public record EditorEditC2SPacket(EditRequest request) implements CustomPacketPa
                 r.mix().write(buf);
                 r.mask().write(buf);
                 r.palette().write(buf);
+                BlockPalette.write(buf, r.pattern());
             },
             buf -> {
                 int region = buf.readByte();
@@ -43,7 +45,8 @@ public record EditorEditC2SPacket(EditRequest request) implements CustomPacketPa
                 BlockBox box = new BlockBox(buf.readBlockPos(), buf.readBlockPos());
                 return new EditorEditC2SPacket(new EditRequest(box, buf.readEnum(EditOp.class), buf.readVarInt(),
                         buf.readNullable(b -> b.readResourceLocation()), buf.readBoolean(), buf.readBoolean(), buf.readVarInt(),
-                        Mix.read(buf), Mask.read(buf), Palette.read(buf)));
+                        Mix.read(buf), Mask.read(buf), Palette.read(buf),
+                        BlockPalette.read(buf)));
             }
     );
 

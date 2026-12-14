@@ -29,11 +29,13 @@ import io.github.watdafawx.shapewright.network.RequestAE2CraftC2SPacket;
 import io.github.watdafawx.shapewright.network.WriteClipboardC2SPacket;
 import io.github.watdafawx.shapewright.platform.Services;
 import io.github.watdafawx.shapewright.utilities.InventoryHelper;
+import io.github.watdafawx.shapewright.utilities.ItemQuery;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -50,6 +52,8 @@ public class MaterialsScreen extends Screen {
     private static final int ROW_H = 20;
     private static final int REFRESH_PER_TICK = 10;
     private static final int CRAFT_BTN_W = 46, SWAP_BTN_W = 36, BTN_H = 14, BTN_GAP = 4;
+    /** Kept free right of the columns, for the scrollbar. */
+    private static final int RIGHT_PAD = 14;
 
     /** Hook into the parent screen for live schematic block substitution. */
     public interface Substitutor {
@@ -66,6 +70,11 @@ public class MaterialsScreen extends Screen {
     /** Listed above {@link #rows}: blocks this game doesn't have, the most used first. */
     private List<Map.Entry<String, Integer>> unknown = List.of();
     private int total;
+    /** What of {@link #unknown} and {@link #rows} the search leaves: the list on screen. */
+    private List<Map.Entry<String, Integer>> shownUnknown = List.of();
+    private List<Map.Entry<Item, Integer>> shownRows = List.of();
+    private String query = "";
+    private final ScrollBar bar = new ScrollBar();
     private final Set<Item> pendingCrafts = new HashSet<>();
     private int panelW, panelH, scroll = 0;
     /** Next row to refresh from the network; see {@link #tick()}. */
@@ -99,11 +108,24 @@ public class MaterialsScreen extends Screen {
             this.unknown = new ArrayList<>(substitutor.unknownBlocks().entrySet());
             this.unknown.sort(Map.Entry.<String, Integer>comparingByValue().reversed());
         }
-        this.scroll = Math.max(0, Math.min(this.scroll, Math.max(0, rowCount() - visibleRows())));
+        filter();
+    }
+
+    private void filter() {
+        ItemQuery typed = ItemQuery.parse(query);
+        shownRows = rows.stream().filter(e -> e.getKey() != null && BlockSearch.matches(typed, e.getKey())).toList();
+        shownUnknown = typed.isEmpty() ? unknown : unknown.stream()
+                .filter(e -> typed.matches(field -> (MissingBlocks.name(e.getKey()) + "\n" + e.getKey())
+                        .toLowerCase(Locale.ROOT))).toList();
+        scroll = Math.max(0, Math.min(scroll, rowCount() - visibleRows()));
     }
 
     private int rowCount() {
-        return unknown.size() + rows.size();
+        return shownUnknown.size() + shownRows.size();
+    }
+
+    private void scrollTo(int row) {
+        scroll = Math.max(0, Math.min(row, rowCount() - visibleRows()));
     }
 
     private void openReplacePicker(String id) {
@@ -205,6 +227,18 @@ public class MaterialsScreen extends Screen {
         } else {
             bookmarkButton = null;
         }
+        // Beside the title, up to whatever the header buttons left
+        int sx = panelX() + 14 + font.width(title);
+        SearchBox search = new SearchBox(font, sx, panelY() + 3, Math.max(60, Math.min(170, hx - sx - 6)), 14,
+                Component.translatable("shapewright.screen.palette_search")).explainSyntax();
+        search.setValue(query);
+        search.setResponder(text -> {
+            query = text;
+            scroll = 0;
+            filter();
+        });
+        addRenderableWidget(search);
+        filter(); // the panel has its size now
         // Their counts depend on what the network holds
         if ((clipboardButton != null || bookmarkButton != null) && !showCraft) queryAllRows();
         updateExportButtons();
@@ -452,7 +486,7 @@ public class MaterialsScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         int step = BlockGrid.scrollStep(visibleRows());
-        scroll = Math.max(0, Math.min(Math.max(0, rowCount() - visibleRows()), scroll + (scrollY > 0 ? -step : step)));
+        scrollTo(scroll + (scrollY > 0 ? -step : step));
         return true;
     }
 
@@ -460,6 +494,8 @@ public class MaterialsScreen extends Screen {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (super.mouseClicked(mouseX, mouseY, button)) return true;
         if (button != 0 || minecraft == null || minecraft.player == null) return false;
+        if (bar.press(mouseX, mouseY, barX(), listTop(), listHeight(), rowCount(), visibleRows(), scroll,
+                this::scrollTo)) return true;
         boolean showCraft = hasAe2() && !isCreative();
         boolean showSwap = canSwap();
         int cSwap = swapColX(showCraft);
@@ -470,13 +506,13 @@ public class MaterialsScreen extends Screen {
             int y = listTop() + r * ROW_H;
             int by = y + 1;
             if (mouseY < by || mouseY >= by + BTN_H) continue;
-            if (i < unknown.size()) {
+            if (i < shownUnknown.size()) {
                 if (mouseX < cSwap || mouseX >= cSwap + SWAP_BTN_W) continue;
-                openReplacePicker(unknown.get(i).getKey());
+                openReplacePicker(shownUnknown.get(i).getKey());
                 return true;
             }
-            i -= unknown.size();
-            Item item = rows.get(i).getKey();
+            i -= shownUnknown.size();
+            Item item = shownRows.get(i).getKey();
             if (showSwap && item instanceof BlockItem
                     && mouseX >= cSwap && mouseX < cSwap + SWAP_BTN_W) {
                 openSwapPicker(item);
@@ -484,7 +520,7 @@ public class MaterialsScreen extends Screen {
             }
             if (showCraft && mouseX >= cCraft && mouseX < cCraft + CRAFT_BTN_W) {
                 if (pendingCrafts.contains(item) || !AE2Integration.isCachedCraftable(item)) return false;
-                int needed = rows.get(i).getValue();
+                int needed = shownRows.get(i).getValue();
                 int have = InventoryHelper.findTotalItemsInInventory(minecraft.player, item);
                 int net = Math.max(0, AE2Integration.getCachedCount(item));
                 int crafting = AE2Integration.getCachedCrafting(item);
@@ -496,6 +532,18 @@ public class MaterialsScreen extends Screen {
             }
         }
         return false;
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
+        if (bar.drag(mouseY, listTop(), listHeight(), rowCount(), visibleRows(), this::scrollTo)) return true;
+        return super.mouseDragged(mouseX, mouseY, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        bar.release();
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
@@ -543,7 +591,7 @@ public class MaterialsScreen extends Screen {
         // Columns: block | needed | carried | AE2 | missing [| swap] [| craft]
         int cCraft = craftColX();
         int cSwap = swapColX(showCraft);
-        int rightDataEdge = showSwap ? cSwap - 6 : (showCraft ? cCraft - 6 : px + panelW - 6);
+        int rightDataEdge = showSwap ? cSwap - 6 : (showCraft ? cCraft - 6 : px + panelW - RIGHT_PAD);
         int cMiss = rightDataEdge - 58;
         int cNet = cMiss - 58, cHave = cNet - 58, cNeed = cHave - 58;
         int hy = py + 34;
@@ -563,14 +611,14 @@ public class MaterialsScreen extends Screen {
             if (i >= rowCount()) break;
             int y = listTop() + r * ROW_H;
             if (r % 2 == 1) g.fill(px + 4, y - 2, px + panelW - 4, y + ROW_H - 2, 0x18FFFFFF);
-            if (i < unknown.size()) {
-                String id = unknown.get(i).getKey();
+            if (i < shownUnknown.size()) {
+                String id = shownUnknown.get(i).getKey();
                 ResourceLocation key = activeSubs.containsKey(id) ? ResourceLocation.tryParse(activeSubs.get(id)) : null;
                 Block block = key == null ? null : BuiltInRegistries.BLOCK.getOptional(key).orElse(null);
                 g.renderItem(new ItemStack(block == null || block.asItem() == Items.AIR ? Items.BARRIER : block.asItem()), px + 6, y);
                 g.drawString(font, font.plainSubstrByWidth(MissingBlocks.name(id), cNeed - px - 34), px + 26, y + 4,
                         block == null ? 0xFFAA33 : 0xEEEEEE);
-                g.drawString(font, amount(unknown.get(i).getValue()), cNeed, y + 4, 0xFFFFFF);
+                g.drawString(font, amount(shownUnknown.get(i).getValue()), cNeed, y + 4, 0xFFFFFF);
                 String state = block == null ? I18n.get("shapewright.screen.materials_not_in_game") : "-> " + block.getName().getString();
                 g.drawString(font, font.plainSubstrByWidth(state, cSwap - cHave - 6), cHave, y + 4, block == null ? 0xFFAA33 : 0x88DD88);
                 int by = y + 1;
@@ -584,8 +632,8 @@ public class MaterialsScreen extends Screen {
                 }
                 continue;
             }
-            Item item = rows.get(i - unknown.size()).getKey();
-            int needed = rows.get(i - unknown.size()).getValue();
+            Item item = shownRows.get(i - shownUnknown.size()).getKey();
+            int needed = shownRows.get(i - shownUnknown.size()).getValue();
             ItemStack stack = new ItemStack(item);
             g.renderItem(stack, px + 6, y);
             g.drawString(font, font.plainSubstrByWidth(stack.getHoverName().getString(), cNeed - px - 34), px + 26, y + 4, 0xEEEEEE);
@@ -652,6 +700,7 @@ public class MaterialsScreen extends Screen {
                 }
             }
         }
+        bar.render(g, barX(), listTop(), listHeight(), rowCount(), visibleRows(), scroll, mouseX, mouseY);
         if (rowCount() > visibleRows()) {
             g.drawString(font, (scroll + 1) + "–" + Math.min(rowCount(), scroll + visibleRows()) + " / " + rowCount()
                     + "  " + I18n.get("shapewright.screen.scroll_for_more"), px + 6, py + panelH - 16, 0x777777);
@@ -671,9 +720,11 @@ public class MaterialsScreen extends Screen {
     private int panelY() { return (height - panelH) / 2; }
     private int listTop() { return panelY() + 48; }
     private int visibleRows() { return Math.max(1, (panelH - 48 - 24) / ROW_H); }
-    private int craftColX() { return panelX() + panelW - CRAFT_BTN_W - 6; }
+    private int listHeight() { return visibleRows() * ROW_H - 2; }
+    private int barX() { return panelX() + panelW - 5 - ScrollBar.WIDTH; }
+    private int craftColX() { return panelX() + panelW - CRAFT_BTN_W - RIGHT_PAD; }
     private int swapColX(boolean showCraft) {
-        return showCraft ? craftColX() - BTN_GAP - SWAP_BTN_W : panelX() + panelW - SWAP_BTN_W - 6;
+        return showCraft ? craftColX() - BTN_GAP - SWAP_BTN_W : panelX() + panelW - SWAP_BTN_W - RIGHT_PAD;
     }
 
     @Override
