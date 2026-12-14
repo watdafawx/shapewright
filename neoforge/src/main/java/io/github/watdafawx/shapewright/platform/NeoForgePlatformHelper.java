@@ -31,6 +31,11 @@ public class NeoForgePlatformHelper implements IPlatformHelper {
     }
 
     @Override
+    public boolean mayFly(ServerPlayer player) {
+        return player.mayFly(); // also the creative_flight attribute, which armor and curios grant
+    }
+
+    @Override
     public String modName(String modId) {
         return ModList.get().getModContainerById(modId).map(c -> c.getModInfo().getDisplayName()).orElse(modId);
     }

@@ -21,6 +21,11 @@ public interface IPlatformHelper {
      */
     boolean isModLoaded(String modId);
 
+    /** Whether the player can take off like in creative, however that was given to them. */
+    default boolean mayFly(ServerPlayer player) {
+        return player.getAbilities().mayfly;
+    }
+
     /** The mod's display name, or its id where that is all there is. */
     default String modName(String modId) {
         return modId;

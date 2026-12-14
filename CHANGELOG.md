@@ -1,3 +1,9 @@
+## 5.19.36
+
+Update the server. Update the client too for the new wording; an older one still joins.
+
+- **World Editor: Go there works in survival.** Flight from armor or curios (the `creative_flight` attribute) now counts, and you arrive flying. With a jetpack, or no flight at all, you arrive with 30 seconds of Slow Falling, so you can start the jetpack without fall damage. In survival it won't put you inside blocks.
+
 ## 5.19.35
 
 Update the server and the client (both, or the client is refused).

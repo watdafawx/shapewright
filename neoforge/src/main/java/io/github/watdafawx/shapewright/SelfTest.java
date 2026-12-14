@@ -157,6 +157,7 @@ public final class SelfTest {
         out.add(StepsEditorTest.scenario());
         out.add(OpsEditorTest.scenario());
         out.add(BlockListTest.scenario());
+        out.add(EditorGotoTest.scenario());
         out.add(SculptEditorTest.scenario());
         out.add(EntitiesEditorTest.scenario());
         out.add(ViewEditorTest.scenario());

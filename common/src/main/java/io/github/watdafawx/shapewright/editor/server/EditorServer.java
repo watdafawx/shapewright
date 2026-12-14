@@ -34,6 +34,9 @@ import io.github.watdafawx.shapewright.network.EditorStrokeC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorBiomeStrokeC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorScatterC2SPacket;
 import io.github.watdafawx.shapewright.platform.Services;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Pose;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import io.github.watdafawx.shapewright.shape.SchematicUploads;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator;
@@ -660,15 +663,17 @@ public final class EditorServer {
         return true;
     }
 
-    /** Brings the player to where the editor's camera is, flying. */
+    /** How long a player who cannot fly drifts after going somewhere: time to start a jetpack, or to land. */
+    private static final int SOFT_LANDING_TICKS = 30 * 20;
+
+    /**
+     * Brings the player to where the editor's camera is: flying if they can, else falling slowly. A jetpack shows
+     * in no ability or attribute, so nothing is refused for want of flight (who opens the editor may teleport).
+     */
     public static void handleGoto(EditorGotoC2SPacket packet, ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         if (!allowed(player)) {
             refuse(player, "not_allowed");
-            return;
-        }
-        if (!player.getAbilities().mayfly) {
-            refuse(player, "cannot_fly");
             return;
         }
         if (!Double.isFinite(packet.x()) || !Double.isFinite(packet.y()) || !Double.isFinite(packet.z())) return;
@@ -677,9 +682,20 @@ public final class EditorServer {
             refuse(player, "not_loaded");
             return;
         }
+        // In creative nothing suffocates; anyone else must not arrive inside blocks
+        if (!player.isCreative() && !level.noCollision(player,
+                player.getDimensions(Pose.STANDING).makeBoundingBox(packet.x(), packet.y(), packet.z()))) {
+            refuse(player, "in_blocks");
+            return;
+        }
         player.teleportTo(level, packet.x(), packet.y(), packet.z(), packet.yaw(), packet.pitch());
-        player.getAbilities().flying = true;
-        player.onUpdateAbilities();
+        player.resetFallDistance();
+        if (Services.PLATFORM.mayFly(player)) {
+            player.getAbilities().flying = true;
+            player.onUpdateAbilities();
+        } else {
+            player.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, SOFT_LANDING_TICKS));
+        }
     }
 
     private static void refuse(ServerPlayer player, String key, Object... args) {
