@@ -1,6 +1,10 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.hud.MenuSkin;
+import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -19,7 +23,7 @@ import java.util.List;
  * Delegates field building to {@link ScreenWidgets} and per-modifier settings
  * to {@link ModifierSettingsPanel}.
  */
-public class ModifiersScreen extends Screen {
+public class ModifiersScreen extends Screen implements KitScaled {
 
     // ---- layout ----
     private static final int PANEL_W = 408;
@@ -38,11 +42,18 @@ public class ModifiersScreen extends Screen {
     private List<Integer> filteredToReal = new ArrayList<>();
 
     // ---- helpers ----
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("modifiers", PANEL_W + 40, PANEL_H + 30);
+    private KitDisplayMenu display;
     private ScreenWidgets widgets;
     private ModifierSettingsPanel settingsPanel;
 
     public ModifiersScreen() {
         super(Component.literal("Modifiers"));
+    }
+
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
     }
 
     // =========================================================================
@@ -57,6 +68,8 @@ public class ModifiersScreen extends Screen {
         rebuildFilteredList();
 
         int px = panelX(), py = panelY();
+        display = KitUi.display(this, SCALE);
+        addRenderableWidget(display.trigger(px + PANEL_W - PAD - 16, py + 4));
         buildListWidgets(px, py);
 
         // Right-side settings
@@ -208,10 +221,41 @@ public class ModifiersScreen extends Screen {
     // Rendering
     // =========================================================================
 
+    /** Everything that sits under the widgets: the panel, the list rows, the headings. */
     @Override
-    public void renderBackground(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        MenuSkin.backdrop(guiGraphics, 0, 0, this.width, this.height);
-        MenuSkin.window(guiGraphics, panelX(), panelY(), PANEL_W, PANEL_H, HEADER_H, FOOTER_H);
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        KitUi.backdrop(graphics, 0, 0, this.width, this.height);
+        int px = panelX(), py = panelY();
+        int divX = px + DIV_OX;
+        KitUi.panel(graphics, px, py, PANEL_W, PANEL_H);
+        KitUi.divider(graphics, px + PAD, py + HEADER_H, PANEL_W - 2 * PAD);
+        KitUi.divider(graphics, px + PAD, py + PANEL_H - FOOTER_H, PANEL_W - 2 * PAD);
+
+        // Vertical divider between list and settings
+        KitUi.verticalDivider(graphics, divX, py + HEADER_H + 4, PANEL_H - HEADER_H - FOOTER_H - 8);
+
+        // Header titles
+        KitUi.drawText(graphics, font, "Modifiers", px + PAD, py + 8, Role.TEXT);
+        String settingsHeader = (selectedIndex >= 0 && selectedIndex < filteredModifiers.size())
+                ? filteredModifiers.get(selectedIndex).getDisplayName().getString() + " Settings"
+                : "Settings";
+        KitUi.drawText(graphics, font, font.plainSubstrByWidth(settingsHeader, px + PANEL_W - PAD - 22 - (divX + 10)),
+                divX + 10, py + 8, Role.MUTED);
+
+        // List rows
+        int lx = px + PAD;
+        int rowBase = py + HEADER_H + 10;
+        if (filteredModifiers.isEmpty()) {
+            KitUi.drawText(graphics, font, "Add a modifier below.", lx + 2, rowBase + 7, Role.MUTED);
+        } else {
+            for (int i = 0; i < filteredModifiers.size(); i++) {
+                int ry = rowBase + i * ROW_H;
+                boolean hovered = mouseX >= lx + 18 && mouseX < lx + LIST_W - 47 && mouseY >= ry && mouseY < ry + ROW_H - 1;
+                KitUi.row(graphics, lx, ry, LIST_W, ROW_H - 1, hovered, i == selectedIndex);
+                graphics.drawString(font, filteredModifiers.get(i).getDisplayName().getString(),
+                        lx + 20, ry + 7, KitUi.theme().rowText, false);
+            }
+        }
     }
 
     @Override
@@ -219,44 +263,13 @@ public class ModifiersScreen extends Screen {
         super.render(graphics, mouseX, mouseY, partialTick);
 
         int px = panelX(), py = panelY();
-        int divX = px + DIV_OX;
-
-        // Vertical divider between list and settings
-        graphics.fill(divX, py + HEADER_H + 1, divX + 1, py + PANEL_H - FOOTER_H, Ui.BORDER);
-
-        // Header titles
-        graphics.drawString(font, "Modifiers", px + PAD, py + 8, 0xFFFFFF);
-        String settingsHeader = (selectedIndex >= 0 && selectedIndex < filteredModifiers.size())
-                ? filteredModifiers.get(selectedIndex).getDisplayName().getString() + " Settings"
-                : "Settings";
-        graphics.drawString(font, settingsHeader, divX + 10, py + 8, Ui.ACCENT);
-
-        // List rows
-        int lx = px + PAD;
-        int rowBase = py + HEADER_H + 10;
-        if (filteredModifiers.isEmpty()) {
-            graphics.drawString(font, "Add a modifier below.", lx + 2, rowBase + 7, Ui.MUTED);
-        } else {
-            for (int i = 0; i < filteredModifiers.size(); i++) {
-                int ry = rowBase + i * ROW_H;
-                if (i == selectedIndex) {
-                    MenuSkin.button(graphics, lx, ry, LIST_W, ROW_H - 1, MenuSkin.State.SELECTED);
-                }
-                graphics.drawString(font, filteredModifiers.get(i).getDisplayName().getString(),
-                        lx + 20, ry + 7, i == selectedIndex ? Ui.ACCENT : Ui.TEXT);
-            }
-        }
-
-        // Checkboxes
-        widgets.renderCheckboxes(graphics, mouseX, mouseY);
-
         // Settings labels
         if (selectedIndex >= 0 && selectedIndex < filteredModifiers.size()) {
             int sx = px + SET_OX;
             int sy = py + 24;
             settingsPanel.renderLabels(graphics, filteredModifiers.get(selectedIndex), sx, sy);
         } else if (!filteredModifiers.isEmpty()) {
-            graphics.drawString(font, "Select a modifier", divX + 6, py + 32, 0x888888);
+            KitUi.drawText(graphics, font, "Select a modifier", px + DIV_OX + 6, py + 32, Role.MUTED);
         }
     }
 

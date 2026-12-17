@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.client.kit.KitUi;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.BlockPos;
@@ -45,20 +46,20 @@ public class ModifierSettingsPanel {
     public void renderLabels(GuiGraphics graphics, IModifier modifier, int sx, int sy) {
         if (modifier instanceof MirrorModifier) {
             int vecY = sy + ROW_GAP + VEC3_EXTRA_Y;
-            graphics.drawString(Minecraft.getInstance().font, "Axis", sx, sy + 3, 0xCCCCCC);
-            graphics.drawString(Minecraft.getInstance().font, "Position", sx, vecY + 4, 0xCCCCCC);
-            graphics.drawString(Minecraft.getInstance().font, "Size", sx, vecY + ROW_GAP + 4, 0xCCCCCC);
+            graphics.drawString(Minecraft.getInstance().font, "Axis", sx, sy + 3, KitUi.muted(), false);
+            graphics.drawString(Minecraft.getInstance().font, "Position", sx, vecY + 4, KitUi.muted(), false);
+            graphics.drawString(Minecraft.getInstance().font, "Size", sx, vecY + ROW_GAP + 4, KitUi.muted(), false);
             widgets.renderVec3Labels(graphics, sx, vecY);
         } else if (modifier instanceof ArrayModifier) {
             int vecY = sy + ROW_GAP + VEC3_EXTRA_Y;
-            graphics.drawString(Minecraft.getInstance().font, "Count", sx, sy + 4, 0xCCCCCC);
-            graphics.drawString(Minecraft.getInstance().font, "Offset", sx, vecY + 4, 0xCCCCCC);
+            graphics.drawString(Minecraft.getInstance().font, "Count", sx, sy + 4, KitUi.muted(), false);
+            graphics.drawString(Minecraft.getInstance().font, "Offset", sx, vecY + 4, KitUi.muted(), false);
             widgets.renderVec3Labels(graphics, sx, vecY);
         } else if (modifier instanceof RadialMirrorModifier) {
             int vecY = sy + ROW_GAP * 2 + VEC3_EXTRA_Y;
-            graphics.drawString(Minecraft.getInstance().font, "Slices", sx, sy + 4, 0xCCCCCC);
-            graphics.drawString(Minecraft.getInstance().font, "Position", sx, vecY + 4, 0xCCCCCC);
-            graphics.drawString(Minecraft.getInstance().font, "Size", sx, vecY + ROW_GAP + 4, 0xCCCCCC);
+            graphics.drawString(Minecraft.getInstance().font, "Slices", sx, sy + 4, KitUi.muted(), false);
+            graphics.drawString(Minecraft.getInstance().font, "Position", sx, vecY + 4, KitUi.muted(), false);
+            graphics.drawString(Minecraft.getInstance().font, "Size", sx, vecY + ROW_GAP + 4, KitUi.muted(), false);
             widgets.renderVec3Labels(graphics, sx, vecY);
         }
     }

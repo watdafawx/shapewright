@@ -29,6 +29,13 @@ public final class KitDisplayMenu {
     /** Counts built triggers, to tell whether a scale change rebuilt the screen. */
     private static int built;
 
+    private static final java.util.Map<Screen, KitDisplayMenu> BY_SCREEN = new java.util.WeakHashMap<>();
+
+    /** The newest cog menu built for a screen (dev checks use it to find the cog). */
+    public static @org.jetbrains.annotations.Nullable KitDisplayMenu of(@org.jetbrains.annotations.Nullable Screen screen) {
+        return screen == null ? null : BY_SCREEN.get(screen);
+    }
+
     public final KitPopover popover;
     private final Screen screen;
     private final Supplier<GuiKitTheme> theme;
@@ -45,6 +52,7 @@ public final class KitDisplayMenu {
      */
     public KitDisplayMenu(Screen screen, Supplier<GuiKitTheme> theme, Consumer<KitThemeMode> onTheme, KitScaleBinding binding) {
         this.screen = screen;
+        BY_SCREEN.put(screen, this);
         this.theme = theme;
         this.onTheme = onTheme;
         this.binding = binding;

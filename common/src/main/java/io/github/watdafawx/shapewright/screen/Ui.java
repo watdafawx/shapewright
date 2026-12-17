@@ -264,6 +264,18 @@ public final class Ui {
         });
     }
 
+    // ---- the display cog ----
+
+    /**
+     * The display cog (theme and this screen's GUI scale) as an owo component, 16x16. Put it last in the header row of the
+     * screen's panel, so it sits at the panel's top right. {@code binding} is the screen's {@code KitScaleBinding} (the screen is
+     * a {@code KitScaled}).
+     */
+    public static io.wispforest.owo.ui.core.Component cog(net.minecraft.client.gui.screens.Screen screen,
+            io.github.watdafawx.shapewright.client.kit.KitScaleBinding binding) {
+        return w(KitUi.display(screen, binding).trigger(0, 0));
+    }
+
     // ---- theme shortcuts for screens that draw by hand ----
 
     public static int textColor() {

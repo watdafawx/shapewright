@@ -1,0 +1,289 @@
+package io.github.watdafawx.shapewright;
+
+import io.github.watdafawx.shapewright.client.kit.GuiKitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitButton;
+import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
+import io.github.watdafawx.shapewright.client.kit.KitIconButton;
+import io.github.watdafawx.shapewright.client.kit.KitPopovers;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitThemeMode;
+import io.github.watdafawx.shapewright.screen.AnchorViewScreen;
+import io.github.watdafawx.shapewright.screen.BlockPickerScreen;
+import io.github.watdafawx.shapewright.screen.ClientConfigScreen;
+import io.github.watdafawx.shapewright.screen.EquationStudioScreen;
+import io.github.watdafawx.shapewright.screen.FloorDesignerScreen;
+import io.github.watdafawx.shapewright.screen.MaterialsScreen;
+import io.github.watdafawx.shapewright.screen.ModifiersScreen;
+import io.github.watdafawx.shapewright.screen.PaletteScreen;
+import io.github.watdafawx.shapewright.screen.PixelArtScreen;
+import io.github.watdafawx.shapewright.screen.RadialMenu;
+import io.github.watdafawx.shapewright.screen.SchematicLibraryScreen;
+import io.github.watdafawx.shapewright.screen.ServerConfigScreen;
+import io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen;
+import io.github.watdafawx.shapewright.screen.UndoHistoryScreen;
+import io.wispforest.owo.ui.base.BaseOwoScreen;
+import io.wispforest.owo.ui.core.OwoUIAdapter;
+import io.wispforest.owo.ui.core.ParentComponent;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+
+import static io.github.watdafawx.shapewright.WorldEditorTest.mc;
+import static io.github.watdafawx.shapewright.WorldEditorTest.screen;
+
+/**
+ * Every Shapewright screen on the gui kit: it has the display cog inside the screen, the cog opens its popover, Light and Dark
+ * both switch the look (and the screen is photographed in each), a GUI scale step changes the window scale and leaves the screen
+ * rebuilt with the popover back, and after each of those nothing is off the screen or has a label cut short.
+ *
+ * <p>{@code -Pebonly=kit-screens} runs it; {@code KIT_SCREENS=modifiers,palette} (comma separated names) narrows it.
+ */
+final class KitScreensTest {
+    private static final String NAME = "kit-screens";
+
+    /** A screen to open, by the name its pictures carry. */
+    private record Entry(String name, Supplier<Screen> make) {}
+
+    private KitScreensTest() {}
+
+    private static List<Entry> entries() {
+        Map<Item, Integer> needed = new LinkedHashMap<>();
+        needed.put(Items.OAK_PLANKS, 64);
+        needed.put(Items.STONE_BRICKS, 128);
+        needed.put(Items.GLASS, 12);
+        needed.put(Items.GOLD_BLOCK, 5);
+        List<Entry> all = new ArrayList<>();
+        all.add(new Entry("modifiers", ModifiersScreen::new));
+        all.add(new Entry("client-config", ClientConfigScreen::new));
+        all.add(new Entry("server-config", ServerConfigScreen::new));
+        all.add(new Entry("shape-generator", ShapeGeneratorScreen::new));
+        all.add(new Entry("palette", () -> new PaletteScreen(null)));
+        all.add(new Entry("undo-history", UndoHistoryScreen::new));
+        all.add(new Entry("anchor-view", AnchorViewScreen::new));
+        all.add(new Entry("equation-studio", () -> new EquationStudioScreen(null,
+                io.github.watdafawx.shapewright.shape.ShapeParams.defaults(io.github.watdafawx.shapewright.shape.ShapeType.values()[0]), p -> {})));
+        all.add(new Entry("floor-designer", () -> new FloorDesignerScreen(null, s -> {})));
+        all.add(new Entry("materials", () -> new MaterialsScreen(null, needed)));
+        all.add(new Entry("pixel-art", () -> new PixelArtScreen(null, s -> {})));
+        all.add(new Entry("schematic-library", () -> new SchematicLibraryScreen(null, "", s -> {})));
+        all.add(new Entry("block-picker", () -> new BlockPickerScreen(null, net.minecraft.network.chat.Component.literal("Pick"), i -> {})));
+        all.add(new Entry("radial-menu", () -> RadialMenu.instance));
+        String only = System.getenv("KIT_SCREENS");
+        if (only != null && !only.isBlank()) {
+            List<String> names = List.of(only.split(","));
+            all.removeIf(e -> !names.contains(e.name()));
+        }
+        return all;
+    }
+
+    static SelfTest.Seq scenario() {
+        SelfTest.Seq seq = new SelfTest.Seq(NAME);
+        int[] saved = {0};
+        seq.run(() -> {
+            saved[0] = mc().options.guiScale().get();
+            mc().getWindow().setWindowed(1280, 720);
+            mc().options.guiScale().set(2);
+            mc().resizeDisplay();
+            mc().getToasts().clear();
+            mc().gui.getChat().clearMessages(false);
+            KitTheme.setMode(KitThemeMode.LIGHT);
+        }).waitTicks(10);
+
+        for (Entry e : entries()) {
+            seq.run(() -> mc().setScreen(e.make().get())).waitTicks(15)
+                    .check(e.name() + "-has-the-cog", () -> cogProblems(e.name()))
+                    .run(() -> press(false, false)).waitTicks(4)
+                    .check(e.name() + "-cog-opens-popover", () -> popoverProblems())
+                    .run(() -> pickTheme(0)).waitTicks(6)
+                    .check(e.name() + "-light", () -> themeProblems(false, e.name()))
+                    .run(() -> pickTheme(1)).waitTicks(6)
+                    .check(e.name() + "-dark", () -> themeProblems(true, e.name()))
+                    .run(() -> setScale(2)).waitTicks(12)
+                    .check(e.name() + "-scale-1x", () -> scaleProblems(1, e.name()))
+                    .run(() -> setScale(3)).waitTicks(12)
+                    .check(e.name() + "-scale-2x", () -> scaleProblems(2, e.name()))
+                    .run(() -> setScale(0)).waitTicks(12)
+                    .run(() -> pickTheme(0)).waitTicks(4)
+                    .run(() -> {
+                        KitDisplayMenu m = menu();
+                        if (m != null && m.popover.isOpen()) m.popover.close();
+                    }).waitTicks(4)
+                    .check(e.name() + "-light-closed", () -> fitProblems(e.name()))
+                    .run(() -> mc().setScreen(null)).waitTicks(4);
+        }
+        seq.run(() -> {
+            KitTheme.setMode(KitThemeMode.AUTO);
+            mc().options.guiScale().set(saved[0]);
+            mc().resizeDisplay();
+        });
+        return seq;
+    }
+
+    // ---- driving ----
+
+    private static KitDisplayMenu menu() {
+        return KitDisplayMenu.of(screen());
+    }
+
+    private static void setScale(int step) {
+        KitDisplayMenu m = menu();
+        if (m != null) m.devSetScaleStep(step);
+    }
+
+    private static void press(boolean ctrl, boolean shift) {
+        KitDisplayMenu m = menu();
+        if (m != null) m.devPress(ctrl, shift);
+    }
+
+    /** Clicks Light (0) or Dark (1) in the popover with the mouse, as a player would. */
+    private static void pickTheme(int which) {
+        KitDisplayMenu m = menu();
+        if (m == null) return;
+        if (!m.popover.isOpen()) m.devPress(false, false);
+        KitButton b = m.devThemeButtons().get(which);
+        KitPopovers.click(screen(), b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0);
+    }
+
+    // ---- checks ----
+
+    private static List<String> cogProblems(String name) {
+        List<String> f = new ArrayList<>();
+        Screen s = screen();
+        if (s == null) return List.of("no screen is open");
+        if (!(s instanceof KitScaled)) f.add(s.getClass().getSimpleName() + " is not KitScaled");
+        KitDisplayMenu m = menu();
+        if (m == null) return List.of("no display cog was built");
+        KitIconButton cog = m.devTrigger();
+        if (cog == null) return List.of("the cog has no trigger");
+        if (!widgets(s).contains(cog)) f.add("the cog is not one of the screen's widgets");
+        if (!cog.visible) f.add("the cog is hidden");
+        if (cog.getX() < 0 || cog.getY() < 0 || cog.getX() + cog.getWidth() > s.width || cog.getY() + cog.getHeight() > s.height)
+            f.add("the cog is off the screen at " + cog.getX() + "," + cog.getY());
+        // Top right: in the right half and the top third of the screen
+        if (cog.getX() < s.width / 2 || cog.getY() > s.height / 3) f.add("the cog is not top right: " + cog.getX() + "," + cog.getY());
+        f.addAll(fitProblems(name));
+        return f;
+    }
+
+    private static List<String> popoverProblems() {
+        Screen s = screen();
+        KitDisplayMenu m = menu();
+        if (m == null) return List.of("no cog");
+        List<String> f = new ArrayList<>();
+        if (!m.popover.isOpen()) return List.of("the popover did not open");
+        var p = m.popover;
+        if (p.getX() < 0 || p.getY() < 0 || p.getX() + p.getWidth() > s.width || p.getY() + p.getHeight() > s.height)
+            f.add("the popover is off the screen");
+        if (KitPopovers.open(s) != p) f.add("KitPopovers does not route to the popover");
+        return f;
+    }
+
+    private static List<String> themeProblems(boolean dark, String name) {
+        List<String> f = new ArrayList<>();
+        GuiKitTheme t = KitTheme.get();
+        if (t.dark != dark) f.add("the theme is " + (t.dark ? "dark" : "light") + ", not " + (dark ? "dark" : "light"));
+        KitDisplayMenu m = menu();
+        if (m == null || !m.popover.isOpen()) f.add("the popover closed when the theme changed");
+        f.addAll(fitProblems(name));
+        return f;
+    }
+
+    private static List<String> scaleProblems(int scale, String name) {
+        List<String> f = new ArrayList<>();
+        double got = mc().getWindow().getGuiScale();
+        if (got != scale) f.add("the window GUI scale is " + got + ", not " + scale);
+        KitDisplayMenu m = menu();
+        if (m == null) return List.of("the cog is gone after the scale change");
+        if (!m.popover.isOpen()) f.add("the popover did not reopen on the rebuilt screen");
+        f.addAll(cogProblemsLight());
+        f.addAll(fitProblems(name));
+        return f;
+    }
+
+    private static List<String> cogProblemsLight() {
+        Screen s = screen();
+        KitDisplayMenu m = menu();
+        if (m == null || m.devTrigger() == null) return List.of("no cog");
+        KitIconButton cog = m.devTrigger();
+        return widgets(s).contains(cog) && cog.getX() + cog.getWidth() <= s.width ? List.of() : List.of("the cog is not in the rebuilt screen");
+    }
+
+    /** Nothing off the screen, and no label cut short. */
+    private static List<String> fitProblems(String name) {
+        List<String> f = new ArrayList<>();
+        Screen s = screen();
+        if (s == null) return f;
+        var font = Minecraft.getInstance().font;
+        for (AbstractWidget w : widgets(s)) {
+            if (!w.visible || w.getWidth() <= 0 || w.getHeight() <= 0) continue;
+            if (Boolean.TRUE.equals(SKIP.get(w))) continue;
+            String label = w.getMessage().getString();
+            boolean off = w.getX() < -1 || w.getY() < -1 || w.getX() + w.getWidth() > s.width + 1 || w.getY() + w.getHeight() > s.height + 1;
+            if (off && !(w instanceof net.minecraft.client.gui.components.EditBox && w.getWidth() > s.width)) {
+                f.add(w.getClass().getSimpleName() + " \"" + label + "\" is off the screen at " + w.getX() + "," + w.getY()
+                        + " size " + w.getWidth() + "x" + w.getHeight() + " on " + s.width + "x" + s.height);
+            }
+            if (w instanceof AbstractButton && !(w instanceof KitIconButton) && !label.isBlank() && w.getWidth() > 20
+                    && font.width(label) > w.getWidth() - 4) {
+                f.add("label \"" + label + "\" is cut short (" + font.width(label) + " px in " + w.getWidth() + ")");
+            }
+        }
+        return f;
+    }
+
+    /** Widgets under a scroll container are laid out past its edge on purpose. */
+    private static final Map<AbstractWidget, Boolean> SKIP = new IdentityHashMap<>();
+
+    /** Every widget on the screen: the plain children and, for an owo screen, everything in its component tree. */
+    static List<AbstractWidget> widgets(Screen s) {
+        SKIP.clear();
+        List<AbstractWidget> out = new ArrayList<>();
+        for (GuiEventListener c : s.children()) {
+            if (c instanceof AbstractWidget w) out.add(w);
+        }
+        if (s instanceof BaseOwoScreen<?>) {
+            try {
+                var adapter = BaseOwoScreen.class.getDeclaredField("uiAdapter");
+                adapter.setAccessible(true);
+                walk(((OwoUIAdapter<?>) adapter.get(s)).rootComponent, out, false);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return out;
+    }
+
+    private static void walk(io.wispforest.owo.ui.core.Component at, List<AbstractWidget> out, boolean scrolled) {
+        boolean inScroll = scrolled || at instanceof io.wispforest.owo.ui.container.ScrollContainer<?>;
+        if (at instanceof AbstractWidget w) {
+            out.add(w);
+            if (inScroll) SKIP.put(w, true);
+        }
+        if (at instanceof io.wispforest.owo.ui.component.VanillaWidgetComponent v) {
+            try {
+                var f = io.wispforest.owo.ui.component.VanillaWidgetComponent.class.getDeclaredField("widget");
+                f.setAccessible(true);
+                AbstractWidget w = (AbstractWidget) f.get(v);
+                out.add(w);
+                if (inScroll) SKIP.put(w, true);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        if (at instanceof ParentComponent parent) {
+            for (var child : parent.children()) walk(child, out, inScroll);
+        }
+    }
+}
