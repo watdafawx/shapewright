@@ -1,21 +1,22 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.hud.MenuSkin;
+import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
+import io.github.watdafawx.shapewright.client.kit.KitPopovers;
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitTrackSlider;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.wispforest.owo.ui.base.BaseComponent;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
 import io.wispforest.owo.ui.component.ButtonComponent;
-import io.wispforest.owo.ui.component.Components;
 import io.wispforest.owo.ui.component.LabelComponent;
-import io.wispforest.owo.ui.component.TextBoxComponent;
 import io.wispforest.owo.ui.container.Containers;
 import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.core.CursorStyle;
-import io.wispforest.owo.ui.core.HorizontalAlignment;
 import io.wispforest.owo.ui.core.Insets;
 import io.wispforest.owo.ui.core.OwoUIAdapter;
 import io.wispforest.owo.ui.core.OwoUIDrawContext;
 import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.Surface;
 import io.wispforest.owo.ui.core.VerticalAlignment;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
@@ -50,13 +51,28 @@ import static io.github.watdafawx.shapewright.screen.Ui.w;
  * clickable math token chips, and live syntax validation. Returns {@link ShapeParams} back to the
  * Shape Generator without baking to a schematic.
  */
-public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
+public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements KitScaled {
+
+    /** Auto keeps two columns of presets and the whole control deck under a useful preview. */
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("equation-studio", 620, 340);
 
     private enum Filter { ALL, CURVES_2D, SURFACES_3D }
 
     private static final int GAP = 6;
+    /** The space between the window's edge and the screen's content (the panel's border is in it), and the display cog. */
+    private static final int EDGE = 8, COG = 16;
+    private static final int HEADER_H = 20;
+    /** Height of the small tabs and buttons. */
+    private static final int SMALL_H = 14;
+    private static final int MIN_SLIDER_W = 140;
+    /** Room at the right of a scrolling list for its scrollbar (7 wide). */
+    private static final int SCROLLBAR_ROOM = 9;
+    /** Below this screen height the control deck scrolls, so the preview keeps its half. */
+    private static final int SHORT_H = 290;
     private static final int CONTROL_H = 16;
     private static final int CARD_H = 60;
+    /** The least width of a preset's card that still shows its name; a narrower gallery has one card per row. */
+    private static final int MIN_CARD_W = 96;
     private static final int THUMB_H = 38;
     private static final int TOOLTIP_W = 220;
 
@@ -78,10 +94,12 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
     private double valA = 1, valB = 1;
     private boolean updatingBox;
 
-    private @Nullable TextBoxComponent formulaBox;
+    private @Nullable WellParts.Field formulaBox;
     private @Nullable LabelComponent errorLabel;
-    private @Nullable KeepScroll galleryScroll;
+    private @Nullable KeepScroll galleryScroll, deckScroll;
     private double savedGalleryScroll;
+    private @Nullable KitDisplayMenu display;
+    private int builtW, builtH, errorMaxW = 40;
 
     public EquationStudioScreen(Screen parent, ShapeParams initial, Consumer<ShapeParams> onApply) {
         this.parent = parent;
@@ -102,14 +120,32 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     @Override
+    protected void init() {
+        boolean reopened = uiAdapter != null;
+        super.init();
+        if (!reopened) return;
+        // owo keeps the old components on a resize (or a new GUI scale), and their widths were worked out for the old size
+        if (width != builtW || height != builtH) rebuildUi();
+        else if (display != null) display.popover.attach(this);
+    }
+
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
+    @Override
     protected void build(FlowLayout root) {
         BlockColorCache.ensureReady();
-        root.surface(Ui.backdrop());
-        root.padding(Insets.of(8));
+        builtW = width;
+        builtH = height;
+        deckScroll = null;
+        root.surface(WellParts.fullScreen());
+        root.padding(Insets.of(EDGE));
         root.gap(GAP);
 
-        int innerW = Math.max(320, width - 16);
-        int galleryW = Math.max(168, Math.min(238, innerW * 35 / 100));
+        int innerW = Math.max(320, width - 2 * EDGE);
+        int galleryW = Math.max(176, Math.min(238, innerW * 35 / 100));
         int rightW = Math.max(160, innerW - galleryW - GAP);
 
         root.child(buildHeader());
@@ -124,9 +160,11 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
     private void rebuildUi() {
         if (galleryScroll != null) savedGalleryScroll = galleryScroll.offset();
         if (uiAdapter == null) return;
+        double deckAt = deckScroll != null ? deckScroll.offset() : 0;
         uiAdapter.rootComponent.clearChildren();
         build(uiAdapter.rootComponent);
         if (galleryScroll != null) galleryScroll.restore(savedGalleryScroll);
+        if (deckScroll != null) deckScroll.restore(deckAt);
     }
 
     // =========================================================================
@@ -134,18 +172,19 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
     // =========================================================================
 
     private FlowLayout buildHeader() {
-        FlowLayout top = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(20));
+        FlowLayout top = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(HEADER_H));
         top.gap(4).verticalAlignment(VerticalAlignment.CENTER);
 
         Component titleText = Component.translatable("shapewright.equation.studio.title").withStyle(s -> s.withBold(true));
-        top.child(Ui.label(titleText, 0xFFFFFF).margins(Insets.right(4)));
+        top.child(Ui.label(titleText).margins(Insets.right(4)));
 
         String sub = activePreset != null ? I18n.get(activePreset.nameKey()) : I18n.get("shapewright.equation.custom");
         String applyText = I18n.get("shapewright.equation.studio.apply");
         int cancelW = Math.max(48, font.width(I18n.get("gui.cancel")) + 12);
         int applyW = Math.max(54, font.width(applyText) + 16);
-        int subMax = Math.max(40, width - 24 - font.width(titleText) - cancelW - applyW - 24);
-        top.child(Ui.label(Component.literal(fit(sub, subMax)), Ui.ACCENT));
+        // Title (and its margin), name, spacer, buttons and cog: five gaps
+        int subMax = Math.max(40, width - 2 * EDGE - font.width(titleText) - 4 - cancelW - applyW - COG - 5 * 4);
+        top.child(Ui.label(Component.literal(fit(sub, subMax)), KitUi.Role.ACCENT));
         top.child(Ui.hspace());
 
         ButtonComponent cancel = Ui.flatBtn(Component.translatable("gui.cancel"), b -> onClose());
@@ -159,6 +198,10 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
         w(apply).sizing(Sizing.fixed(applyW), Sizing.fixed(18));
         top.child(w(apply));
 
+        // Told where the layout will put it: after a scale change its menu reopens there before owo has laid it out
+        KitPopovers.forget(this);
+        display = KitUi.display(this, SCALE);
+        top.child(w(display.trigger(width - EDGE - COG, EDGE + (HEADER_H - COG) / 2)).sizing(Sizing.fixed(COG), Sizing.fixed(COG)));
         return top;
     }
 
@@ -171,7 +214,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
                 rebuildUi();
             }
         });
-        return w(btn).sizing(Sizing.fixed(font.width(text) + 10), Sizing.fixed(14));
+        return w(btn).sizing(Sizing.fixed(font.width(text) + 10), Sizing.fixed(SMALL_H));
     }
 
     // =========================================================================
@@ -184,7 +227,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
 
         FlowLayout head = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(14));
         head.gap(2).verticalAlignment(VerticalAlignment.CENTER);
-        head.child(Ui.label(Component.translatable("shapewright.equation.studio.gallery").withStyle(s -> s.withBold(true)), Ui.SECTION));
+        head.child(WellParts.heading(I18n.get("shapewright.equation.studio.gallery")));
         head.child(Ui.hspace());
         head.child(filterTab(Filter.ALL, "shapewright.equation.studio.filter.all"));
         head.child(filterTab(Filter.CURVES_2D, "shapewright.equation.studio.filter.2d"));
@@ -192,8 +235,8 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
         panel.child(head);
 
         List<Preset> shown = filteredPresets();
-        int innerW = galleryW - 18; // panel padding (10) + scrollbar room (8)
-        int cols = innerW >= 146 ? 2 : 1;
+        int innerW = galleryW - 12 - SCROLLBAR_ROOM; // the panel's padding
+        int cols = innerW >= MIN_CARD_W * 2 + 4 ? 2 : 1;
         int cardW = (innerW - (cols - 1) * 4) / cols;
 
         FlowLayout grid = Containers.verticalFlow(Sizing.fixed(innerW), Sizing.content());
@@ -229,31 +272,14 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
         boolean selected = activePreset == preset;
         FlowLayout card = Containers.verticalFlow(Sizing.fixed(cardW), Sizing.fixed(CARD_H));
         card.gap(2).padding(Insets.of(3));
-        Surface normal = selected
-                ? Surface.flat(Ui.AMBER_SURFACE).and(Surface.outline(Ui.AMBER_BORDER))
-                : Surface.flat(Ui.BG_CARD).and(Surface.outline(Ui.BORDER));
-        Surface hover = selected
-                ? Surface.flat(0x48FFFF55).and(Surface.outline(Ui.AMBER_BORDER))
-                : Surface.flat(Ui.BG_BTN_HOVER).and(Surface.outline(Ui.BORDER_HOVER));
-        card.surface(normal);
-        card.cursorStyle(CursorStyle.HAND);
-        card.mouseEnter().subscribe(() -> card.surface(hover));
-        card.mouseLeave().subscribe(() -> card.surface(normal));
-        card.mouseDown().subscribe((mx, my, button) -> {
-            if (button != 0) return false;
-            selectPreset(preset);
-            return true;
-        });
+        WellParts.row(card, selected, () -> selectPreset(preset));
 
         card.child(new PresetThumb(preset, cardW - 6, THUMB_H));
 
         String rawName = I18n.get(preset.nameKey()).replace(" (2D)", "").replace(" (3D)", "");
         FlowLayout footer = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(11));
         footer.verticalAlignment(VerticalAlignment.CENTER);
-        footer.child(Ui.label(Component.literal(fit(rawName, cardW - 24)), selected ? 0xFFFFFF : Ui.TEXT));
-        footer.child(Ui.hspace());
-        footer.child(Ui.label(Component.literal(preset.isSurface() ? "3D" : "2D"),
-                preset.isSurface() ? 0x8AC4EA : 0xE8A33D));
+        footer.child(WellParts.label(fit(rawName, cardW - 6), WellParts.TEXT));
         card.child(footer);
 
         card.tooltip(wrapped(I18n.get(preset.nameKey()) + "\n" + preset.formula()));
@@ -277,37 +303,53 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
         FlowLayout col = Containers.verticalFlow(Sizing.expand(), Sizing.fill(100));
         col.gap(GAP);
 
-        // Live 3D preview card
-        FlowLayout previewCard = Ui.panel(Containers.verticalFlow(Sizing.fill(100), Sizing.expand()));
+        // Live 3D preview card; on a short screen it keeps half the column and the deck under it scrolls
+        boolean shortScreen = height < SHORT_H;
+        int columnH = height - 2 * EDGE - HEADER_H - GAP;
+        FlowLayout previewCard = Ui.panel(Containers.verticalFlow(Sizing.fill(100), shortScreen ? Sizing.fixed(columnH / 2) : Sizing.expand()));
         previewCard.gap(3);
         previewCard.child(new StudioPreview().sizing(Sizing.fill(100), Sizing.expand()));
 
-        FlowLayout viewRow = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(14));
+        FlowLayout viewRow = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(SMALL_H));
         viewRow.gap(3).verticalAlignment(VerticalAlignment.CENTER);
-        if (rightW >= 240) {
-            viewRow.child(Ui.label(Component.translatable("shapewright.screen.drag_to_rotate"), Ui.MUTED));
-        }
+        ShapePreview.View[] views = {ShapePreview.View.THREE_D, ShapePreview.View.TOP, ShapePreview.View.SIDE};
+        int tabsW = 0;
+        for (ShapePreview.View v : views) tabsW += font.width(viewName(v)) + 10 + 3;
+        String dragHint = I18n.get("shapewright.screen.drag_to_rotate");
+        if (font.width(dragHint) + 3 + tabsW <= rightW - 12) viewRow.child(WellParts.label(dragHint, WellParts.MUTED));
         viewRow.child(Ui.hspace());
-        for (ShapePreview.View v : new ShapePreview.View[]{ShapePreview.View.THREE_D, ShapePreview.View.TOP, ShapePreview.View.SIDE}) {
-            String lbl = I18n.get("shapewright.screen.view." + v.name().toLowerCase(java.util.Locale.ROOT));
+        for (ShapePreview.View v : views) {
+            String lbl = viewName(v);
             ButtonComponent tab = Ui.pillTab(Component.literal(lbl), preview.view == v, b -> {
                 preview.view = v;
                 rebuildUi();
             });
-            viewRow.child(w(tab).sizing(Sizing.fixed(font.width(lbl) + 10), Sizing.fixed(14)));
+            viewRow.child(w(tab).sizing(Sizing.fixed(font.width(lbl) + 10), Sizing.fixed(SMALL_H)));
         }
         previewCard.child(viewRow);
         col.child(previewCard);
 
         // Control deck card
-        col.child(buildControlDeck(rightW));
+        if (shortScreen) {
+            FlowLayout card = Ui.panel(Containers.verticalFlow(Sizing.fill(100), Sizing.expand()));
+            int deckW = Math.max(140, rightW - 12 - SCROLLBAR_ROOM);
+            deckScroll = new KeepScroll(Sizing.fill(100), Sizing.expand(),
+                    buildControlDeck(Containers.verticalFlow(Sizing.fixed(deckW), Sizing.content()), deckW));
+            card.child(deckScroll);
+            col.child(card);
+        } else {
+            col.child(buildControlDeck(Ui.panel(Containers.verticalFlow(Sizing.fill(100), Sizing.content())), Math.max(140, rightW - 12)));
+        }
         return col;
     }
 
-    private FlowLayout buildControlDeck(int rightW) {
-        FlowLayout deck = Ui.panel(Containers.verticalFlow(Sizing.fill(100), Sizing.content()));
+    private static String viewName(ShapePreview.View view) {
+        return I18n.get("shapewright.screen.view." + view.name().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    /** Fills {@code deck} with the controls, {@code innerW} wide. */
+    private FlowLayout buildControlDeck(FlowLayout deck, int innerW) {
         deck.gap(3);
-        int innerW = Math.max(140, rightW - 12);
 
         // 1. Mode pills + quick Size / Scale steppers
         FlowLayout modeRow = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
@@ -321,7 +363,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
                 activePreset = EquationPresets.match(working).orElse(null);
                 rebuildUi();
             });
-            modeRow.child(w(pill).sizing(Sizing.fixed(font.width(lbl) + 9), Sizing.fixed(14)));
+            modeRow.child(w(pill).sizing(Sizing.fixed(font.width(lbl) + 9), Sizing.fixed(SMALL_H)).margins(Insets.bottom(2)));
         }
         modeRow.child(miniStepper(I18n.get("shapewright.equation.studio.size"), working.size(), 1, true, 2, 64,
                 v -> working = working.withSize((int) v).with("length", (int) v)));
@@ -329,20 +371,24 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
                 v -> working = working.with("eq_scale", v)));
         deck.child(modeRow);
 
-        // 2. Desmos-style tweak sliders (when a preset is active)
+        // 2. Tweak sliders (when a preset is active)
         if (activePreset != null && (activePreset.paramA() != null || activePreset.paramB() != null)) {
-            FlowLayout sliders = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(16));
-            sliders.gap(6).verticalAlignment(VerticalAlignment.CENTER);
             int count = (activePreset.paramA() != null ? 1 : 0) + (activePreset.paramB() != null ? 1 : 0);
             int eachW = (innerW - (count - 1) * 6) / count;
+            // Side by side, or one under the other when that would leave no track to drag on
+            boolean stacked = eachW < MIN_SLIDER_W;
+            if (stacked) eachW = innerW;
+            FlowLayout sliders = stacked ? Containers.verticalFlow(Sizing.fill(100), Sizing.content())
+                    : Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+            sliders.gap(stacked ? 2 : 6);
             if (activePreset.paramA() != null) {
-                sliders.child(new ParamSlider(activePreset.paramA(), valA, eachW, v -> {
+                sliders.child(slider(activePreset.paramA(), valA, eachW, v -> {
                     valA = v;
                     applySliderValues();
                 }));
             }
             if (activePreset.paramB() != null) {
-                sliders.child(new ParamSlider(activePreset.paramB(), valB, eachW, v -> {
+                sliders.child(slider(activePreset.paramB(), valB, eachW, v -> {
                     valB = v;
                     applySliderValues();
                 }));
@@ -351,34 +397,30 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
         }
 
         // 3. Formula header + full-width input box (inset by 4px so all borders stay crisp inside panel)
-        FlowLayout formulaHead = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(13));
+        FlowLayout formulaHead = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(SMALL_H));
         formulaHead.gap(4).verticalAlignment(VerticalAlignment.CENTER);
         String formulaTitle = I18n.get("shapewright.shape.param.equation");
-        formulaHead.child(Ui.label(Component.literal(formulaTitle), Ui.SECTION));
-        errorLabel = Ui.label(Component.empty(), 0xFF7A7A);
+        formulaHead.child(WellParts.heading(formulaTitle));
+        errorLabel = Ui.label(Component.empty(), WellParts.RED);
         formulaHead.child(errorLabel);
         formulaHead.child(Ui.hspace());
-        FlowLayout helpBadge = Containers.horizontalFlow(Sizing.fixed(13), Sizing.fixed(13));
-        helpBadge.horizontalAlignment(HorizontalAlignment.CENTER).verticalAlignment(VerticalAlignment.CENTER);
-        helpBadge.surface(Ui.face(MenuSkin.State.NORMAL));
-        helpBadge.child(Ui.label(Component.literal("?"), Ui.ACCENT));
-        helpBadge.tooltip(wrapped(I18n.get("shapewright.equation.help.description")));
-        formulaHead.child(helpBadge);
+        formulaHead.child(WellParts.help(SMALL_H, formulaTitle, wrapped(I18n.get("shapewright.equation.help.description"))));
         deck.child(formulaHead);
 
-        formulaBox = Components.textBox(Sizing.fixed(innerW - 2));
+        formulaBox = new WellParts.Field(Sizing.fixed(innerW - 2));
         w(formulaBox).verticalSizing(Sizing.fixed(CONTROL_H - 2));
         formulaBox.setMaxLength(120);
         updatingBox = true;
         formulaBox.text(working.text());
         updatingBox = false;
-        validateFormula(working.text(), innerW - font.width(formulaTitle) - 26);
-        int errMaxW = Math.max(40, innerW - font.width(formulaTitle) - 26);
+        // Title (bold), error, spacer and help badge: three gaps
+        errorMaxW = Math.max(40, innerW - font.width(formulaTitle) - formulaTitle.length() - SMALL_H - 3 * 4 - 2);
+        validateFormula(working.text());
         formulaBox.onChanged().subscribe(text -> {
             if (updatingBox) return;
             working = working.withSchematic(text);
             activePreset = EquationPresets.match(working).orElse(null);
-            validateFormula(text, errMaxW);
+            validateFormula(text);
         });
         deck.child(w(formulaBox));
 
@@ -387,22 +429,35 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
         chips.gap(2);
         for (String token : MATH_CHIPS) {
             ButtonComponent chip = Ui.flatBtn(Component.literal(token), b -> insertToken(token));
-            w(chip).sizing(Sizing.fixed(Math.max(16, font.width(token) + 8)), Sizing.fixed(14));
-            chips.child(w(chip));
+            w(chip).sizing(Sizing.fixed(Math.max(16, font.width(token) + 8)), Sizing.fixed(SMALL_H));
+            chips.child(w(chip).margins(Insets.bottom(2)));
         }
         String clearLbl = I18n.get("shapewright.equation.studio.clear");
-        ButtonComponent clearBtn = Ui.flatBtn(Component.literal(clearLbl).withColor(0xE58A8A), b -> {
+        ButtonComponent clearBtn = Ui.flatBtn(Component.literal(clearLbl), b -> {
             if (formulaBox != null) {
                 int clearMode = working.getInt("eq_mode");
                 formulaBox.text(clearMode == 5 ? "" : clearMode >= 3 ? "z = " : "y = ");
                 formulaBox.moveCursorToEnd(false);
             }
         });
-        w(clearBtn).sizing(Sizing.fixed(font.width(clearLbl) + 8), Sizing.fixed(14));
-        chips.child(w(clearBtn));
+        w(clearBtn).sizing(Sizing.fixed(font.width(clearLbl) + 8), Sizing.fixed(SMALL_H));
+        chips.child(w(clearBtn).margins(Insets.bottom(2)));
         deck.child(chips);
 
         return deck;
+    }
+
+    /** The kit's slider over a preset parameter's steps: name, track with a handle, value. Drag, click, wheel or arrow keys. */
+    private io.wispforest.owo.ui.core.Component slider(Slider spec, double initial, int sliderW, DoubleConsumer onChange) {
+        java.util.function.IntToDoubleFunction valueAt = i ->
+                Math.min(spec.max(), Math.round((spec.min() + i * spec.step()) * 1000.0) / 1000.0);
+        int steps = (int) Math.round((spec.max() - spec.min()) / spec.step());
+        int start = (int) Math.round((initial - spec.min()) / spec.step());
+        String name = I18n.get(spec.labelKey());
+        KitTrackSlider slider = new KitTrackSlider(KitTheme::get, 0, 0, sliderW, CONTROL_H, Component.literal(name), font.width(name),
+                0, steps, start, "", i -> onChange.accept(valueAt.applyAsDouble(i)))
+                .formatter(i -> EquationPresets.formatNum(valueAt.applyAsDouble(i)));
+        return w(slider).sizing(Sizing.fixed(sliderW), Sizing.fixed(CONTROL_H));
     }
 
     private void applySliderValues() {
@@ -413,7 +468,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
             updatingBox = true;
             formulaBox.text(text);
             updatingBox = false;
-            validateFormula(text, 120);
+            validateFormula(text);
         }
     }
 
@@ -425,26 +480,26 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
         }
     }
 
-    private void validateFormula(String text, int maxW) {
+    private void validateFormula(String text) {
         if (formulaBox == null || errorLabel == null) return;
         try {
             Expr.parse(text, working.getInt("eq_mode") >= 3 && working.getInt("eq_mode") != 5);
-            formulaBox.setTextColor(0xE0E0E0);
+            formulaBox.invalid = false;
             errorLabel.text(Component.empty());
             errorLabel.tooltip(List.<ClientTooltipComponent>of());
         } catch (Expr.ParseException e) {
-            formulaBox.setTextColor(0xFF7A7A);
+            formulaBox.invalid = true;
             String msg = e.getMessage() != null ? e.getMessage() : "invalid";
-            errorLabel.text(Component.literal(fit(msg, Math.max(24, maxW))));
+            errorLabel.text(Component.literal(fit(msg, errorMaxW)));
             errorLabel.tooltip(wrapped(I18n.get("shapewright.equation.error", msg)));
         }
     }
 
     private FlowLayout miniStepper(String label, double value, double step, boolean integer, double min, double max, DoubleConsumer set) {
         FlowLayout row = Containers.horizontalFlow(Sizing.content(), Sizing.fixed(15));
-        row.gap(2).verticalAlignment(VerticalAlignment.CENTER).margins(Insets.left(4));
-        row.child(Ui.label(Component.literal(label), Ui.MUTED));
-        LabelComponent valLabel = Ui.label(Component.literal(EquationPresets.formatNum(value)), Ui.TEXT);
+        row.gap(2).verticalAlignment(VerticalAlignment.CENTER).margins(Insets.of(0, 2, 4, 0));
+        row.child(WellParts.label(label, WellParts.MUTED));
+        LabelComponent valLabel = WellParts.label(EquationPresets.formatNum(value), WellParts.TEXT);
         double[] cur = {value};
         Runnable apply = () -> {
             cur[0] = Math.max(min, Math.min(max, Math.round(cur[0] * 100.0) / 100.0));
@@ -473,11 +528,13 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     // =========================================================================
-    // Custom components: PresetThumb, StudioPreview, ParamSlider
+    // Custom components: PresetThumb, StudioPreview
     // =========================================================================
 
     /** Cached miniature visual preview of an equation preset (top-down for 2D, isometric height-shaded for 3D). */
     private static final class PresetThumb extends BaseComponent {
+        /** The 2D / 3D tag, in the picture's own colours: the picture is dark in both themes. */
+        private static final int TAG_2D = 0xFFF0B04C, TAG_3D = 0xFF8AC4EA;
         private final Preset preset;
         private final int thumbW, thumbH;
         private int @Nullable [] pixels;
@@ -576,7 +633,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
 
         @Override
         public void draw(OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
-            ctx.fill(x, y, x + thumbW, y + thumbH, 0xFF10131A);
+            ctx.fill(x, y, x + thumbW, y + thumbH, WellParts.CUTOUT_BG);
             int[] px = ensurePixels();
             // Draw merged horizontal spans so rendering stays cheap
             for (int row = 0; row < thumbH; row++) {
@@ -590,6 +647,10 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
                     ctx.fill(x + start, y + row, x + col, y + row + 1, c);
                 }
             }
+            var font = KitUi.font();
+            String tag = preset.isSurface() ? "3D" : "2D";
+            WellParts.overPreview(ctx, font, Component.literal(tag).getVisualOrderText(), x + thumbW - font.width(tag) - 1, y + 2,
+                    preset.isSurface() ? TAG_3D : TAG_2D);
         }
     }
 
@@ -597,13 +658,13 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
     private final class StudioPreview extends BaseComponent {
         @Override
         public void draw(OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
-            ctx.fill(x, y, x + width, y + height, 0xFF10131A);
-            preview.render(ctx, font, x, y, width, height, working);
+            // One pixel in: the cutout's frame goes around the preview
+            preview.render(ctx, font, x + 1, y + 1, width - 2, height - 2, working);
             String size = preview.sizeText(working);
             if (!size.isEmpty()) {
                 int lineY = y + 4;
-                for (String line : size.split("\n")) {
-                    ctx.drawString(font, line, x + 5, lineY, Ui.TEXT, true);
+                for (String line : size.split(" {2}· {2}")) { // one fact per line
+                    WellParts.overPreview(ctx, font, Component.literal(line).getVisualOrderText(), x + 5, lineY, WellParts.CUTOUT_TEXT);
                     lineY += 10;
                 }
             }
@@ -630,89 +691,6 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> {
         @Override
         public boolean onMouseScroll(double mouseX, double mouseY, double amount) {
             preview.scroll(working, amount);
-            return true;
-        }
-    }
-
-    /** Sleek Desmos-style horizontal slider for preset parameters {@code a} and {@code b}. */
-    private final class ParamSlider extends BaseComponent {
-        private final Slider spec;
-        private double value;
-        private final DoubleConsumer onChange;
-        private boolean dragging;
-
-        ParamSlider(Slider spec, double initial, int width, DoubleConsumer onChange) {
-            this.spec = spec;
-            this.value = initial;
-            this.onChange = onChange;
-            sizing(Sizing.fixed(width), Sizing.fixed(16));
-            cursorStyle(CursorStyle.HAND);
-        }
-
-        private void setFromLocalX(double localX) {
-            double t = Math.max(0, Math.min(1, localX / Math.max(1, width)));
-            double raw = spec.min() + t * (spec.max() - spec.min());
-            double snapped = Math.round(raw / spec.step()) * spec.step();
-            snapped = Math.max(spec.min(), Math.min(spec.max(), Math.round(snapped * 1000.0) / 1000.0));
-            if (Math.abs(snapped - value) > 1e-9) {
-                value = snapped;
-                onChange.accept(value);
-            }
-        }
-
-        @Override
-        public void draw(OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
-            boolean hover = isInBoundingBox(mouseX, mouseY) || dragging;
-            MenuSkin.button(ctx, x, y, width, height, MenuSkin.State.DISABLED);
-            double frac = (value - spec.min()) / Math.max(1e-9, spec.max() - spec.min());
-            int fillW = (int) Math.round(Math.max(0, Math.min(1, frac)) * (width - 2));
-            if (fillW > 0) ctx.fill(x + 1, y + 1, x + 1 + fillW, y + height - 1, 0x50FFFF55);
-            if (hover) ctx.renderOutline(x, y, width, height, Ui.BORDER_HOVER);
-            // Handle bar
-            int hx = x + 1 + Math.max(0, Math.min(width - 4, fillW - 1));
-            ctx.fill(hx, y + 2, hx + 2, y + height - 2, Ui.ACCENT);
-
-            String name = I18n.get(spec.labelKey());
-            String num = EquationPresets.formatNum(value);
-            ctx.drawString(font, fit(name, width - font.width(num) - 10), x + 5, y + 4, Ui.TEXT, false);
-            ctx.drawString(font, num, x + width - font.width(num) - 5, y + 4, Ui.ACCENT, false);
-        }
-
-        @Override
-        public boolean canFocus(FocusSource source) {
-            return source == FocusSource.MOUSE_CLICK;
-        }
-
-        @Override
-        public boolean onMouseDown(double mouseX, double mouseY, int button) {
-            super.onMouseDown(mouseX, mouseY, button);
-            if (button != 0) return false;
-            dragging = true;
-            setFromLocalX(mouseX);
-            return true;
-        }
-
-        @Override
-        public boolean onMouseDrag(double mouseX, double mouseY, double deltaX, double deltaY, int button) {
-            if (!dragging) return false;
-            setFromLocalX(mouseX);
-            return true;
-        }
-
-        @Override
-        public boolean onMouseUp(double mouseX, double mouseY, int button) {
-            dragging = false;
-            return true;
-        }
-
-        @Override
-        public boolean onMouseScroll(double mouseX, double mouseY, double amount) {
-            double next = value + (amount > 0 ? spec.step() : -spec.step());
-            next = Math.max(spec.min(), Math.min(spec.max(), Math.round(next * 1000.0) / 1000.0));
-            if (Math.abs(next - value) > 1e-9) {
-                value = next;
-                onChange.accept(value);
-            }
             return true;
         }
     }
