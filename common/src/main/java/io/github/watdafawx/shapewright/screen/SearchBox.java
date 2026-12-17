@@ -2,16 +2,17 @@ package io.github.watdafawx.shapewright.screen;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.EditBox;
+import io.github.watdafawx.shapewright.client.kit.KitEditBox;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 /** Every search field of the mod's screens: a right click clears it. */
-public class SearchBox extends EditBox {
+public class SearchBox extends KitEditBox {
 
     public SearchBox(Font font, int x, int y, int w, int h, Component hint) {
-        super(font, x, y, w, h, hint);
+        super(KitTheme::get, font, x, y, w, h, hint);
         setHint(hint);
         setMaxLength(100);
     }

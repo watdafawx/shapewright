@@ -1,5 +1,8 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.client.kit.KitSprites;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -116,12 +119,13 @@ public class BlockGrid {
             if (index >= grid.size()) break;
             Item item = grid.get(index);
             int sx = x + (i % cols) * SLOT, sy = y + (i / cols) * SLOT;
-            g.fill(sx, sy, sx + SLOT - 2, sy + SLOT - 2, every ? 0x30FFFFFF : 0xFF000000 | BlockColorCache.colorOf(item));
+            if (every) KitSprites.drawSlot(g, KitTheme.get(), sx, sy);
+            else g.fill(sx, sy, sx + SLOT - 2, sy + SLOT - 2, 0xFF000000 | BlockColorCache.colorOf(item));
             g.renderItem(new ItemStack(item), sx + 1, sy + 1);
             if (mouseX >= sx && mouseX < sx + SLOT - 2 && mouseY >= sy && mouseY < sy + SLOT - 2) hovered = item;
         }
         bar.render(g, barX(x, w), y, rows * SLOT, totalRows(w), rows, scroll, mouseX, mouseY);
-        if (grid.isEmpty()) g.drawString(font, emptyText, x, y + 4, 0x888888);
+        if (grid.isEmpty()) g.drawString(font, emptyText, x, y + 4, KitUi.muted(), false);
         return hovered;
     }
 

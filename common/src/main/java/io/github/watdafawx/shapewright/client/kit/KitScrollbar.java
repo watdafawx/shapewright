@@ -81,18 +81,23 @@ public final class KitScrollbar extends AbstractWidget {
 
     @Override
     protected void renderWidget(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
-        GuiKitTheme t = themeSupplier.get();
-        int x = getX();
-        int y = getY();
-        t.drawInsetFrame(gg, x + 1, y, width - 2, height, t.scrollTrack);
-
-        int ty = thumbY();
         boolean live = scrollable();
+        paint(gg, themeSupplier.get(), getX(), getY(), width, height, thumbY(), live,
+                live && (dragging || (isHovered() && mouseOverThumb(mouseY))));
+    }
+
+    /**
+     * Draws a track and its {@link #THUMB_H} px thumb. Shared by the widget, the list scrollbars drawn in immediate mode
+     * ({@code ScrollBar}) and the owo scroll containers, so every scrollbar in the mod is the AE2 one.
+     */
+    public static void paint(GuiGraphics gg, GuiKitTheme t, int x, int y, int width, int height, int thumbY, boolean live, boolean hot) {
+        t.drawInsetFrame(gg, x + 1, y, width - 2, height, t.scrollTrack);
         if (t.skin == GuiKitTheme.Skin.AE2_TEXTURES) {
+            boolean small = width <= SMALL_W;
             gg.blitSprite(small ? (live ? KitSprites.SMALL_SCROLLER : KitSprites.SMALL_SCROLLER_OFF)
-                    : (live ? KitSprites.BIG_SCROLLER : KitSprites.BIG_SCROLLER_OFF), x, ty, width, THUMB_H);
+                    : (live ? KitSprites.BIG_SCROLLER : KitSprites.BIG_SCROLLER_OFF), x, thumbY, width, THUMB_H);
         } else {
-            t.drawButtonBg(gg, x, ty, width, THUMB_H, live, live && (dragging || (isHovered() && mouseOverThumb(mouseY))));
+            t.drawButtonBg(gg, x, thumbY, width, THUMB_H, live, hot);
         }
     }
 

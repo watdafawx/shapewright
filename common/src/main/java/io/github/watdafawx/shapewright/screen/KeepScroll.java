@@ -25,7 +25,12 @@ final class KeepScroll extends ScrollContainer<FlowLayout> {
 
     KeepScroll(Sizing horizontal, Sizing vertical, FlowLayout child) {
         super(ScrollDirection.VERTICAL, horizontal, vertical, child);
-        scrollbarThiccness(3);
+        // AE2's scrollbar: a 7 px track and the same 15 px thumb on every list
+        scrollbarThiccness(io.github.watdafawx.shapewright.client.kit.KitScrollbar.SMALL_W);
+        fixedScrollbarLength(io.github.watdafawx.shapewright.client.kit.KitScrollbar.THUMB_H);
+        scrollbar((ctx, x, y, width, height, trackX, trackY, trackWidth, trackHeight, lastInteract, direction, active) ->
+                io.github.watdafawx.shapewright.client.kit.KitScrollbar.paint(ctx, io.github.watdafawx.shapewright.client.kit.KitTheme.get(),
+                        trackX, trackY, trackWidth, trackHeight, y, true, active));
     }
 
     double offset() {
