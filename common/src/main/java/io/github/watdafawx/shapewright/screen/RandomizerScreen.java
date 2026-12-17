@@ -1,22 +1,29 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitSprites;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
-import io.github.watdafawx.shapewright.Constants;
+import net.minecraft.world.inventory.Slot;
 import io.github.watdafawx.shapewright.item.RandomizerToolData;
 import io.github.watdafawx.shapewright.menu.RandomizerMenu;
 
 /** Dispenser-style randomizer palette backed by a normal player inventory menu. */
-public class RandomizerScreen extends AbstractContainerScreen<RandomizerMenu> {
+public class RandomizerScreen extends AbstractContainerScreen<RandomizerMenu> implements KitScaled {
     private static final int RATIO_Y = 19;
     private static final int RATIO_WIDTH = 16;
     private static final int RATIO_HEIGHT = 14;
-    private static final ResourceLocation BACKGROUND = ResourceLocation.fromNamespaceAndPath(
-            Constants.MOD_ID, "textures/gui/container/randomizertool.png");
+    /** The slot positions are fixed by the menu in vanilla GUI pixels, so this screen keeps the game's scale (the default). */
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("randomizer", 176 + 40, 150 + 30);
+    /** The little up/down arrows that say a ratio can be scrolled. */
+    private static final String[] ARROW_UP = {".#.", "###"};
+    private static final String[] ARROW_DOWN = {"###", ".#."};
 
     public RandomizerScreen(RandomizerMenu menu, Inventory playerInventory, Component title) {
         super(menu, playerInventory, title);
@@ -26,8 +33,15 @@ public class RandomizerScreen extends AbstractContainerScreen<RandomizerMenu> {
     }
 
     @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
+    @Override
     protected void init() {
         super.init();
+        // In the title row, over the right end of the panel; the ratio cells start right under it
+        addRenderableWidget(KitUi.display(this, SCALE).trigger(leftPos + imageWidth - 5 - 16, topPos + 3));
     }
 
     @Override
@@ -60,21 +74,43 @@ public class RandomizerScreen extends AbstractContainerScreen<RandomizerMenu> {
         return true;
     }
 
+    /** The panel, the ratio cells and every slot of the menu; the widgets (the cog) are drawn over it. */
     @Override
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        graphics.blit(BACKGROUND, leftPos, topPos, 0, 0, imageWidth, imageHeight);
+        KitUi.panel(graphics, leftPos, topPos, imageWidth, imageHeight);
+        int hoveredRatio = getHoveredRatio(mouseX, mouseY);
+        for (int i = 0; i < RandomizerToolData.SLOT_COUNT; i++) {
+            KitUi.button(graphics, leftPos + 8 + i * 18, topPos + RATIO_Y, RATIO_WIDTH, RATIO_HEIGHT,
+                    i == hoveredRatio ? KitUi.State.HOVER : KitUi.State.NORMAL);
+        }
+        // Slots keep the menu's positions: the 18 px cell starts one pixel up and left of the item
+        for (Slot slot : menu.slots) {
+            KitSprites.drawSlot(graphics, KitUi.theme(), leftPos + slot.x - 1, topPos + slot.y - 1);
+        }
     }
 
+    /** Title and inventory label in the kit's text colour (the vanilla ones are a fixed dark grey, no theme). */
+    @Override
+    protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
+        KitUi.drawText(graphics, font, font.plainSubstrByWidth(title.getString(), imageWidth - titleLabelX - 28),
+                titleLabelX, titleLabelY, Role.TEXT);
+        KitUi.drawText(graphics, font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, Role.TEXT);
+    }
+
+    /** The ratio numbers, on the cells {@link #renderBg} drew. */
     private void renderRatios(GuiGraphics graphics, int mouseX, int mouseY) {
         int hoveredRatio = getHoveredRatio(mouseX, mouseY);
         for (int i = 0; i < RandomizerToolData.SLOT_COUNT; i++) {
             int x = leftPos + 8 + i * 18;
             int y = topPos + RATIO_Y;
-            if (i == hoveredRatio) {
-                graphics.fill(x, y, x + RATIO_WIDTH, y + RATIO_HEIGHT, 0x998b8b8b);
-            }
+            boolean hovered = i == hoveredRatio;
+            KitUi.State state = hovered ? KitUi.State.HOVER : KitUi.State.NORMAL;
+            int color = KitUi.buttonText(state);
             String text = Integer.toString(menu.getRatio(i));
-            graphics.drawString(font, text, x + RATIO_WIDTH / 2 - font.width(text) / 2 - 3, y + 4, 0x404040, false);
+            graphics.drawString(font, text, x + RATIO_WIDTH / 2 - font.width(text) / 2 - 3,
+                    KitUi.theme().buttonTextY(y, RATIO_HEIGHT, true, hovered), color, false);
+            KitSprites.drawMask(graphics, ARROW_UP, x + 11, y + 3, color);
+            KitSprites.drawMask(graphics, ARROW_DOWN, x + 11, y + 8, color);
         }
     }
 
