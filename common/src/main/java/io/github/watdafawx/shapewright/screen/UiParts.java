@@ -76,9 +76,17 @@ final class UiParts {
     static final class Box extends TextBoxComponent {
         private final long since = net.minecraft.Util.getMillis();
         private boolean editable = true;
+        private net.minecraft.network.chat.Component hint;
 
         Box(Sizing sizing) {
             super(sizing);
+        }
+
+        /** Vanilla keeps the hint private and draws it with its own colours; the kit field draws it, so it is kept here too. */
+        @Override
+        public void setHint(net.minecraft.network.chat.Component hint) {
+            this.hint = hint;
+            super.setHint(hint);
         }
 
         @Override
@@ -92,7 +100,7 @@ final class UiParts {
             GuiKitTheme t = KitTheme.get();
             setTextColor(t.fieldText);
             setTextColorUneditable(t.fieldDisabledText);
-            KitEditBox.paint(this, gg, Minecraft.getInstance().font, t, editable && this.active, null, since);
+            KitEditBox.paint(this, gg, Minecraft.getInstance().font, t, editable && this.active, hint, since);
         }
 
         @Override

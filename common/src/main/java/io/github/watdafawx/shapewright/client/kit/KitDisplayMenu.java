@@ -45,6 +45,7 @@ public final class KitDisplayMenu {
     private final KitTrackSlider scale;
     private int extraY = 70;
     private KitIconButton trigger;
+    private boolean reopenOnDraw;
 
     /**
      * @param onTheme called with the look the player picked (Light or Dark); the screen saves it, reloads its theme and restyles
@@ -104,15 +105,27 @@ public final class KitDisplayMenu {
 
     public KitIconButton trigger(int x, int y, int size) {
         built++;
+        // The popover is (re)registered and, after a rebuild, reopened when the cog is first drawn: by then an owo screen has laid it
+        // out (it is built at 0,0), and a screen that kept its widgets across a sub-screen has lost its registration.
         trigger = new KitIconButton(theme, x, y, size, KitSprites.Icon.SETTINGS, Component.translatable("shapewright.display.tip"),
-                b -> press(Screen.hasControlDown(), Screen.hasShiftDown()));
+                b -> press(Screen.hasControlDown(), Screen.hasShiftDown())) {
+            @Override
+            protected void renderWidget(net.minecraft.client.gui.GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+                KitPopovers.register(screen, popover);
+                if (reopenOnDraw) {
+                    reopenOnDraw = false;
+                    popover.open(this, KitPopover.Side.BELOW, screen.width, screen.height);
+                }
+                super.renderWidget(gg, mouseX, mouseY, partialTick);
+            }
+        };
         // The shortcuts go in the hover tooltip; the button's own message stays the short title (narration, screen readers).
         trigger.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("shapewright.display.tip")
                 .append("\n").append(Component.translatable("shapewright.display.tip.ctrl"))
                 .append("\n").append(Component.translatable("shapewright.display.tip.shift"))));
         if (reopen) {
             reopen = false;
-            popover.open(trigger, KitPopover.Side.BELOW, screen.width, screen.height);
+            reopenOnDraw = true;
         }
         return trigger;
     }

@@ -26,7 +26,8 @@ public final class KitPopovers {
     }
 
     static void register(Screen screen, KitPopover popover) {
-        BY_SCREEN.computeIfAbsent(screen, s -> new ArrayList<>()).add(popover);
+        List<KitPopover> list = BY_SCREEN.computeIfAbsent(screen, s -> new ArrayList<>());
+        if (!list.contains(popover)) list.add(popover);
     }
 
     /** A screen being (re)built drops its old popovers; the new {@code init()} registers fresh ones. */
