@@ -230,7 +230,7 @@ public class BuildPipelineClient {
                 Vec3.atCenterOf(origin), ModeOptions.getFill(), ModeOptions.getCubeFill(), ModeOptions.getRaisedEdge(),
                 ModeOptions.getCircleStart(), null, null, false);
         previewLocked = true;
-        anchorTool = AnchorTool.POSITION;
+        anchorTool = pickedCopyTool;
         anchorAdjusted = false;
         anchorPartial = false;
         releaseAskedUntil = 0;
@@ -243,10 +243,10 @@ public class BuildPipelineClient {
         else ClipboardClient.reset();
     }
 
-    /** After a paste: the next right-click picks the next spot, and one left-click lets go. */
+    /** After a paste: back to the tool last picked (Position moved on to pasting by itself), and one left-click lets go. */
     public static void readyNextPaste() {
         if (!isCopyAnchored()) return;
-        anchorTool = AnchorTool.POSITION;
+        anchorTool = pickedCopyTool;
         anchorAdjusted = false;
     }
 
@@ -440,6 +440,8 @@ public class BuildPipelineClient {
     }
 
     private static AnchorTool anchorTool = AnchorTool.MOVE;
+    /** The tool the player last picked for a held copy; the next paste and the next copy start with it. */
+    private static AnchorTool pickedCopyTool = AnchorTool.POSITION;
     /** How far away the Position tool picks a spot in the air (Ctrl held). */
     private static int positionDistance = 10;
     private static final double POINT_RANGE = 200;
@@ -472,6 +474,7 @@ public class BuildPipelineClient {
         java.util.List<AnchorTool> tools = availableAnchorTools();
         int i = Math.max(0, tools.indexOf(anchorTool));
         anchorTool = tools.get(Math.floorMod(i + (direction > 0 ? -1 : 1), tools.size())); // scroll up = previous
+        if (isCopyAnchored()) pickedCopyTool = anchorTool;
     }
 
     /** Whether the tool bar has the focus: the radial menu's key held while anchored (with Shift, the menu opens). */
@@ -628,7 +631,10 @@ public class BuildPipelineClient {
 
     static {
         // Run while the old mode is still active, so its multi-click state is reset.
-        BuildModes.CLIENT.setBeforeDisable(BuildPipelineClient::cancelCurrentSequence);
+        BuildModes.CLIENT.setBeforeDisable(() -> {
+            cancelCurrentSequence();
+            if (isCopyAnchored()) clearAnchor(); // a held copy goes with the mode
+        });
     }
 
     public static @Nullable BuildPipeline.BuildState getBuildState() { return buildState; }
@@ -1096,7 +1102,7 @@ public class BuildPipelineClient {
         buildState = null;
         firstClickHit = null;
         pendingBreak = null;
-        // The anchor is deliberately kept: it stays locked until built or unlocked,
+        // A shape's anchor is deliberately kept: it stays locked until built or unlocked,
         // even when building is disabled and enabled again.
     }
 

@@ -302,7 +302,9 @@ final class CopyPasteTest {
         lookAt(seq, Vec3.atCenterOf(TURNED_AT.offset(1, 0, 1)));
         seq.check("turned-preview", () -> expect(TURNED_AT.equals(corner()), "held at " + corner()));
         paste(seq);
-        seq.check("turned-paste", () -> standing(TURNED_AT, TURNED, 5));
+        seq.check("turned-paste", () -> all(standing(TURNED_AT, TURNED, 5),
+                expect(BuildPipelineClient.getAnchorTool() == AnchorTool.ROTATE,
+                        "the paste changed the tool to " + BuildPipelineClient.getAnchorTool())));
 
         // Turned back, then mirrored (looking away from it, so left and right swap as the player sees them)
         seq.run(() -> {
@@ -320,6 +322,16 @@ final class CopyPasteTest {
         paste(seq);
         seq.check("mirrored-paste", () -> standing(MIRRORED_AT, MIRRORED, 5));
         seq.run(BuildPipelineClient::clearAnchor);
+
+        // A new copy starts with the tool last picked, and disabling the mode drops it
+        stand(seq, GameType.CREATIVE);
+        select(seq, null);
+        seq.check("new-copy-keeps-the-picked-tool", () -> expect(BuildPipelineClient.getAnchorTool() == AnchorTool.FLIP,
+                "tool is " + BuildPipelineClient.getAnchorTool()));
+        seq.run(() -> BuildModes.CLIENT.setBuildMode(BuildModeEnum.DISABLED)).waitTicks(10);
+        seq.check("disabling-drops-the-copy", () -> all(
+                expect(!BuildPipelineClient.previewLocked, "still anchored"),
+                expect(!ClipboardClient.hasCopy(), "still holds a copy")));
 
         // Move: the original goes, its chest keeps what is in it, nothing is doubled
         stand(seq, GameType.CREATIVE);

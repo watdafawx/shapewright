@@ -1,3 +1,10 @@
+## 5.19.37
+
+Only the client needs updating.
+
+- **Copy keeps the tool you picked.** A paste no longer switches back to Position, and the next copy starts with the same tool.
+- **Disable drops a held copy**, so its tools and preview leave the screen. An anchored shape still stays.
+
 ## 5.19.36
 
 Update the server. Update the client too for the new wording; an older one still joins.

@@ -49,7 +49,7 @@ While a preview is locked, `hud/BuildHud` draws a Create-style tool bar in the w
 - Check: `-Pebonly=anchor-ux` (`AnchorUxTest`, real key presses).
 
 ## Copy / Paste (`clipboard/`)
-Radial mode `BuildModeEnum.COPY` (EDIT category). Two clicks pick a box (`ClipboardClient`), which becomes an ordinary anchor with its own tools (position, move, lift, rotate, flip, copy/move). It never goes through the build pipeline: `ClipboardC2SPacket` sends the corners, `ClipboardServer` keeps its own `Clip`, and a paste only sends origin + `Clip.Transform`.
+Radial mode `BuildModeEnum.COPY` (EDIT category). Two clicks pick a box (`ClipboardClient`), which becomes an ordinary anchor with its own tools (position, move, lift, rotate, flip, copy/move). The last picked tool is kept across pastes and copies; disabling building drops a held copy (a shape anchor stays). It never goes through the build pipeline: `ClipboardC2SPacket` sends the corners, `ClipboardServer` keeps its own `Clip`, and a paste only sends origin + `Clip.Transform`.
 - Creative stamps states and block-entity data. Survival strips both (`Materials.survivalState`) and charges `Materials.cost` per block.
 - Move relocates the real blocks, all or nothing, after the survival breaking rules.
 - Undo uses `UndoManager.recordReversible`, so refunds and block-entity data are exact.
