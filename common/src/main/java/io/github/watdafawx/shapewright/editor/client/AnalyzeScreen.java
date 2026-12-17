@@ -3,7 +3,8 @@ package io.github.watdafawx.shapewright.editor.client;
 import io.github.watdafawx.shapewright.editor.Region;
 import io.github.watdafawx.shapewright.editor.Slices;
 import io.github.watdafawx.shapewright.hud.HudModel;
-import io.github.watdafawx.shapewright.hud.MenuSkin;
+import io.github.watdafawx.shapewright.client.kit.GuiKitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.screen.BlockSearch;
 import io.github.watdafawx.shapewright.utilities.ItemQuery;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -130,7 +131,7 @@ public final class AnalyzeScreen extends ListScreen {
 
     @Override
     int subtitleColour() {
-        return unloaded > 0 ? 0xFFAA55 : super.subtitleColour();
+        return unloaded > 0 ? KitUi.theme().accentGold : super.subtitleColour();
     }
 
     private static String number(long value) {
@@ -162,16 +163,18 @@ public final class AnalyzeScreen extends ListScreen {
 
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            MenuSkin.button(g, getX(), getY(), getWidth(), getHeight(),
-                    active && isHovered() ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL);
+            GuiKitTheme theme = KitUi.theme();
+            KitUi.row(g, getX(), getY(), getWidth(), getHeight(), active && isHovered(), false);
             if (!icon.isEmpty()) g.renderItem(icon, getX() + 2, getY());
+            // Air cannot be picked, so it reads as muted
             long loaded = region.size() - unloaded;
             String share = String.format(Locale.ROOT, "%.1f%%", row.count() * 100.0 / Math.max(1, loaded));
             String tally = number(row.count()) + "  " + share;
             int right = getX() + getWidth() - 5 - font.width(tally);
+            int text = active ? theme.rowText : theme.rowMuted;
             g.drawString(font, font.plainSubstrByWidth(row.block().getName().getString(), right - getX() - 26),
-                    getX() + 22, getY() + 5, 0xFFFFFF);
-            g.drawString(font, tally, right, getY() + 5, 0xFFFFFF);
+                    getX() + 22, getY() + 5, text, false);
+            g.drawString(font, tally, right, getY() + 5, text, false);
         }
 
         @Override
