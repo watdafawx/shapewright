@@ -1,6 +1,16 @@
 package io.github.watdafawx.shapewright.drones.client.gui;
 
-import io.github.watdafawx.shapewright.hud.MenuSkin;
+import io.github.watdafawx.shapewright.client.kit.GuiKitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitButton;
+import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitScrollbar;
+import io.github.watdafawx.shapewright.client.kit.KitSprites;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.screen.ScreenWidgets;
+import net.minecraft.util.FormattedCharSequence;
 import io.github.watdafawx.shapewright.drones.BlueprintParser;
 import io.github.watdafawx.shapewright.drones.schematic.SchematicFormat;
 import appeng.api.stacks.AEKey;
@@ -17,7 +27,6 @@ import io.github.watdafawx.shapewright.screen.SearchBox;
 import io.github.watdafawx.shapewright.screen.MissingBlocks;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.Block;
 import io.github.watdafawx.shapewright.drones.network.SetPreviewPacket;
@@ -80,7 +89,10 @@ import java.util.List;
  * allowOpOverride, file size limits) again before it acts; the screen reads the same synced config only to hide
  * options the server would refuse.
  */
-public class DroneStationScreen extends Screen {
+public class DroneStationScreen extends Screen implements KitScaled {
+
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("drone-station", 330, 260);
+    private KitDisplayMenu display;
 
     private static final int PANEL_WIDTH = 280;
     private static final int ENTRY_HEIGHT = 20;
@@ -90,8 +102,6 @@ public class DroneStationScreen extends Screen {
     private static final int MATERIALS_REFRESH_TICKS = 20;
     private static final int COLOR_OVERRIDE = 0xFFFF55FF; // light purple, like creative-only things in vanilla
 
-    private static final int COLOR_TEXT = 0xFFFFFFFF;
-    private static final int COLOR_DIM = 0xFFA0A0A0;
     private static final int COLOR_LOADED = StationStatusText.CYAN; // same cyan as the preview wireframe
 
     private static final int SEARCH_ROW = 20;
@@ -134,6 +144,11 @@ public class DroneStationScreen extends Screen {
     private static Show show = Show.ALL;
 
     private final BlockPos stationPos;
+
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
     /** The library file each station was last given from this client, so its card can show the right picture. */
     private static final Map<BlockPos, Path> LAST_PICKED = new HashMap<>();
     private Tab tab = lastTab;
@@ -178,6 +193,83 @@ public class DroneStationScreen extends Screen {
         return (this.width - PANEL_WIDTH) / 2;
     }
 
+    // ---- the kit panel round everything: list column, card column and footer ----
+
+    private int panelLeft() {
+        return left() - 8;
+    }
+
+    private int panelWidth() {
+        return PANEL_WIDTH + 4 + CARD_SLOT + 6 + 8 + 2;
+    }
+
+    private int panelHeight() {
+        return LIST_TOP + listHeight() + 18 + 24 * 3 + BUTTON_HEIGHT + 8;
+    }
+
+    private static GuiKitTheme theme() {
+        return KitTheme.get();
+    }
+
+    private static int textColor() {
+        return theme().text;
+    }
+
+    private static int dimColor() {
+        return theme().muted;
+    }
+
+    private static int rowText() {
+        return theme().rowText;
+    }
+
+    private static int rowMuted() {
+        return theme().rowMuted;
+    }
+
+    /** A status colour of {@link StationStatusText} (made for the dark world) as the theme's contrast-checked colour. */
+    private static int themed(int color) {
+        GuiKitTheme t = theme();
+        return pick(color, t.error, t.accentGreen, t.accentGold, t.accentBlue, t.muted, t.dark);
+    }
+
+    private static int rowThemed(int color) {
+        GuiKitTheme t = theme();
+        return pick(color, t.error, t.rowAccentGreen, t.rowAccentGold, t.accentBlue, t.rowMuted, t.dark);
+    }
+
+    private static int pick(int color, int red, int green, int gold, int blue, int gray, boolean dark) {
+        if (color == COLOR_OVERRIDE) return dark ? COLOR_OVERRIDE : 0xFF8A1E8A;
+        return switch (color) {
+            case StationStatusText.RED -> red;
+            case StationStatusText.GREEN -> green;
+            case StationStatusText.ORANGE, StationStatusText.YELLOW -> gold;
+            case StationStatusText.CYAN -> blue;
+            case StationStatusText.GRAY -> gray;
+            default -> color;
+        };
+    }
+
+    private void kitText(GuiGraphics g, String text, int x, int y, int color) {
+        g.drawString(this.font, text, x, y, color, false);
+    }
+
+    private void kitText(GuiGraphics g, Component text, int x, int y, int color) {
+        g.drawString(this.font, text, x, y, color, false);
+    }
+
+    private void kitText(GuiGraphics g, FormattedCharSequence text, int x, int y, int color) {
+        g.drawString(this.font, text, x, y, color, false);
+    }
+
+    private void kitCentered(GuiGraphics g, String text, int cx, int y, int color) {
+        kitText(g, text, cx - this.font.width(text) / 2, y, color);
+    }
+
+    private void kitCentered(GuiGraphics g, Component text, int cx, int y, int color) {
+        kitText(g, text, cx - this.font.width(text) / 2, y, color);
+    }
+
     private int listHeight() {
         return Math.max(ENTRY_HEIGHT * 2, this.height - LIST_TOP - FOOTER_HEIGHT);
     }
@@ -199,23 +291,26 @@ public class DroneStationScreen extends Screen {
         int left = left();
         DroneStationBlockEntity station = getStation();
 
+        this.display = KitUi.display(this, SCALE);
+        this.addRenderableWidget(this.display.trigger(left + PANEL_WIDTH + 4, 3));
+
         // Access button (owner only), right of the owner line.
         this.accessButton = null;
         if (station != null && this.minecraft != null && this.minecraft.player != null
                 && StationAccess.clientIsOwner(this.minecraft.player, station)) {
-            this.accessButton = this.addRenderableWidget(Button.builder(accessLabel(station), b ->
+            this.accessButton = this.addRenderableWidget(ScreenWidgets.flatBuilder(accessLabel(station), b ->
                     PacketDistributor.sendToServer(new StationActionPacket(this.stationPos, StationActionPacket.Action.CYCLE_ACCESS)))
                 .pos(left + PANEL_WIDTH - 100, 16).size(100, 16).build());
         }
 
         // Tabs.
         int tabWidth = PANEL_WIDTH / 2 - 2;
-        Button schematicsTab = this.addRenderableWidget(Button.builder(Component.literal("Schematics"), b -> switchTab(Tab.SCHEMATICS))
+        KitButton schematicsTab = this.addRenderableWidget(ScreenWidgets.flatBuilder(Component.literal("Schematics"), b -> switchTab(Tab.SCHEMATICS))
             .pos(left, 34).size(tabWidth, 18).build());
-        Button materialsTab = this.addRenderableWidget(Button.builder(Component.literal("Materials"), b -> switchTab(Tab.MATERIALS))
+        KitButton materialsTab = this.addRenderableWidget(ScreenWidgets.flatBuilder(Component.literal("Materials"), b -> switchTab(Tab.MATERIALS))
             .pos(left + PANEL_WIDTH - tabWidth, 34).size(tabWidth, 18).build());
-        schematicsTab.active = this.tab != Tab.SCHEMATICS;
-        materialsTab.active = this.tab != Tab.MATERIALS;
+        schematicsTab.setSelected(this.tab == Tab.SCHEMATICS);
+        materialsTab.setSelected(this.tab == Tab.MATERIALS);
 
         // The list for the current tab.
         this.materialList = null;
@@ -224,7 +319,7 @@ public class DroneStationScreen extends Screen {
         if (this.tab == Tab.SCHEMATICS) {
             if (this.currentThumb != null) this.currentThumb.close();
             this.currentThumb = new SchematicThumbs();
-            this.chooseButton = this.addRenderableWidget(Button.builder(Component.literal("Choose schematic..."), b -> openLibrary())
+            this.chooseButton = this.addRenderableWidget(ScreenWidgets.flatBuilder(Component.literal("Choose schematic..."), b -> openLibrary())
                 .pos(left, LIST_TOP + listHeight() - BUTTON_HEIGHT).size(PANEL_WIDTH, BUTTON_HEIGHT)
                 .tooltip(Tooltip.create(Component.literal("Search, browse folders and preview every schematic file.")))
                 .build());
@@ -245,7 +340,7 @@ public class DroneStationScreen extends Screen {
 
         // Footer.
         int y = LIST_TOP + listHeight() + 18; // room for the status line
-        this.obstacleButton = this.addRenderableWidget(Button.builder(obstacleLabel(obstacleChoice), b -> {
+        this.obstacleButton = this.addRenderableWidget(ScreenWidgets.flatBuilder(obstacleLabel(obstacleChoice), b -> {
                 obstacleChoice = nextAllowed(obstacleChoice);
                 ClientConfig.remember(ClientConfig.OBSTACLE_MODE, obstacleChoice);
                 b.setMessage(obstacleLabel(obstacleChoice));
@@ -255,21 +350,21 @@ public class DroneStationScreen extends Screen {
 
         y += 24;
         int thirdWidth = (PANEL_WIDTH - 8) / 3;
-        this.fluidsButton = this.addRenderableWidget(Button.builder(fluidsLabel(), b -> {
+        this.fluidsButton = this.addRenderableWidget(ScreenWidgets.flatBuilder(fluidsLabel(), b -> {
                 drainChoice = !drainChoice;
                 ClientConfig.remember(ClientConfig.DRAIN_FLUIDS, drainChoice);
                 b.setMessage(fluidsLabel());
                 b.setTooltip(fluidsTooltip());
             })
             .pos(left, y).size(thirdWidth, BUTTON_HEIGHT).tooltip(fluidsTooltip()).build());
-        this.mobsButton = this.addRenderableWidget(Button.builder(mobsLabel(), b -> {
+        this.mobsButton = this.addRenderableWidget(ScreenWidgets.flatBuilder(mobsLabel(), b -> {
                 mobsChoice = !mobsChoice;
                 ClientConfig.remember(ClientConfig.MOVE_MOBS, mobsChoice);
                 b.setMessage(mobsLabel());
                 b.setTooltip(mobsTooltip());
             })
             .pos(left + thirdWidth + 4, y).size(thirdWidth, BUTTON_HEIGHT).tooltip(mobsTooltip()).build());
-        this.edgesButton = this.addRenderableWidget(Button.builder(edgesLabel(), b -> {
+        this.edgesButton = this.addRenderableWidget(ScreenWidgets.flatBuilder(edgesLabel(), b -> {
                 edgeChoice = nextEdgeWidth(edgeChoice);
                 ClientConfig.remember(ClientConfig.EDGE_WIDTH, edgeChoice);
                 b.setMessage(edgesLabel());
@@ -279,15 +374,15 @@ public class DroneStationScreen extends Screen {
 
         y += 24;
         int sideWidth = 80;
-        this.previewButton = this.addRenderableWidget(Button.builder(Component.literal("Preview"), b -> togglePreview())
+        this.previewButton = this.addRenderableWidget(ScreenWidgets.flatBuilder(Component.literal("Preview"), b -> togglePreview())
             .pos(left, y).size(sideWidth, BUTTON_HEIGHT).build());
         this.buildButton = this.addRenderableWidget(new BuildButton(left + sideWidth + 4, y, PANEL_WIDTH - 2 * sideWidth - 8));
-        this.speedButton = this.addRenderableWidget(Button.builder(Component.empty(), b ->
+        this.speedButton = this.addRenderableWidget(ScreenWidgets.flatBuilder(Component.empty(), b ->
                 PacketDistributor.sendToServer(new StationActionPacket(this.stationPos, StationActionPacket.Action.CYCLE_LOAD)))
             .pos(left + PANEL_WIDTH - sideWidth, y).size(sideWidth, BUTTON_HEIGHT).build());
 
         y += 24;
-        this.addRenderableWidget(Button.builder(Component.literal("Close"), b -> this.onClose())
+        this.addRenderableWidget(ScreenWidgets.flatBuilder(Component.literal("Close"), b -> this.onClose())
             .pos(left, y).size(PANEL_WIDTH, BUTTON_HEIGHT).build());
 
         updateButtons();
@@ -306,7 +401,7 @@ public class DroneStationScreen extends Screen {
         box.setTooltip(Tooltip.create(Component.literal("Words match the name or tooltip.\n@ mod, # tag, $ tooltip, & id, "
                 + "% creative tab\n-word leaves out, a|b either one, \"two words\" together\nRight-click clears.")));
         this.searchBox = this.addRenderableWidget(box);
-        this.addRenderableWidget(Button.builder(showLabel(), b -> {
+        this.addRenderableWidget(ScreenWidgets.flatBuilder(showLabel(), b -> {
                 show = Show.values()[(show.ordinal() + 1) % Show.values().length];
                 b.setMessage(showLabel());
                 b.setTooltip(Tooltip.create(Component.literal(show.description + "\nClick to change.")));
@@ -362,8 +457,8 @@ public class DroneStationScreen extends Screen {
         for (int i = 0; i < AccelCards.SLOTS; i++) {
             ItemStack card = station.getUpgrades().getStackInSlot(i);
             boolean hovered = overCardSlot(mouseX, mouseY, installedTop(i));
-            MenuSkin.inset(g, x, installedTop(i), CARD_SLOT, CARD_SLOT);
-            if (card.isEmpty()) g.drawCenteredString(this.font, "+", x + CARD_SLOT / 2, installedTop(i) + 5, COLOR_DIM);
+            KitSprites.drawSlot(g, theme(), x, installedTop(i));
+            if (card.isEmpty()) kitCentered(g, "+", x + CARD_SLOT / 2, installedTop(i) + 5, dimColor());
             else g.renderItem(card, x + 1, installedTop(i) + 1);
             if (!hovered) continue;
             cardTooltip(card.isEmpty()
@@ -374,7 +469,8 @@ public class DroneStationScreen extends Screen {
         for (int i = 0; i < carried.size() && this.minecraft != null && this.minecraft.player != null; i++) {
             ItemStack stack = this.minecraft.player.getInventory().getItem(carried.get(i));
             int top = carriedTop(i);
-            g.fill(x, top, x + CARD_SLOT, top + CARD_SLOT, overCardSlot(mouseX, mouseY, top) ? 0x80FFFFFF : 0x60000000);
+            KitSprites.drawSlot(g, theme(), x, top);
+            if (overCardSlot(mouseX, mouseY, top)) g.fill(x + 1, top + 1, x + CARD_SLOT - 1, top + CARD_SLOT - 1, 0x60FFFFFF);
             g.renderItem(stack, x + 1, top + 1);
             g.renderItemDecorations(this.font, stack, x + 1, top + 1);
             if (overCardSlot(mouseX, mouseY, top)) {
@@ -430,6 +526,7 @@ public class DroneStationScreen extends Screen {
     }
 
     private void switchTab(Tab newTab) {
+        if (newTab == this.tab) return;
         this.tab = newTab;
         lastTab = newTab;
         this.rebuildWidgets();
@@ -759,16 +856,24 @@ public class DroneStationScreen extends Screen {
     // ------------------------------------------------------------------ drawing
 
     @Override
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        KitUi.backdrop(g, 0, 0, this.width, this.height);
+        KitUi.panel(g, panelLeft(), 0, panelWidth(), panelHeight());
+        KitUi.divider(g, panelLeft() + 6, 31, panelWidth() - 12);
+        KitUi.divider(g, panelLeft() + 6, LIST_TOP + listHeight() + 14, panelWidth() - 12);
+    }
+
+    @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float a) {
         super.render(graphics, mouseX, mouseY, a);
         int left = left();
-        graphics.drawCenteredString(this.font, this.title, this.width / 2, 4, COLOR_TEXT);
+        kitCentered(graphics, this.title, this.width / 2, 6, textColor());
 
         DroneStationBlockEntity station = getStation();
         if (station != null) {
             String owner = station.getStationOwnerName().isEmpty() ? "nobody" : station.getStationOwnerName();
             String line = "Owner: " + owner + (this.accessButton == null ? "  (" + station.getAccessMode().displayName() + ")" : "");
-            graphics.drawString(this.font, line, left, 20, canUse() ? COLOR_DIM : StationStatusText.RED);
+            kitText(graphics, line, left, 20, canUse() ? dimColor() : themed(StationStatusText.RED));
         }
 
         int listCenterY = LIST_TOP + listHeight() / 2;
@@ -780,7 +885,7 @@ public class DroneStationScreen extends Screen {
             else if (station == null || station.getBlueprint() == null) message = "Select a schematic first";
             else if (this.shownMaterials == null) message = "Loading...";
             else message = this.allHidden ? "Nothing matches" : "Nothing to place";
-            graphics.drawCenteredString(this.font, message, this.width / 2, listCenterY - 4, COLOR_DIM);
+            kitCentered(graphics, message, this.width / 2, listCenterY - 4, dimColor());
         }
 
         if (station != null) renderCards(graphics, station, mouseX, mouseY);
@@ -789,20 +894,20 @@ public class DroneStationScreen extends Screen {
         BlueprintParser.Blueprint parsed = station == null ? null : station.getBlueprint();
         if (parsed != null && parsed.unknownCount() > 0 && !station.isBuilding && !station.isPaused()) {
             status = status.copy().append(Component.literal(String.format(Locale.ROOT, " - %,d missing blocks", parsed.unknownCount()))
-                .withColor(StationStatusText.ORANGE));
+                .withColor(themed(StationStatusText.ORANGE)));
         }
-        int statusColor = station == null ? COLOR_DIM : statusColor(station);
-        graphics.drawCenteredString(this.font, status, this.width / 2, LIST_TOP + listHeight() + 6, statusColor);
+        int statusColor = station == null ? dimColor() : statusColor(station);
+        kitCentered(graphics, status, this.width / 2, LIST_TOP + listHeight() + 6, statusColor);
     }
 
     /** The Schematics tab: a card for the loaded schematic above the Choose button. */
     private void renderCurrentSchematic(GuiGraphics g, @Nullable DroneStationBlockEntity station, int left) {
         int top = LIST_TOP, height = listHeight() - BUTTON_HEIGHT - 4;
-        MenuSkin.inset(g, left, top, PANEL_WIDTH, height);
+        KitUi.inset(g, left, top, PANEL_WIDTH, height);
 
         int side = Math.max(32, Math.min(height - 8, 160));
         int px = left + 4, py = top + 4;
-        g.fill(px, py, px + side, py + side, 0xFF101010);
+        KitUi.cutout(g, px, py, side, side);
 
         Path file = currentFile();
         SchematicThumbs.Thumb thumb = file == null || this.currentThumb == null ? null : this.currentThumb.get(file);
@@ -822,33 +927,33 @@ public class DroneStationScreen extends Screen {
         int tx = px + side + 8, tw = left + PANEL_WIDTH - 6 - tx, ty = top + 8;
         String name = station == null ? "" : station.getBlueprintName();
         if (name.isEmpty()) {
-            g.drawString(this.font, "No schematic loaded", tx, ty, COLOR_TEXT);
+            kitText(g, "No schematic loaded", tx, ty, textColor());
             for (var line : this.font.split(Component.literal("Choose one to preview it as a hologram and build it with drones."), tw)) {
                 ty += 12;
-                g.drawString(this.font, line, tx, ty, COLOR_DIM);
+                kitText(g, line, tx, ty, dimColor());
             }
             return;
         }
         for (var line : this.font.split(Component.literal(stripExtension(name)), tw)) {
-            g.drawString(this.font, line, tx, ty, COLOR_LOADED);
+            kitText(g, line, tx, ty, themed(COLOR_LOADED));
             ty += 10;
         }
         ty += 4;
         BlueprintParser.Blueprint blueprint = station.getBlueprint();
         if (blueprint == null) {
-            g.drawString(this.font, station.isBlueprintLoading() ? "Reading..." : "Not loaded", tx, ty, COLOR_DIM);
+            kitText(g, station.isBlueprintLoading() ? "Reading..." : "Not loaded", tx, ty, dimColor());
             return;
         }
-        g.drawString(this.font, trimToWidth(this.font, blueprint.format().displayName(), tw), tx, ty, COLOR_DIM);
+        kitText(g, trimToWidth(this.font, blueprint.format().displayName(), tw), tx, ty, dimColor());
         ty += 12;
-        g.drawString(this.font, blueprint.sizeX() + " x " + blueprint.sizeY() + " x " + blueprint.sizeZ(), tx, ty, COLOR_TEXT);
+        kitText(g, blueprint.sizeX() + " x " + blueprint.sizeY() + " x " + blueprint.sizeZ(), tx, ty, textColor());
         ty += 12;
-        g.drawString(this.font, String.format(Locale.ROOT, "%,d blocks", blueprint.blockCount()), tx, ty, COLOR_TEXT);
+        kitText(g, String.format(Locale.ROOT, "%,d blocks", blueprint.blockCount()), tx, ty, textColor());
         if (blueprint.unknownCount() > 0) {
             ty += 12;
             for (var line : this.font.split(Component.literal(String.format(Locale.ROOT,
                     "%,d missing blocks. Replace them in Materials.", blueprint.unknownCount())), tw)) {
-                g.drawString(this.font, line, tx, ty, StationStatusText.ORANGE);
+                kitText(g, line, tx, ty, themed(StationStatusText.ORANGE));
                 ty += 10;
             }
         }
@@ -868,7 +973,7 @@ public class DroneStationScreen extends Screen {
         if (station.isPaused()) {
             int total = Math.max(1, station.getBuildTotal());
             return Component.literal("Paused at " + (100L * Math.min(station.getBuildLaunched(), total) / total) + "% - " + station.getPauseReason())
-                .withColor(StationStatusText.ORANGE);
+                .withColor(themed(StationStatusText.ORANGE));
         }
         StationStatus status = station.getStatus();
         if (status != StationStatus.OK) {
@@ -877,14 +982,14 @@ public class DroneStationScreen extends Screen {
             return detail == null ? head : head.copy().append(Component.literal(" - ")).append(detail);
         }
         if (station.isBuilding && station.getBuildPhase() == DroneStationBlockEntity.BuildPhase.SURVEY) {
-            return Component.literal("Surveying the build area... " + station.getSurveyPercent() + "%").withColor(StationStatusText.CYAN);
+            return Component.literal("Surveying the build area... " + station.getSurveyPercent() + "%").withColor(themed(StationStatusText.CYAN));
         }
         if (station.isBuilding) {
             int total = Math.max(1, station.getBuildTotal());
             long eta = station.getClientEtaTicks();
             String percent = (100L * Math.min(station.getBuildLaunched(), total) / total) + "%"
                 + (eta < 0 ? "" : "  (~" + StationStatusText.duration(eta) + " left)");
-            if (station.isCreativeBuild()) return Component.literal("OP override build... " + percent).withColor(COLOR_OVERRIDE);
+            if (station.isCreativeBuild()) return Component.literal("OP override build... " + percent).withColor(themed(COLOR_OVERRIDE));
             return Component.literal("Building... " + percent);
         }
         String name = station.getBlueprintName();
@@ -896,7 +1001,7 @@ public class DroneStationScreen extends Screen {
     private static int statusColor(DroneStationBlockEntity station) {
         StationStatus status = station.getStatus();
         if (status != StationStatus.OK) return StationStatusText.color(status);
-        return COLOR_DIM;
+        return dimColor();
     }
 
     private String loadedName() {
@@ -934,14 +1039,15 @@ public class DroneStationScreen extends Screen {
      * Build / Stop / Resume. While {@link #overrideArmed} it is the OP override instead: big red, drawn by hand so it
      * can't be mistaken for the normal build.
      */
-    private class BuildButton extends Button {
+    private class BuildButton extends KitButton {
         private static final Component OVERRIDE = Component.literal("OP OVERRIDE").withStyle(net.minecraft.ChatFormatting.BOLD);
 
         BuildButton(int x, int y, int width) {
-            super(x, y, width, BUTTON_HEIGHT, Component.literal("Build with Drones"), b -> {
+            super(KitTheme::get, x, y, width, BUTTON_HEIGHT, Component.literal("Build with Drones"), b -> {
                 if (overrideArmed()) buildOverride();
                 else buildOrStop();
-            }, DEFAULT_NARRATION);
+            });
+            setPrimary(true);
         }
 
         @Override
@@ -962,7 +1068,7 @@ public class DroneStationScreen extends Screen {
             graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), hot ? 0xFFE02020 : 0xFFB01010);
             graphics.renderOutline(getX(), getY(), getWidth(), getHeight(), hot ? 0xFFFFD0D0 : 0xFF600000);
             Font font = DroneStationScreen.this.font;
-            graphics.drawCenteredString(font, OVERRIDE, getX() + getWidth() / 2, getY() + (getHeight() - font.lineHeight) / 2 + 1,
+            kitCentered(graphics, OVERRIDE, getX() + getWidth() / 2, getY() + (getHeight() - font.lineHeight) / 2 + 1,
                 0xFFFFFFFF);
         }
     }
@@ -986,23 +1092,61 @@ public class DroneStationScreen extends Screen {
             return this.width - 16;
         }
 
+        /** The kit's sunken well, the rows on top, and the AE2 scrollbar inside the list. */
+        @Override
+        public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partial) {
+            KitUi.inset(g, this.getX(), this.getY(), this.width, this.height);
+            g.enableScissor(this.getX() + 1, this.getY() + 1, this.getRight() - 1, this.getBottom() - 1);
+            this.renderListItems(g, mouseX, mouseY, partial);
+            g.disableScissor();
+            if (this.scrollbarVisible()) {
+                int trackW = KitScrollbar.SMALL_W;
+                int trackX = this.getScrollbarPosition();
+                int trackY = this.getY() + 2, trackH = this.height - 4;
+                int thumbRange = trackH - KitScrollbar.THUMB_H;
+                int thumbY = trackY + (int) (thumbRange * this.getScrollAmount() / Math.max(1, this.getMaxScroll()));
+                KitScrollbar.paint(g, theme(), trackX, trackY, trackW, trackH, thumbY, true, false);
+            }
+        }
+
         /** Inside the list: vanilla puts it past the rows, outside the area that takes clicks. */
         @Override
         protected int getScrollbarPosition() {
-            return this.getRight() - 6;
+            return this.getRight() - 9;
         }
 
-        /** A click on the track outside the handle jumps there, and the handle can then be dragged. */
+        private boolean draggingBar;
+
+        private void dragTo(double mouseY) {
+            int range = Math.max(1, this.height - 4 - KitScrollbar.THUMB_H);
+            this.setScrollAmount((mouseY - (this.getY() + 2) - KitScrollbar.THUMB_H / 2.0) * this.getMaxScroll() / range);
+        }
+
+        /** A click on the track jumps there, and the thumb can then be dragged. */
         @Override
         public boolean mouseClicked(double mouseX, double mouseY, int button) {
-            if (button == 0 && this.scrollbarVisible() && this.isMouseOver(mouseX, mouseY) && mouseX >= this.getScrollbarPosition()) {
-                int handle = Mth.clamp((int) ((float) (this.height * this.height) / this.getMaxPosition()), 32, this.height - 8);
-                int handleY = this.getY() + (int) this.getScrollAmount() * (this.height - handle) / this.getMaxScroll();
-                if (mouseY < handleY || mouseY >= handleY + handle) {
-                    this.setScrollAmount((mouseY - this.getY() - handle / 2.0) * this.getMaxScroll() / (this.height - handle));
-                }
+            if (button == 0 && this.scrollbarVisible() && this.isMouseOver(mouseX, mouseY)
+                    && mouseX >= this.getScrollbarPosition() && mouseX < this.getScrollbarPosition() + KitScrollbar.SMALL_W) {
+                this.draggingBar = true;
+                dragTo(mouseY);
+                return true;
             }
             return super.mouseClicked(mouseX, mouseY, button);
+        }
+
+        @Override
+        public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
+            if (this.draggingBar) {
+                dragTo(mouseY);
+                return true;
+            }
+            return super.mouseDragged(mouseX, mouseY, button, dx, dy);
+        }
+
+        @Override
+        public boolean mouseReleased(double mouseX, double mouseY, int button) {
+            this.draggingBar = false;
+            return super.mouseReleased(mouseX, mouseY, button);
         }
 
         @Override
@@ -1013,7 +1157,13 @@ public class DroneStationScreen extends Screen {
         }
     }
 
-    private abstract static class Row extends ObjectSelectionList.Entry<Row> {}
+    private abstract class Row extends ObjectSelectionList.Entry<Row> {
+        /** Whether the pointer is on this row (the list no longer tells its rows, as it is drawn by the kit). */
+        boolean overRow(int mouseX, int mouseY, int top, int left, int width, int height) {
+            return materialList != null && materialList.isMouseOver(mouseX, mouseY)
+                && mouseX >= left - 2 && mouseX < left + width + 2 && mouseY >= top - 1 && mouseY < top + height + 1;
+        }
+    }
 
     /** A block the schematic wants and this game doesn't have: what is built instead, if anything. */
     private class MissingEntry extends Row {
@@ -1040,23 +1190,25 @@ public class DroneStationScreen extends Screen {
 
         @Override
         public void render(GuiGraphics graphics, int index, int top, int left, int width, int height, int mouseX, int mouseY, boolean hovered, float a) {
+            hovered = overRow(mouseX, mouseY, top, left, width, height);
             Font font = DroneStationScreen.this.font;
             int contentRight = left + width, middle = top + height / 2;
             int textY = middle - font.lineHeight / 2;
             Block block = replacement();
+            KitUi.row(graphics, left - 2, top - 1, width + 4, height + 2, hovered && canReplace(), false);
             graphics.renderItem(new ItemStack(block == null || block.asItem() == Items.AIR ? Items.BARRIER : block.asItem()), left, middle - 8);
 
             String amount = "x" + String.format(Locale.ROOT, "%,d", this.count);
-            graphics.drawString(font, amount, contentRight - font.width(amount) - 2, textY, COLOR_TEXT);
+            kitText(graphics, amount, contentRight - font.width(amount) - 2, textY, rowText());
             int columnRight = contentRight - font.width(amount) - 12;
 
             String state = block != null ? "-> " + block.getName().getString() : canReplace() ? "Replace..." : "left out";
             state = trimToWidth(font, state, width / 2 - 20);
             int stateX = columnRight - font.width(state);
-            graphics.drawString(font, state, stateX, textY, block != null ? StationStatusText.GREEN
-                : hovered && canReplace() ? COLOR_TEXT : StationStatusText.ORANGE);
-            graphics.drawString(font, trimToWidth(font, MissingBlocks.name(this.id), stateX - left - 26), left + 20, textY,
-                block != null ? 0xFFE0E0E0 : StationStatusText.ORANGE);
+            kitText(graphics, state, stateX, textY, block != null ? rowThemed(StationStatusText.GREEN)
+                : hovered && canReplace() ? rowText() : rowThemed(StationStatusText.ORANGE));
+            kitText(graphics, trimToWidth(font, MissingBlocks.name(this.id), stateX - left - 26), left + 20, textY,
+                block != null ? rowText() : rowThemed(StationStatusText.ORANGE));
 
             if (hovered) {
                 String text = this.id + " isn't in this game."
@@ -1105,12 +1257,14 @@ public class DroneStationScreen extends Screen {
 
         @Override
         public void render(GuiGraphics graphics, int index, int top, int left, int width, int height, int mouseX, int mouseY, boolean hovered, float a) {
+            hovered = overRow(mouseX, mouseY, top, left, width, height);
             Font font = DroneStationScreen.this.font;
             int contentX = left, contentRight = left + width, contentYMiddle = top + height / 2;
             DroneStationBlockEntity station = getStation();
             // While surveying, the list is the schematic's full bill: no progress or Skip buttons yet.
             boolean building = station != null && station.isBuilding && station.getBuildPhase() != DroneStationBlockEntity.BuildPhase.SURVEY;
             AEKey key = this.data.key();
+            KitUi.row(graphics, left - 2, top - 1, width + 4, height + 2, hovered, false);
 
             int x = contentX;
             int textY = contentYMiddle - font.lineHeight / 2;
@@ -1123,8 +1277,8 @@ public class DroneStationScreen extends Screen {
                 : "x" + key.formatAmount(this.data.total(), AmountFormat.SLOT);
             int progressWidth = font.width(progress);
             boolean anySkipped = this.data.skipped() > 0;
-            int progressColor = done ? (anySkipped ? COLOR_DIM : StationStatusText.GREEN) : COLOR_TEXT;
-            graphics.drawString(font, progress, contentRight - progressWidth - 2, textY, progressColor);
+            int progressColor = done ? (anySkipped ? rowMuted() : rowThemed(StationStatusText.GREEN)) : rowText();
+            kitText(graphics, progress, contentRight - progressWidth - 2, textY, progressColor);
 
             int columnRight = contentRight - progressWidth - 12;
             boolean creative = building && station.isCreativeBuild();
@@ -1137,9 +1291,8 @@ public class DroneStationScreen extends Screen {
                 this.skipX2 = columnRight;
                 this.skipY2 = contentYMiddle + 7;
                 boolean over = mouseX >= this.skipX1 && mouseX < this.skipX2 && mouseY >= this.skipY1 && mouseY < this.skipY2;
-                graphics.fill(this.skipX1, this.skipY1, this.skipX2, this.skipY2, over ? 0xC0603030 : 0xC0301818);
-                graphics.renderOutline(this.skipX1, this.skipY1, w, this.skipY2 - this.skipY1, over ? StationStatusText.RED : 0xFF905050);
-                graphics.drawString(font, SKIP_LABEL, this.skipX1 + 4, textY, over ? COLOR_TEXT : 0xFFE0C0C0);
+                KitUi.button(graphics, this.skipX1, this.skipY1, w, this.skipY2 - this.skipY1, over ? KitUi.State.HOVER : KitUi.State.NORMAL);
+                kitText(graphics, SKIP_LABEL, this.skipX1 + 4, textY, KitUi.buttonText(over ? KitUi.State.HOVER : KitUi.State.NORMAL));
                 if (over) {
                     DroneStationScreen.this.setTooltipForNextRenderPass(font.split(Component.literal(
                         "Build without waiting for this. What the network has is still used; blocks that need more are left out."), Integer.MAX_VALUE)); // one line, as in the original
@@ -1151,35 +1304,35 @@ public class DroneStationScreen extends Screen {
             int availabilityColor;
             if (done && anySkipped) {
                 availability = "skipped " + key.formatAmount(this.data.skipped(), AmountFormat.SLOT);
-                availabilityColor = COLOR_DIM;
+                availabilityColor = rowMuted();
             } else if (done) {
                 availability = "done";
-                availabilityColor = StationStatusText.GREEN;
+                availabilityColor = rowThemed(StationStatusText.GREEN);
             } else if (creative) {
                 availability = "OP override";
-                availabilityColor = COLOR_OVERRIDE;
+                availabilityColor = rowThemed(COLOR_OVERRIDE);
             } else if (this.data.skipping() && this.data.stored() < this.data.remaining()) {
                 availability = "skipping";
-                availabilityColor = COLOR_DIM;
+                availabilityColor = rowMuted();
             } else if (this.data.stored() >= this.data.remaining()) {
                 availability = "ME " + key.formatAmount(this.data.stored(), AmountFormat.SLOT);
-                availabilityColor = StationStatusText.GREEN;
+                availabilityColor = rowThemed(StationStatusText.GREEN);
             } else if (this.data.crafting()) {
                 availability = "crafting";
-                availabilityColor = StationStatusText.CYAN;
+                availabilityColor = rowThemed(StationStatusText.CYAN);
             } else if (this.data.craftable()) {
                 availability = "craftable";
-                availabilityColor = StationStatusText.YELLOW;
+                availabilityColor = rowThemed(StationStatusText.YELLOW);
             } else {
                 availability = "missing " + key.formatAmount(this.data.remaining() - this.data.stored(), AmountFormat.SLOT);
-                availabilityColor = StationStatusText.RED;
+                availabilityColor = rowThemed(StationStatusText.RED);
             }
             int availabilityWidth = font.width(availability);
             int availabilityX = columnRight - availabilityWidth;
-            graphics.drawString(font, availability, availabilityX, textY, availabilityColor);
+            kitText(graphics, availability, availabilityX, textY, availabilityColor);
 
             int nameX = x + 20;
-            graphics.drawString(font, trimToWidth(font, this.name, availabilityX - nameX - 6), nameX, textY, hovered ? COLOR_TEXT : 0xFFE0E0E0);
+            kitText(graphics, trimToWidth(font, this.name, availabilityX - nameX - 6), nameX, textY, rowText());
         }
 
         @Override
@@ -1204,6 +1357,12 @@ public class DroneStationScreen extends Screen {
     }
 
     // ---- for the in-game selftest ---------------------------------------------------------------------
+
+    /** Makes the screen open on the Materials tab (call before it is shown). */
+    public void openMaterialsTab() {
+        this.tab = Tab.MATERIALS;
+        lastTab = Tab.MATERIALS;
+    }
 
     /** Whether the loaded schematic's picture shows on the Schematics tab. */
     public boolean currentPictureReady() {

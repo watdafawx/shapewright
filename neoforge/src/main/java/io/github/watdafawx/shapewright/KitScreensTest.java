@@ -1,6 +1,12 @@
 package io.github.watdafawx.shapewright;
 
 import io.github.watdafawx.shapewright.client.kit.GuiKitTheme;
+import io.github.watdafawx.shapewright.drones.block.entity.DroneStationBlockEntity;
+import io.github.watdafawx.shapewright.drones.client.gui.DroneStationScreen;
+import io.github.watdafawx.shapewright.drones.init.DroneBlocks;
+import io.github.watdafawx.shapewright.shape.SchematicLibrary;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.GameType;
 import io.github.watdafawx.shapewright.client.kit.KitButton;
 import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
 import io.github.watdafawx.shapewright.client.kit.KitIconButton;
@@ -56,6 +62,8 @@ final class KitScreensTest {
     /** A screen to open, by the name its pictures carry. */
     private record Entry(String name, Supplier<Screen> make) {}
 
+    private static final BlockPos STATION = new BlockPos(9300, -60, 9300);
+
     private KitScreensTest() {}
 
     private static List<Entry> entries() {
@@ -80,6 +88,12 @@ final class KitScreensTest {
         all.add(new Entry("schematic-library", () -> new SchematicLibraryScreen(null, "", s -> {})));
         all.add(new Entry("block-picker", () -> new BlockPickerScreen(null, net.minecraft.network.chat.Component.literal("Pick"), i -> {})));
         all.add(new Entry("radial-menu", () -> RadialMenu.instance));
+        all.add(new Entry("drone-station", () -> new DroneStationScreen(STATION)));
+        all.add(new Entry("drone-station-materials", () -> {
+            DroneStationScreen s = new DroneStationScreen(STATION);
+            s.openMaterialsTab();
+            return s;
+        }));
         String only = System.getenv("KIT_SCREENS");
         if (only != null && !only.isBlank()) {
             List<String> names = List.of(only.split(","));
@@ -100,6 +114,32 @@ final class KitScreensTest {
             mc().gui.getChat().clearMessages(false);
             KitTheme.setMode(KitThemeMode.LIGHT);
         }).waitTicks(10);
+
+        // The Drone Station screens need a station with a schematic in the world
+        java.nio.file.Path[] fixtures = {null};
+        seq.run(() -> {
+            fixtures[0] = mc().gameDirectory.toPath().resolve("eb-kit-station-test");
+            try {
+                DronePickerTest.writeFixtures(fixtures[0]);
+            } catch (java.io.IOException ex) {
+                throw new RuntimeException(ex);
+            }
+            SchematicLibrary.setExtraFolders(List.of(fixtures[0]));
+        }).onServerRun(p -> {
+            SelfTest.clearPlayer(p);
+            p.setGameMode(GameType.CREATIVE);
+            p.teleportTo(p.serverLevel(), STATION.getX() + 0.5, STATION.getY() + 1, STATION.getZ() - 3.5, 0, 0);
+        }).waitTicks(40).onServerRun(p -> {
+            var level = p.serverLevel();
+            level.setBlockAndUpdate(STATION, DroneBlocks.DRONE_STATION.get().defaultBlockState());
+            var be = (DroneStationBlockEntity) level.getBlockEntity(STATION);
+            try {
+                be.replaceBlueprint("DroneHut.schem", java.nio.file.Files.readAllBytes(fixtures[0].resolve("Village/DroneHut.schem")));
+            } catch (java.io.IOException ex) {
+                throw new RuntimeException(ex);
+            }
+        }).waitUntil(() -> mc().level != null && mc().level.getBlockEntity(STATION) instanceof DroneStationBlockEntity b
+                && b.getBlueprint() != null, 400, "the client never got the station's schematic");
 
         for (Entry e : entries()) {
             seq.run(() -> mc().setScreen(e.make().get())).waitTicks(15)
