@@ -58,6 +58,10 @@ public class ClientConfigScreen extends Screen implements KitScaled {
     private boolean protectTileEntities;
     private boolean webBridgeEnabled;
 
+    private String originsText;
+    /** The values are read from the config once; a rebuild (window resize, a new GUI scale) keeps what was changed since. */
+    private boolean loaded;
+
     private EditBox maxPreviewsField;
     private EditBox originsBox;
 
@@ -75,11 +79,15 @@ public class ClientConfigScreen extends Screen implements KitScaled {
         super.init();
         ClientConfig cfg = ClientConfig.INSTANCE;
 
-        sizeValue = cfg.getPreviewBlockSize();
-        transparencyValue = cfg.getPreviewBlockTransparency();
-        maxBlockPreviews = cfg.getMaxBlockPreviews();
-        protectTileEntities = cfg.shouldProtectTileEntities();
-        webBridgeEnabled = cfg.isWebBridgeEnabled();
+        if (!loaded) {
+            loaded = true;
+            sizeValue = cfg.getPreviewBlockSize();
+            transparencyValue = cfg.getPreviewBlockTransparency();
+            maxBlockPreviews = cfg.getMaxBlockPreviews();
+            protectTileEntities = cfg.shouldProtectTileEntities();
+            webBridgeEnabled = cfg.isWebBridgeEnabled();
+            originsText = String.join(", ", cfg.getWebBridgeOrigins());
+        }
 
         int left = cardLeft();
         int cTop = cardTop();
@@ -149,7 +157,8 @@ public class ClientConfigScreen extends Screen implements KitScaled {
         // Allowed web pages for uploads. Read on every upload, so Save applies it while the game runs.
         originsBox = new KitEditBox(KitTheme::get, font, left + PAD_X, rowY + 46, PANEL_W - PAD_X * 2, FIELD_H);
         originsBox.setMaxLength(512);
-        originsBox.setValue(String.join(", ", cfg.getWebBridgeOrigins()));
+        originsBox.setValue(originsText);
+        originsBox.setResponder(text -> originsText = text);
         addRenderableWidget(originsBox);
 
         // Save / Cancel inside footer bar (right-aligned)

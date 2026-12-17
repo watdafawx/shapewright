@@ -20,7 +20,12 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import io.github.watdafawx.shapewright.AllIcons;
-import io.github.watdafawx.shapewright.hud.MenuSkin;
+import io.github.watdafawx.shapewright.client.kit.GuiKitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitButton;
+import io.github.watdafawx.shapewright.client.kit.KitPopovers;
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient;
 import io.github.watdafawx.shapewright.palette.PaletteClientState;
 import io.github.watdafawx.shapewright.buildmode.BuildModeEnum;
@@ -42,18 +47,20 @@ import java.util.ArrayList;
  * https://github.com/AlgorithmX2/Chisels-and-Bits/blob/1.12/src/main/java/mod/chiselsandbits/client/gui/ChiselsAndBitsMenu.java
  */
 
-public class RadialMenu extends Screen {
+public class RadialMenu extends Screen implements KitScaled {
 
 	public static final RadialMenu instance = new RadialMenu();
 
-	private final Vector4f radialButtonColor = new Vector4f(0f, 0f, 0f, .5f);
-	private final Vector4f highlightColor = new Vector4f(1f, 1f, 1f, .35f);
-	private final Vector4f selectedColor = new Vector4f(.95f, .85f, .3f, .55f);
-	private final Vector4f highlightSelectedColor = new Vector4f(1f, .92f, .45f, .75f);
+	/**
+	 * The ring and the side buttons use the geometry of the game's GUI scale, so this screen keeps that scale unless the
+	 * player picks another in the cog (the binding defaults to Game).
+	 */
+	private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("radial-menu", 440, 280);
 
-	private final int whiteTextColor = 0xffffffff;
-	private final int descriptionTextColor = 0xdd888888;
-	private final int optionTextColor = 0xeeeeeeff;
+	/** Far enough from everything that no region or button is under it (the pointer is on the cog or its menu). */
+	private static final double FAR = 1.0e6;
+
+	private KitButton cog;
 
 	private final double ringInnerEdge = 30;
 	private final double ringOuterEdge = 65;
@@ -83,10 +90,22 @@ public class RadialMenu extends Screen {
 	}
 
 	@Override
+	public KitScaleBinding scaleBinding() {
+		return SCALE;
+	}
+
+	@Override
 	protected void init() {
 		super.init();
 		performedActionUsingMouse = false;
 		visibility = 0f;
+		// Top right of the screen, well away from the ring; render() draws it (this screen does not call super.render)
+		cog = addRenderableWidget(KitUi.display(this, SCALE).trigger(width - 16 - 6, 6));
+	}
+
+	/** The pointer is on the cog or its menu: it is not pointing at the ring, so nothing there lights up or gets chosen. */
+	private boolean pointerOnControls(double mouseX, double mouseY) {
+		return KitPopovers.open(this) != null || cog != null && cog.isMouseOver(mouseX, mouseY);
 	}
 
 	@Override
@@ -130,8 +149,9 @@ public class RadialMenu extends Screen {
 		int mouseXX = (int) (minecraft.mouseHandler.xpos() * (double) minecraft.getWindow().getGuiScaledWidth() / (double) minecraft.getWindow().getScreenWidth());
 		int mouseYY = (int) (minecraft.mouseHandler.ypos() * (double) minecraft.getWindow().getGuiScaledHeight() / (double) minecraft.getWindow().getScreenHeight());
 
-		final double mouseXCenter = mouseXX - middleX;
-		final double mouseYCenter = mouseYY - middleY;
+		final boolean onControls = pointerOnControls(mouseXX, mouseYY);
+		final double mouseXCenter = onControls ? FAR : mouseXX - middleX;
+		final double mouseYCenter = onControls ? FAR : mouseYY - middleY;
 		double mouseRadians = Math.atan2(mouseYCenter, mouseXCenter);
 
 		final double quarterCircle = Math.PI / 2.0;
@@ -198,6 +218,8 @@ public class RadialMenu extends Screen {
 
 		drawTexts(graphics, currentBuildMode, middleX, middleY, modes, buttons, options, mouseXX, mouseYY, scale);
 
+		if (cog != null) cog.render(graphics, mouseX, mouseY, partialTicks);
+
 		graphics.pose().popPose();
 	}
 
@@ -243,23 +265,37 @@ public class RadialMenu extends Screen {
 											  || inTriangle(x1m1, y1m1, x1m2, y1m2, x2m2, y2m2, mouseXCenter, mouseYCenter);
 				final boolean isHighlighted = beginRadians <= mouseRadians && mouseRadians <= endRadians && isMouseInQuad;
 
-				Vector4f color = radialButtonColor;
-				if (isSelected) color = selectedColor;
-				if (isHighlighted) color = highlightColor;
-				if (isSelected && isHighlighted) color = highlightSelectedColor;
+				GuiKitTheme theme = KitUi.theme();
+				// Hover is the kit's icy blue; the current mode keeps the resting face and gets the accent rim below, so the two
+				// never look alike in either theme
+				int face = isHighlighted ? faceColor(theme.btnHoverBg, 0xF2) : faceColor(theme.btnBg, 0xE0);
 
 				if (isHighlighted) {
 					menuRegion.highlighted = true;
 					switchTo = menuRegion.mode;
 				}
 
-				buffer.addVertex((float)(middleX + x1m1), (float)(middleY + y1m1), (float)getBlitOffset()).setColor(color.x(), color.y(), color.z(), color.w());
-				buffer.addVertex((float)(middleX + x2m1), (float)(middleY + y2m1), (float)getBlitOffset()).setColor(color.x(), color.y(), color.z(), color.w());
-				buffer.addVertex((float)(middleX + x2m2), (float)(middleY + y2m2), (float)getBlitOffset()).setColor(color.x(), color.y(), color.z(), color.w());
-				buffer.addVertex((float)(middleX + x1m2), (float)(middleY + y1m2), (float)getBlitOffset()).setColor(color.x(), color.y(), color.z(), color.w());
+				buffer.addVertex((float)(middleX + x1m1), (float)(middleY + y1m1), (float)getBlitOffset()).setColor(face);
+				buffer.addVertex((float)(middleX + x2m1), (float)(middleY + y2m1), (float)getBlitOffset()).setColor(face);
+				buffer.addVertex((float)(middleX + x2m2), (float)(middleY + y2m2), (float)getBlitOffset()).setColor(face);
+				buffer.addVertex((float)(middleX + x1m2), (float)(middleY + y1m2), (float)getBlitOffset()).setColor(face);
 
-				//Category line
-				color = menuRegion.mode.category.color;
+				//The current mode: the kit's selected accent, as a rim along the outer edge
+				if (isSelected) {
+					int rim = theme.rowSelBorder;
+					final double rimInner = (ringOuterEdge - 3.5) * scale;
+					final double x1r = Math.cos(beginRadians + fragment2) * rimInner;
+					final double x2r = Math.cos(endRadians - fragment2) * rimInner;
+					final double y1r = Math.sin(beginRadians + fragment2) * rimInner;
+					final double y2r = Math.sin(endRadians - fragment2) * rimInner;
+					buffer.addVertex((float)(middleX + x1r), (float)(middleY + y1r), (float)getBlitOffset()).setColor(rim);
+					buffer.addVertex((float)(middleX + x2r), (float)(middleY + y2r), (float)getBlitOffset()).setColor(rim);
+					buffer.addVertex((float)(middleX + x2m2), (float)(middleY + y2m2), (float)getBlitOffset()).setColor(rim);
+					buffer.addVertex((float)(middleX + x1m2), (float)(middleY + y1m2), (float)getBlitOffset()).setColor(rim);
+				}
+
+				//Category line (a fixed colour per category: it says which kind of mode this is)
+				Vector4f color = menuRegion.mode.category.color;
 				final double categoryLineOuterEdge = (ringInnerEdge + categoryLineWidth) * scale;
 
 				final double x1m3 = Math.cos(beginRadians + fragment) * categoryLineOuterEdge;
@@ -273,6 +309,11 @@ public class RadialMenu extends Screen {
 				buffer.addVertex((float)(middleX + x1m3), (float)(middleY + y1m3), (float)getBlitOffset()).setColor(color.x(), color.y(), color.z(), color.w());
 			}
 		}
+	}
+
+	/** A kit surface colour as an ARGB vertex colour with the given alpha. */
+	private static int faceColor(int rgb, int alpha) {
+		return alpha << 24 | rgb & 0xFFFFFF;
 	}
 
 	private void drawSideButtons(GuiGraphics graphics, double middleX, double middleY, double mouseXCenter, double mouseYCenter, ArrayList<MenuButton> buttons, double scale) {
@@ -298,10 +339,10 @@ public class RadialMenu extends Screen {
 				doAction = btn.action;
 			}
 
-			MenuSkin.button(graphics, (int) Math.round(middleX + bx1), (int) Math.round(middleY + by1),
-					(int) Math.round(bx2 - bx1), (int) Math.round(by2 - by1),
-					!btn.enabled ? MenuSkin.State.DISABLED : isSelected ? MenuSkin.State.SELECTED
-							: isHighlighted ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL);
+			btn.state = !btn.enabled ? KitUi.State.DISABLED : isSelected ? KitUi.State.SELECTED
+					: isHighlighted ? KitUi.State.HOVER : KitUi.State.NORMAL;
+			KitUi.button(graphics, (int) Math.round(middleX + bx1), (int) Math.round(middleY + by1),
+					(int) Math.round(bx2 - bx1), (int) Math.round(by2 - by1), btn.state);
 		}
 	}
 
@@ -328,9 +369,9 @@ public class RadialMenu extends Screen {
 			final double y = (button.y1 + button.y2) / 2 * scale;
 
 			if (button.action == ActionEnum.PREVIEW_LOCK) {
-				// ⚓ anchor icon — not in texture atlas, rendered as Unicode
+				// ⚓ anchor icon — not in texture atlas, rendered as Unicode, in the button's own text colour (the face says locked)
 				graphics.drawString(font, "\u2693", (int) (middleX + x - 4), (int) (middleY + y - 4),
-						BuildPipelineClient.previewLocked ? 0xFFdddd44 : 0xFFaaaaaa, true);
+						KitUi.buttonText(button.state), false);
 			} else {
 				button.getIcon().render(graphics, (int) (middleX + x - 8), (int) (middleY + y - 8));
 			}
@@ -351,7 +392,7 @@ public class RadialMenu extends Screen {
 		int boxX = (int) (middleX + buttonDistance * scale - 9);
 		int boxY = (int) middleY + 54; // under the Size buttons, above the hotbar
 		if (font.width(name) > boxW) name = font.plainSubstrByWidth(name, boxW - 6) + "…";
-		graphics.drawString(font, name, boxX, boxY - 11, whiteTextColor, true);
+		label(graphics, name, boxX, boxY - 11, KitUi.theme().overlayText);
 		shapePreview.view = ShapePreview.View.THREE_D;
 		shapePreview.layer = -1;
 		shapePreview.yaw = (System.currentTimeMillis() % 20000L) * (360f / 20000f);
@@ -362,7 +403,7 @@ public class RadialMenu extends Screen {
 		//Draw option strings
 		for (int i = 0; i < currentBuildMode.options.length; i++) {
 			OptionEnum option = options[i];
-			graphics.drawString(font, I18n.get(option.name), (int) (middleX + buttonDistance * scale - 9), (int) middleY - 37 + i * 39, optionTextColor, true);
+			label(graphics, I18n.get(option.name), (int) (middleX + buttonDistance * scale - 9), (int) middleY - 37 + i * 39, KitUi.theme().overlayText);
 		}
 
 		drawSelectedShape(graphics, currentBuildMode, middleX, middleY, scale);
@@ -377,8 +418,8 @@ public class RadialMenu extends Screen {
 		if (minecraft.player != null) {
 			String ae2Status = io.github.watdafawx.shapewright.compat.ae2.AE2Integration.getStatusString(minecraft.player);
 			if (!ae2Status.isEmpty()) {
-				int ae2Color = ae2Status.contains("\u2713") ? 0xff44dd44 : 0xffaaaaaa; // green if connected, gray if not
-				graphics.drawString(font, ae2Status, 4, height - 10, ae2Color, true);
+				int ae2Color = ae2Status.contains("\u2713") ? KitUi.theme().accentGreen : KitUi.theme().overlayMuted; // green if connected, muted if not
+				label(graphics, ae2Status, 4, height - 14, ae2Color);
 			}
 		}
 
@@ -401,12 +442,11 @@ public class RadialMenu extends Screen {
 					fixed_x -= font.width(text) / 2;
 				}
 
-				graphics.drawString(font, text, (int) middleX + fixed_x, (int) middleY + fixed_y, whiteTextColor, true);
-				graphics.drawString(font, text, (int) middleX + fixed_x, (int) middleY + fixed_y, whiteTextColor, true);
+				label(graphics, text, (int) middleX + fixed_x, (int) middleY + fixed_y, KitUi.theme().overlayText);
 
 				//Draw description
 				text = I18n.get(menuRegion.mode.getDescriptionKey());
-				graphics.drawString(font, text, (int) (middleX - font.width(text) / 2f), (int) middleY + buildModeDescriptionHeight, descriptionTextColor, true);
+				label(graphics, text, (int) (middleX - font.width(text) / 2f), (int) middleY + buildModeDescriptionHeight, KitUi.theme().overlayMuted);
 			}
 		}
 
@@ -445,7 +485,16 @@ public class RadialMenu extends Screen {
 
 	private void drawGroupName(GuiGraphics graphics, String key, int right, int y) {
 		String text = I18n.get(key);
-		graphics.drawString(font, text, right - font.width(text), y, optionTextColor, true);
+		label(graphics, text, right - font.width(text), y, KitUi.theme().overlayText);
+	}
+
+	/**
+	 * Text on a kit overlay plate. The menu is drawn over the dimmed world, not on a panel, so each label brings its own
+	 * surface and reads the same in the light and the dark theme. {@code x, y} is where the text starts.
+	 */
+	private void label(GuiGraphics graphics, String text, int x, int y, int color) {
+		KitUi.theme().drawOverlayBox(graphics, x - 4, y - 3, font.width(text) + 8, font.lineHeight + 5);
+		graphics.drawString(font, text, x, y, color, false);
 	}
 
 	private boolean inTriangle(final double x1, final double y1, final double x2, final double y2,
@@ -471,6 +520,8 @@ public class RadialMenu extends Screen {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int mouseButton) {
+		// A click on the cog is the cog's, not a choice on the ring
+		if (pointerOnControls(mouseX, mouseY)) return super.mouseClicked(mouseX, mouseY, mouseButton);
 		performAction(true);
 
 		return super.mouseClicked(mouseX, mouseY, mouseButton);
@@ -592,6 +643,8 @@ public class RadialMenu extends Screen {
 		public double y1, y2;
 		public boolean highlighted;
 		public boolean enabled = true;
+		/** How it was last drawn, so its icon can take the matching text colour. */
+		public KitUi.State state = KitUi.State.NORMAL;
 		public String name;
 		public String subtitle = "";
 		public String description = "";

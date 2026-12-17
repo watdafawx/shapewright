@@ -362,7 +362,7 @@ public class ServerConfigScreen extends Screen implements KitScaled {
 
         // Scissor strictly inside card body between header and footer (both labels & scrolled widgets)
         graphics.enableScissor(left + 1, scrollTop, left + PANEL_W - 1, scrollBottom);
-        for (Object w : widgetOrder) {
+        for (AbstractWidget w : widgetOrder) {
             w.render(graphics, mouseX, mouseY, partialTick);
         }
 
