@@ -1,32 +1,42 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.hud.MenuSkin;
+import io.github.watdafawx.shapewright.client.kit.KitEditBox;
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitSwitch;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitTrackSlider;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractSliderButton;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import io.github.watdafawx.shapewright.config.ClientConfig;
-import io.github.watdafawx.shapewright.hud.HudLook;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-public class ClientConfigScreen extends Screen {
+public class ClientConfigScreen extends Screen implements KitScaled {
 
     private static final int PANEL_W = 310;
     private static final int HEADER_H = 26;
     private static final int FOOTER_H = 32;
     private static final int PAD_X = 14;
-    private static final int PAD_Y = 10;
-    private static final int ROW_H = 26;
+    private static final int PAD_Y = 8;
+    private static final int ROW_H = 24;
     private static final int FIELD_W = 104;
     private static final int FIELD_H = 18;
 
     /** Extra block under the rows: the read-only token box and the bridge status line. */
-    private static final int TOKEN_BLOCK_H = 80;
+    private static final int TOKEN_BLOCK_H = 76;
+
+    private static final int SIZE_STEP_PCT = 5;
+    private static final int SIZE_MIN_PCT = Math.round(ClientConfig.MIN_PREVIEW_BLOCK_SIZE * 100);
+    private static final int SIZE_MAX_PCT = Math.round(ClientConfig.MAX_PREVIEW_BLOCK_SIZE * 100);
+
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("client-config", PANEL_W + 40, 294 + 30);
 
     private int cardH() { return HEADER_H + PAD_Y * 2 + LABEL_KEYS.length * ROW_H + TOKEN_BLOCK_H + FOOTER_H; }
     private int cardLeft() { return (width - PANEL_W) / 2; }
@@ -38,7 +48,6 @@ public class ClientConfigScreen extends Screen {
         "shapewright.config.preview_block_transparency",
         "shapewright.config.max_block_previews",
         "shapewright.config.protect_tile_entities",
-        "shapewright.config.hud_look",
         "shapewright.config.web_bridge",
         "shapewright.config.web_bridge_token",
     };
@@ -48,13 +57,17 @@ public class ClientConfigScreen extends Screen {
     private int maxBlockPreviews;
     private boolean protectTileEntities;
     private boolean webBridgeEnabled;
-    private HudLook hudLook;
 
     private EditBox maxPreviewsField;
     private EditBox originsBox;
 
     public ClientConfigScreen() {
         super(Component.translatable("shapewright.screen.client_config"));
+    }
+
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
     }
 
     @Override
@@ -67,36 +80,35 @@ public class ClientConfigScreen extends Screen {
         maxBlockPreviews = cfg.getMaxBlockPreviews();
         protectTileEntities = cfg.shouldProtectTileEntities();
         webBridgeEnabled = cfg.isWebBridgeEnabled();
-        hudLook = HudLook.current();
 
         int left = cardLeft();
-        int top = cardTop() + HEADER_H + PAD_Y;
+        int cTop = cardTop();
+        int top = cTop + HEADER_H + PAD_Y;
         int fieldX = left + PANEL_W - FIELD_W - PAD_X;
         int rowY = top;
 
-        // Row 1: Preview block size (flat dark slider)
-        addRenderableWidget(new FlatSlider(fieldX, rowY, FIELD_W, FIELD_H,
-                Component.literal(Math.round(sizeValue * 100) + "%"), sizeFraction(sizeValue)) {
-            @Override protected void updateMessage() { setMessage(Component.literal(Math.round(sizeValue * 100) + "%")); }
-            @Override protected void applyValue() { sizeValue = sizeFromFraction((float) this.value); }
-        });
+        addRenderableWidget(KitUi.display(this, SCALE).trigger(left + PANEL_W - 10 - 16, cTop + 5));
 
-        // Row 2: Preview block transparency (flat dark slider)
+        // Row 1: Preview block size (stepped slider, 5% apart)
+        int sizeSteps = (SIZE_MAX_PCT - SIZE_MIN_PCT) / SIZE_STEP_PCT;
+        int sizeIdx = Math.clamp(Math.round((sizeValue * 100 - SIZE_MIN_PCT) / SIZE_STEP_PCT), 0, sizeSteps);
+        addRenderableWidget(new KitTrackSlider(KitTheme::get, fieldX, rowY, FIELD_W, FIELD_H, Component.empty(), 0,
+                0, sizeSteps, sizeIdx, "%", v -> sizeValue = sizeFromStep(v))
+                .formatter(v -> (SIZE_MIN_PCT + v * SIZE_STEP_PCT) + "%"));
+
+        // Row 2: Preview block transparency (stepped slider, 5% apart)
         rowY += ROW_H;
-        addRenderableWidget(new FlatSlider(fieldX, rowY, FIELD_W, FIELD_H,
-                Component.literal(Math.round(transparencyValue * 100) + "%"), transparencyValue) {
-            @Override protected void updateMessage() { setMessage(Component.literal(Math.round(transparencyValue * 100) + "%")); }
-            @Override protected void applyValue() { transparencyValue = Math.round((float) this.value * 20f) / 20f; }
-        });
+        addRenderableWidget(new KitTrackSlider(KitTheme::get, fieldX, rowY, FIELD_W, FIELD_H, Component.empty(), 0,
+                0, 20, Math.clamp(Math.round(transparencyValue * 20f), 0, 20), "%", v -> transparencyValue = v / 20f)
+                .formatter(v -> (v * 5) + "%"));
 
         // Row 3: Max block previews (int field with -/+ buttons)
         rowY += ROW_H;
         int btnW = 14;
         int editW = FIELD_W - btnW * 2;
-        addRenderableWidget(ScreenWidgets.flatBuilder(Component.literal("−"),
-                        btn -> stepMaxPreviews(-50))
-                .bounds(fieldX, rowY, btnW, FIELD_H).build());
-        maxPreviewsField = new EditBox(font, fieldX + btnW, rowY, editW, FIELD_H, Component.empty());
+        addRenderableWidget(ScreenWidgets.flatButton(fieldX, rowY, btnW, FIELD_H, Component.literal("−"),
+                btn -> stepMaxPreviews(-50)));
+        maxPreviewsField = new KitEditBox(KitTheme::get, font, fieldX + btnW, rowY + 1, editW, FIELD_H - 2);
         maxPreviewsField.setValue(String.valueOf(maxBlockPreviews));
         maxPreviewsField.setFilter(s -> s.isEmpty() || s.matches("\\d{0,5}"));
         maxPreviewsField.setResponder(s -> {
@@ -104,40 +116,20 @@ public class ClientConfigScreen extends Screen {
             catch (NumberFormatException ignored) {}
         });
         addRenderableWidget(maxPreviewsField);
-        addRenderableWidget(ScreenWidgets.flatBuilder(Component.literal("+"),
-                        btn -> stepMaxPreviews(50))
-                .bounds(fieldX + btnW + editW, rowY, btnW, FIELD_H).build());
+        addRenderableWidget(ScreenWidgets.flatButton(fieldX + btnW + editW, rowY, btnW, FIELD_H, Component.literal("+"),
+                btn -> stepMaxPreviews(50)));
 
-        // Row 4: Protect tile entities (toggle)
+        // Row 4: Protect tile entities (switch)
         rowY += ROW_H;
-        addRenderableWidget(ScreenWidgets.flatBuilder(
-                        Component.literal(onOff(protectTileEntities)),
-                        btn -> {
-                            protectTileEntities = !protectTileEntities;
-                            btn.setMessage(Component.literal(onOff(protectTileEntities)));
-                        })
-                .bounds(fieldX, rowY, FIELD_W, FIELD_H).build());
+        addRenderableWidget(new KitSwitch(KitTheme::get, switchX(), rowY + (FIELD_H - KitSwitch.H) / 2, Component.empty(),
+                protectTileEntities, on -> protectTileEntities = on));
 
-        // Row 5: Wright's Hammer HUD look (click for the next one)
+        // Row 5: Web bridge (switch)
         rowY += ROW_H;
-        addRenderableWidget(ScreenWidgets.flatBuilder(hudLook.displayName(),
-                        btn -> {
-                            hudLook = hudLook.next();
-                            btn.setMessage(hudLook.displayName());
-                        })
-                .bounds(fieldX, rowY, FIELD_W, FIELD_H).build());
+        addRenderableWidget(new KitSwitch(KitTheme::get, switchX(), rowY + (FIELD_H - KitSwitch.H) / 2, Component.empty(),
+                webBridgeEnabled, on -> webBridgeEnabled = on));
 
-        // Row 6: Web bridge (toggle)
-        rowY += ROW_H;
-        addRenderableWidget(ScreenWidgets.flatBuilder(
-                        Component.literal(onOff(webBridgeEnabled)),
-                        btn -> {
-                            webBridgeEnabled = !webBridgeEnabled;
-                            btn.setMessage(Component.literal(onOff(webBridgeEnabled)));
-                        })
-                .bounds(fieldX, rowY, FIELD_W, FIELD_H).build());
-
-        // Row 7: Copy the web bridge token
+        // Row 6: Copy the web bridge token
         rowY += ROW_H;
         addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("shapewright.config.web_bridge_copy"),
                         btn -> {
@@ -148,24 +140,29 @@ public class ClientConfigScreen extends Screen {
 
         // Read-only token box, full width, under the rows
         rowY += ROW_H;
-        EditBox tokenBox = new EditBox(font, left + PAD_X, rowY, PANEL_W - PAD_X * 2, FIELD_H, Component.empty());
+        EditBox tokenBox = new KitEditBox(KitTheme::get, font, left + PAD_X, rowY, PANEL_W - PAD_X * 2, FIELD_H);
         tokenBox.setMaxLength(128);
         tokenBox.setValue(cfg.getWebBridgeToken());
         tokenBox.setEditable(false);
         addRenderableWidget(tokenBox);
 
         // Allowed web pages for uploads. Read on every upload, so Save applies it while the game runs.
-        originsBox = new EditBox(font, left + PAD_X, rowY + 50, PANEL_W - PAD_X * 2, FIELD_H, Component.empty());
+        originsBox = new KitEditBox(KitTheme::get, font, left + PAD_X, rowY + 46, PANEL_W - PAD_X * 2, FIELD_H);
         originsBox.setMaxLength(512);
         originsBox.setValue(String.join(", ", cfg.getWebBridgeOrigins()));
         addRenderableWidget(originsBox);
 
         // Save / Cancel inside footer bar (right-aligned)
-        int footerY = cardTop() + cardH() - FOOTER_H + 7;
+        int footerY = cTop + cardH() - FOOTER_H + 7;
         addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("gui.cancel"), btn -> onClose())
                 .bounds(left + PANEL_W - PAD_X - 126, footerY, 58, 18).build());
         addRenderableWidget(ScreenWidgets.primaryButton(left + PANEL_W - PAD_X - 62, footerY, 62, 18,
                 Component.translatable("shapewright.button.save"), btn -> save()));
+    }
+
+    /** Switches line up with the right edge of the controls above and below. */
+    private int switchX() {
+        return cardLeft() + PANEL_W - PAD_X - KitSwitch.W;
     }
 
     private void stepMaxPreviews(int delta) {
@@ -181,7 +178,6 @@ public class ClientConfigScreen extends Screen {
         cfg.setMaxBlockPreviews(maxBlockPreviews);
         cfg.setProtectTileEntities(protectTileEntities);
         cfg.setWebBridgeEnabled(webBridgeEnabled);
-        HudLook.select(hudLook);
         java.util.List<String> origins = new java.util.ArrayList<>();
         for (String part : originsBox.getValue().split("[,\\s]+")) if (!part.isBlank()) origins.add(part.strip());
         cfg.setWebBridgeOrigins(origins);
@@ -194,10 +190,14 @@ public class ClientConfigScreen extends Screen {
     // Rendering
     // =========================================================================
 
+    /** Everything that sits under the widgets: the panel and its dividers. */
     @Override
-    public void renderBackground(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        MenuSkin.backdrop(guiGraphics, 0, 0, this.width, this.height);
-        MenuSkin.window(guiGraphics, cardLeft(), cardTop(), PANEL_W, cardH(), HEADER_H, FOOTER_H);
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        KitUi.backdrop(graphics, 0, 0, this.width, this.height);
+        int left = cardLeft(), cTop = cardTop();
+        KitUi.panel(graphics, left, cTop, PANEL_W, cardH());
+        KitUi.divider(graphics, left + PAD_X - 4, cTop + HEADER_H, PANEL_W - 2 * (PAD_X - 4));
+        KitUi.divider(graphics, left + PAD_X - 4, cTop + cardH() - FOOTER_H, PANEL_W - 2 * (PAD_X - 4));
     }
 
     @Override
@@ -209,13 +209,13 @@ public class ClientConfigScreen extends Screen {
         int top = cTop + HEADER_H + PAD_Y;
         int labelX = left + PAD_X;
 
-        // Header title
-        graphics.drawString(font, title, labelX, cTop + 9, 0xFFFFFF);
+        // Header title, left-aligned: the cog sits at the right
+        KitUi.drawText(graphics, font, title, left + 10, cTop + 8, Role.TEXT);
 
-        // Labels
+        // Labels, on the baseline of the 18 px controls
         int rowY = top;
         for (String key : LABEL_KEYS) {
-            graphics.drawString(font, Component.translatable(key), labelX, rowY + 5, 0xFFFFFF);
+            KitUi.drawText(graphics, font, Component.translatable(key), labelX, rowY + 5, Role.TEXT);
             rowY += ROW_H;
         }
 
@@ -224,8 +224,8 @@ public class ClientConfigScreen extends Screen {
         Component status = port > 0
                 ? Component.translatable("shapewright.config.web_bridge_status_on", port)
                 : Component.translatable("shapewright.config.web_bridge_status_off");
-        graphics.drawString(font, status, labelX, rowY + FIELD_H + 6, port > 0 ? 0x6FCF97 : Ui.MUTED);
-        graphics.drawString(font, Component.translatable("shapewright.config.web_bridge_origins"), labelX, rowY + 40, 0xFFFFFF);
+        KitUi.drawText(graphics, font, status, labelX, rowY + FIELD_H + 6, port > 0 ? Role.OK : Role.MUTED);
+        KitUi.drawText(graphics, font, Component.translatable("shapewright.config.web_bridge_origins"), labelX, rowY + 34, Role.TEXT);
 
         // Tooltips — render last so they appear on top
         renderRowTooltips(graphics, mouseX, mouseY);
@@ -256,25 +256,6 @@ public class ClientConfigScreen extends Screen {
         }
     }
 
-    private abstract static class FlatSlider extends AbstractSliderButton {
-        FlatSlider(int x, int y, int w, int h, Component msg, double value) {
-            super(x, y, w, h, msg, value);
-        }
-
-        @Override
-        public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            if (HudLook.current() == HudLook.VANILLA) {
-                super.renderWidget(g, mouseX, mouseY, partialTick);
-                return;
-            }
-            int x = getX(), y = getY(), w = getWidth(), h = getHeight();
-            MenuSkin.button(g, x, y, w, h, MenuSkin.State.DISABLED);
-            MenuSkin.button(g, x + (int) Math.round((w - 8) * this.value), y, 8, h,
-                    isHoveredOrFocused() ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL);
-            g.drawCenteredString(net.minecraft.client.Minecraft.getInstance().font, getMessage(), x + w / 2, y + (h - 8) / 2, 0xFFFFFF);
-        }
-    }
-
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
         // Allow scrolling over the max previews field
@@ -291,23 +272,9 @@ public class ClientConfigScreen extends Screen {
     // Value mapping
     // =========================================================================
 
-    private static float sizeFraction(float size) {
-        return (size - ClientConfig.MIN_PREVIEW_BLOCK_SIZE)
-                / (ClientConfig.MAX_PREVIEW_BLOCK_SIZE - ClientConfig.MIN_PREVIEW_BLOCK_SIZE);
-    }
-
-    private static float sizeFromFraction(float frac) {
-        float raw = ClientConfig.MIN_PREVIEW_BLOCK_SIZE
-                + frac * (ClientConfig.MAX_PREVIEW_BLOCK_SIZE - ClientConfig.MIN_PREVIEW_BLOCK_SIZE);
-        return Math.round(raw * 20f) / 20f; // snap to 5%
-    }
-
-    // =========================================================================
-    // Helpers
-    // =========================================================================
-
-    private static String onOff(boolean value) {
-        return value ? "ON" : "OFF";
+    /** A slider step (5% apart, from the smallest size) as a size. */
+    private static float sizeFromStep(int step) {
+        return Math.round((SIZE_MIN_PCT + step * SIZE_STEP_PCT) * 0.2f) / 20f; // snap to 5%
     }
 
     @Override
@@ -315,4 +282,3 @@ public class ClientConfigScreen extends Screen {
         return false;
     }
 }
-

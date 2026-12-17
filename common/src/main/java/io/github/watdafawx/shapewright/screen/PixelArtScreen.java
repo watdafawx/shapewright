@@ -1,6 +1,12 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.hud.MenuSkin;
+import io.github.watdafawx.shapewright.client.kit.KitButton;
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitSwitch;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
@@ -33,9 +39,13 @@ import java.util.stream.Stream;
  * whose average color is closest (CIELAB), optionally with dithering, as a wall or a floor. The result is
  * saved as a schematic, so it builds like any other (saved blocks, preview, materials, ground blending).
  */
-public class PixelArtScreen extends Screen {
+public class PixelArtScreen extends Screen implements KitScaled {
 
     public static final Path FOLDER = Path.of("config", Constants.MOD_ID, "images");
+
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("pixel-art", 420, 300);
+    /** Text on the fixed dark preview cutout (not themed). */
+    private static final int CUTOUT_ERROR = 0xFFFF8888;
 
     private enum Layout { WALL_NS, WALL_EW, FLOOR }
     private enum Blocks { ALL, CARRIED }
@@ -64,6 +74,11 @@ public class PixelArtScreen extends Screen {
     }
 
     @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
+    @Override
     protected void init() {
         BlockColorCache.ensureReady();
         images = listImages();
@@ -72,7 +87,8 @@ public class PixelArtScreen extends Screen {
         panelH = Math.min(height - 16, 420);
         widgets = new ScreenWidgets(font, this::addRenderableWidget);
         widgets.clear();
-        int x = panelX() + 6, y = panelY() + 22, bw = 150;
+        int x = panelX() + 10, y = panelY() + 22, bw = 150;
+        addRenderableWidget(KitUi.display(this, SCALE).trigger(panelX() + panelW - 10 - 16, panelY() + 4));
 
         addRenderableWidget(ScreenWidgets.flatBuilder(Component.literal(images.isEmpty() ? I18n.get("shapewright.screen.pixel_art_no_images")
                                 : images.get(imageIndex)),
@@ -97,13 +113,15 @@ public class PixelArtScreen extends Screen {
         addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("shapewright.screen.pixel_art_blocks." + blocks.name().toLowerCase()),
                 b -> { blocks = next(Blocks.values(), blocks); rebuildWidgets(); }).bounds(x + ScreenWidgets.LABEL_W, y, bw, 16).build());
         y += 22;
-        widgets.addCheckbox(x + ScreenWidgets.LABEL_W, y + 4, "", dither, () -> { dither = !dither; rebuildWidgets(); });
+        addRenderableWidget(new KitSwitch(KitTheme::get, x + ScreenWidgets.LABEL_W, y + 2, Component.empty(), dither,
+                on -> dither = on));
 
-        addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("shapewright.screen.pixel_art_create"), b -> create())
-                .tooltip(Tooltip.create(Component.translatable("shapewright.screen.pixel_art_create.description")))
-                .bounds(panelX() + panelW - 76 - 4 - 110, panelY() + panelH - 20, 110, 16).build());
+        KitButton createButton = ScreenWidgets.primaryButton(panelX() + panelW - 80 - 4 - 110 - 6, panelY() + panelH - 24, 110, 18,
+                Component.translatable("shapewright.screen.pixel_art_create"), b -> create());
+        createButton.setTooltip(Tooltip.create(Component.translatable("shapewright.screen.pixel_art_create.description")));
+        addRenderableWidget(createButton);
         addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("gui.cancel"), b -> onClose())
-                .bounds(panelX() + panelW - 76, panelY() + panelH - 20, 70, 16).build());
+                .bounds(panelX() + panelW - 80 - 6, panelY() + panelH - 24, 80, 18).build());
     }
 
     private static List<String> listImages() {
@@ -251,30 +269,33 @@ public class PixelArtScreen extends Screen {
     // Rendering
     // =========================================================================
 
+    /** Everything that sits under the widgets: the panel and its header divider. */
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        MenuSkin.backdrop(g, 0, 0, width, height);
-        MenuSkin.window(g, panelX(), panelY(), panelW, panelH);
+        KitUi.backdrop(g, 0, 0, width, height);
+        KitUi.panel(g, panelX(), panelY(), panelW, panelH);
+        KitUi.divider(g, panelX() + 6, panelY() + 17, panelW - 12);
     }
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
-        int x = panelX() + 6, y = panelY() + 22;
-        g.drawString(font, title, panelX() + 6, panelY() + 7, 0xFFFFFF);
+        int x = panelX() + 10, y = panelY() + 22;
+        KitUi.drawText(g, font, title, panelX() + 10, panelY() + 8, Role.TEXT);
         String[] labels = {"pixel_art_file", "pixel_art_width", "pixel_art_layout", "pixel_art_blocks", "pixel_art_dither"};
         for (int i = 0; i < labels.length; i++) {
-            g.drawString(font, I18n.get("shapewright.screen." + labels[i]), x, y + i * 22 + 4, 0xCCCCCC);
+            KitUi.drawText(g, font, I18n.get("shapewright.screen." + labels[i]), x, y + i * 22 + 4, Role.TEXT);
         }
-        widgets.renderCheckboxes(g, mouseX, mouseY);
-        g.drawString(font, I18n.get("shapewright.screen.pixel_art_hint", FOLDER.toString()), x, y + 5 * 22 + 4, 0x888888);
+        KitUi.drawText(g, font, font.plainSubstrByWidth(I18n.get("shapewright.screen.pixel_art_hint", FOLDER.toString()), panelW - 20),
+                x, y + 5 * 22 + 4, Role.MUTED);
 
         // Result preview, block colors per pixel
-        int px0 = x, py0 = y + 6 * 22, pw = panelW - 12, ph = panelY() + panelH - 26 - py0;
-        g.fill(px0, py0, px0 + pw, py0 + ph, 0xFF141414);
+        int px0 = x, py0 = y + 6 * 22, pw = panelW - 20, ph = panelY() + panelH - 28 - py0;
+        KitUi.cutout(g, px0, py0, pw, ph);
         Item[][] art = result();
         if (art == null) {
-            g.drawString(font, error.isEmpty() ? I18n.get("shapewright.screen.pixel_art_no_images") : error, px0 + 4, py0 + 4, 0xFF8888);
+            g.drawString(font, font.plainSubstrByWidth(error.isEmpty() ? I18n.get("shapewright.screen.pixel_art_no_images") : error, pw - 8),
+                    px0 + 4, py0 + 4, CUTOUT_ERROR, false);
             return;
         }
         int h = art.length, w = art[0].length;
@@ -291,7 +312,7 @@ public class PixelArtScreen extends Screen {
                 g.fill(sx, sy, sx + cell, sy + cell, 0xFF000000 | BlockColorCache.colorOf(item));
                 if (mouseX >= sx && mouseX < sx + cell && mouseY >= sy && mouseY < sy + cell) hovered = item;
             }
-        g.drawString(font, I18n.get("shapewright.screen.pixel_art_size", w, h, counts.size()), px0, panelY() + panelH - 16, 0xAAAAAA);
+        KitUi.drawText(g, font, I18n.get("shapewright.screen.pixel_art_size", w, h, counts.size()), px0, panelY() + panelH - 19, Role.MUTED);
         if (hovered != null) g.renderTooltip(font, new ItemStack(hovered), mouseX, mouseY);
     }
 
@@ -302,12 +323,6 @@ public class PixelArtScreen extends Screen {
 
     private int panelX() { return (width - panelW) / 2; }
     private int panelY() { return (height - panelH) / 2; }
-
-    @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (widgets.handleCheckboxClick(mouseX, mouseY)) return true;
-        return super.mouseClicked(mouseX, mouseY, button);
-    }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
