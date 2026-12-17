@@ -1,8 +1,11 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
 import io.wispforest.owo.ui.component.Components;
-import io.wispforest.owo.ui.component.LabelComponent;
 import io.wispforest.owo.ui.container.Containers;
 import io.wispforest.owo.ui.container.FlowLayout;
 import io.wispforest.owo.ui.core.HorizontalAlignment;
@@ -25,17 +28,20 @@ import io.github.watdafawx.shapewright.utilities.UndoManager.Summary;
 import java.util.ArrayList;
 import java.util.List;
 
-import static io.github.watdafawx.shapewright.screen.Ui.*;
-
 /**
  * The undo history: undone operations (greyed, redo-able) above, done ones below, newest nearest
  * the line between them. Clicking a done operation undoes it and everything after it; clicking an
  * undone one redoes up to it. Hovering shows everything a click would change. The lists come from
  * the server and refresh after every step.
  */
-public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> {
+public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> implements KitScaled {
 
     private static final int ROW_H = 20;
+    private static final int PANEL_W = 440;
+    private static final int PANEL_H = 380;
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("undo-history", PANEL_W + 20, PANEL_H + 20);
+    /** The tints of the rows a click on the hovered row would undo (red) or redo (green); alpha keeps the theme's row readable. */
+    private static final int UNDO_TINT = 0x45C03030, REDO_TINT = 0x452E9E48;
 
     /** One line: the operation and how many steps undo or redo takes to reach it. */
     private record Row(Summary summary, boolean undone, int steps) {}
@@ -43,7 +49,6 @@ public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> {
     private static UndoHistoryS2CPacket latest;
 
     private final List<Row> rows = new ArrayList<>();
-    private final List<FlowLayout> rowLayouts = new ArrayList<>();
     private boolean loaded = false;
     private int hovered = -1;
     private FlowLayout list;
@@ -68,6 +73,11 @@ public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
+    @Override
     protected OwoUIAdapter<FlowLayout> createAdapter() {
         return OwoUIAdapter.create(this, Containers::verticalFlow);
     }
@@ -77,19 +87,30 @@ public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> {
         root.surface(Ui.backdrop());
         root.horizontalAlignment(HorizontalAlignment.CENTER).verticalAlignment(VerticalAlignment.CENTER);
 
-        FlowLayout box = panel(Containers.verticalFlow(Sizing.fixed(Math.min(width - 16, 440)), Sizing.fixed(Math.min(height - 16, 380))));
+        int boxW = Math.min(width - 16, PANEL_W), boxH = Math.min(height - 16, PANEL_H);
+        FlowLayout box = Containers.verticalFlow(Sizing.fixed(boxW), Sizing.fixed(boxH));
+        box.surface(Ui.window()).padding(Insets.of(4, 10, 10, 10));
         box.gap(4);
-        box.child(label(title.copy().withStyle(s -> s.withBold(true)), 0xFFFFFF));
-        box.child(label(Component.translatable("shapewright.screen.undo_history.hint"), MUTED).maxWidth(Math.min(width - 16, 440) - 12));
+
+        FlowLayout header = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+        header.verticalAlignment(VerticalAlignment.CENTER);
+        header.child(Ui.label(title, Role.TEXT));
+        header.child(Ui.hspace());
+        header.child(Ui.cog(this, SCALE));
+        box.child(header);
+        box.child(Ui.muted(Component.translatable("shapewright.screen.undo_history.hint")).maxWidth(boxW - 20));
 
         list = Containers.verticalFlow(Sizing.fill(100), Sizing.content());
         list.gap(1);
-        listScroll = new KeepScroll(Sizing.fill(100), Sizing.expand(), list);
-        box.child(listScroll);
+        listScroll = new KeepScroll(Sizing.fill(100), Sizing.fill(100), list);
+        FlowLayout well = Containers.verticalFlow(Sizing.fill(100), Sizing.expand());
+        well.surface(Ui.inset()).padding(Insets.of(3));
+        well.child(listScroll);
+        box.child(well);
 
         FlowLayout bottom = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        bottom.child(hspace());
-        bottom.child(w(Ui.flatBtn(Component.translatable("gui.done"), b -> onClose())).horizontalSizing(Sizing.fixed(70)));
+        bottom.child(Ui.hspace());
+        bottom.child(Ui.w(Ui.primaryBtn(Component.translatable("gui.done"), b -> onClose())).sizing(Sizing.fixed(70), Sizing.fixed(18)));
         box.child(bottom);
         root.child(box);
 
@@ -111,17 +132,18 @@ public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> {
     private void fillList() {
         double keepScroll = listScroll != null ? listScroll.offset() : 0;
         list.clearChildren();
-        rowLayouts.clear();
         hovered = -1;
         if (!loaded || rows.isEmpty()) {
-            list.child(label(Component.translatable(loaded ? "shapewright.screen.undo_history.empty"
-                    : "shapewright.screen.undo_history.loading"), MUTED).margins(Insets.of(12, 0, 4, 0)));
+            list.child(Ui.muted(Component.translatable(loaded ? "shapewright.screen.undo_history.empty"
+                    : "shapewright.screen.undo_history.loading")).margins(Insets.of(12, 0, 4, 0)));
             return;
         }
         for (int i = 0; i < rows.size(); i++) {
             // The line between undone and done operations
             if (i > 0 && rows.get(i - 1).undone() && !rows.get(i).undone()) {
-                list.child(Components.box(Sizing.fill(100), Sizing.fixed(1)).color(io.wispforest.owo.ui.core.Color.ofArgb(0xFFFFFFFF)).fill(true));
+                FlowLayout line = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(2));
+                line.surface((ctx, c) -> KitUi.divider(ctx, c.x(), c.y(), c.width()));
+                list.child(line);
             }
             list.child(row(i));
         }
@@ -133,18 +155,19 @@ public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> {
         Summary s = row.summary();
         FlowLayout line = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(ROW_H));
         line.gap(6).verticalAlignment(VerticalAlignment.CENTER).padding(Insets.horizontal(4));
+        line.surface((ctx, c) -> paintRow(ctx, c.x(), c.y(), c.width(), c.height(), index));
         line.child(Components.item(new ItemStack(s.item())));
         String what = I18n.get("shapewright.screen.undo_history." + s.kind().name().toLowerCase(),
                 s.blocks(), new ItemStack(s.item()).getHoverName().getString());
-        line.child(label(Component.literal(what), row.undone() ? 0x888888 : 0xFFFFFF));
-        line.child(hspace());
+        line.child(Ui.label(Component.literal(what), row.undone() ? Role.MUTED : Role.TEXT));
+        line.child(Ui.hspace());
         String when = age(s.ageSeconds()) + (s.free() ? " · " + I18n.get("shapewright.screen.undo_history.free") : "");
-        line.child(label(Component.literal(when), 0xAAAAAA));
+        line.child(Ui.muted(Component.literal(when)));
         line.tooltip(Component.translatable(row.undone() ? "shapewright.screen.undo_history.redo_to"
                 : "shapewright.screen.undo_history.undo_to", row.steps()));
 
-        line.mouseEnter().subscribe(() -> { hovered = index; paintRows(); });
-        line.mouseLeave().subscribe(() -> { if (hovered == index) { hovered = -1; paintRows(); } });
+        line.mouseEnter().subscribe(() -> hovered = index);
+        line.mouseLeave().subscribe(() -> { if (hovered == index) hovered = -1; });
         line.mouseDown().subscribe((x, y, button) -> {
             if (button != 0) return false;
             if (row.undone()) PacketHandler.sendToServer(new RedoPacket(row.steps(), editor));
@@ -153,22 +176,23 @@ public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> {
             PacketHandler.sendToServer(new UndoHistoryC2SPacket(editor));
             return true;
         });
-        rowLayouts.add(line);
-        paintRow(index);
         return line;
     }
 
-    /** Colors every row: those a click on the hovered row would change stand out (red undo, green redo). */
-    private void paintRows() {
-        for (int i = 0; i < rowLayouts.size(); i++) paintRow(i);
-    }
-
-    private void paintRow(int i) {
+    /**
+     * Draws a row: the kit's list row, and for those a click on the hovered row would change a tint (red undo, green redo) with a
+     * bar of the theme's error / ok colour at the left, which reads on the light and the dark skin alike.
+     */
+    private void paintRow(net.minecraft.client.gui.GuiGraphics g, int x, int y, int w, int h, int i) {
+        if (i >= rows.size()) return;
         Row row = rows.get(i);
-        boolean affected = hovered >= 0 && rows.get(hovered).undone() == row.undone()
+        boolean affected = hovered >= 0 && hovered < rows.size() && rows.get(hovered).undone() == row.undone()
                 && (row.undone() ? i >= hovered : i <= hovered);
-        int color = affected ? (row.undone() ? 0x5533AA33 : 0x55AA3333) : (i % 2 == 0 ? 0x22FFFFFF : 0x11FFFFFF);
-        rowLayouts.get(i).surface(Surface.flat(color));
+        KitUi.row(g, x, y, w, h, hovered == i, false);
+        if (affected) {
+            g.fill(x, y, x + w, y + h, row.undone() ? REDO_TINT : UNDO_TINT);
+            g.fill(x, y, x + 2, y + h, KitUi.color(row.undone() ? Role.OK : Role.ERROR));
+        }
     }
 
     private static String age(long seconds) {

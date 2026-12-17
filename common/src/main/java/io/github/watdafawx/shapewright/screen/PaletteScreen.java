@@ -4,19 +4,24 @@ import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitSprites;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import io.wispforest.owo.ui.base.BaseComponent;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
 import io.wispforest.owo.ui.component.ButtonComponent;
-import io.wispforest.owo.ui.component.Components;
 import io.wispforest.owo.ui.component.LabelComponent;
 import io.wispforest.owo.ui.component.TextBoxComponent;
 import io.wispforest.owo.ui.container.Containers;
 import io.wispforest.owo.ui.container.FlowLayout;
+import io.wispforest.owo.ui.core.HorizontalAlignment;
 import io.wispforest.owo.ui.core.Insets;
 import io.wispforest.owo.ui.core.OwoUIAdapter;
 import io.wispforest.owo.ui.core.OwoUIDrawContext;
 import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.Surface;
 import io.wispforest.owo.ui.core.VerticalAlignment;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.LightTexture;
@@ -43,7 +48,8 @@ import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
-import static io.github.watdafawx.shapewright.screen.Ui.*;
+import static io.github.watdafawx.shapewright.screen.Ui.choice;
+import static io.github.watdafawx.shapewright.screen.Ui.w;
 
 /**
  * Block palette: build with several blocks at once, mixed in a pattern.
@@ -53,11 +59,18 @@ import static io.github.watdafawx.shapewright.screen.Ui.*;
  * Right: suggestions (eight color strategies, rerollable), then tabs for all blocks by color,
  * saved favorites and ready-made presets.
  */
-public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
+public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScaled {
 
     private static final int SLOT = 20;
     private static final int LEFT_W = 214;
     private static final int SUGGEST_COUNT_MAX = 9;
+    private static final int BTN_H = 18;
+    private static final int FIELD_H = 16;
+    /** Text on the 3D preview's fixed dark cutout, which stays dark on both skins. */
+    private static final int CUTOUT_WARN = 0xFFFF9A8A;
+    /** The tint over a hotbar slot that is part of the palette (the alpha; the colour is the theme's OK colour). */
+    private static final int ON_SLOT_ALPHA = 0x50000000;
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("palette", 600, 360);
 
     private enum Tab { ALL, FAVORITES, PRESETS }
 
@@ -72,6 +85,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
     private Tab tab = Tab.ALL;
     private KeepScroll listScroll; // the favorites / presets list, kept across refreshes
     private Tab listScrollTab;
+    private KeepScroll leftScroll; // the left column, which scrolls when the window is short
     private final BlockGrid grid = new BlockGrid();
     private int suggestCount = 5;
     private Mode lastMode = null;
@@ -91,7 +105,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     // ---- containers refreshed on change ----
-    private FlowLayout root, left, suggestionRow, tabs, content;
+    private FlowLayout root, left, suggestionRow, tabs, content, copiesRow;
     private LabelComponent status;
     private String shownStatus = "";
 
@@ -113,8 +127,27 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
+    @Override
     protected OwoUIAdapter<FlowLayout> createAdapter() {
         return OwoUIAdapter.create(this, Containers::verticalFlow);
+    }
+
+    /** A button of the kit's height, as wide as its label. */
+    private static ButtonComponent btn(Component text, Consumer<ButtonComponent> press) {
+        ButtonComponent b = Ui.flatBtn(text, press);
+        w(b).verticalSizing(Sizing.fixed(BTN_H));
+        return b;
+    }
+
+    /** A small square-ish button (the steppers). */
+    private static ButtonComponent miniBtn(String text, Consumer<ButtonComponent> press) {
+        ButtonComponent b = Ui.flatBtn(Component.literal(text), press);
+        w(b).sizing(Sizing.fixed(16), Sizing.fixed(FIELD_H));
+        return b;
     }
 
     // =========================================================================
@@ -126,53 +159,67 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
         this.root = root;
         BlockColorCache.ensureReady();
         root.surface(Ui.backdrop());
-        root.padding(Insets.of(8));
+        root.horizontalAlignment(HorizontalAlignment.CENTER).verticalAlignment(VerticalAlignment.CENTER);
 
+        // Nearly the whole screen: the block list wants the room
+        FlowLayout win = Containers.verticalFlow(Sizing.fixed(Math.max(100, width - 16)), Sizing.fixed(Math.max(100, height - 16)));
+        win.surface(Ui.window()).padding(Insets.of(4, 8, 10, 10));
+        win.gap(4);
+
+        // Header: the title at the left, the code buttons and the display cog at the right
         FlowLayout top = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        top.gap(6).verticalAlignment(VerticalAlignment.CENTER).margins(Insets.bottom(6));
-        top.child(label(title.copy().withStyle(s -> s.withBold(true)), 0xFFFFFF));
-        top.child(hspace());
-        top.child(w(Ui.flatBtn(Component.translatable("shapewright.screen.copy_code"), b -> copyCode()))
+        top.gap(4).verticalAlignment(VerticalAlignment.CENTER);
+        top.child(Ui.label(title, Role.TEXT));
+        top.child(Ui.hspace());
+        top.child(w(btn(Component.translatable("shapewright.screen.copy_code"), b -> copyCode()))
                 .tooltip(Component.translatable("shapewright.screen.copy_palette_code.description")));
-        top.child(w(Ui.flatBtn(Component.translatable("shapewright.screen.paste_code"), b -> pasteCode()))
+        top.child(w(btn(Component.translatable("shapewright.screen.paste_code"), b -> pasteCode()))
                 .tooltip(Component.translatable("shapewright.screen.paste_code.description")));
-        root.child(top);
+        top.child(Ui.cog(this, SCALE).margins(Insets.left(4)));
+        win.child(top);
 
         FlowLayout body = Containers.horizontalFlow(Sizing.fill(100), Sizing.expand());
         body.gap(6);
-        left = panel(Containers.verticalFlow(Sizing.fixed(LEFT_W), Sizing.fill(100)));
+        // The left column scrolls when the window is too short for all of it
+        left = Containers.verticalFlow(Sizing.fill(100), Sizing.content());
         left.gap(4);
-        body.child(left);
+        leftScroll = new KeepScroll(Sizing.fill(100), Sizing.fill(100), left);
+        FlowLayout leftPanel = Ui.panel(Containers.verticalFlow(Sizing.fixed(LEFT_W), Sizing.fill(100)));
+        leftPanel.child(leftScroll);
+        body.child(leftPanel);
         body.child(buildRight());
-        root.child(body);
+        win.child(body);
 
         FlowLayout bottom = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        bottom.verticalAlignment(VerticalAlignment.CENTER).margins(Insets.top(6));
-        bottom.child(hspace());
+        bottom.verticalAlignment(VerticalAlignment.CENTER);
+        bottom.child(Ui.hspace());
         if (use == null) {
-            bottom.child(w(Ui.flatBtn(Component.translatable("gui.done"), b -> onClose())).horizontalSizing(Sizing.fixed(70)));
+            bottom.child(w(Ui.primaryBtn(Component.translatable("gui.done"), b -> onClose())).sizing(Sizing.fixed(70), Sizing.fixed(BTN_H)));
         } else {
             bottom.gap(6);
-            bottom.child(w(Ui.flatBtn(Component.translatable("gui.cancel"), b -> onClose())).horizontalSizing(Sizing.fixed(70)));
-            useButton = Ui.flatBtn(Component.translatable("shapewright.screen.palette_use"), b -> {
+            bottom.child(w(Ui.flatBtn(Component.translatable("gui.cancel"), b -> onClose())).sizing(Sizing.fixed(70), Sizing.fixed(BTN_H)));
+            useButton = Ui.primaryBtn(Component.translatable("shapewright.screen.palette_use"), b -> {
                 use.accept(palette);
                 onClose();
             });
-            bottom.child(w(useButton).horizontalSizing(Sizing.fixed(90)));
+            bottom.child(w(useButton).sizing(Sizing.fixed(Math.max(90, font.width(Component.translatable("shapewright.screen.palette_use")) + 16)),
+                    Sizing.fixed(BTN_H)));
         }
-        root.child(bottom);
+        win.child(bottom);
+        root.child(win);
 
         refresh();
     }
 
     private FlowLayout buildRight() {
-        FlowLayout right = panel(Containers.verticalFlow(Sizing.expand(), Sizing.fill(100)));
+        FlowLayout right = Ui.panel(Containers.verticalFlow(Sizing.expand(), Sizing.fill(100)));
         right.gap(5);
 
-        // Search, hide copies, rescan, status
-        FlowLayout searchRow = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        searchRow.gap(6).verticalAlignment(VerticalAlignment.CENTER);
-        TextBoxComponent search = Components.textBox(Sizing.fixed(150));
+        // Search, hide copies, rescan, status (wraps onto more lines when narrow)
+        FlowLayout searchRow = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
+        searchRow.gap(6);
+        TextBoxComponent search = Ui.textBox(Sizing.fixed(150));
+        w(search).verticalSizing(Sizing.fixed(FIELD_H));
         search.setHint(Component.translatable("shapewright.screen.palette_search"));
         search.setMaxLength(100);
         Ui.clearOnRightClick(search);
@@ -182,16 +229,18 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
             if (tab != Tab.ALL) { tab = Tab.ALL; refresh(); }
         });
         searchRow.child(w(search));
-        ButtonComponent copies = Ui.flatBtn(Component.empty(), b -> {});
-        copies.onPress(b -> {
-            grid.toggleHideCopies();
-            b.setMessage(hideCopiesText());
+        copiesRow = Containers.horizontalFlow(Sizing.content(), Sizing.fixed(BTN_H));
+        copiesRow.gap(4).verticalAlignment(VerticalAlignment.CENTER);
+        copiesRow.mouseDown().subscribe((x, y, button) -> {
+            if (button != 0) return false;
+            flipCopies();
+            return true;
         });
-        copies.setMessage(hideCopiesText());
-        searchRow.child(w(copies));
-        searchRow.child(w(Ui.flatBtn(Component.translatable("shapewright.screen.palette_rescan"), b -> BlockColorCache.scan()))
+        fillCopies();
+        searchRow.child(copiesRow);
+        searchRow.child(w(btn(Component.translatable("shapewright.screen.palette_rescan"), b -> BlockColorCache.scan()))
                 .tooltip(Component.translatable("shapewright.screen.palette_rescan.description")));
-        status = label(Component.empty(), 0xAAAAAA);
+        status = Ui.muted(Component.empty());
         searchRow.child(status);
         right.child(searchRow);
 
@@ -199,19 +248,19 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
         FlowLayout modes = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
         modes.gap(3);
         for (Mode mode : Mode.values()) {
-            modes.child(w(Ui.flatBtn(Component.translatable(mode.getNameKey()), b -> {
+            modes.child(w(btn(Component.translatable(mode.getNameKey()), b -> {
                 rerollSeed = 0;
                 suggest(mode);
             })).tooltip(Component.translatable(mode.getNameKey() + ".description")));
         }
         right.child(modes);
 
-        suggestionRow = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        suggestionRow.gap(4).verticalAlignment(VerticalAlignment.CENTER);
+        suggestionRow = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
+        suggestionRow.gap(4);
         right.child(suggestionRow);
 
-        tabs = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        tabs.gap(3).verticalAlignment(VerticalAlignment.CENTER).margins(Insets.top(4));
+        tabs = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
+        tabs.gap(3).margins(Insets.top(4));
         right.child(tabs);
 
         content = Containers.verticalFlow(Sizing.fill(100), Sizing.expand());
@@ -219,8 +268,16 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
         return right;
     }
 
-    private Component hideCopiesText() {
-        return Component.literal((grid.hideCopies() ? "☑ " : "☐ ") + I18n.get("shapewright.screen.palette_hide_copies"));
+    /** The "Hide copies" tick box and its label, redrawn after each flip (the box takes its state at construction). */
+    private void fillCopies() {
+        copiesRow.clearChildren();
+        copiesRow.child(Ui.tickBox(grid.hideCopies(), this::flipCopies));
+        copiesRow.child(Ui.label(Component.translatable("shapewright.screen.palette_hide_copies"), Role.TEXT));
+    }
+
+    private void flipCopies() {
+        grid.toggleHideCopies();
+        fillCopies();
     }
 
     /** Rebuilds everything that depends on the palette, the suggestion or the tab. */
@@ -235,27 +292,36 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
     // Left: on/off, source, blocks, pattern, preview
     // =========================================================================
 
+    /** The 3D preview's height: what is left of the window after the other controls, within reason. */
+    private int previewHeight() {
+        return Math.max(70, Math.min(220, height - 300));
+    }
+
     private void fillLeft() {
+        double keepScroll = leftScroll != null ? leftScroll.offset() : 0;
         left.clearChildren();
-        if (use == null) left.child(settingRow("shapewright.screen.palette_enabled", w(Ui.flatBtn(
-                Component.translatable(enabled ? "options.on" : "options.off"), b -> { enabled = !enabled; apply(); refresh(); }))
-                .sizing(Sizing.fixed(110), Sizing.fixed(16))));
+        int inner = LEFT_W - 12 - 10;
+        if (use == null) left.child(settingRow("shapewright.screen.palette_enabled", Ui.toggleSwitch(enabled, () -> {
+            enabled = !enabled;
+            apply();
+            refresh();
+        })));
         left.child(settingRow("shapewright.screen.palette_source", w(choice(this, root, I18n.get(palette.source().getNameKey()),
                 List.of(BlockPalette.Source.values()), s -> I18n.get(s.getNameKey()),
                 s -> { palette = palette.withSource(s); apply(); }, this::refresh))
-                .sizing(Sizing.fixed(110), Sizing.fixed(16)).tooltip(Component.translatable("shapewright.screen.palette_source.description"))));
+                .sizing(Sizing.fixed(104), Sizing.fixed(BTN_H)).tooltip(Component.translatable("shapewright.screen.palette_source.description"))));
 
         left.child(new SlotsComponent());
         if (palette.source() == BlockPalette.Source.HOTBAR) {
-            left.child(label(Component.translatable("shapewright.screen.palette_hotbar_hint"), 0x888888).maxWidth(LEFT_W - 12));
+            left.child(Ui.muted(Component.translatable("shapewright.screen.palette_hotbar_hint")).maxWidth(inner));
         } else {
             if (palette.custom().isEmpty()) {
-                left.child(label(Component.translatable("shapewright.screen.palette_custom_hint"), 0x888888).maxWidth(LEFT_W - 12));
+                left.child(Ui.muted(Component.translatable("shapewright.screen.palette_custom_hint")).maxWidth(inner));
             }
             FlowLayout buttons = Containers.horizontalFlow(Sizing.content(), Sizing.content());
             buttons.gap(4);
-            buttons.child(w(Ui.flatBtn(Component.translatable("shapewright.screen.palette_add_held"), b -> addHeld())));
-            buttons.child(w(Ui.flatBtn(Component.translatable("shapewright.screen.palette_clear"), b -> {
+            buttons.child(w(btn(Component.translatable("shapewright.screen.palette_add_held"), b -> addHeld())));
+            buttons.child(w(btn(Component.translatable("shapewright.screen.palette_clear"), b -> {
                 palette = palette.withCustom(List.of());
                 apply();
                 refresh();
@@ -266,26 +332,28 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
         left.child(settingRow("shapewright.screen.palette_pattern", w(choice(this, root, I18n.get(palette.pattern().getNameKey()),
                 List.of(PalettePattern.values()), p -> I18n.get(p.getNameKey()),
                 p -> { palette = palette.withPattern(p); apply(); }, this::refresh))
-                .sizing(Sizing.fixed(110), Sizing.fixed(16)).tooltip(Component.translatable("shapewright.screen.palette_pattern.description"))));
+                .sizing(Sizing.fixed(104), Sizing.fixed(BTN_H)).tooltip(Component.translatable("shapewright.screen.palette_pattern.description"))));
         left.child(settingRow("shapewright.screen.palette_band", bandField()));
-        left.child(w(Ui.flatBtn(Component.translatable("shapewright.screen.palette_save_favorite"), b -> saveFavorite()))
+        left.child(w(btn(Component.translatable("shapewright.screen.palette_save_favorite"), b -> saveFavorite()))
                 .horizontalSizing(Sizing.fill(100))
                 .tooltip(Component.translatable("shapewright.screen.palette_save_favorite.description")));
 
-        left.child(label(Component.translatable("shapewright.screen.palette_preview"), 0xAAAAAA).maxWidth(LEFT_W - 12).margins(Insets.top(4)));
-        left.child(w(Ui.flatBtn(Component.translatable(showShape
+        left.child(Ui.muted(Component.translatable("shapewright.screen.palette_preview")).maxWidth(inner).margins(Insets.top(4)));
+        left.child(w(btn(Component.translatable(showShape
                         ? "shapewright.screen.palette_scene_shape" : "shapewright.screen.palette_scene_room"),
                 b -> { showShape = !showShape; fillLeft(); }))
                 .horizontalSizing(Sizing.fill(100))
                 .tooltip(Component.translatable("shapewright.screen.palette_scene.description")));
-        left.child(new PreviewComponent().sizing(Sizing.fill(100), Sizing.expand()));
-        if (!enabled) left.child(label(Component.translatable("shapewright.screen.palette_off_hint"), 0xFFAA66).maxWidth(LEFT_W - 12));
+        left.child(new PreviewComponent().sizing(Sizing.fill(100), Sizing.fixed(previewHeight())));
+        if (!enabled) left.child(Ui.label(Component.translatable("shapewright.screen.palette_off_hint"), Role.ACCENT).maxWidth(inner));
+        leftScroll.restore(keepScroll);
     }
 
+    /** A label at the left, the control at the right; a long label wraps instead of being cut. */
     private FlowLayout settingRow(String labelKey, io.wispforest.owo.ui.core.Component control) {
-        FlowLayout row = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(18));
+        FlowLayout row = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
         row.verticalAlignment(VerticalAlignment.CENTER);
-        row.child(label(Component.translatable(labelKey), 0xCCCCCC).horizontalSizing(Sizing.fixed(LEFT_W - 12 - 112)));
+        row.child(Ui.label(Component.translatable(labelKey), Role.TEXT).horizontalSizing(Sizing.expand()).margins(Insets.right(4)));
         row.child(control);
         return row;
     }
@@ -293,8 +361,8 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
     private io.wispforest.owo.ui.core.Component bandField() {
         FlowLayout flow = Containers.horizontalFlow(Sizing.content(), Sizing.content());
         flow.gap(2).verticalAlignment(VerticalAlignment.CENTER);
-        TextBoxComponent box = Components.textBox(Sizing.fixed(40));
-        w(box).verticalSizing(Sizing.fixed(16));
+        TextBoxComponent box = Ui.textBox(Sizing.fixed(40));
+        w(box).verticalSizing(Sizing.fixed(FIELD_H));
         box.text(String.valueOf(palette.band()));
         box.setFilter(s -> s.matches("\\d*"));
         box.onChanged().subscribe(s -> {
@@ -305,9 +373,9 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
             }
         });
         IntConsumer step = d -> box.text(String.valueOf(Math.max(1, palette.band() + d)));
-        flow.child(w(Ui.flatBtn(Component.literal("−"), b -> step.accept(-1))).sizing(Sizing.fixed(14), Sizing.fixed(16)));
+        flow.child(w(miniBtn("−", b -> step.accept(-1))));
         flow.child(w(box));
-        flow.child(w(Ui.flatBtn(Component.literal("+"), b -> step.accept(1))).sizing(Sizing.fixed(14), Sizing.fixed(16)));
+        flow.child(w(miniBtn("+", b -> step.accept(1))));
         w(box).mouseScroll().subscribe((x, y, amount) -> { step.accept(amount > 0 ? 1 : -1); return true; });
         return flow;
     }
@@ -318,24 +386,23 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
 
     private void fillSuggestion() {
         suggestionRow.clearChildren();
-        suggestionRow.child(w(Ui.flatBtn(Component.literal("−"), b -> { suggestCount = Math.max(2, suggestCount - 1); fillSuggestion(); }))
-                .sizing(Sizing.fixed(14), Sizing.fixed(16)));
-        suggestionRow.child(label(Component.literal(String.valueOf(suggestCount)), 0xFFFFFF));
-        suggestionRow.child(w(Ui.flatBtn(Component.literal("+"), b -> { suggestCount = Math.min(SUGGEST_COUNT_MAX, suggestCount + 1); fillSuggestion(); }))
-                .sizing(Sizing.fixed(14), Sizing.fixed(16)));
-        suggestionRow.child(label(Component.translatable("shapewright.screen.suggest.blocks"), 0xAAAAAA));
-        ButtonComponent reroll = Ui.flatBtn(Component.translatable("shapewright.screen.palette_reroll"), b -> {
+        suggestionRow.child(w(miniBtn("−", b -> { suggestCount = Math.max(2, suggestCount - 1); fillSuggestion(); })));
+        suggestionRow.child(Ui.label(Component.literal(String.valueOf(suggestCount)), Role.TEXT).margins(Insets.top(4)));
+        suggestionRow.child(w(miniBtn("+", b -> { suggestCount = Math.min(SUGGEST_COUNT_MAX, suggestCount + 1); fillSuggestion(); })));
+        suggestionRow.child(Ui.muted(Component.translatable("shapewright.screen.suggest.blocks")).margins(Insets.top(4)));
+        ButtonComponent reroll = btn(Component.translatable("shapewright.screen.palette_reroll"), b -> {
             rerollSeed = (rerollSeed * 31 + System.nanoTime()) | 1;
             if (lastMode != null) suggest(lastMode);
         });
         reroll.active(lastMode != null);
         suggestionRow.child(w(reroll).tooltip(Component.translatable("shapewright.screen.palette_reroll.description")));
         if (suggestion.isEmpty()) {
-            suggestionRow.child(label(Component.literal(suggestionNote.isEmpty() ? I18n.get("shapewright.screen.suggest.hint") : suggestionNote), 0x888888));
+            suggestionRow.child(Ui.muted(Component.literal(suggestionNote.isEmpty() ? I18n.get("shapewright.screen.suggest.hint") : suggestionNote))
+                    .margins(Insets.top(4)));
         } else {
             // Clicking a suggested block adds just that one
             suggestionRow.child(new SwatchesComponent(suggestion, i -> addCustom(suggestion.get(i))));
-            suggestionRow.child(w(Ui.flatBtn(Component.translatable("shapewright.screen.palette_use_suggestion"), b -> {
+            suggestionRow.child(w(btn(Component.translatable("shapewright.screen.palette_use_suggestion"), b -> {
                 palette = palette.withSource(BlockPalette.Source.CUSTOM).withCustom(suggestion);
                 enabled = true;
                 apply();
@@ -350,12 +417,11 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
             String text = I18n.get("shapewright.screen.palette_tab." + t.name().toLowerCase());
             if (t == Tab.FAVORITES) text += " (" + PaletteClientState.getFavorites().size() + ")";
             if (t == Tab.PRESETS) text += " (" + PalettePresets.get().size() + ")";
-            ButtonComponent b = Ui.flatBtn(Component.literal(text), btn -> { tab = t; refresh(); });
-            b.active(tab != t);
-            tabs.child(w(b));
+            ButtonComponent b = Ui.pillTab(Component.literal(text), tab == t, btn -> { if (tab != t) { tab = t; refresh(); } });
+            tabs.child(w(b).verticalSizing(Sizing.fixed(BTN_H)));
         }
         if (tab == Tab.PRESETS) {
-            tabs.child(w(Ui.flatBtn(Component.translatable("shapewright.screen.palette_reload_presets"), b -> {
+            tabs.child(w(btn(Component.translatable("shapewright.screen.palette_reload_presets"), b -> {
                 PalettePresets.reload();
                 refresh();
             })).margins(Insets.left(8)).tooltip(Component.translatable("shapewright.screen.palette_reload_presets.description")));
@@ -372,7 +438,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
                 FlowLayout list = Containers.verticalFlow(Sizing.fill(100), Sizing.content());
                 list.gap(2);
                 List<PaletteClientState.Favorite> favorites = PaletteClientState.getFavorites();
-                if (favorites.isEmpty()) list.child(label(Component.translatable("shapewright.screen.palette_no_favorites"), 0x888888));
+                if (favorites.isEmpty()) list.child(Ui.muted(Component.translatable("shapewright.screen.palette_no_favorites")).maxWidth(260));
                 for (PaletteClientState.Favorite f : favorites) {
                     list.child(paletteRow(f.name(), f.palette().custom(), () -> load(f.palette()), () -> {
                         PaletteClientState.deleteFavorite(f.name());
@@ -402,21 +468,22 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
     private FlowLayout paletteRow(String name, List<Item> blocks, Runnable load, @Nullable Runnable delete) {
         FlowLayout row = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(SLOT + 2));
         row.gap(6).verticalAlignment(VerticalAlignment.CENTER).padding(Insets.horizontal(4));
-        row.surface(Ui.inset());
-        row.mouseEnter().subscribe(() -> row.surface(Surface.flat(0x40FFFFFF).and(Surface.outline(Ui.BORDER_HOVER))));
-        row.mouseLeave().subscribe(() -> row.surface(Ui.inset()));
+        boolean[] hot = {false};
+        row.surface((ctx, c) -> KitUi.row(ctx, c.x(), c.y(), c.width(), c.height(), hot[0], false));
+        row.mouseEnter().subscribe(() -> hot[0] = true);
+        row.mouseLeave().subscribe(() -> hot[0] = false);
         row.mouseDown().subscribe((x, y, button) -> {
             if (button != 0) return false;
             load.run();
             return true;
         });
-        LabelComponent label = label(Component.literal(name), ACCENT);
+        LabelComponent label = Ui.label(Component.literal(name), Role.TEXT);
         label.horizontalSizing(Sizing.fixed(130));
         row.child(label);
         row.child(new SwatchesComponent(blocks, null));
         if (delete != null) {
-            row.child(hspace());
-            row.child(w(Ui.flatBtn(Component.literal("×"), b -> delete.run())).sizing(Sizing.fixed(14), Sizing.fixed(14))
+            row.child(Ui.hspace());
+            row.child(w(Ui.flatBtn(Component.literal("×"), b -> delete.run())).sizing(Sizing.fixed(16), Sizing.fixed(16))
                     .tooltip(Component.translatable("shapewright.screen.palette_delete_favorite")));
         }
         return row;
@@ -592,8 +659,9 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
                 for (int slot = 0; slot < Inventory.getSelectionSize(); slot++) {
                     int sx = x + slot * SLOT;
                     boolean on = palette.hasHotbarSlot(slot);
-                    g.fill(sx, y, sx + SLOT - 2, y + SLOT - 2, on ? 0xFF2F6B2F : 0xFF303030);
-                    if (on) g.renderOutline(sx, y, SLOT - 2, SLOT - 2, 0xFF7FD17F);
+                    KitSprites.drawSlot(g, KitTheme.get(), sx, y);
+                    if (on) g.fill(sx + 1, y + 1, sx + SLOT - 3, y + SLOT - 3, (KitUi.color(Role.OK) & 0xFFFFFF) | ON_SLOT_ALPHA);
+                    if (on) g.renderOutline(sx, y, SLOT - 2, SLOT - 2, 0xFF000000 | KitUi.color(Role.OK));
                     ItemStack stack = minecraft != null && minecraft.player != null ? minecraft.player.getInventory().getItem(slot) : ItemStack.EMPTY;
                     g.renderItem(stack, sx + 1, y + 1);
                     if (over(mouseX, mouseY, sx, y) && !stack.isEmpty()) hoveredItem = stack.getItem();
@@ -602,7 +670,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
                 List<Item> custom = palette.custom();
                 for (int i = 0; i < Math.max(custom.size(), 1); i++) {
                     int sx = x + (i % PER_ROW) * SLOT, sy = y + (i / PER_ROW) * SLOT;
-                    g.fill(sx, sy, sx + SLOT - 2, sy + SLOT - 2, 0xFF303030);
+                    KitSprites.drawSlot(g, KitTheme.get(), sx, sy);
                     if (i < custom.size()) {
                         g.renderItem(new ItemStack(custom.get(i)), sx + 1, sy + 1);
                         if (over(mouseX, mouseY, sx, sy)) hoveredItem = custom.get(i);
@@ -711,7 +779,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
     private class PreviewComponent extends BaseComponent {
         @Override
         public void draw(OwoUIDrawContext g, int mouseX, int mouseY, float partialTicks, float delta) {
-            g.fill(x, y, x + width, y + height, 0xFF141414);
+            KitUi.cutout(g, x, y, width, height);
             List<Item> blocks = currentBlocks();
             if (showShape) {
                 // Follow the palette being edited here, even while it is switched off
@@ -728,7 +796,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> {
                 var lines = font.split(Component.translatable("shapewright.screen.palette_empty"), width - 8);
                 int ty = y + height / 2 - lines.size() * 5;
                 for (var line : lines) {
-                    g.drawString(font, line, x + (width - font.width(line)) / 2, ty, 0xFF8888);
+                    g.drawString(font, line, x + (width - font.width(line)) / 2, ty, CUTOUT_WARN, false);
                     ty += 10;
                 }
             } else {
