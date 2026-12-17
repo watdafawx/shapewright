@@ -21,7 +21,16 @@ import io.github.watdafawx.shapewright.editor.brush.BrushSettings;
 import io.github.watdafawx.shapewright.editor.brush.BrushTool;
 import io.github.watdafawx.shapewright.editor.brush.Stroke;
 import io.github.watdafawx.shapewright.hud.HudModel;
-import io.github.watdafawx.shapewright.hud.MenuSkin;
+import io.github.watdafawx.shapewright.client.kit.GuiKitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitButton;
+import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
+import io.github.watdafawx.shapewright.client.kit.KitEditBox;
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.editor.client.EditorOverlay.Tone;
 import io.github.watdafawx.shapewright.mixin.KeyMappingAccessor;
 import io.github.watdafawx.shapewright.network.EditorGotoC2SPacket;
 import io.github.watdafawx.shapewright.network.EditorStopC2SPacket;
@@ -43,7 +52,6 @@ import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
-import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
@@ -78,9 +86,11 @@ import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 /** The world editor's panels and input. Whatever is not on a panel is the world. */
-public final class EditorScreen extends Screen {
+public final class EditorScreen extends Screen implements KitScaled {
 
     private static final int TOP_H = 22, BOTTOM_H = 20, SIDE_W = 170;
+    /** The tool bar, the panels and the bottom bar over the world need about this much room (GUI pixels) for Auto. */
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("world-editor", 410, 240);
     /** Blocks looked at per frame for the counts on the buttons. */
     private static final int COUNT_PER_FRAME = 40_000;
     /** Flying speed in blocks a second, before the speed slider. */
@@ -91,7 +101,7 @@ public final class EditorScreen extends Screen {
     private final EditorCounts counts = new EditorCounts();
     private final Brush brush = new Brush();
     private final ViewPanel view = new ViewPanel();
-    private Button viewButton;
+    private KitButton viewButton;
     /** The paint block Alt+click fills. */
     private int paintSlot;
     /** The column under the pointer while a stroke is drawn, and the view it was read with. */
@@ -99,18 +109,20 @@ public final class EditorScreen extends Screen {
     private @Nullable Aim aim;
     /** Height of the tool strip, the panel on the right and the small one beside the tools. */
     private int toolsHeight, panelHeight, optionsHeight;
-    /** Where the button of the tool in use is. */
-    private int toolMark;
+    /** The tool strip's buttons, each lit while its tool is the one in use. */
+    private final List<ToolButton> toolButtons = new ArrayList<>();
+
+    private record ToolButton(KitButton button, boolean current) {}
     /** The loop being drawn, as screen x, y, x, y... */
     private final DoubleArrayList loop = new DoubleArrayList();
     /** A box being dragged out that is to be joined to the selection. */
     private @Nullable BlockBox pending;
     private @Nullable MoveTool.Handle handle;
-    private @Nullable Button matchButton, reachButton, surfaceButton, combineButton;
-    private @Nullable Button turnLeft, turnRight, flip, flipUp, copy, moveAir, moveEntities, apply, resetMove;
-    private @Nullable Button copySelection, cutSelection, pasteCopy, saveSelection;
-    private @Nullable Button regenHeader, regenArea, regenSeed, regenFill, regenerate;
-    private @Nullable Button adjustHeader, lassoDraw;
+    private @Nullable KitButton matchButton, reachButton, surfaceButton, combineButton;
+    private @Nullable KitButton turnLeft, turnRight, flip, flipUp, copy, moveAir, moveEntities, apply, resetMove;
+    private @Nullable KitButton copySelection, cutSelection, pasteCopy, saveSelection;
+    private @Nullable KitButton regenHeader, regenArea, regenSeed, regenFill, regenerate;
+    private @Nullable KitButton adjustHeader, lassoDraw;
     private @Nullable SelectBrush painting;
     /** Around the block the selection brush would paint at. */
     private @Nullable BlockBox brushAt;
@@ -124,12 +136,12 @@ public final class EditorScreen extends Screen {
     private static String lastSchematic = "";
     /** Where the pointer was last seen, for what a key press points at. */
     private double pointerX, pointerY;
-    private @Nullable Button slopeToggle, slopeSteps, sculptToggle, smoothModeButton;
-    private @Nullable Button paintModeButton, biomeButton, columnToggle, turnsToggle, mirrorToggle;
+    private @Nullable KitButton slopeToggle, slopeSteps, sculptToggle, smoothModeButton;
+    private @Nullable KitButton paintModeButton, biomeButton, columnToggle, turnsToggle, mirrorToggle;
     /** Where the scatter brush says what is copied. */
     private int copyInfoY;
-    private @Nullable Button heightLock, naturalOnly, clearPlants, inSelection, noiseButton;
-    private @Nullable Button mixToggle, maskHeader, maskExcept, maskSurface, pathMode, pathLevel, pathSteps,
+    private @Nullable KitButton heightLock, naturalOnly, clearPlants, inSelection, noiseButton;
+    private @Nullable KitButton mixToggle, maskHeader, maskExcept, maskSurface, pathMode, pathLevel, pathSteps,
             pathReplace, pathPlants, pathNatural, buildPath, clearPath;
     private @Nullable StepSlot stepSlot;
 
@@ -148,11 +160,16 @@ public final class EditorScreen extends Screen {
     private final List<EditBox> fields = new ArrayList<>();
     /** Set while the fields are written from the selection, so that does not count as typing. */
     private boolean syncing;
-    private Button fit, fill, fillMode, replace, keepShape, delete, stop;
-    private Button symmetry, symmetryCentre;
+    private KitButton fit, fill, fillMode, replace, keepShape, delete, stop;
+    private KitButton symmetry, symmetryCentre;
 
     EditorScreen() {
         super(Component.translatable("shapewright.editor.title"));
+    }
+
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
     }
 
     /** The box face under the cursor, or being dragged. */
@@ -204,8 +221,11 @@ public final class EditorScreen extends Screen {
     @Override
     protected void init() {
         fields.clear();
+        toolButtons.clear();
 
-        int x = width - 4;
+        // The display cog is the last thing in the tool bar, at its right end
+        addRenderableWidget(KitUi.display(this, SCALE).trigger(width - 4 - 16, 3));
+        int x = width - 4 - 18;
         x = topButton(x, 44, "close", b -> EditorSession.close());
         x = topButton(x, 58, "goto", b -> goThere());
         x = topButton(x, 50, "history", b -> EditorSession.visit(new UndoHistoryScreen(true)));
@@ -221,7 +241,6 @@ public final class EditorScreen extends Screen {
         viewButton.setTooltip(Tooltip.create(text("view.tooltip")));
 
         int toolY = SIDE_Y + 4;
-        toolMark = -1;
         toolY = toolButton(toolY, null, EditorSession.Pick.BOX, "select");
         for (BrushTool tool : BrushTool.values()) toolY = toolButton(toolY, tool, EditorSession.pick, tool.key());
         toolY += 6;
@@ -269,9 +288,9 @@ public final class EditorScreen extends Screen {
     }
 
     private int toolButton(int y, @Nullable BrushTool tool, EditorSession.Pick pick, String key) {
-        Button b = button(8, y, TOOLS_W - 4, 16, text("tool." + key), press -> useTool(tool, pick));
+        KitButton b = button(8, y, TOOLS_W - 4, 16, text("tool." + key), press -> useTool(tool, pick));
         b.setTooltip(Tooltip.create(text("tool." + key + ".tooltip")));
-        if (tool == EditorSession.tool && (tool != null || pick == EditorSession.pick)) toolMark = y;
+        toolButtons.add(new ToolButton(b, tool == EditorSession.tool && (tool != null || pick == EditorSession.pick)));
         return y + 18;
     }
 
@@ -463,7 +482,7 @@ public final class EditorScreen extends Screen {
     }
 
     private void heightField(int x, int y, int w, String key, @Nullable Integer value, Consumer<Integer> set) {
-        EditBox field = new EditBox(font, x, y + 1, w, 14, text(key));
+        EditBox field = new KitEditBox(KitTheme::get, font, x, y + 1, w, 14, text(key));
         field.setFilter(t -> t.matches("-?\\d{0,4}"));
         field.setMaxLength(5);
         field.setValue(value == null ? "" : value.toString());
@@ -830,7 +849,7 @@ public final class EditorScreen extends Screen {
 
         delete = button(px, y + 148, w, 16, text("delete"), b -> EditorSession.edit(EditOp.DELETE));
         if (saving) {
-            saveName = new EditBox(font, px + 1, y + 168, w - 90, 14, text("save.name"));
+            saveName = new KitEditBox(KitTheme::get, font, px + 1, y + 168, w - 90, 14, text("save.name"));
             saveName.setMaxLength(60);
             saveName.setHint(text("save.name"));
             saveName.setValue(lastName);
@@ -859,18 +878,18 @@ public final class EditorScreen extends Screen {
         return Component.translatable("shapewright.editor." + key, args);
     }
 
-    Button button(int x, int y, int w, int h, Component label, Button.OnPress press) {
+    KitButton button(int x, int y, int w, int h, Component label, Button.OnPress press) {
         return addRenderableWidget(ScreenWidgets.flatButton(x, y, w, h, label, press));
     }
 
     private int topButton(int right, int w, String key, Button.OnPress press) {
-        Button b = button(right - w, 3, w, 16, text(key), press);
+        KitButton b = button(right - w, 3, w, 16, text(key), press);
         if (key.equals("goto")) b.setTooltip(Tooltip.create(text("goto.tooltip")));
         return right - w - 2;
     }
 
     private void addField(int x, int y, int row, int axis) {
-        EditBox field = new EditBox(font, x, y, 44, 14, text(row == 0 ? "corner" : "size"));
+        EditBox field = new KitEditBox(KitTheme::get, font, x, y, 44, 14, text(row == 0 ? "corner" : "size"));
         field.setFilter(s -> s.matches("-?\\d{0,8}"));
         field.setMaxLength(9);
         field.setResponder(value -> typed(row, axis, value));
@@ -950,68 +969,71 @@ public final class EditorScreen extends Screen {
         drawLoop(g);
         ViewPanel.labels(g, font, width, height);
         g.pose().popPose();
-        MenuSkin.window(g, 2, 2, width - 4, TOP_H - 4);
-        MenuSkin.window(g, 6, SIDE_Y, TOOLS_W, toolsHeight);
-        if (optionsHeight > 0) MenuSkin.window(g, OPTIONS_X, SIDE_Y, OPTIONS_W, optionsHeight);
-        MenuSkin.window(g, sideX(), SIDE_Y, SIDE_W, panelHeight);
-        MenuSkin.window(g, 2, height - BOTTOM_H + 1, width - 4, BOTTOM_H - 3);
+        // The bars run off the screen's edges; the kit's 4 px frame lies outside the buttons in them
+        KitUi.panel(g, -1, -3, width + 2, TOP_H + 5);
+        frame(g, 6, SIDE_Y, TOOLS_W, toolsHeight);
+        if (optionsHeight > 0) frame(g, OPTIONS_X, SIDE_Y, OPTIONS_W, optionsHeight);
+        frame(g, sideX(), SIDE_Y, SIDE_W, panelHeight);
+        KitUi.panel(g, -1, height - BOTTOM_H - 2, width + 2, BOTTOM_H + 5);
         super.render(g, mouseX, mouseY, partialTick);
 
         // On the smallest screen the symmetry buttons leave no room for it
-        if (viewButton.getX() >= 12 + font.width(title)) g.drawString(font, title, 8, 7, 0xFFFFFF);
-        if (ViewAids.panelOpen) g.fill(viewButton.getX(), 19, viewButton.getX() + viewButton.getWidth(), 20, 0xFFFFFF55);
+        if (viewButton.getX() >= 12 + font.width(title)) KitUi.drawText(g, font, title, 8, 7, Role.TEXT);
         int px = sideX() + 4, y = SIDE_Y + 4;
-        // The tool in use, marked beside its button
-        if (toolMark >= 0 && !measuring) g.fill(6, toolMark, 8, toolMark + 16, 0xFFFFFF55);
         if (ViewAids.panelOpen) {
             view.draw(g, font, px, SIDE_Y, SIDE_W - 8, panelRoom());
         } else if (EditorSession.tool != null) {
-            g.drawString(font, text("brush." + EditorSession.tool.key()), px, y, 0xFFFF55);
+            KitUi.drawText(g, font, text("brush." + EditorSession.tool.key()), px, y, Role.TEXT);
             if (Brush.painting(EditorSession.PaintMode.SCATTER)) copyInfo(g, px, copyInfoY);
         } else if (pathing) {
-            g.drawString(font, text("path.title", PathTool.points.size()), px, y, 0xFFFF55);
+            KitUi.drawText(g, font, text("path.title", PathTool.points.size()), px, y, Role.TEXT);
         } else if (pasting) {
             if (EditorSession.schematic == null) {
-                g.drawString(font, text("paste.title"), px, y, 0xFFFF55);
+                KitUi.drawText(g, font, text("paste.title"), px, y, Role.TEXT);
             } else {
-                g.drawString(font, font.plainSubstrByWidth(SchematicLibraryFilter.leafName(EditorSession.schematic.name()),
-                        SIDE_W - 8), px, y, 0xFFFF55);
+                KitUi.drawText(g, font, font.plainSubstrByWidth(SchematicLibraryFilter.leafName(EditorSession.schematic.name()),
+                        SIDE_W - 8), px, y, Role.TEXT);
             }
             BlockBox to = MoveTool.destination();
             EditorClip carried = EditorSession.carried();
             if (to != null && carried != null) {
-                g.drawString(font, text("volume", number(carried.positions().size())), px, y + 14, 0xFFFFFF);
-                g.drawString(font, text("paste.at", to.min().getX(), to.min().getY(), to.min().getZ()), px, y + 26, 0xA8A8A8);
+                KitUi.drawText(g, font, text("volume", number(carried.positions().size())), px, y + 14, Role.TEXT);
+                KitUi.drawText(g, font, text("paste.at", to.min().getX(), to.min().getY(), to.min().getZ()), px, y + 26, Role.MUTED);
             }
         } else if (moving) {
-            g.drawString(font, text("move_title"), px, y, 0xFFFF55);
+            KitUi.drawText(g, font, text("move_title"), px, y, Role.TEXT);
             if (region == null) {
-                g.drawString(font, text("select_first"), px, y + 16, 0xA8A8A8);
+                KitUi.drawText(g, font, text("select_first"), px, y + 16, Role.MUTED);
             } else {
-                g.drawString(font, text("volume", number(region.size())), px, y + 14, 0xFFFFFF);
-                g.drawString(font, text("offset", MoveTool.dx, MoveTool.dy, MoveTool.dz), px, y + 26, 0xA8A8A8);
+                KitUi.drawText(g, font, text("volume", number(region.size())), px, y + 14, Role.TEXT);
+                KitUi.drawText(g, font, text("offset", MoveTool.dx, MoveTool.dy, MoveTool.dz), px, y + 26, Role.MUTED);
             }
         } else {
-            g.drawString(font, text(box == null ? "no_selection" : "selection"), px, y, 0xFFFF55);
-            g.drawString(font, text("corner"), px, y + 13, 0xA8A8A8);
-            g.drawString(font, text("size"), px, y + 29, 0xA8A8A8);
-            if (region != null) g.drawString(font, text("volume", number(region.size())), px, y + 45, 0xFFFFFF);
+            KitUi.drawText(g, font, text(box == null ? "no_selection" : "selection"), px, y, Role.TEXT);
+            KitUi.drawText(g, font, text("corner"), px, y + 13, Role.MUTED);
+            KitUi.drawText(g, font, text("size"), px, y + 29, Role.MUTED);
+            if (region != null) KitUi.drawText(g, font, text("volume", number(region.size())), px, y + 45, Role.TEXT);
         }
         bottomBar(g, box);
         ViewPanel.readout(g, font, mouseX, mouseY, mouseY < SIDE_Y + panelHeight + 2 ? sideX() - 4 : width - 4,
                 height - BOTTOM_H - 2);
     }
 
+    /** A kit panel round a rectangle of widgets: its 4 px frame lies 3 px outside, so the widgets keep 1 px clear. */
+    private static void frame(GuiGraphics g, int x, int y, int w, int h) {
+        KitUi.panel(g, x - 3, y - 3, w + 6, h + 6);
+    }
+
     /** What the scatter brush would sprinkle, or that nothing is copied. */
     private void copyInfo(GuiGraphics g, int x, int y) {
         Scatter.Shape copy = EditorSession.copyShape();
         if (copy == null || copy.isEmpty()) {
-            g.drawString(font, text("scatter.nothing"), x, y, 0xFF5555);
-            g.drawString(font, text("scatter.how"), x, y + 11, 0xA8A8A8);
+            KitUi.drawText(g, font, text("scatter.nothing"), x, y, Role.ERROR);
+            KitUi.drawText(g, font, text("scatter.how"), x, y + 11, Role.MUTED);
             return;
         }
-        g.drawString(font, text("scatter.copy", copy.size().getX(), copy.size().getY(), copy.size().getZ()), x, y, 0xFFFFFF);
-        g.drawString(font, text("volume", number(copy.blocks().size())), x, y + 11, 0xA8A8A8);
+        KitUi.drawText(g, font, text("scatter.copy", copy.size().getX(), copy.size().getY(), copy.size().getZ()), x, y, Role.TEXT);
+        KitUi.drawText(g, font, text("volume", number(copy.blocks().size())), x, y + 11, Role.MUTED);
     }
 
     private void drawLoop(GuiGraphics g) {
@@ -1038,7 +1060,8 @@ public final class EditorScreen extends Screen {
         int y = height - BOTTOM_H + 6;
         int room = width - 150, left = 8;
         if (EditorSession.running()) {
-            g.fill(2, height - BOTTOM_H + 1, 2 + (int) ((width - 4) * EditorSession.progress()), height - BOTTOM_H + 2, 0xFF55FF55);
+            g.fill(4, height - BOTTOM_H + 2, 4 + (int) ((width - 8) * EditorSession.progress()), height - BOTTOM_H + 4,
+                    KitUi.color(Role.OK));
         }
         Component line = EditorSession.status();
         Brush.Preview preview = brush.preview();
@@ -1048,22 +1071,22 @@ public final class EditorScreen extends Screen {
         if (plus > 0 || minus > 0) {
             // What the click would do, ahead of the line on the left
             String added = "+" + number(plus), removed = " / -" + number(minus) + "   ";
-            g.drawString(font, added, 8, y, 0x55FF77);
-            g.drawString(font, removed, 8 + font.width(added), y, 0xFF9933);
+            KitUi.drawText(g, font, added, 8, y, Role.OK);
+            KitUi.drawText(g, font, removed, 8 + font.width(added), y, Role.ACCENT);
             int taken = font.width(added) + font.width(removed);
             left += taken;
             room -= taken;
         }
-        int colour = switch (EditorSession.statusTone()) {
-            case GOOD -> 0x55FF55;
-            case BAD -> 0xFF5555;
-            default -> 0xFFFFFF;
+        Role colour = switch (EditorSession.statusTone()) {
+            case GOOD -> Role.OK;
+            case BAD -> Role.ERROR;
+            default -> Role.TEXT;
         };
         if (line == null) {
             line = text(hint(box));
-            colour = 0xA8A8A8;
+            colour = Role.MUTED;
         }
-        g.drawString(font, font.plainSubstrByWidth(line.getString(), room), left, y, colour);
+        KitUi.drawText(g, font, font.plainSubstrByWidth(line.getString(), room), left, y, colour);
     }
 
     private String hint(@Nullable BlockBox box) {
@@ -1212,8 +1235,8 @@ public final class EditorScreen extends Screen {
         int x = (int) ((at[0] + 1) / 2 * width), y = (int) ((1 - at[1]) / 2 * height) - 12;
         String label = instead != null ? instead.getString() : box.sizeX() + " × " + box.sizeY() + " × " + box.sizeZ();
         int w = font.width(label);
-        g.fill(x - w / 2 - 3, y - 2, x + w / 2 + 3, y + 10, 0xA0000000);
-        g.drawString(font, label, x - w / 2, y, 0xFFFFFF);
+        EditorOverlay.box(g, x - w / 2 - 5, y - 4, w + 10, 15);
+        EditorOverlay.text(g, font, label, x - w / 2, y, Tone.TEXT);
     }
 
     private static String number(long n) {
@@ -1222,6 +1245,9 @@ public final class EditorScreen extends Screen {
 
     private void updateWidgets() {
         stop.visible = EditorSession.running();
+        boolean measuring = ViewAids.measuring();
+        for (ToolButton tool : toolButtons) tool.button().setSelected(tool.current() && !measuring);
+        viewButton.setSelected(ViewAids.panelOpen);
         symmetry.setMessage(text("symmetry." + EditorSession.symmetry.mode().name().toLowerCase(Locale.ROOT)));
         symmetryCentre.visible = EditorSession.symmetry.on();
         viewButton.setX((EditorSession.symmetry.on() ? symmetryCentre : symmetry).getX() - 2 - viewButton.getWidth());
@@ -1282,6 +1308,14 @@ public final class EditorScreen extends Screen {
         fillMode.setMessage(text(EditorSession.airOnly ? "air_only" : "everything"));
         keepShape.setMessage(text(EditorSession.keepShape ? "keep_shape.on" : "keep_shape.off"));
         mixToggle.setMessage(text(EditorSession.useMix ? "mix.on" : "mix"));
+        lit(fillMode, EditorSession.airOnly);
+        lit(keepShape, EditorSession.keepShape);
+        lit(mixToggle, EditorSession.useMix);
+    }
+
+    /** A button for something on or off shows it with the kit's accent bar. */
+    private static void lit(@Nullable KitButton button, boolean on) {
+        if (button != null) button.setSelected(on);
     }
 
     private void updateOptions() {
@@ -1290,6 +1324,7 @@ public final class EditorScreen extends Screen {
                     text(EditorSession.mask().isEmpty() ? "mask.off" : "mask.on")));
         }
         if (maskExcept != null) maskExcept.setMessage(text(EditorSession.maskExcept ? "mask.except" : "mask.only"));
+        lit(maskSurface, EditorSession.maskSurface);
         if (maskSurface != null) maskSurface.setMessage(toggle("mask.surface", EditorSession.maskSurface));
         if (adjustHeader != null) adjustHeader.setMessage(text(EditorSession.adjustOpen ? "adjust.open" : "adjust.closed"));
         if (lassoDraw != null) lassoDraw.setMessage(text(EditorSession.lassoBrush ? "lasso_draw.brush" : "lasso_draw.loop"));
@@ -1306,6 +1341,7 @@ public final class EditorScreen extends Screen {
         }
         if (matchButton != null) matchButton.setMessage(text("match." + EditorSession.match.name().toLowerCase(Locale.ROOT)));
         if (reachButton != null) reachButton.setMessage(text("reach." + EditorSession.reach.name().toLowerCase(Locale.ROOT)));
+        lit(surfaceButton, EditorSession.surfaceOnly);
         if (surfaceButton != null) surfaceButton.setMessage(toggle("surface", EditorSession.surfaceOnly));
     }
 
@@ -1316,16 +1352,24 @@ public final class EditorScreen extends Screen {
         if (copy != null) {
             // Several in a row always leave the original
             copy.setMessage(toggle("copy", EditorSession.moveCopy || MoveTool.copies > 1));
+            copy.setSelected(EditorSession.moveCopy || MoveTool.copies > 1);
             copy.active = MoveTool.copies == 1;
         }
         moveAir.setMessage(pasting ? toggle("paste.air", EditorSession.pasteAir) : toggle("move_air", EditorSession.moveAir));
         moveEntities.setMessage(toggle("entities", EditorSession.entities));
+        lit(moveAir, pasting ? EditorSession.pasteAir : EditorSession.moveAir);
+        lit(moveEntities, EditorSession.entities);
         apply.active = MoveTool.pending() && !EditorSession.running();
         resetMove.active = pasting || MoveTool.pending();
     }
 
     private void updatePathWidgets() {
         pathMode.setMessage(text("path.mode." + EditorSession.pathMode.name().toLowerCase(Locale.ROOT)));
+        lit(pathSteps, EditorSession.pathSteps);
+        lit(pathLevel, EditorSession.pathLevel);
+        lit(pathReplace, EditorSession.pathReplace);
+        lit(pathPlants, EditorSession.clearPlants);
+        lit(pathNatural, EditorSession.naturalOnly);
         if (pathSteps != null) pathSteps.setMessage(toggle("steps", EditorSession.pathSteps));
         if (pathLevel != null) pathLevel.setMessage(text(EditorSession.pathLevel ? "path.level.on" : "path.level.off"));
         if (pathReplace != null) pathReplace.setMessage(toggle("path.replace", EditorSession.pathReplace));
@@ -1336,6 +1380,15 @@ public final class EditorScreen extends Screen {
     }
 
     private void updateBrushWidgets() {
+        lit(slopeToggle, EditorSession.slope);
+        lit(slopeSteps, EditorSession.slopeSteps);
+        lit(sculptToggle, EditorSession.sculpt3d);
+        lit(columnToggle, EditorSession.biomeColumn);
+        lit(turnsToggle, EditorSession.randomTurns);
+        lit(mirrorToggle, EditorSession.randomMirror);
+        lit(naturalOnly, EditorSession.naturalOnly);
+        lit(clearPlants, EditorSession.clearPlants);
+        lit(inSelection, EditorSession.inSelection);
         if (slopeToggle != null) slopeToggle.setMessage(text(EditorSession.slope ? "slope.on" : "slope.off"));
         if (slopeSteps != null) slopeSteps.setMessage(toggle("steps", EditorSession.slopeSteps));
         if (sculptToggle != null) sculptToggle.setMessage(text(EditorSession.sculpt3d ? "sculpt.on" : "sculpt.off"));
@@ -2085,8 +2138,7 @@ public final class EditorScreen extends Screen {
 
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            MenuSkin.button(g, getX(), getY(), getWidth(), getHeight(), slot == index ? MenuSkin.State.SELECTED
-                    : isHovered() ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL);
+            EditorOverlay.wellFace(g, getX(), getY(), getWidth(), getHeight(), isHovered(), slot == index);
             Block shown = block.get();
             Component name = text("slot." + index);
             if (EditorSession.useMix && index != 1) {
@@ -2105,7 +2157,9 @@ public final class EditorScreen extends Screen {
                 if (!stack.isEmpty()) g.renderItem(stack, getX() + 2, getY());
                 name = text("slot." + index + ".value", shown.getName());
             }
-            g.drawString(font, font.plainSubstrByWidth(name.getString(), getWidth() - 26), getX() + 22, getY() + 4, 0xFFFFFF);
+            g.drawString(font, font.plainSubstrByWidth(name.getString(), getWidth() - 26), getX() + 22, getY() + 4,
+                    EditorOverlay.wellText(), false);
+            EditorOverlay.wellEdge(g, getX(), getY(), getWidth(), getHeight(), slot == index);
         }
 
         @Override
@@ -2142,21 +2196,21 @@ public final class EditorScreen extends Screen {
 
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            MenuSkin.button(g, getX(), getY(), getWidth(), getHeight(), paintSlot == index ? MenuSkin.State.SELECTED
-                    : isHovered() ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL);
+            EditorOverlay.wellFace(g, getX(), getY(), getWidth(), getHeight(), isHovered(), paintSlot == index);
             BlockState state = EditorSession.paint[index];
             Component name = text("paint.empty");
-            int colour = 0xFFFFFF;
+            int colour = EditorOverlay.wellText();
             if (state != null) {
                 ItemStack stack = new ItemStack(state.getBlock());
                 if (!stack.isEmpty()) g.renderItem(stack, getX() + 2, getY());
                 name = state.getBlock().getName();
                 if (picking(EditorSession.Pick.PATH) && EditorSession.pathMode == PathSettings.Mode.ROAD
                         && EditorSession.pathSteps && !StepMaterial.of(state.getBlock()).hasAny()) {
-                    colour = 0xFFAA55;
+                    colour = KitUi.theme().rowAccentGold;
                 }
             }
-            g.drawString(font, font.plainSubstrByWidth(name.getString(), getWidth() - 26), getX() + 22, getY() + 4, colour);
+            g.drawString(font, font.plainSubstrByWidth(name.getString(), getWidth() - 26), getX() + 22, getY() + 4, colour, false);
+            EditorOverlay.wellEdge(g, getX(), getY(), getWidth(), getHeight(), paintSlot == index);
         }
 
         @Override
@@ -2208,15 +2262,15 @@ public final class EditorScreen extends Screen {
 
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            MenuSkin.button(g, getX(), getY(), getWidth(), getHeight(),
-                    isHovered() ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL);
+            EditorOverlay.wellFace(g, getX(), getY(), getWidth(), getHeight(), isHovered(), false);
             Block block = EditorSession.stepMaterial;
             ItemStack stack = new ItemStack(block);
             if (!stack.isEmpty()) g.renderItem(stack, getX() + 2, getY());
             StepMaterial mat = StepMaterial.of(block);
             Component label = mat.hasAny() ? block.getName() : text("steps.missing_short", block.getName());
-            int colour = mat.hasAny() ? 0xFFFFFF : 0xFFAA55;
-            g.drawString(font, font.plainSubstrByWidth(label.getString(), getWidth() - 26), getX() + 22, getY() + 4, colour);
+            int colour = mat.hasAny() ? EditorOverlay.wellText() : KitUi.theme().rowAccentGold;
+            g.drawString(font, font.plainSubstrByWidth(label.getString(), getWidth() - 26), getX() + 22, getY() + 4, colour, false);
+            EditorOverlay.wellEdge(g, getX(), getY(), getWidth(), getHeight(), false);
         }
 
         @Override
@@ -2247,11 +2301,12 @@ public final class EditorScreen extends Screen {
 
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            MenuSkin.button(g, getX(), getY(), getWidth(), getHeight(), isHovered() ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL);
+            EditorOverlay.wellFace(g, getX(), getY(), getWidth(), getHeight(), isHovered(), false);
             BlockState state = EditorSession.maskBlocks[index];
             ItemStack stack = state == null ? ItemStack.EMPTY : new ItemStack(state.getBlock());
             if (!stack.isEmpty()) g.renderItem(stack, getX() + 4, getY());
-            else g.drawString(font, state == null ? "+" : "?", getX() + 10, getY() + 4, 0xA8A8A8);
+            else g.drawString(font, state == null ? "+" : "?", getX() + 10, getY() + 4, EditorOverlay.wellMuted(), false);
+            EditorOverlay.wellEdge(g, getX(), getY(), getWidth(), getHeight(), false);
         }
 
         @Override
@@ -2261,12 +2316,12 @@ public final class EditorScreen extends Screen {
     }
 
     /** How much of the mix one block gets, shown as its part of the whole. */
-    private static final class ShareSlider extends AbstractSliderButton {
+    private static final class ShareSlider extends KitSliderButton {
 
         private final int index;
 
         ShareSlider(int x, int y, int w, int index) {
-            super(x, y, w, 16, Component.empty(), (EditorSession.shares[index] - 1) / (double) (Mix.MAX_SHARE - 1));
+            super(x, y, w, 16, (EditorSession.shares[index] - 1) / (double) (Mix.MAX_SHARE - 1));
             this.index = index;
             updateMessage();
             setTooltip(Tooltip.create(text("share.tooltip")));
@@ -2295,7 +2350,7 @@ public final class EditorScreen extends Screen {
         }
     }
 
-    private static final class IntSlider extends AbstractSliderButton {
+    private static final class IntSlider extends KitSliderButton {
 
         private final String key;
         private final int min, max;
@@ -2303,7 +2358,7 @@ public final class EditorScreen extends Screen {
         private final IntConsumer set;
 
         IntSlider(int x, int y, int w, String key, int min, int max, IntSupplier get, IntConsumer set) {
-            super(x, y, w, 16, Component.empty(), (get.getAsInt() - min) / (double) (max - min));
+            super(x, y, w, 16, (get.getAsInt() - min) / (double) (max - min));
             this.key = key;
             this.min = min;
             this.max = max;
@@ -2330,12 +2385,12 @@ public final class EditorScreen extends Screen {
         }
     }
 
-    private static final class SpeedSlider extends AbstractSliderButton {
+    private static final class SpeedSlider extends KitSliderButton {
 
         private static final double SLOWEST = 0.25, FASTEST = 8;
 
         SpeedSlider(int x, int y, int w, int h) {
-            super(x, y, w, h, Component.empty(), Math.log(EditorSession.speed / SLOWEST) / Math.log(FASTEST / SLOWEST));
+            super(x, y, w, h, Math.log(EditorSession.speed / SLOWEST) / Math.log(FASTEST / SLOWEST));
             updateMessage();
         }
 

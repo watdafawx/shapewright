@@ -1,10 +1,13 @@
 package io.github.watdafawx.shapewright.editor.client;
 
+import io.github.watdafawx.shapewright.client.kit.KitButton;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import io.github.watdafawx.shapewright.editor.Measure;
+import io.github.watdafawx.shapewright.editor.client.EditorOverlay.Tone;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -26,14 +29,13 @@ import java.util.Locale;
 public final class ViewPanel {
 
     private static final int ROW = 18, LINE = 10, ROWS = 5;
-    private static final int WHITE = 0xFFFFFF, GREY = 0xA8A8A8, TITLE = 0xFFFF55, RULER = 0x55FFFF;
 
-    private record Row(String text, int colour) {}
+    private record Row(String text, Tone tone) {}
 
     /** What the readout at the pointer last said. */
     private static List<String> said = List.of();
 
-    private Button ruler, back, clear, hidden, bright, info;
+    private KitButton ruler, back, clear, hidden, bright, info;
 
     public static List<String> said() {
         return said;
@@ -75,11 +77,15 @@ public final class ViewPanel {
 
     void update() {
         ruler.setMessage(toggle("view.ruler", ViewAids.ruler));
+        ruler.setSelected(ViewAids.ruler);
         back.active = !ViewAids.points.isEmpty();
         clear.active = !ViewAids.points.isEmpty();
         hidden.setMessage(toggle("view.hidden", ViewAids.showHidden));
+        hidden.setSelected(ViewAids.showHidden);
         bright.setMessage(toggle("view.bright", ViewAids.fullBright));
+        bright.setSelected(ViewAids.fullBright);
         info.setMessage(toggle("view.info", ViewAids.blockInfo));
+        info.setSelected(ViewAids.blockInfo);
     }
 
     /** The panel's height, which grows with what the ruler has to say but never past {@code most}. */
@@ -90,11 +96,11 @@ public final class ViewPanel {
 
     /** The title and the ruler's figures. */
     void draw(GuiGraphics g, Font font, int x, int y, int w, int most) {
-        g.drawString(font, text("view.title"), x, y + 4, TITLE);
+        KitUi.drawText(g, font, text("view.title"), x, y + 4, Role.TEXT);
         int buttons = 16 + ROWS * ROW + 2;
         int line = y + buttons;
         for (Row row : rows((most - buttons - 4) / LINE)) {
-            g.drawString(font, font.plainSubstrByWidth(row.text(), w), x, line, row.colour());
+            g.drawString(font, font.plainSubstrByWidth(row.text(), w), x, line, row.tone().onPanel(), false);
             line += LINE;
         }
     }
@@ -104,27 +110,27 @@ public final class ViewPanel {
         List<BlockPos> points = ViewAids.points;
         List<Row> rows = new ArrayList<>();
         if (points.isEmpty()) {
-            if (ViewAids.ruler) rows.add(new Row(text("view.click").getString(), GREY));
+            if (ViewAids.ruler) rows.add(new Row(text("view.click").getString(), Tone.MUTED));
             return rows;
         }
         if (points.size() == 1) {
             BlockPos at = points.getFirst();
-            rows.add(new Row(text("view.from", at.getX(), at.getY(), at.getZ()).getString(), GREY));
+            rows.add(new Row(text("view.from", at.getX(), at.getY(), at.getZ()).getString(), Tone.MUTED));
             return rows;
         }
         Measure.Leg total = Measure.total(points);
-        rows.add(new Row(text("view.total", length(total)).getString(), TITLE));
-        rows.add(new Row(text("view.offsets", signed(total.dx()), signed(total.dy()), signed(total.dz())).getString(), WHITE));
+        rows.add(new Row(text("view.total", length(total)).getString(), Tone.ACCENT));
+        rows.add(new Row(text("view.offsets", signed(total.dx()), signed(total.dy()), signed(total.dz())).getString(), Tone.TEXT));
         List<Measure.Leg> legs = Measure.legs(points);
         int shown = Math.max(0, Math.min(legs.size(), room - rows.size()));
         // One line goes to saying that some are left out
         if (shown < legs.size()) {
             shown = Math.max(0, shown - 1);
-            rows.add(new Row(text("view.earlier", legs.size() - shown).getString(), GREY));
+            rows.add(new Row(text("view.earlier", legs.size() - shown).getString(), Tone.MUTED));
         }
         for (int i = legs.size() - shown; i < legs.size(); i++) {
             Measure.Leg leg = legs.get(i);
-            rows.add(new Row((i + 1) + ". " + length(leg) + "  " + offsets(leg), RULER));
+            rows.add(new Row((i + 1) + ". " + length(leg) + "  " + offsets(leg), Tone.LEG));
         }
         return rows;
     }
@@ -151,34 +157,34 @@ public final class ViewPanel {
         List<Rect2i> taken = new ArrayList<>();
         for (int i = legs.size() - 1; i >= 0; i--) {
             Vec3 middle = Vec3.atCenterOf(points.get(i)).lerp(Vec3.atCenterOf(points.get(i + 1)), 0.5);
-            label(g, font, width, height, middle, 0, List.of(length(legs.get(i)), offsets(legs.get(i))), RULER, taken);
+            label(g, font, width, height, middle, 0, List.of(length(legs.get(i)), offsets(legs.get(i))), Tone.LEG, taken);
         }
         if (legs.size() > 1) {
             label(g, font, width, height, Vec3.atCenterOf(points.getLast()), -18,
-                    List.of(text("view.total", length(Measure.total(points))).getString()), TITLE, taken);
+                    List.of(text("view.total", length(Measure.total(points))).getString()), Tone.ACCENT, taken);
         }
         // The stretch a click would add
         BlockPos next = ViewAids.pointed;
         if (ViewAids.measuring() && next != null && !points.isEmpty() && !next.equals(points.getLast())) {
             label(g, font, width, height, Vec3.atCenterOf(next), -18,
-                    List.of(length(Measure.Leg.between(points.getLast(), next))), GREY, taken);
+                    List.of(length(Measure.Leg.between(points.getLast(), next))), Tone.MUTED, taken);
         }
     }
 
     private static void label(GuiGraphics g, Font font, int width, int height, Vec3 point, int lift,
-                              List<String> lines, int colour, List<Rect2i> taken) {
+                              List<String> lines, Tone tone, List<Rect2i> taken) {
         double[] at = EditorSession.project(point);
         if (at == null || Math.abs(at[0]) > 1 || Math.abs(at[1]) > 1) return;
         int x = (int) ((at[0] + 1) / 2 * width), y = (int) ((1 - at[1]) / 2 * height) + lift - lines.size() * LINE / 2;
         int w = 0;
         for (String line : lines) w = Math.max(w, font.width(line));
-        Rect2i box = free(x - w / 2 - 3, y - 2, w + 6, lines.size() * LINE + 2, taken);
+        Rect2i box = free(x - w / 2 - 5, y - 4, w + 10, lines.size() * LINE + 5, taken);
         if (box == null) return;
         taken.add(box);
-        y = box.getY() + 2;
-        g.fill(box.getX(), box.getY(), box.getX() + box.getWidth(), box.getY() + box.getHeight(), 0xA0000000);
+        y = box.getY() + 3;
+        EditorOverlay.box(g, box.getX(), box.getY(), box.getWidth(), box.getHeight());
         for (String line : lines) {
-            g.drawString(font, line, x - font.width(line) / 2, y, colour);
+            EditorOverlay.text(g, font, line, x - font.width(line) / 2, y, tone);
             y += LINE;
         }
     }
@@ -218,8 +224,8 @@ public final class ViewPanel {
         g.pose().pushPose();
         // Over the panels, should it reach one
         g.pose().translate(0, 0, 200);
-        g.fill(x - 3, y - 3, x + w + 3, y + h + 1, 0xD0000000);
-        for (int i = 0; i < said.size(); i++) g.drawString(font, said.get(i), x, y + i * LINE, i == 0 ? WHITE : GREY);
+        EditorOverlay.box(g, x - 5, y - 5, w + 10, h + 6);
+        for (int i = 0; i < said.size(); i++) EditorOverlay.text(g, font, said.get(i), x, y + i * LINE, i == 0 ? Tone.TEXT : Tone.MUTED);
         g.pose().popPose();
     }
 }

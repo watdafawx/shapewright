@@ -1,7 +1,8 @@
 package io.github.watdafawx.shapewright.editor.client;
 
 import io.github.watdafawx.shapewright.editor.Region;
-import io.github.watdafawx.shapewright.hud.MenuSkin;
+import io.github.watdafawx.shapewright.client.kit.GuiKitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.screen.BlockSearch;
 import io.github.watdafawx.shapewright.utilities.ItemQuery;
 import net.minecraft.Util;
@@ -125,17 +126,18 @@ public final class BiomeScreen extends ListScreen {
         @Override
         protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             boolean current = row.id().equals(here);
-            MenuSkin.button(g, getX(), getY(), getWidth(), getHeight(),
-                    current ? MenuSkin.State.SELECTED : isHovered() ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL);
-            // Its grass and its water, which is what a change of biome shows
+            GuiKitTheme theme = KitUi.theme();
+            KitUi.row(g, getX(), getY(), getWidth(), getHeight(), isHovered(), current);
+            // Its grass and its water, which is what a change of biome shows: the biome's own colours, edged to stand out
             g.fill(getX() + 4, getY() + 4, getX() + 13, getY() + 13, 0xFF000000 | row.biome().getGrassColor(0, 0));
             g.fill(getX() + 14, getY() + 4, getX() + 23, getY() + 13, 0xFF000000 | row.biome().getWaterColor());
+            g.renderOutline(getX() + 3, getY() + 3, 21, 11, theme.dividerDark);
             // Whose it is, for one a mod or data pack added
             String mod = row.id().getNamespace().equals("minecraft") ? "" : row.id().getNamespace();
             int right = getX() + getWidth() - 5 - font.width(mod);
             g.drawString(font, font.plainSubstrByWidth(row.name().getString(), right - getX() - 32),
-                    getX() + 28, getY() + 5, 0xFFFFFF);
-            g.drawString(font, mod, right, getY() + 5, 0xA8A8A8);
+                    getX() + 28, getY() + 5, theme.rowText, false);
+            g.drawString(font, mod, right, getY() + 5, theme.rowMuted, false);
         }
 
         @Override

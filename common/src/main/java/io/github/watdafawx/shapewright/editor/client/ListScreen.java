@@ -1,6 +1,9 @@
 package io.github.watdafawx.shapewright.editor.client;
 
-import io.github.watdafawx.shapewright.hud.MenuSkin;
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import io.github.watdafawx.shapewright.screen.ScreenWidgets;
 import io.github.watdafawx.shapewright.screen.ScrollBar;
 import io.github.watdafawx.shapewright.screen.SearchBox;
@@ -12,10 +15,12 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 /** A window over the editor with a scrolled list of rows; closing it goes back. */
-abstract class ListScreen extends Screen {
+abstract class ListScreen extends Screen implements KitScaled {
 
     static final int W = 260, ROW_H = 18;
     private static final int FOOTER_H = 26, SEARCH_H = 20;
+    /** The same scale for every list window: they are one kind of screen, and are 260 wide and as tall as they can be. */
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("editor-list", W + 40, 300);
 
     private final Screen back;
     /** Height above the rows: title, line under it, and whatever a screen adds. */
@@ -34,11 +39,16 @@ abstract class ListScreen extends Screen {
 
     abstract AbstractWidget row(int index, int x, int y, int w);
 
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
     /** The line under the title. */
     abstract Component subtitle();
 
     int subtitleColour() {
-        return 0xA8A8A8;
+        return KitUi.muted();
     }
 
     /** The hint of the search field over the rows, null for a list without one. */
@@ -82,6 +92,8 @@ abstract class ListScreen extends Screen {
 
     @Override
     protected void init() {
+        // The cog sits in the header, at its right end
+        addRenderableWidget(KitUi.display(this, SCALE).trigger(left() + W - 6 - 16, top() + 6));
         Component hint = searchHint();
         if (hint != null) {
             if (search == null) {
@@ -130,21 +142,24 @@ abstract class ListScreen extends Screen {
         return true;
     }
 
+    /** What lies under the widgets: the panel, and the well the rows stand in. */
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        MenuSkin.backdrop(g, 0, 0, width, height);
-        MenuSkin.window(g, left(), top(), W, panelH());
+        KitUi.backdrop(g, 0, 0, width, height);
+        KitUi.panel(g, left(), top(), W, panelH());
+        KitUi.inset(g, left() + 5, rowsTop() - 1, W - 10, visibleRows() * ROW_H + 1);
+        g.drawString(font, font.plainSubstrByWidth(title.getString(), W - 20 - 26), left() + 10, top() + 8, KitUi.text(), false);
+        g.drawString(font, font.plainSubstrByWidth(subtitle().getString(), W - 20 - 26), left() + 10, top() + 20,
+                subtitleColour(), false);
     }
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick);
-        g.drawString(font, title, left() + 8, top() + 8, 0xFFFF55);
-        g.drawString(font, subtitle(), left() + 8, top() + 20, subtitleColour());
         bar.render(g, barX(), rowsTop(), visibleRows() * ROW_H, rowCount(), visibleRows(), scroll, mouseX, mouseY);
         if (rowCount() > visibleRows()) {
-            g.drawString(font, (scroll + 1) + "-" + Math.min(rowCount(), scroll + visibleRows()) + " / " + rowCount(),
-                    left() + 8, top() + panelH() - 18, 0x777777);
+            KitUi.drawText(g, font, (scroll + 1) + "-" + Math.min(rowCount(), scroll + visibleRows()) + " / " + rowCount(),
+                    left() + 10, top() + panelH() - 18, Role.MUTED);
         }
     }
 
