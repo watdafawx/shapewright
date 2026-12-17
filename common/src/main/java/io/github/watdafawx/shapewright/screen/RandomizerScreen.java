@@ -2,7 +2,7 @@ package io.github.watdafawx.shapewright.screen;
 
 import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
 import io.github.watdafawx.shapewright.client.kit.KitScaled;
-import io.github.watdafawx.shapewright.client.kit.KitSprites;
+import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import net.minecraft.client.gui.GuiGraphics;

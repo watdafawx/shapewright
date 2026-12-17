@@ -1,15 +1,15 @@
 package io.github.watdafawx.shapewright;
 
-import io.github.watdafawx.shapewright.client.kit.GuiKitTheme;
+import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.shapewright.drones.block.entity.DroneStationBlockEntity;
 import io.github.watdafawx.shapewright.drones.client.gui.DroneStationScreen;
 import io.github.watdafawx.shapewright.drones.init.DroneBlocks;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.GameType;
-import io.github.watdafawx.shapewright.client.kit.KitButton;
+import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
-import io.github.watdafawx.shapewright.client.kit.KitIconButton;
+import io.github.watdafawx.foxui.KitIconButton;
 import io.github.watdafawx.shapewright.client.kit.KitPopovers;
 import io.github.watdafawx.shapewright.client.kit.KitScaled;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;

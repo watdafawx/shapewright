@@ -29,3 +29,4 @@ run-server
 *.kra~
 *.png~
 common/logs/
+!gradle/fox-ui/**/*.jar

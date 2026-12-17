@@ -105,7 +105,15 @@ repositories {
     }
 }
 
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = rootProject.file('gradle/fox-ui') } }
+        filter { includeModule 'io.github.watdafawx', 'fox-ui-neoforge'; includeModule 'io.github.watdafawx', 'fox-ui-fabric' }
+    }
+}
+
 dependencies {
+    jarJar(implementation("io.github.watdafawx:fox-ui-neoforge:${fox_ui_version}"))
     // Drone Station: Patchouli guide book and KubeJS events are optional, so compile only.
     compileOnly("vazkii.patchouli:Patchouli:${patchouli_version}")
     compileOnly("dev.latvian.mods:kubejs-neoforge:${kubejs_version}")

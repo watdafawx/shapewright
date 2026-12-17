@@ -1,5 +1,8 @@
 package io.github.watdafawx.shapewright.client.kit;
 
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitButton;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;

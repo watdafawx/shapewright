@@ -1,6 +1,6 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.client.kit.GuiKitTheme;
+import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
 import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
 import io.github.watdafawx.shapewright.client.kit.KitScaled;

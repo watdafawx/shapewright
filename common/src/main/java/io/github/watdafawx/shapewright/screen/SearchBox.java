@@ -2,7 +2,7 @@ package io.github.watdafawx.shapewright.screen;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import io.github.watdafawx.shapewright.client.kit.KitEditBox;
+import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;

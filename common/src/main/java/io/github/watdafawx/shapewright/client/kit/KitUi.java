@@ -1,5 +1,7 @@
 package io.github.watdafawx.shapewright.client.kit;
 
+import io.github.watdafawx.foxui.GuiKitTheme;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;

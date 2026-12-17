@@ -1,10 +1,10 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.client.kit.GuiKitTheme;
-import io.github.watdafawx.shapewright.client.kit.KitButton;
-import io.github.watdafawx.shapewright.client.kit.KitCheckbox;
-import io.github.watdafawx.shapewright.client.kit.KitEditBox;
-import io.github.watdafawx.shapewright.client.kit.KitSwitch;
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitButton;
+import io.github.watdafawx.foxui.KitCheckbox;
+import io.github.watdafawx.foxui.KitEditBox;
+import io.github.watdafawx.foxui.KitSwitch;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.wispforest.owo.ui.base.BaseComponent;

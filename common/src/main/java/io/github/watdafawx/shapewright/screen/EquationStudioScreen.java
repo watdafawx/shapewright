@@ -5,7 +5,7 @@ import io.github.watdafawx.shapewright.client.kit.KitPopovers;
 import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
 import io.github.watdafawx.shapewright.client.kit.KitScaled;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
-import io.github.watdafawx.shapewright.client.kit.KitTrackSlider;
+import io.github.watdafawx.foxui.KitTrackSlider;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.wispforest.owo.ui.base.BaseComponent;
 import io.wispforest.owo.ui.base.BaseOwoScreen;

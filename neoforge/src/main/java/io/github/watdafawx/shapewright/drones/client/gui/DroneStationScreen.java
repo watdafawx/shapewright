@@ -1,12 +1,12 @@
 package io.github.watdafawx.shapewright.drones.client.gui;
 
-import io.github.watdafawx.shapewright.client.kit.GuiKitTheme;
-import io.github.watdafawx.shapewright.client.kit.KitButton;
+import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
 import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
 import io.github.watdafawx.shapewright.client.kit.KitScaled;
-import io.github.watdafawx.shapewright.client.kit.KitScrollbar;
-import io.github.watdafawx.shapewright.client.kit.KitSprites;
+import io.github.watdafawx.foxui.KitScrollbar;
+import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.screen.ScreenWidgets;

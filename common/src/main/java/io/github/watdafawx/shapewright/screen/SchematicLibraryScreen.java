@@ -1,10 +1,10 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.client.kit.GuiKitTheme;
+import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
 import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
 import io.github.watdafawx.shapewright.client.kit.KitScaled;
-import io.github.watdafawx.shapewright.client.kit.KitScrollbar;
+import io.github.watdafawx.foxui.KitScrollbar;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary.Entry;

@@ -1,6 +1,6 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.client.kit.KitScrollbar;
+import io.github.watdafawx.foxui.KitScrollbar;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import net.minecraft.client.gui.GuiGraphics;
 

@@ -12,7 +12,15 @@ repositories {
         url = 'https://api.modrinth.com/maven'
     }
 }
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = rootProject.file('gradle/fox-ui') } }
+        filter { includeModule 'io.github.watdafawx', 'fox-ui-neoforge'; includeModule 'io.github.watdafawx', 'fox-ui-fabric' }
+    }
+}
+
 dependencies {
+    include(modImplementation("io.github.watdafawx:fox-ui-fabric:${fox_ui_version}"))
     minecraft "com.mojang:minecraft:${minecraft_version}"
     mappings loom.layered {
         officialMojangMappings()

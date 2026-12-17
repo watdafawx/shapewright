@@ -1,3 +1,9 @@
+## 5.19.40
+
+- Bundles [Fox UI 1.0.0](https://github.com/watdafawx/Fox-UI/releases/tag/v1.0.0). No separate library download is needed.
+- All screens now share the same controls, including the Drone Station and World Editor. The settings gear opens theme and scale options. Ctrl-click switches themes and Shift-click cycles the screen scale. Headers and scrollbars have improved spacing. The old Look option now applies only to the in-world HUD.
+- The interface takes inspiration from Applied Energistics 2 by Team AppliedEnergistics and the AE2 Darkmode 1.4 resource pack. Both are optional.
+
 ## 5.19.39
 
 Only the client needs updating.

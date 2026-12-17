@@ -1,6 +1,6 @@
 package io.github.watdafawx.shapewright.mixin;
 
-import io.github.watdafawx.shapewright.client.kit.PlainEditBox;
+import io.github.watdafawx.foxui.PlainEditBox;
 import net.minecraft.client.gui.components.EditBox;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;

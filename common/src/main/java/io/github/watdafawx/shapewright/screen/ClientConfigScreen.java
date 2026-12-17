@@ -1,11 +1,11 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.client.kit.KitEditBox;
+import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
 import io.github.watdafawx.shapewright.client.kit.KitScaled;
-import io.github.watdafawx.shapewright.client.kit.KitSwitch;
+import io.github.watdafawx.foxui.KitSwitch;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
-import io.github.watdafawx.shapewright.client.kit.KitTrackSlider;
+import io.github.watdafawx.foxui.KitTrackSlider;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import net.minecraft.client.gui.GuiGraphics;

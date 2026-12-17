@@ -1,6 +1,6 @@
 package io.github.watdafawx.shapewright.editor.client;
 
-import io.github.watdafawx.shapewright.client.kit.GuiKitTheme;
+import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;

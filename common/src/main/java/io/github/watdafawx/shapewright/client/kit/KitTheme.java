@@ -1,5 +1,7 @@
 package io.github.watdafawx.shapewright.client.kit;
 
+import io.github.watdafawx.foxui.GuiKitTheme;
+
 import java.util.List;
 
 import net.minecraft.client.Minecraft;
@@ -19,10 +21,10 @@ public final class KitTheme {
 
     public static GuiKitTheme get() {
         Minecraft mc = Minecraft.getInstance();
-        KitThemeMode mode = GuiKitTheme.savedMode();
+        KitThemeMode mode = KitPreferences.savedMode();
         List<String> packs = mc.getResourcePackRepository().getSelectedIds().stream().toList();
         if (cached == null || cachedMode != mode || !packs.equals(cachedPacks)) {
-            cached = GuiKitTheme.load(mode);
+            cached = KitPreferences.load(mode);
             cachedMode = mode;
             cachedPacks = packs;
         }
@@ -31,7 +33,7 @@ public final class KitTheme {
 
     /** Saves the mode; the next {@link #get()} loads the matching theme. */
     public static void setMode(KitThemeMode mode) {
-        GuiKitTheme.saveMode(mode);
+        KitPreferences.saveMode(mode);
     }
 
     public static boolean dark() {

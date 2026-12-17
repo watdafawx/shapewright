@@ -1,7 +1,7 @@
 package io.github.watdafawx.shapewright.editor.client;
 
 import io.github.watdafawx.shapewright.editor.Region;
-import io.github.watdafawx.shapewright.client.kit.GuiKitTheme;
+import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.screen.BlockSearch;
 import io.github.watdafawx.shapewright.utilities.ItemQuery;
