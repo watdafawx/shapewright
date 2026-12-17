@@ -1,17 +1,20 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import io.wispforest.owo.ui.base.BaseComponent;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
 import io.wispforest.owo.ui.component.ButtonComponent;
-import io.wispforest.owo.ui.component.Components;
 import io.wispforest.owo.ui.component.LabelComponent;
 import io.wispforest.owo.ui.container.Containers;
 import io.wispforest.owo.ui.container.FlowLayout;
+import io.wispforest.owo.ui.core.HorizontalAlignment;
 import io.wispforest.owo.ui.core.Insets;
 import io.wispforest.owo.ui.core.OwoUIAdapter;
 import io.wispforest.owo.ui.core.OwoUIDrawContext;
 import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.Surface;
 import io.wispforest.owo.ui.core.VerticalAlignment;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
@@ -34,19 +37,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import static io.github.watdafawx.shapewright.screen.Ui.*;
 
 /**
  * Overview of the anchored preview: a rotatable 3D view of the whole build with the real terrain around
  * it, for builds too big to see from where you stand. Buttons move the anchor a block at a time
  * (5 with Shift), build it, or release it.
  */
-public class AnchorViewScreen extends BaseOwoScreen<FlowLayout> {
+public class AnchorViewScreen extends BaseOwoScreen<FlowLayout> implements KitScaled {
 
     /** Terrain shown around the build, in blocks. */
     private static final int MARGIN = 6;
     /** Past this many sampled blocks the terrain is left out, to keep the view fast. */
     private static final long MAX_TERRAIN_VOLUME = 400_000;
+    private static final int BTN_H = 18;
+    /** Text on the view's fixed dark cutout, which stays dark on both skins. */
+    private static final int CUTOUT_TEXT = 0xFFA8ADBB;
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("anchor-view", 540, 340);
 
     private final VoxelView view = new VoxelView();
     private boolean showTerrain = true;
@@ -66,33 +72,49 @@ public class AnchorViewScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
+    @Override
     protected void build(FlowLayout root) {
         root.surface(Ui.backdrop());
-        root.padding(Insets.of(8));
+        root.horizontalAlignment(HorizontalAlignment.CENTER).verticalAlignment(VerticalAlignment.CENTER);
 
+        // Nearly the whole screen: the view is for builds too big to see from where you stand
+        FlowLayout win = Containers.verticalFlow(Sizing.fixed(Math.max(100, width - 16)), Sizing.fixed(Math.max(100, height - 16)));
+        win.surface(Ui.window()).padding(Insets.of(4, 8, 10, 10));
+        win.gap(4);
+
+        // Header: the title at the left, the display cog at the top right
         FlowLayout top = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        top.gap(10).verticalAlignment(VerticalAlignment.CENTER).margins(Insets.bottom(6));
-        top.child(label(title.copy().withStyle(s -> s.withBold(true)), 0xFFFFFF));
-        info = label(Component.empty(), 0xAAAAAA);
-        top.child(info);
-        root.child(top);
+        top.verticalAlignment(VerticalAlignment.CENTER);
+        top.child(Ui.label(title, Role.TEXT));
+        top.child(Ui.hspace());
+        top.child(Ui.cog(this, SCALE));
+        win.child(top);
+        info = Ui.muted(Component.empty());
+        info.horizontalSizing(Sizing.fill(100));
+        win.child(info);
 
-        FlowLayout body = panel(Containers.verticalFlow(Sizing.fill(100), Sizing.expand()));
-        noteLabel = label(Component.empty(), 0xFFAA66);
+        FlowLayout body = Ui.panel(Containers.verticalFlow(Sizing.fill(100), Sizing.expand()));
+        noteLabel = Ui.label(Component.empty(), Role.ACCENT);
+        noteLabel.horizontalSizing(Sizing.fill(100));
         body.child(noteLabel);
         body.child(new ViewComponent().sizing(Sizing.fill(100), Sizing.expand()));
-        root.child(body);
+        win.child(body);
 
-        FlowLayout bottom = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        bottom.gap(4).verticalAlignment(VerticalAlignment.CENTER).margins(Insets.top(6));
+        // The buttons: one row when the window is wide enough, else the moves above the actions
+        FlowLayout moveRow = Containers.horizontalFlow(Sizing.content(), Sizing.content());
+        moveRow.gap(4).verticalAlignment(VerticalAlignment.CENTER);
         String[][] moves = {{"West", "-1,0,0"}, {"East", "1,0,0"}, {"North", "0,0,-1"}, {"South", "0,0,1"}, {"Down", "0,-1,0"}, {"Up", "0,1,0"}};
         for (String[] m : moves) {
             String[] d = m[1].split(",");
-            bottom.child(w(Ui.flatBtn(Component.literal(m[0]), b -> {
+            moveRow.child(Ui.w(Ui.flatBtn(Component.literal(m[0]), b -> {
                         int step = Screen.hasShiftDown() ? 5 : 1;
                         BuildPipelineClient.nudgeAnchor(Integer.parseInt(d[0]) * step, Integer.parseInt(d[1]) * step,
                                 Integer.parseInt(d[2]) * step);
-                    })).horizontalSizing(Sizing.fixed(34))
+                    })).sizing(Sizing.fixed(Math.max(36, font.width(m[0]) + 12)), Sizing.fixed(BTN_H))
                     .tooltip(Component.translatable("shapewright.screen.anchor_move.description")));
         }
         terrainButton = Ui.flatBtn(Component.empty(), b -> {
@@ -100,18 +122,54 @@ public class AnchorViewScreen extends BaseOwoScreen<FlowLayout> {
             updateTerrainButton();
         });
         updateTerrainButton();
-        bottom.child(w(terrainButton).horizontalSizing(Sizing.fixed(96)).margins(Insets.left(8)));
-        bottom.child(hspace());
-        bottom.child(w(Ui.flatBtn(Component.translatable("shapewright.screen.use_shape"), b -> {
+        int terrainW = Math.max(96, Math.max(font.width(Component.translatable("shapewright.screen.anchor_terrain_on")),
+                font.width(Component.translatable("shapewright.screen.anchor_terrain_off"))) + 12);
+        moveRow.child(Ui.w(terrainButton).sizing(Sizing.fixed(terrainW), Sizing.fixed(BTN_H)).margins(Insets.left(8)));
+
+        FlowLayout actions = Containers.horizontalFlow(Sizing.content(), Sizing.content());
+        actions.gap(4).verticalAlignment(VerticalAlignment.CENTER);
+        actions.child(Ui.w(Ui.primaryBtn(Component.translatable("shapewright.screen.use_shape"), b -> {
             BuildPipelineClient.buildAnchor();
             onClose();
-        })).horizontalSizing(Sizing.fixed(80)));
-        bottom.child(w(Ui.flatBtn(Component.translatable("shapewright.screen.anchor_release"), b -> {
+        })).sizing(Sizing.fixed(actionW("shapewright.screen.use_shape", 80)), Sizing.fixed(BTN_H)));
+        actions.child(Ui.w(Ui.flatBtn(Component.translatable("shapewright.screen.anchor_release"), b -> {
             BuildPipelineClient.clearAnchor();
             onClose();
-        })).horizontalSizing(Sizing.fixed(80)));
-        bottom.child(w(Ui.flatBtn(Component.translatable("gui.done"), b -> onClose())).horizontalSizing(Sizing.fixed(70)));
-        root.child(bottom);
+        })).sizing(Sizing.fixed(actionW("shapewright.screen.anchor_release", 80)), Sizing.fixed(BTN_H)));
+        actions.child(Ui.w(Ui.flatBtn(Component.translatable("gui.done"), b -> onClose()))
+                .sizing(Sizing.fixed(actionW("gui.done", 70)), Sizing.fixed(BTN_H)));
+
+        int rowW = width - 16 - 20;
+        if (moveRowWidth(terrainW) + 8 + actionsWidth() <= rowW) {
+            FlowLayout bottom = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+            bottom.verticalAlignment(VerticalAlignment.CENTER);
+            bottom.child(moveRow);
+            bottom.child(Ui.hspace());
+            bottom.child(actions);
+            win.child(bottom);
+        } else {
+            win.child(moveRow);
+            FlowLayout bottom = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+            bottom.child(Ui.hspace());
+            bottom.child(actions);
+            win.child(bottom);
+        }
+        root.child(win);
+    }
+
+    private int actionW(String key, int min) {
+        return Math.max(min, font.width(Component.translatable(key)) + 14);
+    }
+
+    private int actionsWidth() {
+        return actionW("shapewright.screen.use_shape", 80) + actionW("shapewright.screen.anchor_release", 80)
+                + actionW("gui.done", 70) + 8;
+    }
+
+    private int moveRowWidth(int terrainW) {
+        int w = 0;
+        for (String m : new String[]{"West", "East", "North", "South", "Down", "Up"}) w += Math.max(36, font.width(m) + 12) + 4;
+        return w + terrainW + 8;
     }
 
     private void updateTerrainButton() {
@@ -193,10 +251,15 @@ public class AnchorViewScreen extends BaseOwoScreen<FlowLayout> {
 
         @Override
         public void draw(OwoUIDrawContext context, int mouseX, int mouseY, float partialTicks, float delta) {
-            context.fill(x, y, x + width, y + height, 0xFF141414);
+            KitUi.cutout(context, x, y, width, height);
             BlockSet blocks = BuildPipelineClient.getAnchorBlocks();
             if (blocks == null || blocks.isEmpty()) {
-                context.drawCenteredString(font, I18n.get("shapewright.screen.anchor_none"), x + width / 2, y + height / 2, 0x888888);
+                String none = I18n.get("shapewright.screen.anchor_none");
+                int ty = y + height / 2 - font.split(Component.literal(none), width - 12).size() * 5;
+                for (var line : font.split(Component.literal(none), width - 12)) {
+                    context.drawString(font, line, x + (width - font.width(line)) / 2, ty, CUTOUT_TEXT, false);
+                    ty += 10;
+                }
                 return;
             }
             updateCells(blocks);
