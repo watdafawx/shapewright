@@ -244,7 +244,7 @@ public class MaterialsScreen extends Screen implements KitScaled {
         }
         // Beside the title, up to whatever the header buttons left
         int sx = panelX() + 14 + font.width(title);
-        SearchBox search = new SearchBox(font, sx, panelY() + 3, Math.max(60, Math.min(170, hx - sx - 6)), 14,
+        SearchBox search = new SearchBox(font, sx, panelY() + 5, Math.max(60, Math.min(170, hx - sx - 8)), 16,
                 Component.translatable("shapewright.screen.palette_search")).explainSyntax();
         search.setValue(query);
         search.setResponder(text -> {
@@ -591,20 +591,20 @@ public class MaterialsScreen extends Screen implements KitScaled {
         GuiKitTheme t = KitUi.theme();
         g.drawString(font, title, px + 8, py + 7, t.text, false);
         String totals = I18n.get("shapewright.screen.materials_total", total, rows.size());
-        g.drawString(font, totals, px + 8, py + 19, t.muted, false);
+        g.drawString(font, totals, px + 8, py + 23, t.muted, false);
         int absent = 0;
         Map<String, String> chosen = substitutor == null ? Map.of() : substitutor.substitutions();
         for (var e : unknown) if (!chosen.containsKey(e.getKey())) absent += e.getValue();
         if (absent > 0) {
             g.drawString(font, "·  " + I18n.get("shapewright.screen.missing_blocks", absent),
-                    px + 16 + font.width(totals), py + 19, t.accentGold, false);
+                    px + 16 + font.width(totals), py + 23, t.accentGold, false);
         }
         if (creative) {
-            g.drawString(font, I18n.get("shapewright.screen.materials_creative"), px + 200, py + 19, t.accentGreen, false);
+            g.drawString(font, I18n.get("shapewright.screen.materials_creative"), px + 200, py + 23, t.accentGreen, false);
         } else if (statusText != null) {
             int maxW = Math.max(80, panelW - 200);
             String shown = font.plainSubstrByWidth(statusText, maxW);
-            g.drawString(font, shown, px + panelW - 8 - font.width(shown), py + 19, KitUi.color(statusRole), false);
+            g.drawString(font, shown, px + panelW - 8 - font.width(shown), py + 23, KitUi.color(statusRole), false);
         }
 
         // Columns: block | needed | carried | AE2 | missing [| swap] [| craft]

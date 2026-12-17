@@ -14,7 +14,7 @@ import net.minecraft.resources.ResourceLocation;
  */
 public final class KitSprites {
     /** true: kit icons are drawn white like AE2's; false (default): tinted with the colour passed to drawIcon, so black on light buttons and white on dark. Dev checks flip it to compare. */
-    public static volatile boolean whiteIcons = false;
+    public static volatile boolean whiteIcons = true;
     public static final ResourceLocation STATES = ae2("textures/guis/states.png");
     public static final ResourceLocation KIT_ICONS = ResourceLocation.fromNamespaceAndPath(io.github.watdafawx.shapewright.Constants.MOD_ID, "textures/gui/kit_icons_mono.png");
     public static final ResourceLocation CHECKBOX = ae2("textures/guis/checkbox.png");
@@ -53,7 +53,7 @@ public final class KitSprites {
         HELP(176, 0, ".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.."),
         // The next five come from our own kit_icons_mono.png (96x16, one 16 px column each): white and grey glyphs, tinted with the
         // colour passed to drawIcon (the button text colour, so contrast is already handled). Same on every skin.
-        SUN(0), MOON(1), SETTINGS(2), STAR(3), STAR_OUTLINE(4);
+        SUN(0), MOON(1), SETTINGS(2), STAR(3), STAR_OUTLINE(4), SLIDERS(5);
 
         final int u;
         final int v;
@@ -86,7 +86,7 @@ public final class KitSprites {
         if (icon.sheet >= 0) {
             // White and grey texels, multiplied by the colour passed in (the button text colour: dark on light buttons, light on dark ones).
             // {@link #whiteIcons} on draws them white like AE2 does; the star is always tinted (gold when bookmarked).
-            int tint = whiteIcons && icon != Icon.STAR ? 0xFFFFFF : color;
+            int tint = whiteIcons && icon != Icon.STAR && icon != Icon.STAR_OUTLINE ? 0xFFFFFF : color;
             gg.setColor((tint >> 16 & 255) / 255.0F, (tint >> 8 & 255) / 255.0F, (tint & 255) / 255.0F, 1.0F);
             gg.blit(KIT_ICONS, x, y, icon.sheet * 16, 0, 16, 16, 96, 16);
             gg.setColor(1.0F, 1.0F, 1.0F, 1.0F);

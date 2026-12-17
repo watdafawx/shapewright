@@ -175,7 +175,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
                 .tooltip(Component.translatable("shapewright.screen.copy_palette_code.description")));
         top.child(w(btn(Component.translatable("shapewright.screen.paste_code"), b -> pasteCode()))
                 .tooltip(Component.translatable("shapewright.screen.paste_code.description")));
-        top.child(Ui.cog(this, SCALE).margins(Insets.left(4)));
+        top.child(Ui.cog(this, SCALE, BTN_H).margins(Insets.left(4)));
         win.child(top);
 
         FlowLayout body = Containers.horizontalFlow(Sizing.fill(100), Sizing.expand());

@@ -64,6 +64,12 @@ final class KitScreensTest {
 
     private static final BlockPos STATION = new BlockPos(9300, -60, 9300);
 
+    /** Every check and picture is made in a 1920x1080 window, the size the screens are judged at. */
+    private static void to1080p() {
+        var w = mc().getWindow();
+        if (w.getWidth() != 1920 || w.getHeight() != 1080) w.setWindowed(1920, 1080);
+    }
+
     /** The Drone Station screens (and the station they need) only exist with AE2 in the game. */
     private static boolean ae2() {
         return net.neoforged.fml.ModList.get().isLoaded("ae2");
@@ -117,8 +123,8 @@ final class KitScreensTest {
         int[] saved = {0};
         seq.run(() -> {
             saved[0] = mc().options.guiScale().get();
-            mc().getWindow().setWindowed(1280, 720);
-            mc().options.guiScale().set(2);
+            to1080p();
+            mc().options.guiScale().set(3);
             mc().resizeDisplay();
             mc().getToasts().clear();
             mc().gui.getChat().clearMessages(false);
@@ -185,6 +191,8 @@ final class KitScreensTest {
     /** {@code leave}: 0 closes to the game, 1 stays, 2 goes back a screen (the editor under a list window). */
     private static void addEntry(SelfTest.Seq seq, Entry e, int leave) {
         seq.run(() -> {
+                to1080p();
+                mc().resizeDisplay();
                 Screen made = e.make().get();
                 if (made != null && made != mc().screen) mc().setScreen(made);
             }).waitTicks(15)
@@ -307,6 +315,40 @@ final class KitScreensTest {
         return widgets(s).contains(cog) && cog.getX() + cog.getWidth() <= s.width ? List.of() : List.of("the cog is not in the rebuilt screen");
     }
 
+    /**
+     * An icon button (the cog) overlaps no other widget, and the controls beside it in the header sit at its height: same top, same
+     * height, so a header's tabs, search, buttons, cog and close line up.
+     */
+    private static List<String> iconButtonProblems(Screen s) {
+        List<String> f = new ArrayList<>();
+        var all = widgets(s).stream().filter(w -> w.visible && w.getWidth() > 0 && w.getHeight() > 0 && !Boolean.TRUE.equals(SKIP.get(w))).toList();
+        for (AbstractWidget a : all) {
+            if (!(a instanceof KitIconButton)) continue;
+            if (a.getWidth() < 15 || a.getHeight() < 15) f.add("icon button " + a.getWidth() + "x" + a.getHeight() + " is smaller than 15 px");
+            for (AbstractWidget b : all) {
+                if (a == b) continue;
+                if (a.getX() < b.getX() + b.getWidth() && b.getX() < a.getX() + a.getWidth()
+                        && a.getY() < b.getY() + b.getHeight() && b.getY() < a.getY() + a.getHeight()) {
+                    f.add("icon button at " + a.getX() + "," + a.getY() + " " + a.getWidth() + "x" + a.getHeight() + " overlaps "
+                            + b.getClass().getSimpleName() + " \"" + b.getMessage().getString() + "\" at " + b.getX() + "," + b.getY()
+                            + " " + b.getWidth() + "x" + b.getHeight());
+                }
+                // A header neighbour: its middle is inside the cog's rows and it is to the cog's left
+                int mid = b.getY() + b.getHeight() / 2;
+                boolean beside = mid >= a.getY() && mid < a.getY() + a.getHeight() && b.getX() + b.getWidth() <= a.getX() + 1;
+                if (beside && (b.getY() != a.getY() || b.getHeight() != a.getHeight()) && !(b instanceof net.minecraft.client.gui.components.EditBox && false)) {
+                    f.add("header control " + b.getClass().getSimpleName() + " \"" + b.getMessage().getString() + "\" at " + b.getX() + "," + b.getY()
+                            + " " + b.getWidth() + "x" + b.getHeight() + " is not level with the cog (" + a.getY() + ", " + a.getHeight() + ")");
+                }
+                // a search box ends at least 4 px before the cog
+                if (b instanceof net.minecraft.client.gui.components.EditBox && mid >= a.getY() && mid < a.getY() + a.getHeight()
+                        && b.getX() < a.getX() && a.getX() - (b.getX() + b.getWidth()) < 4)
+                    f.add("the field at " + b.getX() + " ends " + (a.getX() - (b.getX() + b.getWidth())) + " px before the cog (needs 4)");
+            }
+        }
+        return f;
+    }
+
     /** Nothing off the screen, and no label cut short. */
     private static List<String> fitProblems(String name) {
         List<String> f = new ArrayList<>();
@@ -318,7 +360,7 @@ final class KitScreensTest {
             if (Boolean.TRUE.equals(SKIP.get(w))) continue;
             String label = w.getMessage().getString();
             // The server config scrolls: what is below the fold is clipped, not lost
-            if (name.equals("server-config") && w.getY() >= s.height) continue;
+            if (name.equals("server-config") && w.getY() + w.getHeight() > s.height) continue;
             boolean off = w.getX() < -1 || w.getY() < -1 || w.getX() + w.getWidth() > s.width + 1 || w.getY() + w.getHeight() > s.height + 1;
             if (off && !(w instanceof net.minecraft.client.gui.components.EditBox && w.getWidth() > s.width)) {
                 f.add(w.getClass().getSimpleName() + " \"" + label + "\" is off the screen at " + w.getX() + "," + w.getY()
@@ -329,6 +371,7 @@ final class KitScreensTest {
                 f.add("label \"" + label + "\" is cut short (" + font.width(label) + " px in " + w.getWidth() + ")");
             }
         }
+        f.addAll(iconButtonProblems(s));
         return f;
     }
 

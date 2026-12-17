@@ -79,6 +79,12 @@ abstract class ListScreen extends Screen implements KitScaled {
         return Math.max(1, (top() + panelH() - FOOTER_H - rowsTop()) / ROW_H);
     }
 
+    /** The text, or its start and an ellipsis when it would run under the cog. */
+    private String fitText(String text, int max) {
+        if (font.width(text) <= max) return text;
+        return font.plainSubstrByWidth(text, Math.max(0, max - font.width("..."))) + "...";
+    }
+
     private int barX() {
         return left() + W - 6 - ScrollBar.WIDTH;
     }
@@ -148,8 +154,8 @@ abstract class ListScreen extends Screen implements KitScaled {
         KitUi.backdrop(g, 0, 0, width, height);
         KitUi.panel(g, left(), top(), W, panelH());
         KitUi.inset(g, left() + 5, rowsTop() - 1, W - 10, visibleRows() * ROW_H + 1);
-        g.drawString(font, font.plainSubstrByWidth(title.getString(), W - 20 - 26), left() + 10, top() + 8, KitUi.text(), false);
-        g.drawString(font, font.plainSubstrByWidth(subtitle().getString(), W - 20 - 26), left() + 10, top() + 20,
+        g.drawString(font, fitText(title.getString(), W - 20 - 26), left() + 10, top() + 8, KitUi.text(), false);
+        g.drawString(font, fitText(subtitle().getString(), W - 20 - 26), left() + 10, top() + 20,
                 subtitleColour(), false);
     }
 

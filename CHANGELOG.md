@@ -1,3 +1,10 @@
+## 5.19.39
+
+Only the client needs updating.
+
+- **New GUI icons:** AE2's eight-tooth settings gear and the padded icon sheet, drawn white on light and dark buttons like AE2's. The display cog is never smaller than 15 px.
+- **Aligned headers:** on the Palette, Floor Designer, Equation Studio and Materials screens the buttons, search box and cog now share one height and line up. The Drone Station and editor lists no longer put their right-hand text under the scrollbar, and long list-window titles end in "...".
+
 ## 5.19.38
 
 Only the client needs updating.

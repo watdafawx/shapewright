@@ -1087,9 +1087,15 @@ public class DroneStationScreen extends Screen implements KitScaled {
             this.setScrollAmount(scroll); // keep the scroll position across refreshes
         }
 
+        /** The rows end before the scrollbar (it is 7 wide, 9 from the right edge), so nothing at their right is under it. */
         @Override
         public int getRowWidth() {
-            return this.width - 16;
+            return this.width - 15;
+        }
+
+        @Override
+        public int getRowLeft() {
+            return this.getX() + 3;
         }
 
         /** The kit's sunken well, the rows on top, and the AE2 scrollbar inside the list. */

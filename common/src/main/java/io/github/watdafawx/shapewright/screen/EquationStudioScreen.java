@@ -188,14 +188,14 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
         top.child(Ui.hspace());
 
         ButtonComponent cancel = Ui.flatBtn(Component.translatable("gui.cancel"), b -> onClose());
-        w(cancel).sizing(Sizing.fixed(cancelW), Sizing.fixed(18));
+        w(cancel).sizing(Sizing.fixed(cancelW), Sizing.fixed(COG));
         top.child(w(cancel));
 
         ButtonComponent apply = Ui.primaryBtn(Component.literal(applyText), b -> {
             onApply.accept(working);
             onClose();
         });
-        w(apply).sizing(Sizing.fixed(applyW), Sizing.fixed(18));
+        w(apply).sizing(Sizing.fixed(applyW), Sizing.fixed(COG));
         top.child(w(apply));
 
         // Told where the layout will put it: after a scale change its menu reopens there before owo has laid it out
@@ -404,7 +404,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
         errorLabel = Ui.label(Component.empty(), WellParts.RED);
         formulaHead.child(errorLabel);
         formulaHead.child(Ui.hspace());
-        formulaHead.child(WellParts.help(SMALL_H, formulaTitle, wrapped(I18n.get("shapewright.equation.help.description"))));
+        formulaHead.child(WellParts.help(Math.max(15, SMALL_H), formulaTitle, wrapped(I18n.get("shapewright.equation.help.description"))));
         deck.child(formulaHead);
 
         formulaBox = new WellParts.Field(Sizing.fixed(innerW - 2));

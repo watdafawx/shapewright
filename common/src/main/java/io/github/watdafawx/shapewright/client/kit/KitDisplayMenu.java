@@ -104,6 +104,8 @@ public final class KitDisplayMenu {
     }
 
     public KitIconButton trigger(int x, int y, int size) {
+        // The glyph is 9 to 10 px in a 16 px cell; under 15 px it would crowd the button edge (always keep padding around an icon).
+        size = Math.max(size, 15);
         built++;
         // The popover is (re)registered and, after a rebuild, reopened when the cog is first drawn: by then an owo screen has laid it
         // out (it is built at 0,0), and a screen that kept its widgets across a sub-screen has lost its registration.

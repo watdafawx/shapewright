@@ -273,7 +273,13 @@ public final class Ui {
      */
     public static io.wispforest.owo.ui.core.Component cog(net.minecraft.client.gui.screens.Screen screen,
             io.github.watdafawx.shapewright.client.kit.KitScaleBinding binding) {
-        return w(KitUi.display(screen, binding).trigger(0, 0));
+        return cog(screen, binding, 16);
+    }
+
+    /** The cog at the height of the header's other controls (they all share one height, so the row lines up). */
+    public static io.wispforest.owo.ui.core.Component cog(net.minecraft.client.gui.screens.Screen screen,
+            io.github.watdafawx.shapewright.client.kit.KitScaleBinding binding, int size) {
+        return w(KitUi.display(screen, binding).trigger(0, 0, size)).sizing(Sizing.fixed(size), Sizing.fixed(size));
     }
 
     // ---- theme shortcuts for screens that draw by hand ----
