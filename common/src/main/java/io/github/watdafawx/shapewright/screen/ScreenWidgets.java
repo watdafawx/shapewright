@@ -1,6 +1,10 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.hud.MenuSkin;
+import io.github.watdafawx.shapewright.client.kit.KitButton;
+import io.github.watdafawx.shapewright.client.kit.KitCheckbox;
+import io.github.watdafawx.shapewright.client.kit.KitEditBox;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -51,22 +55,22 @@ public class ScreenWidgets {
         this.widgetAdder = widgetAdder;
     }
 
-    /** A dialog in the picked look. */
+    /** A dialog in the kit's panel. */
     public static void drawDarkPanel(GuiGraphics g, int x, int y, int w, int h) {
-        MenuSkin.window(g, x, y, w, h);
+        KitUi.window(g, x, y, w, h);
     }
 
-    /** Flat dark vanilla {@link Button} matching {@link Ui#flatBtn}. */
-    public static Button flatButton(int x, int y, int w, int h, Component label, Button.OnPress onPress) {
-        return new FlatButton(x, y, w, h, label, onPress, false);
+    /** A kit {@link Button}. */
+    public static KitButton flatButton(int x, int y, int w, int h, Component label, Button.OnPress onPress) {
+        return new KitButton(KitTheme::get, x, y, w, h, label, onPress);
     }
 
-    /** Primary green vanilla {@link Button} matching {@link Ui#primaryBtn}. */
-    public static Button primaryButton(int x, int y, int w, int h, Component label, Button.OnPress onPress) {
-        return new FlatButton(x, y, w, h, label, onPress, true);
+    /** The screen's main action: a kit button with the green accent. */
+    public static KitButton primaryButton(int x, int y, int w, int h, Component label, Button.OnPress onPress) {
+        return flatButton(x, y, w, h, label, onPress).setPrimary(true);
     }
 
-    /** Drop-in replacement for {@link Button#builder} that produces a flat dark button. */
+    /** Drop-in replacement for {@link Button#builder} that produces a kit button. */
     public static FlatBuilder flatBuilder(Component label, Button.OnPress onPress) {
         return new FlatBuilder(label, onPress, false);
     }
@@ -104,27 +108,16 @@ public class ScreenWidgets {
             return this;
         }
 
-        public Button build() {
-            FlatButton b = new FlatButton(x, y, w, h, label, onPress, primary);
+        public KitButton build() {
+            KitButton b = new KitButton(KitTheme::get, x, y, w, h, label, onPress).setPrimary(primary);
             if (tooltip != null) b.setTooltip(tooltip);
             return b;
         }
     }
 
-    private static final class FlatButton extends Button {
-        private final boolean primary;
-
-        FlatButton(int x, int y, int w, int h, Component label, OnPress onPress, boolean primary) {
-            super(x, y, w, h, label, onPress, DEFAULT_NARRATION);
-            this.primary = primary;
-        }
-
-        @Override
-        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            MenuSkin.button(g, getX(), getY(), getWidth(), getHeight(),
-                    Ui.state(active, isHoveredOrFocused(), primary));
-            renderString(g, net.minecraft.client.Minecraft.getInstance().font, active ? 0xFFFFFF : 0xA0A0A0);
-        }
+    /** A kit text field. */
+    private EditBox field(int x, int y, int w) {
+        return new KitEditBox(KitTheme::get, font, x, y, w, FIELD_H);
     }
 
     /** Clears all tracked fields/checkboxes. Call at the start of {@code init()}. */
@@ -139,7 +132,7 @@ public class ScreenWidgets {
     // =========================================================================
 
     public void addIntField(int x, int y, String value, IntConsumer setter) {
-        EditBox field = new EditBox(font, x + LABEL_W + 12, y, EDIT_W, FIELD_H, Component.empty());
+        EditBox field = field(x + LABEL_W + 12, y, EDIT_W);
         field.setValue(value);
         field.setFilter(s -> s.matches("-?\\d*"));
         field.setResponder(s -> {
@@ -176,7 +169,7 @@ public class ScreenWidgets {
 
     /** @param step how much the −/+ buttons and scrolling change the value */
     public void addDoubleField(int x, int y, String value, DoubleConsumer setter, double step) {
-        EditBox field = new EditBox(font, x + LABEL_W + 16, y, EDIT_W, FIELD_H, Component.empty());
+        EditBox field = field(x + LABEL_W + 16, y, EDIT_W);
         field.setValue(value);
         field.setFilter(s -> s.matches("-?\\d*\\.?\\d*"));
         field.setResponder(s -> {
@@ -225,7 +218,7 @@ public class ScreenWidgets {
     }
 
     private void addSmallDoubleField(int x, int y, String value, DoubleConsumer setter) {
-        EditBox field = new EditBox(font, x, y, VEC_EDIT_W, FIELD_H, Component.empty());
+        EditBox field = field(x, y, VEC_EDIT_W);
         field.setValue(value);
         field.setFilter(s -> s.matches("-?\\d*\\.?\\d*"));
         field.setResponder(s -> {
@@ -238,7 +231,7 @@ public class ScreenWidgets {
     }
 
     private void addSmallIntField(int x, int y, String value, IntConsumer setter) {
-        EditBox field = new EditBox(font, x, y, VEC_EDIT_W, FIELD_H, Component.empty());
+        EditBox field = field(x, y, VEC_EDIT_W);
         field.setValue(value);
         field.setFilter(s -> s.matches("-?\\d*"));
         field.setResponder(s -> {
@@ -258,8 +251,7 @@ public class ScreenWidgets {
         int fieldStart = x + LABEL_W;
         int spacing = VEC_EDIT_W + 4;
         int btnX = fieldStart + spacing * 3 + 2;
-        widgetAdder.accept(Button.builder(Component.literal("\u2316"),
-                        b -> action.run())
+        widgetAdder.accept(flatBuilder(Component.literal("\u2316"), b -> action.run())
                 .bounds(btnX, y, FIELD_H, FIELD_H)
                 .tooltip(Tooltip.create(Component.literal("Set to player position")))
                 .build());
@@ -270,25 +262,18 @@ public class ScreenWidgets {
     // =========================================================================
 
     public void addCheckbox(int x, int y, String label, boolean value, Runnable toggle) {
-        String text = (value ? "\u2611" : "\u2610") + (label.isEmpty() ? "" : " " + label);
-        int w = font.width(text) + 2;
-        int h = 11;
-        checkboxes.add(new CheckboxEntry(x, y, w, h, label, value, toggle));
+        // A kit tick box; its square is centred on the 11 px row the old text box used.
+        KitCheckbox box = new KitCheckbox(KitTheme::get, x, y - 1, Component.literal(label), value, v -> toggle.run());
+        widgetAdder.accept(box);
+        checkboxes.add(new CheckboxEntry(x, y, box.getWidth(), box.getHeight(), label, value, toggle));
     }
 
     // =========================================================================
     // Input handling (delegate from Screen)
     // =========================================================================
 
-    /** Returns true if a checkbox was clicked. Call before super in mouseClicked. */
+    /** Tick boxes are widgets now and take their own clicks; kept so callers need no change. */
     public boolean handleCheckboxClick(double mouseX, double mouseY) {
-        for (CheckboxEntry cb : checkboxes) {
-            if (mouseX >= cb.x() && mouseX < cb.x() + cb.w()
-                    && mouseY >= cb.y() && mouseY < cb.y() + cb.h()) {
-                cb.toggle().run();
-                return true;
-            }
-        }
         return false;
     }
 
@@ -318,15 +303,8 @@ public class ScreenWidgets {
     // Rendering
     // =========================================================================
 
-    /** Renders all checkboxes as plain text with hover highlight. */
+    /** Tick boxes draw themselves as widgets; kept so callers need no change. */
     public void renderCheckboxes(GuiGraphics graphics, int mouseX, int mouseY) {
-        for (CheckboxEntry cb : checkboxes) {
-            String text = (cb.value() ? "\u2611" : "\u2610") + (cb.label().isEmpty() ? "" : " " + cb.label());
-            boolean hovered = mouseX >= cb.x() && mouseX < cb.x() + cb.w()
-                    && mouseY >= cb.y() && mouseY < cb.y() + cb.h();
-            int color = hovered ? 0xFFFFFF : 0xCCCCCC;
-            graphics.drawString(font, text, cb.x(), cb.y(), color);
-        }
     }
 
     /** Renders X/Y/Z sub-labels above a vector3 field row. */
@@ -334,9 +312,10 @@ public class ScreenWidgets {
         int fieldStart = sx + LABEL_W;
         int spacing = VEC_EDIT_W + 4;
         int labelY = y - 9;
-        graphics.drawString(font, "X", fieldStart + VEC_EDIT_W / 2 - 2, labelY, 0xCCCCCC);
-        graphics.drawString(font, "Y", fieldStart + spacing + VEC_EDIT_W / 2 - 2, labelY, 0xCCCCCC);
-        graphics.drawString(font, "Z", fieldStart + spacing * 2 + VEC_EDIT_W / 2 - 2, labelY, 0xCCCCCC);
+        int color = KitUi.muted();
+        graphics.drawString(font, "X", fieldStart + VEC_EDIT_W / 2 - 2, labelY, color, false);
+        graphics.drawString(font, "Y", fieldStart + spacing + VEC_EDIT_W / 2 - 2, labelY, color, false);
+        graphics.drawString(font, "Z", fieldStart + spacing * 2 + VEC_EDIT_W / 2 - 2, labelY, color, false);
     }
 
     // =========================================================================

@@ -1732,5 +1732,17 @@ Off places them as before. Needs Blocks per tick above 0.",
   "shapewright.editor.ops.snow.tooltip": "Place one snow layer in selected air above supporting blocks",
   "shapewright.editor.ops.pairs": "Palette pairs (click to remove)",
   "shapewright.editor.ops.remove": "Remove this pair",
-  "shapewright.editor.ops.invalid_palette": "Choose compatible source and target blocks with matching family names"
+  "shapewright.editor.ops.invalid_palette": "Choose compatible source and target blocks with matching family names",
+  "shapewright.display.title": "Display",
+  "shapewright.display.tip": "Display: theme and screen size",
+  "shapewright.display.tip.ctrl": "Ctrl+click: switch light / dark",
+  "shapewright.display.tip.shift": "Shift+click: next GUI scale",
+  "shapewright.display.theme": "Theme",
+  "shapewright.display.theme.light": "Light",
+  "shapewright.display.theme.dark": "Dark",
+  "shapewright.display.scale": "GUI scale (this screen)",
+  "shapewright.display.scale.game": "Game",
+  "shapewright.display.scale.auto": "Auto",
+  "shapewright.kit.on": "ON",
+  "shapewright.kit.off": "OFF"
 }

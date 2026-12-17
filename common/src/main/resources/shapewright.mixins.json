@@ -14,7 +14,9 @@
     "MixinKeyboardHandler",
     "MixinGameRenderer",
     "MixinMouseHandler",
-    "MixinMinecraft"
+    "MixinMinecraft",
+    "MixinKitScreen",
+    "EditBoxNoShadowMixin"
   ],
   "server": [],
   "injectors": {

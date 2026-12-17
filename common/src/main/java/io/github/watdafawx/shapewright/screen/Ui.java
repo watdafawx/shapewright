@@ -1,40 +1,33 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.hud.MenuSkin;
-import io.wispforest.owo.ui.component.Components;
+import io.github.watdafawx.shapewright.client.kit.GuiKitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.wispforest.owo.ui.component.ButtonComponent;
 import io.wispforest.owo.ui.component.LabelComponent;
+import io.wispforest.owo.ui.component.TextBoxComponent;
 import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.core.Color;
 import io.wispforest.owo.ui.core.Insets;
 import io.wispforest.owo.ui.core.ParentComponent;
 import io.wispforest.owo.ui.core.Sizing;
 import io.wispforest.owo.ui.core.Surface;
 import net.minecraft.network.chat.Component;
 
-/** Shared look and helpers for the mod's owo-ui screens. */
+import java.util.function.IntSupplier;
+
+/**
+ * The owo-ui side of the gui kit: every button, label, field, switch and surface the mod's owo screens use, drawn with the kit's
+ * skin ({@link GuiKitTheme}: AE2 textures when AE2 is present, else the procedural light or dark twin). Nothing here holds a
+ * colour; the theme is read as each thing is drawn, so the display cog restyles an open screen at once.
+ */
 public final class Ui {
-
-    public static final int TEXT = 0xFFFFFF, MUTED = 0xA8A8A8, ACCENT = 0xFFFF55, SECTION = 0xFFFF55;
-    /** Screen background, and panels on it. */
-    public static final int BACKGROUND = 0xC0000000;
-
-    // Neutral fills for what is drawn by hand; frames and buttons come from {@link MenuSkin}
-    public static final int BG_SCREEN = 0xC0000000;
-    public static final int BG_PANEL = 0xD0141414;
-    public static final int BG_CARD = 0x80000000;
-    public static final int BG_BTN = 0xFF3A3A3A;
-    public static final int BG_BTN_HOVER = 0xFF555555;
-    public static final int BORDER = 0xFF4A4A4A;
-    public static final int BORDER_HOVER = 0xFFC0C0C0;
-    /** Rim and wash of the picked item in a grid. */
-    public static final int SELECTED_RIM = 0xFFFFFFFF;
-    public static final int SELECTED_SURFACE = 0x30FFFFFF;
-    public static final int AMBER_SURFACE = 0x30FFFF55;
-    public static final int AMBER_BORDER = 0xFFFFFF55;
 
     private Ui() {}
 
-    /** A sunken group of controls. */
+    // ---- surfaces ----
+
+    /** A framed card: a sunken group of controls. */
     public static FlowLayout card(FlowLayout flow) {
         flow.surface(inset());
         flow.padding(Insets.of(6));
@@ -43,103 +36,99 @@ public final class Ui {
 
     /** Dims the world behind a screen. */
     public static Surface backdrop() {
-        return (ctx, c) -> MenuSkin.backdrop(ctx, c.x(), c.y(), c.width(), c.height());
+        return (ctx, c) -> KitUi.backdrop(ctx, c.x(), c.y(), c.width(), c.height());
     }
 
     /** A sunken area: a list, a preview, a group of settings. */
     public static Surface inset() {
-        return (ctx, c) -> MenuSkin.inset(ctx, c.x(), c.y(), c.width(), c.height());
+        return (ctx, c) -> KitUi.inset(ctx, c.x(), c.y(), c.width(), c.height());
     }
 
-    /** A framed window. */
+    /** The kit's panel, filling the component. */
     public static Surface window() {
-        return (ctx, c) -> MenuSkin.window(ctx, c.x() + 2, c.y() + 2, c.width() - 4, c.height() - 4);
+        return (ctx, c) -> KitUi.panel(ctx, c.x(), c.y(), c.width(), c.height());
     }
 
     /** The face of a button, for rows and cards that are clicked like one. */
-    public static Surface face(MenuSkin.State state) {
-        return (ctx, c) -> MenuSkin.button(ctx, c.x(), c.y(), c.width(), c.height(), state);
+    public static Surface face(KitUi.State state) {
+        return (ctx, c) -> KitUi.button(ctx, c.x(), c.y(), c.width(), c.height(), state);
     }
 
     /** Behind a dropdown: solid, so what is under it does not read through. */
     public static Surface menuSurface() {
-        return Surface.flat(0xF8101010).and(Surface.outline(BORDER_HOVER));
+        return (ctx, c) -> KitUi.panel(ctx, c.x(), c.y(), c.width(), c.height());
     }
 
+    // ---- buttons ----
+
     /** A button. */
-    public static io.wispforest.owo.ui.component.ButtonComponent flatBtn(
-            Component text, java.util.function.Consumer<io.wispforest.owo.ui.component.ButtonComponent> onPress) {
-        var btn = Components.button(text, onPress);
-        btn.renderer(renderer(false));
-        return btn;
+    public static ButtonComponent flatBtn(Component text, java.util.function.Consumer<ButtonComponent> onPress) {
+        return new UiParts.Btn(text, onPress);
     }
 
     /** A tab; the open one is marked. */
-    public static io.wispforest.owo.ui.component.ButtonComponent pillTab(
-            Component text, boolean active,
-            java.util.function.Consumer<io.wispforest.owo.ui.component.ButtonComponent> onPress) {
-        var btn = Components.button(text, onPress);
-        btn.renderer(renderer(active));
-        return btn;
+    public static ButtonComponent pillTab(Component text, boolean active, java.util.function.Consumer<ButtonComponent> onPress) {
+        return new UiParts.Btn(text, onPress).selected(active);
     }
 
     /** The screen's main action. */
-    public static io.wispforest.owo.ui.component.ButtonComponent primaryBtn(
-            Component text, java.util.function.Consumer<io.wispforest.owo.ui.component.ButtonComponent> onPress) {
-        var btn = Components.button(text, onPress);
-        btn.renderer(renderer(true));
-        return btn;
+    public static ButtonComponent primaryBtn(Component text, java.util.function.Consumer<ButtonComponent> onPress) {
+        return new UiParts.Btn(text, onPress).primary(true);
     }
 
-    private static io.wispforest.owo.ui.component.ButtonComponent.Renderer renderer(boolean selected) {
-        return (ctx, button, delta) -> MenuSkin.button(ctx, button.getX(), button.getY(), button.getWidth(),
-                button.getHeight(), state(button.active, button.isHovered(), selected));
+    /** A button that shows as the picked one of a group. */
+    public static ButtonComponent selectedBtn(Component text, boolean selected, java.util.function.Consumer<ButtonComponent> onPress) {
+        return new UiParts.Btn(text, onPress).selected(selected);
     }
 
-    static MenuSkin.State state(boolean active, boolean hovered, boolean selected) {
-        return !active ? MenuSkin.State.DISABLED : selected ? MenuSkin.State.SELECTED
-                : hovered ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL;
-    }
-
-    /** A small on/off switch (28x14px). */
+    /** The kit's on/off switch (22x12). */
     public static io.wispforest.owo.ui.core.Component toggleSwitch(boolean on, Runnable flip) {
-        return new io.wispforest.owo.ui.base.BaseComponent() {
-            { sizing(Sizing.fixed(28), Sizing.fixed(14)); }
-
-            @Override
-            public void draw(io.wispforest.owo.ui.core.OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
-                MenuSkin.button(ctx, x, y, width, height, MenuSkin.State.DISABLED);
-                if (on) ctx.fill(x + 2, y + 2, x + width - 2, y + height - 2, 0xFF3C8527);
-                MenuSkin.button(ctx, on ? x + width - 10 : x, y, 10, height,
-                        isInBoundingBox(mouseX, mouseY) ? MenuSkin.State.HOVER : MenuSkin.State.NORMAL);
-            }
-
-            @Override
-            public boolean onMouseDown(double mouseX, double mouseY, int button) {
-                if (button == 0) {
-                    flip.run();
-                    return true;
-                }
-                return false;
-            }
-        };
+        return new UiParts.Switch(on, flip);
     }
+
+    /** The kit's tick box (14x14), for an item you tick in a list. */
+    public static io.wispforest.owo.ui.core.Component tickBox(boolean checked, Runnable flip) {
+        return new UiParts.Tick(checked, flip);
+    }
+
+    /** A text field in the kit's skin. */
+    public static TextBoxComponent textBox(Sizing horizontal) {
+        return new UiParts.Box(horizontal);
+    }
+
+    public static TextBoxComponent textBox(Sizing horizontal, String text) {
+        TextBoxComponent box = new UiParts.Box(horizontal);
+        box.text(text);
+        return box;
+    }
+
+    // ---- text ----
 
     /**
      * A label whose text clicks do nothing. owo passes clicks on plain text to the screen with no style,
      * and a mod in the pack (an EMI add-on) crashes on that; none of our labels have links anyway.
      */
     public static LabelComponent label(Component text) {
-        return Components.label(text).textClickHandler(style -> false);
+        return label(text, Role.TEXT);
     }
 
-    public static LabelComponent label(Component text, int color) {
-        return label(text).color(Color.ofRgb(color));
+    /** A label in one of the theme's text colours. */
+    public static LabelComponent label(Component text, Role role) {
+        return label(text, UiParts.role(role));
     }
 
-    /** A bold yellow heading. */
+    /** A label in a colour the theme works out each frame. */
+    public static LabelComponent label(Component text, IntSupplier color) {
+        return new UiParts.Label(text, color).textClickHandler(style -> false);
+    }
+
+    public static LabelComponent muted(Component text) {
+        return label(text, Role.MUTED);
+    }
+
+    /** A bold heading. */
     public static LabelComponent heading(String text) {
-        return (LabelComponent) label(Component.literal(text).withStyle(s -> s.withBold(true)), SECTION).margins(Insets.bottom(2));
+        return (LabelComponent) label(Component.literal(text).withStyle(s -> s.withBold(true)), Role.TEXT).margins(Insets.bottom(2));
     }
 
     /** Applies the {@link #label} guard to every label under a component (e.g. dropdown entries). */
@@ -150,7 +139,7 @@ public final class Ui {
 
     /** Pushes what follows to the right edge (owo's own spacer also grows vertically, stretching the row). */
     public static io.wispforest.owo.ui.core.Component hspace() {
-        return Components.spacer().verticalSizing(Sizing.fixed(0));
+        return io.wispforest.owo.ui.component.Components.spacer().verticalSizing(Sizing.fixed(0));
     }
 
     /** A sunken panel with padding. */
@@ -160,58 +149,35 @@ public final class Ui {
         return flow;
     }
 
+    // ---- dropdown menus ----
+
     /** Height of one entry in a dropdown menu, for placing the menu before it is laid out. */
-    private static final int MENU_ENTRY_H = 12;
+    private static final int MENU_ENTRY_H = 16;
     /** Rows a scrolling menu shows at once. */
-    private static final int SCROLL_ENTRIES = 16;
+    private static final int SCROLL_ENTRIES = 14;
 
     /**
      * A button showing the current choice with a ▼; clicking opens a menu of every option (current one
      * marked). Picking applies it, then runs {@code after}.
      */
-    public static <T> io.wispforest.owo.ui.component.ButtonComponent choice(net.minecraft.client.gui.screens.Screen screen,
+    public static <T> ButtonComponent choice(net.minecraft.client.gui.screens.Screen screen,
             FlowLayout root, String shown, java.util.List<T> options, java.util.function.Function<T, String> name,
             java.util.function.Consumer<T> pick, Runnable after) {
         return flatBtn(Component.literal(shown + "  ▼"), b -> openMenu(screen, root, b, shown, options, name, pick, after));
     }
 
-    /** Opens a menu under the button (above it when there is no room below); entries are guarded like {@link #label}. */
-    public static <T> void openMenu(net.minecraft.client.gui.screens.Screen screen, FlowLayout root,
-            net.minecraft.client.gui.components.AbstractWidget b, String current, java.util.List<T> options,
-            java.util.function.Function<T, String> name, java.util.function.Consumer<T> pick, Runnable after) {
-        int menuH = options.size() * MENU_ENTRY_H + 8;
-        if (menuH > screen.height - 8) {
-            openColumnMenu(screen, root, b, current, options, name, pick, after);
-            return;
-        }
-        int menuY = b.getY() + b.getHeight() + menuH <= screen.height - 4 ? b.getY() + b.getHeight() : Math.max(4, b.getY() - menuH);
-        var opened = io.wispforest.owo.ui.component.DropdownComponent.openContextMenu(screen, root, FlowLayout::child, b.getX(), menuY, menu -> {
-            menu.surface(menuSurface());
-            for (T option : options) {
-                String text = name.apply(option);
-                menu.button(Component.literal(text.equals(current) ? "» " + text : "   " + text), m -> {
-                    pick.accept(option);
-                    m.remove();
-                    after.run();
-                });
-            }
-        });
-        ignoreTextClicks(opened);
-        opened.zIndex(300); // above fields (drawn batched, so depth decides) and below tooltips
-    }
-
     /**
-     * A menu too tall for the screen: the entries run in several columns side by side so none is cut off,
-     * or in one scrolling list when the columns would not fit across. Closes on any click outside it.
+     * Opens a menu under the button (above it when there is no room below), in several columns when the options would not fit
+     * the screen's height, or in one scrolling list when the columns would not fit across. Closes on any click outside it.
      */
-    private static <T> void openColumnMenu(net.minecraft.client.gui.screens.Screen screen, FlowLayout root,
+    public static <T> void openMenu(net.minecraft.client.gui.screens.Screen screen, FlowLayout root,
             net.minecraft.client.gui.components.AbstractWidget b, String current, java.util.List<T> options,
             java.util.function.Function<T, String> name, java.util.function.Consumer<T> pick, Runnable after) {
         var font = net.minecraft.client.Minecraft.getInstance().font;
         int perColumn = Math.max(1, (screen.height - 12) / MENU_ENTRY_H);
         int columns = (options.size() + perColumn - 1) / perColumn;
-        int entryW = 0;
-        for (T option : options) entryW = Math.max(entryW, font.width(name.apply(option)) + 12);
+        int entryW = Math.max(b.getWidth(), 40);
+        for (T option : options) entryW = Math.max(entryW, font.width(name.apply(option)) + 14);
         // Columns that would run off the side (long or very many entries) become one scrolling list instead
         boolean scrolling = columns * entryW + 6 > screen.width - 8;
         if (scrolling) {
@@ -219,20 +185,20 @@ public final class Ui {
             perColumn = options.size();
             entryW = Math.min(entryW, Math.max(160, screen.width / 2));
         }
+        boolean single = columns == 1 && !scrolling;
+        int rows = scrolling ? Math.min(SCROLL_ENTRIES, options.size()) : Math.min(options.size(), perColumn);
         int menuW = columns * entryW + (scrolling ? 12 : 6);
-        int menuH = scrolling
-                ? Math.min(SCROLL_ENTRIES * MENU_ENTRY_H, screen.height - 14) + 6
-                : Math.min(options.size(), perColumn) * MENU_ENTRY_H + 6;
+        int menuH = rows * MENU_ENTRY_H + 6;
         int x = Math.max(4, Math.min(b.getX(), screen.width - menuW - 4));
-        // A scrolling list hangs under the button like a dropdown (above it when there is no room below)
+        // One column or a scrolling list hangs under the button like a dropdown (above it when there is no room below)
         int below = b.getY() + b.getHeight();
-        int wantedY = !scrolling ? b.getY() : below + menuH <= screen.height - 4 ? below : b.getY() - menuH;
+        int wantedY = !(single || scrolling) ? b.getY() : below + menuH <= screen.height - 4 ? below : b.getY() - menuH;
         int y = Math.max(4, Math.min(wantedY, screen.height - menuH - 4));
 
         io.wispforest.owo.ui.core.Component selected = null;
         FlowLayout menu = io.wispforest.owo.ui.container.Containers.horizontalFlow(Sizing.content(), Sizing.content());
         menu.surface(menuSurface());
-        menu.padding(Insets.of(2));
+        menu.padding(Insets.of(3));
         menu.positioning(io.wispforest.owo.ui.core.Positioning.absolute(x - root.x(), y - root.y()));
         // A clear sheet behind the menu: a click anywhere outside it closes the menu
         FlowLayout backdrop = io.wispforest.owo.ui.container.Containers.verticalFlow(Sizing.fill(100), Sizing.fill(100));
@@ -247,12 +213,12 @@ public final class Ui {
             for (int i = c * perColumn; i < Math.min(options.size(), (c + 1) * perColumn); i++) {
                 T option = options.get(i);
                 String text = name.apply(option);
-                String mark = text.equals(current) ? "» " : "";
+                boolean picked = text.equals(current);
                 // Too long: keep the end, which is the file name of a schematic path
-                int room = entryW - 8 - font.width(mark);
+                int room = entryW - 10;
                 boolean cut = font.width(text) > room;
                 String shown = cut ? "…" + font.plainSubstrByWidth(text, room - font.width("…"), true) : text;
-                var entry = flatBtn(Component.literal(mark + shown), btn -> {
+                var entry = selectedBtn(Component.literal(shown), picked, btn -> {
                     pick.accept(option);
                     root.removeChild(backdrop);
                     root.removeChild(menu);
@@ -260,12 +226,12 @@ public final class Ui {
                 });
                 w(entry).sizing(Sizing.fixed(entryW), Sizing.fixed(MENU_ENTRY_H));
                 if (cut) w(entry).tooltip(Component.literal(text));
-                if (text.equals(current)) selected = w(entry);
+                if (picked) selected = w(entry);
                 column.child(w(entry));
             }
             if (scrolling) {
                 var scroll = io.wispforest.owo.ui.container.Containers.verticalScroll(
-                        Sizing.fixed(menuW - 4), Sizing.fixed(menuH - 4), column);
+                        Sizing.fixed(menuW - 6), Sizing.fixed(menuH - 6), column);
                 scroll.scrollStep(MENU_ENTRY_H * 3);
                 menu.child(scroll);
             } else {
@@ -290,11 +256,52 @@ public final class Ui {
     }
 
     /** An owo search field, like {@link SearchBox}: a right click clears it. */
-    static void clearOnRightClick(io.wispforest.owo.ui.component.TextBoxComponent box) {
+    static void clearOnRightClick(TextBoxComponent box) {
         w(box).mouseDown().subscribe((x, y, button) -> {
             if (button != 1) return false;
             box.text("");
             return true;
         });
+    }
+
+    // ---- theme shortcuts for screens that draw by hand ----
+
+    public static int textColor() {
+        return KitUi.text();
+    }
+
+    public static int mutedColor() {
+        return KitUi.muted();
+    }
+
+    public static GuiKitTheme theme() {
+        return KitTheme.get();
+    }
+
+    // ======== LEGACY SHIMS: the old look, kept only so screens not yet ported still compile. Delete when none is left. ========
+
+    @Deprecated public static final int TEXT = 0xFFFFFF, MUTED = 0xA8A8A8, ACCENT = 0xFFFF55, SECTION = 0xFFFF55;
+    @Deprecated public static final int BACKGROUND = 0xC0000000, BG_SCREEN = 0xC0000000, BG_PANEL = 0xD0141414, BG_CARD = 0x80000000;
+    @Deprecated public static final int BG_BTN = 0xFF3A3A3A, BG_BTN_HOVER = 0xFF555555, BORDER = 0xFF4A4A4A, BORDER_HOVER = 0xFFC0C0C0;
+    @Deprecated public static final int SELECTED_RIM = 0xFFFFFFFF, SELECTED_SURFACE = 0x30FFFFFF;
+    @Deprecated public static final int AMBER_SURFACE = 0x30FFFF55, AMBER_BORDER = 0xFFFFFF55;
+
+    /** @deprecated a fixed colour cannot follow the theme; pass a {@link Role}. */
+    @Deprecated
+    public static LabelComponent label(Component text, int color) {
+        return label(text, () -> color);
+    }
+
+    /** @deprecated use {@link KitUi.State}. */
+    @Deprecated
+    public static Surface face(io.github.watdafawx.shapewright.hud.MenuSkin.State state) {
+        return face(KitUi.State.valueOf(state.name()));
+    }
+
+    /** @deprecated use {@link KitUi.State}. */
+    @Deprecated
+    static io.github.watdafawx.shapewright.hud.MenuSkin.State state(boolean active, boolean hovered, boolean selected) {
+        return !active ? io.github.watdafawx.shapewright.hud.MenuSkin.State.DISABLED : selected ? io.github.watdafawx.shapewright.hud.MenuSkin.State.SELECTED
+                : hovered ? io.github.watdafawx.shapewright.hud.MenuSkin.State.HOVER : io.github.watdafawx.shapewright.hud.MenuSkin.State.NORMAL;
     }
 }

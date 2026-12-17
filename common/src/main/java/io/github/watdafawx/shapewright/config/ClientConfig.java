@@ -47,6 +47,8 @@ public class ClientConfig {
     private boolean showGizmo = true;
     /** Which look the Wright's Hammer HUD wears, by id. */
     private String hudLook = "vanilla";
+    /** The look every screen wears (the display cog): auto, light or dark. */
+    private String guiTheme = "auto";
 
     // --- Web bridge (local HTTP server the Shapewright web app talks to) ---
     public static final boolean DEFAULT_WEB_BRIDGE_ENABLED = true;
@@ -120,6 +122,14 @@ public class ClientConfig {
 
     // --- Getters ---
 
+    public io.github.watdafawx.shapewright.client.kit.KitThemeMode getGuiTheme() {
+        return io.github.watdafawx.shapewright.client.kit.KitThemeMode.parse(guiTheme);
+    }
+
+    public void setGuiTheme(io.github.watdafawx.shapewright.client.kit.KitThemeMode mode) {
+        this.guiTheme = mode.name().toLowerCase(java.util.Locale.ROOT);
+    }
+
     public String getHudLook() {
         return hudLook;
     }
@@ -185,6 +195,7 @@ public class ClientConfig {
         obj.addProperty("maxBlockPreviews", maxBlockPreviews);
         obj.addProperty("showGizmo", showGizmo);
         obj.addProperty("hudLook", hudLook);
+        obj.addProperty("guiTheme", guiTheme);
         obj.addProperty("webBridgeEnabled", webBridgeEnabled);
         obj.addProperty("webBridgePort", webBridgePort);
         obj.addProperty("webBridgeToken", webBridgeToken);
@@ -206,6 +217,7 @@ public class ClientConfig {
             if (obj.has("maxBlockPreviews")) setMaxBlockPreviews(obj.get("maxBlockPreviews").getAsInt());
             if (obj.has("showGizmo")) setShowGizmo(obj.get("showGizmo").getAsBoolean());
             if (obj.has("hudLook")) setHudLook(obj.get("hudLook").getAsString());
+            if (obj.has("guiTheme")) guiTheme = obj.get("guiTheme").getAsString();
             if (!obj.has("previewStyle")) dropOldPreviewDefaults();
             if (obj.has("webBridgeEnabled")) setWebBridgeEnabled(obj.get("webBridgeEnabled").getAsBoolean());
             if (obj.has("webBridgePort")) setWebBridgePort(obj.get("webBridgePort").getAsInt());
