@@ -50,11 +50,6 @@ final class EditorOverlay {
         g.drawString(font, text, x, y, tone.onOverlay(), false);
     }
 
-    /** Text on a panel, no shadow. */
-    static void panelText(GuiGraphics g, Font font, String text, int x, int y, Tone tone) {
-        g.drawString(font, text, x, y, tone.onPanel(), false);
-    }
-
     /** The flat face of a block slot, which the item is drawn over. Finish with {@link #wellEdge}. */
     static void wellFace(GuiGraphics g, int x, int y, int w, int h, boolean hovered, boolean selected) {
         GuiKitTheme t = KitUi.theme();

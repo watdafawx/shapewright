@@ -166,11 +166,11 @@ public final class AnalyzeScreen extends ListScreen {
             GuiKitTheme theme = KitUi.theme();
             KitUi.row(g, getX(), getY(), getWidth(), getHeight(), active && isHovered(), false);
             if (!icon.isEmpty()) g.renderItem(icon, getX() + 2, getY());
-            // Air cannot be picked, so it reads as muted
             long loaded = region.size() - unloaded;
             String share = String.format(Locale.ROOT, "%.1f%%", row.count() * 100.0 / Math.max(1, loaded));
             String tally = number(row.count()) + "  " + share;
             int right = getX() + getWidth() - 5 - font.width(tally);
+            // Air cannot be picked, so it reads as muted
             int text = active ? theme.rowText : theme.rowMuted;
             g.drawString(font, font.plainSubstrByWidth(row.block().getName().getString(), right - getX() - 26),
                     getX() + 22, getY() + 5, text, false);
