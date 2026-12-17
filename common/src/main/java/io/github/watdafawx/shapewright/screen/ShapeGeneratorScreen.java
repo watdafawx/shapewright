@@ -1,6 +1,13 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.hud.MenuSkin;
+import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
+import io.github.watdafawx.shapewright.client.kit.KitPopovers;
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitSprites;
+import io.github.watdafawx.shapewright.client.kit.KitSwitch;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.wispforest.owo.ui.base.BaseComponent;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
 import io.wispforest.owo.ui.component.ButtonComponent;
@@ -9,9 +16,6 @@ import io.wispforest.owo.ui.component.LabelComponent;
 import io.wispforest.owo.ui.component.TextBoxComponent;
 import io.wispforest.owo.ui.container.Containers;
 import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.core.Color;
-import io.wispforest.owo.ui.core.CursorStyle;
-import io.wispforest.owo.ui.core.HorizontalAlignment;
 import io.wispforest.owo.ui.core.Insets;
 import io.wispforest.owo.ui.core.OwoUIAdapter;
 import io.wispforest.owo.ui.core.OwoUIDrawContext;
@@ -54,6 +58,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 import java.util.function.Function;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 import static io.github.watdafawx.shapewright.screen.Ui.w;
@@ -67,29 +72,35 @@ import static io.github.watdafawx.shapewright.screen.Ui.w;
  * (parts list, then collapsible groups, two columns when there is room), preview on the right,
  * name/save/build along the bottom. On narrow screens the library and the settings share one tabbed panel.
  */
-public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
+public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements KitScaled {
 
-    private static final int SIDEBAR_W = 142;
+    /** Auto keeps room for the library, two columns of settings and a useful preview. */
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("shape-generator", 900, 500);
+
+    private static final int SIDEBAR_W = 150;
     private static final int ROW_H = 18;
     /** Height of buttons and fields in the panels (vanilla's 20 leaves little room). */
     private static final int CONTROL_H = 16;
     private static final int GAP = 6, COL_GAP = 10;
-    /** Width the settings panel adds around its columns: padding, scroll padding and scrollbar. */
-    private static final int SETTINGS_CHROME = 20;
+    /** Room at the right of a scrolling list for its scrollbar (7 wide); a control under it would lose its clicks. */
+    private static final int SCROLLBAR_ROOM = 9;
+    /** Width the settings panel adds around its columns: padding and the scrollbar's room. */
+    private static final int SETTINGS_CHROME = 12 + SCROLLBAR_ROOM + 1;
     private static final int MIN_PREVIEW_W = 170;
+    /** The least room for the name of the design in the header. */
+    private static final int MIN_HEADER_W = 80;
     /** The settings only take a second column when the preview keeps at least this much. */
     private static final int TWO_COLUMN_PREVIEW_W = 280;
     /** Below this screen width (scaled pixels) the library and settings share a tabbed panel. */
-    private static final int COMPACT_W = 522;
+    private static final int COMPACT_W = 530;
     private static final int MIN_LABEL_W = 48, MAX_LABEL_W = 110, MIN_FIELD_W = 84, MAX_FIELD_W = 150;
     private static final int THUMB = 16;
     private static final int TOOLTIP_W = 220;
 
-    private static final int TEXT = Ui.TEXT, MUTED = Ui.MUTED, ACCENT = Ui.ACCENT, LABEL = 0xCCCCCC, DESIGN = 0x9FD7FF;
-    private static final Surface SELECTED = Surface.flat(0x50FFFFFF), HOVER = Surface.flat(0x22FFFFFF);
-    private static final Surface PILL = Ui.face(MenuSkin.State.NORMAL);
-    private static final Surface PILL_HOVER = Ui.face(MenuSkin.State.HOVER);
-    private static final Surface PILL_ON = Ui.face(MenuSkin.State.SELECTED);
+    /** The display cog and the small icon buttons on list rows. */
+    private static final int COG = 16, ROW_ICON = 13;
+    /** The space between the window's edge and the screen's content: the panel's border is in it. */
+    private static final int EDGE = 8;
 
     /** Settings are grouped under these headings; the closed ones fold away until clicked. */
     private enum Section {
@@ -158,6 +169,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
     private TextBoxComponent nameBox, search;
     private ButtonComponent undoButton, redoButton;
     private String shownLayer = "", hint = "";
+    private @Nullable KitDisplayMenu display;
 
     // ---- undo: earlier designs; quick successive edits (typing, dragging) count as one step ----
     private record Snapshot(ShapeParams params, int editing) {}
@@ -231,8 +243,25 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         if (!reopened || root == null) return;
         // owo keeps the old components on resize: rebuild when the room changed, else just show
         // what changed in the block picker, palette or pixel art screen
-        if (width != builtW || height != builtH) rebuild();
-        else refresh();
+        if (width != builtW || height != builtH) {
+            rebuild();
+            return;
+        }
+        // Coming back from another screen drops the screen's popovers, but the cog kept with the components still opens its own
+        if (display != null) display.popover.attach(this);
+        refresh();
+    }
+
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
+    /** The display cog, told where the layout will put it: after a scale change its menu reopens there before owo has laid it out. */
+    private io.wispforest.owo.ui.core.Component cog(int x, int y) {
+        KitPopovers.forget(this); // the one of the components just thrown away
+        display = KitUi.display(this, SCALE);
+        return w(display.trigger(x, y)).sizing(Sizing.fixed(COG), Sizing.fixed(COG));
     }
 
     private void rebuild() {
@@ -268,12 +297,11 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             return;
         }
 
-        // Opaque enough that the HUD and chat behind it don't show through
-        root.surface(Surface.flat(0xE6101010));
-        root.padding(Insets.of(8));
+        root.surface(WellParts.fullScreen());
+        root.padding(Insets.of(EDGE));
         // No gap on the root: menus are mounted there, and a gap would shift the screen when one opens
 
-        int inner = width - 16;
+        int inner = width - 2 * EDGE;
         compact = width < COMPACT_W;
         if (compact) {
             leftW = Math.max(160, Math.min(inner / 2, inner - MIN_PREVIEW_W - GAP));
@@ -295,12 +323,12 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             tabs.child(pill(I18n.get("shapewright.screen.library"), libraryTab, null, () -> { libraryTab = true; rebuild(); }));
             tabs.child(pill(I18n.get("shapewright.screen.settings"), !libraryTab, null, () -> { libraryTab = false; rebuild(); }));
             shared.child(tabs);
-            if (libraryTab) fillLibrary(shared, leftW - 10);
+            if (libraryTab) fillLibrary(shared, leftW - 12);
             else shared.child(buildSettingsScroll());
             body.child(shared);
         } else {
             FlowLayout sidebar = Ui.panel(Containers.verticalFlow(Sizing.fixed(SIDEBAR_W), Sizing.fill(100)));
-            fillLibrary(sidebar, SIDEBAR_W - 10);
+            fillLibrary(sidebar, SIDEBAR_W - 12);
             body.child(sidebar);
             FlowLayout settingsPanel = Ui.panel(Containers.verticalFlow(Sizing.content(), Sizing.fill(100)));
             settingsPanel.child(buildSettingsScroll());
@@ -312,13 +340,12 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         refresh();
     }
 
-    /** Title, what is being edited, undo/redo and share codes. */
+    /** Title, what is being edited, undo/redo, share codes and the display cog. */
     private FlowLayout headerBar(int inner) {
         FlowLayout top = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
         top.margins(Insets.bottom(GAP));
         top.gap(4).verticalAlignment(VerticalAlignment.CENTER);
         Component titleText = title.copy().withStyle(s -> s.withBold(true));
-        top.child(Ui.label(titleText, 0xFFFFFF).margins(Insets.right(4)));
         undoButton = textButton("shapewright.screen.undo_short", "shapewright.screen.undo_design", this::undo);
         redoButton = textButton("shapewright.screen.redo_short", "shapewright.screen.redo_design", this::redo);
         ButtonComponent copy = textButton("shapewright.screen.copy_code", "shapewright.screen.copy_code.description", this::copyCode);
@@ -328,12 +355,18 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             docked = true;
             rebuild();
         }) : null;
-        // Title, header, spacer and buttons: gaps, plus the margins
-        int fixed = font.width(titleText) + 4 + buttonW("shapewright.screen.undo_short") + buttonW("shapewright.screen.redo_short")
-                + 8 + buttonW("shapewright.screen.copy_code") + buttonW("shapewright.screen.paste_code") + 6 * 4
+        // Header, spacer, buttons and cog: gaps, plus the margins
+        int fixed = buttonW("shapewright.screen.undo_short") + buttonW("shapewright.screen.redo_short")
+                + 8 + buttonW("shapewright.screen.copy_code") + buttonW("shapewright.screen.paste_code") + COG + 6 * 4
                 + (canDock ? buttonW("shapewright.screen.dock_side") + 4 : 0);
-        header = Ui.label(Component.empty(), ACCENT);
-        header.horizontalSizing(Sizing.fixed(Math.max(20, inner - fixed)));
+        // On a narrow screen the name of the design is worth more than the name of the screen
+        int titleW = font.width(titleText) + 4 + 4;
+        if (inner - fixed - titleW >= MIN_HEADER_W) {
+            top.child(Ui.label(titleText).margins(Insets.right(4)));
+            fixed += titleW;
+        }
+        header = Ui.label(Component.empty(), KitUi.Role.ACCENT);
+        header.horizontalSizing(Sizing.fixed(Math.max(8, inner - fixed)));
         top.child(header);
         top.child(Ui.hspace());
         if (side != null) top.child(w(side));
@@ -341,6 +374,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         top.child(w(redoButton).margins(Insets.right(8)));
         top.child(w(copy));
         top.child(w(paste));
+        top.child(cog(width - EDGE - COG, EDGE));
         return top;
     }
 
@@ -348,7 +382,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
     private void buildDocked(FlowLayout root) {
         root.surface(Surface.BLANK);
         root.padding(Insets.of(6));
-        dockW = Math.min(230, Math.max(185, width / 3));
+        dockW = Math.min(230, Math.max(200, width / 3));
         compact = true;
         settingsMaxW = dockW - SETTINGS_CHROME;
 
@@ -366,14 +400,15 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             rebuild();
         });
         int topFixed = buttonW("shapewright.screen.undo_short") + buttonW("shapewright.screen.redo_short")
-                + buttonW("shapewright.screen.dock_full") + 9;
-        header = Ui.label(Component.empty(), ACCENT);
+                + buttonW("shapewright.screen.dock_full") + COG + 5 * 3;
+        header = Ui.label(Component.empty(), KitUi.Role.ACCENT);
         header.horizontalSizing(Sizing.fixed(Math.max(20, dockW - 10 - topFixed)));
         top.child(header);
         top.child(Ui.hspace());
         top.child(w(undoButton));
         top.child(w(redoButton));
         top.child(w(full));
+        top.child(cog(6 + dockW - 5 - COG, 6 + 5));
         panel.child(top);
 
         panel.child(buildSettingsScroll());
@@ -384,14 +419,13 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         String[][] moves = {{"W", "-1,0,0"}, {"E", "1,0,0"}, {"N", "0,0,-1"}, {"S", "0,0,1"}, {"▼", "0,-1,0"}, {"▲", "0,1,0"}};
         for (String[] m : moves) {
             String[] d = m[1].split(",");
-            nudgeRow.child(w(Ui.flatBtn(Component.literal(m[0]), b -> {
+            nudgeRow.child(tipped(w(Ui.flatBtn(Component.literal(m[0]), b -> {
                 int step = Screen.hasShiftDown() ? 5 : 1;
                 BuildPipelineClient.nudgeAnchor(Integer.parseInt(d[0]) * step, Integer.parseInt(d[1]) * step, Integer.parseInt(d[2]) * step);
-            })).sizing(Sizing.fixed(22), Sizing.fixed(CONTROL_H))
-                    .tooltip(Component.translatable("shapewright.screen.anchor_move.description")));
+            })).sizing(Sizing.fixed(22), Sizing.fixed(CONTROL_H)), I18n.get("shapewright.screen.anchor_move.description")));
         }
         nudgeRow.child(Ui.hspace());
-        nudgeRow.child(w(Ui.flatBtn(Component.literal("90°"), b -> {
+        nudgeRow.child(tipped(w(Ui.flatBtn(Component.literal("90°"), b -> {
             BuildPipelineClient.rotateAnchor(1);
             ShapeParams updated = BuildPipelineClient.getAnchorShape();
             if (updated != null) {
@@ -399,13 +433,12 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
                 lastSeen = params;
                 refresh();
             }
-        })).sizing(Sizing.fixed(24), Sizing.fixed(CONTROL_H))
-                .tooltip(Component.translatable("shapewright.anchor_tool.rotate")));
+        })).sizing(Sizing.fixed(28), Sizing.fixed(CONTROL_H)), I18n.get("shapewright.anchor_tool.rotate")));
         panel.child(nudgeRow);
 
         FlowLayout bottom = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
         bottom.gap(3).verticalAlignment(VerticalAlignment.CENTER);
-        ButtonComponent build = textButton("shapewright.screen.use_shape", "shapewright.screen.use_shape.description", () -> {
+        ButtonComponent build = mainButton("shapewright.screen.use_shape", "shapewright.screen.use_shape.description", () -> {
             if (refuseTooBig()) return;
             ShapeClientState.setActive(params);
             BuildPipelineClient.updateAnchorShape(params);
@@ -434,7 +467,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         ButtonComponent save = textButton("shapewright.screen.save_template", "shapewright.screen.save_template.description", this::saveTemplate);
         ButtonComponent palette = textButton("shapewright.screen.palette_button", "shapewright.screen.palette_button.description",
                 () -> { if (minecraft != null) minecraft.setScreen(new PaletteScreen(this)); });
-        ButtonComponent build = textButton("shapewright.screen.use_shape", "shapewright.screen.use_shape.description", this::useShape);
+        ButtonComponent build = mainButton("shapewright.screen.use_shape", "shapewright.screen.use_shape.description", this::useShape);
         ButtonComponent done = Ui.flatBtn(Component.translatable("gui.done"), b -> onClose());
         int buildW = Math.max(80, buttonW("shapewright.screen.use_shape") + 12), doneW = Math.max(60, buttonW("gui.done") + 12);
         for (ButtonComponent b : List.of(save, palette, build, done)) w(b).verticalSizing(Sizing.fixed(20));
@@ -443,7 +476,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         // Name box, save, palette, spacer, build, done: five gaps, plus palette's margin and some air
         int others = buttonW("shapewright.screen.save_template") + buttonW("shapewright.screen.palette_button")
                 + buildW + doneW + 5 * 4 + 4 + 8;
-        nameBox = Components.textBox(Sizing.fixed(Math.max(60, Math.min(180, inner - others))));
+        nameBox = new WellParts.Field(Sizing.fixed(Math.max(40, Math.min(180, inner - others))));
         w(nameBox).verticalSizing(Sizing.fixed(20));
         nameBox.setMaxLength(100);
         nameBox.setHint(Component.translatable("shapewright.screen.template_name"));
@@ -462,7 +495,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
     private io.wispforest.owo.ui.core.Component buildSettingsScroll() {
         settings = Containers.verticalFlow(Sizing.content(), Sizing.content());
         settings.gap(2);
-        settings.padding(Insets.right(6)); // room for the scrollbar
+        settings.padding(Insets.right(SCROLLBAR_ROOM));
         settingsScroll = new KeepScroll(Sizing.content(), compact ? Sizing.expand() : Sizing.fill(100), settings);
         return settingsScroll;
     }
@@ -473,23 +506,25 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         panel.gap(4);
         panel.child(new PreviewComponent().sizing(Sizing.fill(100), Sizing.expand()));
 
+        // Each group may drop to the next line; the margins keep the lines of buttons apart
         FlowLayout tools = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
         tools.gap(6);
         viewTabs = Containers.horizontalFlow(Sizing.content(), Sizing.content());
         viewTabs.gap(2);
-        tools.child(viewTabs);
+        tools.child(viewTabs.margins(Insets.bottom(2)));
         // On its own so it can drop to the next line when the view tabs fill this one
         gizmoTab = Containers.horizontalFlow(Sizing.content(), Sizing.content());
-        tools.child(gizmoTab);
+        tools.child(gizmoTab.margins(Insets.bottom(2)));
 
         FlowLayout layers = Containers.horizontalFlow(Sizing.content(), Sizing.content());
         layers.gap(2).verticalAlignment(VerticalAlignment.CENTER);
-        layers.child(w(Ui.flatBtn(Component.literal("◀"), b -> preview.stepLayer(params, -1))).sizing(Sizing.fixed(14), Sizing.fixed(CONTROL_H)));
-        layerLabel = Ui.label(Component.empty(), TEXT);
+        String layersTip = I18n.get("shapewright.palette.pattern.layers");
+        layers.child(WellParts.icon(KitSprites.Icon.ARROW_LEFT, CONTROL_H, layersTip, () -> preview.stepLayer(params, -1)));
+        layerLabel = Ui.label(Component.empty(), WellParts.TEXT);
         layerLabel.margins(Insets.horizontal(3));
         layers.child(layerLabel);
-        layers.child(w(Ui.flatBtn(Component.literal("▶"), b -> preview.stepLayer(params, 1))).sizing(Sizing.fixed(14), Sizing.fixed(CONTROL_H)));
-        tools.child(layers);
+        layers.child(WellParts.icon(KitSprites.Icon.ARROW_RIGHT, CONTROL_H, layersTip, () -> preview.stepLayer(params, 1)));
+        tools.child(layers.margins(Insets.bottom(2)));
 
         FlowLayout actions = Containers.horizontalFlow(Sizing.content(), Sizing.content());
         actions.gap(2);
@@ -593,7 +628,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
 
     private void fillLibrary(FlowLayout panel, int listW) {
         libraryW = listW;
-        search = Components.textBox(Sizing.fill(100));
+        search = new WellParts.Field(Sizing.fill(100));
         w(search).verticalSizing(Sizing.fixed(CONTROL_H)).margins(Insets.bottom(4));
         search.setHint(Component.translatable("shapewright.screen.search"));
         Ui.clearOnRightClick(search);
@@ -606,7 +641,8 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         librarySections = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
         librarySections.margins(Insets.bottom(4));
         panel.child(librarySections);
-        sidebarList = Containers.verticalFlow(Sizing.fixed(listW - 6), Sizing.content());
+        sidebarList = Containers.verticalFlow(Sizing.fixed(listW - SCROLLBAR_ROOM), Sizing.content());
+        sidebarList.gap(1);
         sidebarScroll = new KeepScroll(Sizing.fill(100), Sizing.expand(), sidebarList);
         sidebarScroll.wheelPixels(SIDEBAR_SCROLL_STEP);
         panel.child(sidebarScroll);
@@ -626,23 +662,22 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             if (!(tab == LibrarySection.DESIGNS && editing >= 0)) shown.add(tab);
         }
         // Each tab is as wide as its text; when they do not all fit, every one shrinks by the same factor
-        int avail = libraryW - 6 - shown.size();
+        int avail = libraryW - shown.size();
         int wanted = 0;
-        for (LibrarySection tab : shown) wanted += font.width(I18n.get(tab.titleKey)) + 5;
+        for (LibrarySection tab : shown) wanted += font.width(I18n.get(tab.titleKey)) + TAB_PAD;
         double factor = wanted > avail ? (double) avail / wanted : 1;
         for (LibrarySection tab : shown) {
-            int tabW = (int) ((font.width(I18n.get(tab.titleKey)) + 5) * factor);
-            FlowLayout pill = pill(fit(I18n.get(tab.titleKey), tabW - 1), librarySection == tab, null, () -> {
+            int tabW = (int) ((font.width(I18n.get(tab.titleKey)) + TAB_PAD) * factor);
+            librarySections.child(pill(fit(I18n.get(tab.titleKey), tabW - 6), librarySection == tab, null, () -> {
                 librarySection = tab;
                 fillSidebar();
                 if (sidebarScroll != null) sidebarScroll.restore(0);
-            });
-            pill.horizontalSizing(Sizing.fixed(tabW));
-            pill.horizontalAlignment(HorizontalAlignment.CENTER).padding(Insets.horizontal(0));
-            pill.margins(Insets.right(1));
-            librarySections.child(pill);
+            }).horizontalSizing(Sizing.fixed(tabW)).margins(Insets.right(1)));
         }
     }
+
+    /** What a library tab is wider than its text. */
+    private static final int TAB_PAD = 8;
 
     private enum LibrarySection {
         SHAPES("shapewright.screen.shapes"), DESIGNS("shapewright.screen.designs"), TEMPLATES("shapewright.screen.tab.templates");
@@ -670,12 +705,12 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
                 && libraryOpen(sidebarList, "library.shapes", "shapewright.screen.shapes", types.size(), allTabs)) {
             if (editing >= 0) {
                 // While a part is being edited, the list sets that part's shape
-                sidebarList.child(Ui.label(Component.translatable("shapewright.screen.shapes_for_part", editing + 1), MUTED)
+                sidebarList.child(Ui.label(Component.translatable("shapewright.screen.shapes_for_part", editing + 1), WellParts.MUTED)
                         .maxWidth(listW).margins(Insets.of(0, 3, 3, 0)));
             }
             for (ShapeType type : types) {
                 boolean selected = (editing >= 0 || templateName == null) && current().type() == type;
-                sidebarList.child(listRow(I18n.get(type.getNameKey()), TEXT, selected, () -> selectType(type), null,
+                sidebarList.child(listRow(I18n.get(type.getNameKey()), WellParts.TEXT, selected, () -> selectType(type), null,
                         typeIcon(type), listW));
             }
         }
@@ -684,7 +719,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             if ((allTabs || librarySection == LibrarySection.DESIGNS) && !designs.isEmpty()
                     && libraryOpen(sidebarList, "library.designs", "shapewright.screen.designs", designs.size(), allTabs)) {
                 for (ShapePresets.Preset design : designs) {
-                    sidebarList.child(listRow(presetLabel(design), DESIGN, false, () -> selectPreset(design), null, design.params(), listW));
+                    sidebarList.child(listRow(presetLabel(design), WellParts.BLUE, false, () -> selectPreset(design), null, design.params(), listW));
                 }
             }
         }
@@ -693,11 +728,11 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
                 && libraryOpen(sidebarList, "library.templates", "shapewright.screen.templates", templates.size(), allTabs)) {
             if (templates.isEmpty()) {
                 sidebarList.child(Ui.label(Component.translatable(searching ? "shapewright.screen.no_matches"
-                        : "shapewright.screen.no_templates"), 0x777777).maxWidth(listW).margins(Insets.left(3)));
+                        : "shapewright.screen.no_templates"), WellParts.MUTED).maxWidth(listW).margins(Insets.left(3)));
             }
             for (ShapeClientState.Template template : templates) {
                 boolean selected = template.name().equals(templateName) && editing < 0;
-                sidebarList.child(listRow(template.name(), ACCENT, selected, () -> selectTemplate(template), () -> {
+                sidebarList.child(listRow(template.name(), WellParts.ACCENT, selected, () -> selectTemplate(template), () -> {
                     ShapeClientState.deleteTemplate(template.name());
                     if (template.name().equals(templateName)) templateName = null;
                     ShapeTemplateStorage.save();
@@ -811,7 +846,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
 
         @Override
         public void draw(OwoUIDrawContext context, int mouseX, int mouseY, float partialTicks, float delta) {
-            context.fill(x, y, x + THUMB, y + THUMB, 0xFF151515);
+            context.fill(x, y, x + THUMB, y + THUMB, WellParts.CUTOUT_BG);
             if (rects == null) {
                 if (thumbnailBudget <= 0) return; // a later frame builds it
                 thumbnailBudget--;
@@ -832,16 +867,16 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     /** A clickable list line with a thumbnail, highlighted when selected or hovered, with an optional delete button. */
-    private FlowLayout listRow(String text, int color, boolean selected, Runnable select, @Nullable Runnable delete,
+    private FlowLayout listRow(String text, IntSupplier color, boolean selected, Runnable select, @Nullable Runnable delete,
                                ShapeParams thumbnail, int rowW) {
         FlowLayout row = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(ROW_H));
         row.verticalAlignment(VerticalAlignment.CENTER).padding(Insets.horizontal(2));
-        clickable(row, selected ? SELECTED : Surface.BLANK, selected ? SELECTED : HOVER, select);
+        WellParts.row(row, selected, select);
         row.child(new ThumbnailComponent(thumbnail).margins(Insets.right(4)));
-        row.child(fittedLabel(text, color, rowW - THUMB - 10 - (delete != null ? 10 : 0)));
+        row.child(fittedLabel(text, color, rowW - THUMB - 10 - (delete != null ? ROW_ICON + 2 : 0)));
         if (delete != null) {
             row.child(Ui.hspace());
-            row.child(iconLink("×", 0xC86464, "shapewright.screen.delete_template", delete));
+            row.child(WellParts.icon(KitSprites.Icon.CLEAR, ROW_ICON, I18n.get("shapewright.screen.delete_template"), delete));
         }
         return row;
     }
@@ -892,15 +927,14 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         list.gap(1);
         FlowLayout heading = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(CONTROL_H));
         heading.verticalAlignment(VerticalAlignment.CENTER).margins(Insets.bottom(2));
-        heading.child(Ui.label(Component.literal(I18n.get("shapewright.screen.section.parts")).withStyle(s -> s.withBold(true)), Ui.SECTION)
+        heading.child(WellParts.heading(I18n.get("shapewright.screen.section.parts"))
                 .tooltip(wrapped(I18n.get("shapewright.screen.editing.description"))));
         heading.child(Ui.hspace());
         String addText = I18n.get("shapewright.screen.add_part_button");
         ButtonComponent add = Ui.flatBtn(Component.literal(addText),
                 b -> Ui.openMenu(this, root, b, "", Arrays.stream(ShapeType.values()).filter(ShapeType::pickable).toList(), t -> I18n.get(t.getNameKey()), this::addPart, () -> {}));
         add.active(params.parts().size() < ShapeParams.MAX_PARTS);
-        heading.child(w(add).sizing(Sizing.fixed(font.width(addText) + 12), Sizing.fixed(CONTROL_H))
-                .tooltip(wrapped(I18n.get("shapewright.screen.add_part"))));
+        heading.child(tipped(w(add).sizing(Sizing.fixed(font.width(addText) + 12), Sizing.fixed(CONTROL_H)), I18n.get("shapewright.screen.add_part")));
         list.child(heading);
         for (int i = -1; i < params.parts().size(); i++) list.child(partRow(i, width));
         return list;
@@ -911,7 +945,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         FlowLayout row = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(ROW_H));
         row.verticalAlignment(VerticalAlignment.CENTER).padding(Insets.horizontal(2));
         boolean selected = index == editing;
-        clickable(row, selected ? SELECTED : Surface.BLANK, selected ? SELECTED : HOVER, () -> {
+        WellParts.row(row, selected, () -> {
             editing = index;
             refresh();
         });
@@ -919,39 +953,41 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         String name = index < 0 ? I18n.get("shapewright.screen.main_shape") + ": "
                 + (shape.name().isEmpty() ? I18n.get(shape.type().getNameKey()) : shape.name())
                 : partLabel(index);
-        int room = width - THUMB - 10;
+        // The row's padding, the picture and the eye button
+        int room = width - 4 - THUMB - 4 - ROW_ICON - 2;
         if (index >= 0) {
             ShapeParams.Operation op = params.parts().get(index).operation();
             String opText = I18n.get(op.getNameKey());
-            room -= font.width(opText) + 16;
-            row.child(fittedLabel(name, selected ? 0xFFFFFF : TEXT, room));
+            room -= font.width(opText) + 4 + ROW_ICON + 1;
+            row.child(fittedLabel(name, WellParts.TEXT, room));
             row.child(Ui.hspace());
             row.child(Ui.label(Component.literal(opText), operationColor(op)).margins(Insets.right(4)));
-            row.child(eyeLink(index, shape.hidden()));
-            row.child(iconLink("×", 0xC86464, "shapewright.screen.remove_part", () -> removePart(index)));
+            row.child(eyeButton(index, shape.hidden()).margins(Insets.right(1)));
+            row.child(WellParts.icon(KitSprites.Icon.CLEAR, ROW_ICON, I18n.get("shapewright.screen.remove_part"), () -> removePart(index)));
         } else {
-            row.child(fittedLabel(name, selected ? 0xFFFFFF : TEXT, room));
+            row.child(fittedLabel(name, WellParts.TEXT, room));
             row.child(Ui.hspace());
-            row.child(eyeLink(index, shape.hidden()));
+            row.child(eyeButton(index, shape.hidden()));
         }
         return row;
     }
 
-    /** The hide/show toggle on a shape's row (index -1 is the main shape): dim when the shape is hidden. */
-    private LabelComponent eyeLink(int index, boolean hidden) {
-        return iconLink(hidden ? "○" : "●", 0xE0E0E0, hidden ? "shapewright.screen.show_shape" : "shapewright.screen.hide_shape", () -> {
+    /** The hide/show toggle on a shape's row (index -1 is the main shape): a closed eye when the shape is hidden. */
+    private io.wispforest.owo.ui.core.Component eyeButton(int index, boolean hidden) {
+        return WellParts.maskIcon(hidden ? WellParts.EYE_CLOSED : WellParts.EYE, ROW_ICON,
+                I18n.get(hidden ? "shapewright.screen.show_shape" : "shapewright.screen.hide_shape"), () -> {
             if (index < 0) params = params.withHidden(!params.hidden());
             else params = params.withPart(index, params.parts().get(index).withShape(params.parts().get(index).shape().withHidden(!hidden)));
             refresh();
         });
     }
 
-    private static int operationColor(ShapeParams.Operation op) {
+    private static IntSupplier operationColor(ShapeParams.Operation op) {
         return switch (op) {
-            case UNITE -> 0x8FD18F;
-            case SUBTRACT -> 0xE58A8A;
-            case INTERSECT -> 0x8AC4EA;
-            case EXCLUDE -> 0xC9A2EA;
+            case UNITE -> WellParts.GREEN;
+            case SUBTRACT -> WellParts.RED;
+            case INTERSECT -> WellParts.BLUE;
+            case EXCLUDE -> WellParts.VIOLET;
         };
     }
 
@@ -964,7 +1000,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         FlowLayout line = Containers.horizontalFlow(Sizing.fixed(labelW + fieldW), Sizing.fixed(ROW_H));
         line.verticalAlignment(VerticalAlignment.CENTER);
         String shown = fit(row.label(), labelW - 6);
-        LabelComponent label = Ui.label(Component.literal(shown), LABEL);
+        LabelComponent label = WellParts.label(shown, WellParts.TEXT);
         label.horizontalSizing(Sizing.fixed(labelW));
         // Hover: the full name when it is cut short, and what the setting does
         String tip = row.tooltipKey() != null && I18n.exists(row.tooltipKey()) ? I18n.get(row.tooltipKey()) : "";
@@ -1090,7 +1126,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             } else if (type == ShapeType.TEXT) {
                 list.add(new Row(Section.DESIGN, I18n.get("shapewright.shape.param.text"), "shapewright.shape.param.text.description", () -> {
                     // owo's TextBoxComponent adds 1px margins on every side, so inset by 2px to avoid clipping
-                    TextBoxComponent box = Components.textBox(Sizing.fixed(fieldW - 2));
+                    WellParts.Field box = new WellParts.Field(Sizing.fixed(fieldW - 2));
                     w(box).verticalSizing(Sizing.fixed(CONTROL_H - 2));
                     box.setMaxLength(200);
                     box.text(current().text());
@@ -1212,10 +1248,10 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
     /** Says how far the part is from the middle of the main shape, so it is clear whether an offset is centered. */
     private io.wispforest.owo.ui.core.Component offCenterReadout() {
         int[] at = editing < 0 ? null : ShapeGenerator.centeredOffset(params, editing, SchematicLibrary::cells);
-        if (at == null) return Ui.label(Component.literal(""), MUTED);
+        if (at == null) return WellParts.label("", WellParts.MUTED);
         ShapeParams.Part part = currentPart();
         int dx = part.x() - at[0], dy = part.y() - at[1], dz = part.z() - at[2];
-        if (dx == 0 && dy == 0 && dz == 0) return Ui.label(Component.literal("✓ " + I18n.get("shapewright.screen.centered")), 0x8FD18F);
+        if (dx == 0 && dy == 0 && dz == 0) return WellParts.label("✓ " + I18n.get("shapewright.screen.centered"), WellParts.GREEN);
         return Ui.label(Component.literal("X " + signed(dx) + "  Y " + signed(dy) + "  Z " + signed(dz)), operationColor(ShapeParams.Operation.EXCLUDE));
     }
 
@@ -1300,7 +1336,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         String name = current().schematic().isEmpty() && !names.isEmpty() ? names.getFirst() : current().schematic();
         if (!name.equals(current().schematic())) setCurrent(current().withSchematic(name));
         if (names.isEmpty()) {
-            return fittedLabel(I18n.get("shapewright.screen.no_schematics"), MUTED, fieldW);
+            return fittedLabel(I18n.get("shapewright.screen.no_schematics"), WellParts.MUTED, fieldW);
         }
         return choice(name, names.toArray(new String[0]), n -> n, this::pickSchematic);
     }
@@ -1324,26 +1360,27 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         return w(button).sizing(Sizing.fixed(fieldW), Sizing.fixed(CONTROL_H));
     }
 
-    /** An on/off button: green when on. */
+    /** The kit's on/off switch with its state in words; the whole field can be clicked. */
     private io.wispforest.owo.ui.core.Component toggle(boolean on, String text, Runnable flip) {
-        ButtonComponent button = Ui.flatBtn(Component.literal(fit(text, fieldW - 8)).withColor(on ? 0x8FD18F : TEXT), b -> {
+        KitSwitch toggle = new KitSwitch(KitTheme::get, 0, 0, Component.literal(fit(text, fieldW - KitSwitch.W - 6)), on, now -> {
             flip.run();
             refresh();
         });
-        return w(button).sizing(Sizing.fixed(fieldW), Sizing.fixed(CONTROL_H));
+        return w(toggle).sizing(Sizing.fixed(fieldW), Sizing.fixed(CONTROL_H));
     }
 
     /** The block's icon and name; clicking opens the block picker. */
     private io.wispforest.owo.ui.core.Component blockControl(String itemId, String pickTitleKey, Consumer<String> set) {
-        FlowLayout flow = Containers.horizontalFlow(Sizing.fixed(fieldW), Sizing.fixed(CONTROL_H));
+        FlowLayout flow = Containers.horizontalFlow(Sizing.fixed(fieldW), Sizing.fixed(ROW_H));
         flow.gap(2).verticalAlignment(VerticalAlignment.CENTER);
         Item item = itemOf(itemId);
+        FlowLayout slot = Containers.verticalFlow(Sizing.fixed(18), Sizing.fixed(18));
+        slot.surface(WellParts.slot()).padding(Insets.of(1));
         if (item != null && item != Items.AIR) {
-            flow.child(Components.item(new ItemStack(item)).sizing(Sizing.fixed(16), Sizing.fixed(16)));
-        } else {
-            flow.child(Containers.verticalFlow(Sizing.fixed(16), Sizing.fixed(16)).surface(Surface.flat(0xFF151515).and(Surface.outline(0xFF3C3C3C))));
+            slot.child(Components.item(new ItemStack(item)).sizing(Sizing.fixed(16), Sizing.fixed(16)));
         }
-        flow.child(fixedButton(blockLabel(itemId), fieldW - 18, () -> {
+        flow.child(slot);
+        flow.child(fixedButton(blockLabel(itemId), fieldW - 20, () -> {
             if (minecraft == null) return;
             minecraft.setScreen(new BlockPickerScreen(this, Component.translatable(pickTitleKey),
                     picked -> set.accept(picked == null ? "" : BuiltInRegistries.ITEM.getKey(picked).toString())));
@@ -1360,39 +1397,34 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         FlowLayout wrap = Containers.verticalFlow(Sizing.fixed(fullW), Sizing.content());
         wrap.gap(2).margins(Insets.bottom(2));
 
-        FlowLayout head = Containers.horizontalFlow(Sizing.fixed(fullW), Sizing.fixed(13));
+        FlowLayout head = Containers.horizontalFlow(Sizing.fixed(fullW), Sizing.fixed(14));
         head.gap(4).verticalAlignment(VerticalAlignment.CENTER);
         String formulaLabel = I18n.get("shapewright.shape.param.equation");
-        LabelComponent title = Ui.label(Component.literal(formulaLabel), LABEL);
+        LabelComponent title = WellParts.label(formulaLabel, WellParts.TEXT);
         title.tooltip(wrapped(I18n.get("shapewright.shape.param.equation.description")));
         head.child(title);
 
-        int errMaxW = Math.max(24, fullW - font.width(formulaLabel) - 24);
-        LabelComponent errLabel = Ui.label(Component.empty(), 0xFF7A7A);
+        int errMaxW = Math.max(24, fullW - font.width(formulaLabel) - 14 - 3 * 4 - 2);
+        LabelComponent errLabel = Ui.label(Component.empty(), WellParts.RED);
         head.child(errLabel);
         head.child(Ui.hspace());
 
-        FlowLayout helpBadge = Containers.horizontalFlow(Sizing.fixed(13), Sizing.fixed(13));
-        helpBadge.horizontalAlignment(HorizontalAlignment.CENTER).verticalAlignment(VerticalAlignment.CENTER);
-        helpBadge.surface(PILL);
-        helpBadge.child(Ui.label(Component.literal("?"), ACCENT));
-        helpBadge.tooltip(wrapped(I18n.get("shapewright.equation.help.description")));
-        head.child(helpBadge);
+        head.child(WellParts.help(14, formulaLabel, wrapped(I18n.get("shapewright.equation.help.description"))));
         wrap.child(head);
 
         // owo's TextBoxComponent adds 1px margins on every side, so inset by 2px to keep all borders unclipped
-        TextBoxComponent box = Components.textBox(Sizing.fixed(fullW - 2));
+        WellParts.Field box = new WellParts.Field(Sizing.fixed(fullW - 2));
         w(box).verticalSizing(Sizing.fixed(CONTROL_H - 2));
         box.setMaxLength(120);
         box.text(current().text());
         Consumer<String> validate = text -> {
             try {
                 Expr.parse(text, current().getInt("eq_mode") >= 3 && current().getInt("eq_mode") != 5);
-                box.setTextColor(0xE0E0E0);
+                box.invalid = false;
                 errLabel.text(Component.empty());
                 errLabel.tooltip(List.<ClientTooltipComponent>of());
             } catch (Expr.ParseException e) {
-                box.setTextColor(0xFF7A7A);
+                box.invalid = true;
                 String msg = e.getMessage() != null ? e.getMessage() : "invalid";
                 errLabel.text(Component.literal(fit(msg, errMaxW)));
                 errLabel.tooltip(wrapped(I18n.get("shapewright.equation.error", msg)));
@@ -1412,7 +1444,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         FlowLayout flow = Containers.horizontalFlow(Sizing.fixed(fieldW), Sizing.content());
         flow.gap(2).verticalAlignment(VerticalAlignment.CENTER);
         // 14 (-) + 2 gap + (fieldW - 34 + 2 owo EditBox margin) + 2 gap + 14 (+) == fieldW
-        TextBoxComponent box = Components.textBox(Sizing.fixed(fieldW - 34));
+        WellParts.Field box = new WellParts.Field(Sizing.fixed(fieldW - 34));
         w(box).verticalSizing(Sizing.fixed(CONTROL_H - 2));
         box.text(format(value, integer));
         box.setFilter(s -> s.matches("-?\\d*" + (integer ? "" : "\\.?\\d*")));
@@ -1458,6 +1490,19 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
         return b;
     }
 
+    /** Hover text on a button. (owo's {@code tooltip} hands back its wrapper, and a wrapper added as the child never lights up on hover.) */
+    private io.wispforest.owo.ui.core.Component tipped(io.wispforest.owo.ui.core.Component button, String text) {
+        button.tooltip(wrapped(text));
+        return button;
+    }
+
+    /** A {@link #textButton} marked as the main action. */
+    private ButtonComponent mainButton(String key, String tooltipKey, Runnable action) {
+        ButtonComponent b = Ui.primaryBtn(Component.literal(I18n.get(key)), btn -> action.run());
+        w(b).sizing(Sizing.fixed(buttonW(key)), Sizing.fixed(CONTROL_H)).tooltip(wrapped(I18n.get(tooltipKey)));
+        return b;
+    }
+
     /** Width of a {@link #textButton} for a translation key. */
     private int buttonW(String key) {
         return font.width(I18n.get(key)) + 12;
@@ -1472,50 +1517,19 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     /** A label cut to {@code width} with "…", the full text on hover when cut. */
-    private LabelComponent fittedLabel(String text, int color, int width) {
+    private LabelComponent fittedLabel(String text, IntSupplier color, int width) {
         String shown = fit(text, width);
-        LabelComponent label = Ui.label(Component.literal(shown), color);
+        LabelComponent label = WellParts.label(shown, color);
         if (!shown.equals(text)) label.tooltip(Component.literal(text));
         return label;
     }
 
-    /** A small text button (no frame) that lights up on hover, e.g. the × to delete a row. */
-    private static LabelComponent iconLink(String text, int hoverColor, String tooltipKey, Runnable action) {
-        LabelComponent link = Ui.label(Component.literal(text), 0x808080);
-        link.margins(Insets.horizontal(2));
-        link.tooltip(Component.translatable(tooltipKey));
-        link.cursorStyle(CursorStyle.HAND);
-        link.mouseEnter().subscribe(() -> link.color(Color.ofRgb(hoverColor)));
-        link.mouseLeave().subscribe(() -> link.color(Color.ofRgb(0x808080)));
-        link.mouseDown().subscribe((x, y, button) -> {
-            if (button != 0) return false;
-            action.run();
-            return true;
-        });
-        return link;
-    }
-
-    /** A flat tab-like button; the selected one is outlined in the accent color. */
-    private FlowLayout pill(String text, boolean selected, @Nullable String tooltipKey, Runnable action) {
-        FlowLayout pill = Containers.horizontalFlow(Sizing.content(), Sizing.fixed(CONTROL_H));
-        pill.padding(Insets.horizontal(6)).verticalAlignment(VerticalAlignment.CENTER);
-        clickable(pill, selected ? PILL_ON : PILL, selected ? PILL_ON : PILL_HOVER, action);
-        pill.child(Ui.label(Component.literal(text), selected ? ACCENT : TEXT));
+    /** A tab or a choice, as wide as its text; the open one is marked. */
+    private io.wispforest.owo.ui.core.Component pill(String text, boolean selected, @Nullable String tooltipKey, Runnable action) {
+        io.wispforest.owo.ui.core.Component pill = w(Ui.pillTab(Component.literal(text), selected, b -> action.run()))
+                .sizing(Sizing.fixed(font.width(text) + 12), Sizing.fixed(CONTROL_H));
         if (tooltipKey != null) pill.tooltip(wrapped(I18n.get(tooltipKey)));
         return pill;
-    }
-
-    /** Makes a row clickable (left button) with a hover surface and a hand cursor. */
-    private static void clickable(FlowLayout flow, Surface normal, Surface hover, Runnable action) {
-        flow.surface(normal);
-        flow.cursorStyle(CursorStyle.HAND);
-        flow.mouseEnter().subscribe(() -> flow.surface(hover));
-        flow.mouseLeave().subscribe(() -> flow.surface(normal));
-        flow.mouseDown().subscribe((x, y, button) -> {
-            if (button != 0) return false;
-            action.run();
-            return true;
-        });
     }
 
     /**
@@ -1528,18 +1542,18 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
                                  Runnable redraw) {
         boolean open = forceOpen || OPEN.getOrDefault(id, openByDefault);
         boolean library = id.startsWith("library.");
-        FlowLayout row = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(12));
-        row.verticalAlignment(VerticalAlignment.CENTER).margins(Insets.of(library && parent.children().isEmpty() ? 0 : 4, 1, 0, 0));
-        clickable(row, Surface.BLANK, HOVER, () -> {
+        FlowLayout row = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(14));
+        row.verticalAlignment(VerticalAlignment.CENTER).padding(Insets.bottom(2)).margins(Insets.of(library && parent.children().isEmpty() ? 0 : 4, 1, 0, 0));
+        WellParts.headingRow(row, () -> {
             OPEN.put(id, !open);
             redraw.run();
         });
-        row.child(Ui.label(Component.literal(open ? "▾ " : "▸ "), MUTED));
-        row.child(Ui.label(Component.literal(title).withStyle(s -> s.withBold(true)), Ui.SECTION));
+        row.child(WellParts.label(open ? "▾ " : "▸ ", WellParts.MUTED));
+        row.child(WellParts.heading(title));
         if (library) {
-            row.child(Ui.label(Component.literal(" " + count), 0x777777));
+            row.child(WellParts.label(" " + count, WellParts.MUTED));
         } else if (!open && count > 0) {
-            row.child(Ui.label(Component.literal("  " + I18n.get("shapewright.screen.changed_count", count)), ACCENT));
+            row.child(WellParts.label("  " + I18n.get("shapewright.screen.changed_count", count), WellParts.ACCENT));
         }
         parent.child(row);
         return open;
@@ -1930,29 +1944,23 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> {
             preview.gizmoHover = editing >= 0 ? preview.pickGizmo(mouseX, mouseY) : -1;
             preview.cropHover = cropDrag >= 0 ? cropDrag : preview.cropEdit ? preview.pickCrop(mouseX, mouseY) : -1;
             preview.cropActive = cropDrag;
-            preview.render(context, font, x, y, width, height, params);
-            context.renderOutline(x, y, width, height, 0xFF3C3C3C);
+            // One pixel in: the cutout's frame goes around the preview
+            preview.render(context, font, x + 1, y + 1, width - 2, height - 2, params);
             // Block count and size in the top left corner, one fact per line
             int lineY = y + 4;
             String size = preview.sizeText(params);
             // (nothing to build: the preview says so in the middle)
             for (String line : size.equals(I18n.get("shapewright.screen.nothing_to_build")) ? new String[0] : size.split(" {2}· {2}")) {
-                drawBacked(context, fit(line, width - 12), x + 4, lineY, TEXT);
+                WellParts.overPreview(context, font, Component.literal(fit(line, width - 12)).getVisualOrderText(), x + 5, lineY, WellParts.CUTOUT_TEXT);
                 lineY += 11;
             }
             // How to use the preview along the bottom, wrapped
             List<FormattedCharSequence> lines = hint.isEmpty() ? List.of() : font.split(Component.literal(hint), width - 12);
             int hintY = y + height - 4 - lines.size() * 10;
             for (FormattedCharSequence line : lines) {
-                context.fill(x + 3, hintY - 1, x + 5 + font.width(line) + 1, hintY + 9, 0x90000000);
-                context.drawString(font, line, x + 5, hintY, MUTED, false);
+                WellParts.overPreview(context, font, line, x + 5, hintY, WellParts.CUTOUT_MUTED);
                 hintY += 10;
             }
-        }
-
-        private void drawBacked(OwoUIDrawContext context, String text, int tx, int ty, int color) {
-            context.fill(tx - 1, ty - 1, tx + font.width(text) + 3, ty + 9, 0x90000000);
-            context.drawString(font, text, tx + 1, ty, color, false);
         }
 
         @Override

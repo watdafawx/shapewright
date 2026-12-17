@@ -31,6 +31,7 @@ import io.github.watdafawx.shapewright.palette.BlockColorCache;
 import io.github.watdafawx.shapewright.palette.BlockPalette;
 import io.github.watdafawx.shapewright.palette.PaletteClientState;
 import io.github.watdafawx.shapewright.shape.*;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -517,16 +518,16 @@ public final class ShapePreview {
     // Rendering
     // =========================================================================
 
-    /** Draws the preview filling the given box. */
+    /** Draws the preview filling the given box; its sunken frame is drawn one pixel outside the box. */
     public void render(GuiGraphics g, Font font, int x, int y, int w, int h, ShapeParams params) {
         Model m = shown(display(params));
         updateBox(params, m);
         lastBoxX = x;
         lastBoxY = y;
-        g.fill(x, y, x + w, y + h, 0xFF1A1A1A);
+        KitUi.cutout(g, x, y, w, h);
         if (m == null || m.drawn().isEmpty()) {
-            g.drawCenteredString(font, I18n.get(pending != null ? "shapewright.screen.loading" : "shapewright.screen.nothing_to_build"),
-                    x + w / 2, y + h / 2 - 4, 0x888888);
+            String note = I18n.get(pending != null ? "shapewright.screen.loading" : "shapewright.screen.nothing_to_build");
+            g.drawString(font, note, x + (w - font.width(note)) / 2, y + h / 2 - 4, WellParts.CUTOUT_MUTED, false);
             return;
         }
         int depth = depth(m);
