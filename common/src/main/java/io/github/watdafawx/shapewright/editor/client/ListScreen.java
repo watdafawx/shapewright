@@ -108,7 +108,7 @@ abstract class ListScreen extends Screen implements KitScaled {
             addRenderableWidget(search);
         }
         scroll = Math.max(0, Math.min(scroll, rowCount() - visibleRows()));
-        int w = W - 12 - (rowCount() > visibleRows() ? ScrollBar.WIDTH + 2 : 0);
+        int w = W - 12 - ScrollBar.WIDTH - 2; // the bar is always drawn
         for (int i = scroll; i < Math.min(rowCount(), scroll + visibleRows()); i++) {
             addRenderableWidget(row(i, left() + 6, rowsTop() + (i - scroll) * ROW_H, w));
         }

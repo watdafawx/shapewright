@@ -183,6 +183,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         // The left column scrolls when the window is too short for all of it
         left = Containers.verticalFlow(Sizing.fill(100), Sizing.content());
         left.gap(4);
+        left.padding(Insets.right(io.github.watdafawx.shapewright.client.kit.KitScrollbar.SMALL_W + 2)); // the bar draws over the content
         leftScroll = new KeepScroll(Sizing.fill(100), Sizing.fill(100), left);
         FlowLayout leftPanel = Ui.panel(Containers.verticalFlow(Sizing.fixed(LEFT_W), Sizing.fill(100)));
         leftPanel.child(leftScroll);

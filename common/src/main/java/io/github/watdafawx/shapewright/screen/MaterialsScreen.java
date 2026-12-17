@@ -244,7 +244,7 @@ public class MaterialsScreen extends Screen implements KitScaled {
         }
         // Beside the title, up to whatever the header buttons left
         int sx = panelX() + 14 + font.width(title);
-        SearchBox search = new SearchBox(font, sx, panelY() + 5, Math.max(60, Math.min(170, hx - sx - 6)), 16,
+        SearchBox search = new SearchBox(font, sx, panelY() + 3, Math.max(60, Math.min(170, hx - sx - 6)), 14,
                 Component.translatable("shapewright.screen.palette_search")).explainSyntax();
         search.setValue(query);
         search.setResponder(text -> {

@@ -64,6 +64,11 @@ final class KitScreensTest {
 
     private static final BlockPos STATION = new BlockPos(9300, -60, 9300);
 
+    /** The Drone Station screens (and the station they need) only exist with AE2 in the game. */
+    private static boolean ae2() {
+        return net.neoforged.fml.ModList.get().isLoaded("ae2");
+    }
+
     private KitScreensTest() {}
 
     private static List<Entry> entries() {
@@ -87,13 +92,18 @@ final class KitScreensTest {
         all.add(new Entry("pixel-art", () -> new PixelArtScreen(null, s -> {})));
         all.add(new Entry("schematic-library", () -> new SchematicLibraryScreen(null, "", s -> {})));
         all.add(new Entry("block-picker", () -> new BlockPickerScreen(null, net.minecraft.network.chat.Component.literal("Pick"), i -> {})));
-        all.add(new Entry("radial-menu", () -> RadialMenu.instance));
-        all.add(new Entry("drone-station", () -> new DroneStationScreen(STATION)));
-        all.add(new Entry("drone-station-materials", () -> {
-            DroneStationScreen s = new DroneStationScreen(STATION);
-            s.openMaterialsTab();
-            return s;
+        all.add(new Entry("radial-menu", () -> {
+            RadialMenu.keepOpen = true; // it closes itself once its key is not held
+            return RadialMenu.instance;
         }));
+        if (ae2()) {
+            all.add(new Entry("drone-station", () -> new DroneStationScreen(STATION)));
+            all.add(new Entry("drone-station-materials", () -> {
+                DroneStationScreen s = new DroneStationScreen(STATION);
+                s.openMaterialsTab();
+                return s;
+            }));
+        }
         String only = System.getenv("KIT_SCREENS");
         if (only != null && !only.isBlank()) {
             List<String> names = List.of(only.split(","));
@@ -115,31 +125,34 @@ final class KitScreensTest {
             KitTheme.setMode(KitThemeMode.LIGHT);
         }).waitTicks(10);
 
-        // The Drone Station screens need a station with a schematic in the world
+        // A creative player at the test spot; with AE2, a Drone Station holding a schematic beside them
         java.nio.file.Path[] fixtures = {null};
-        seq.run(() -> {
-            fixtures[0] = mc().gameDirectory.toPath().resolve("eb-kit-station-test");
-            try {
-                DronePickerTest.writeFixtures(fixtures[0]);
-            } catch (java.io.IOException ex) {
-                throw new RuntimeException(ex);
-            }
-            SchematicLibrary.setExtraFolders(List.of(fixtures[0]));
-        }).onServerRun(p -> {
+        seq.onServerRun(p -> {
             SelfTest.clearPlayer(p);
             p.setGameMode(GameType.CREATIVE);
             p.teleportTo(p.serverLevel(), STATION.getX() + 0.5, STATION.getY() + 1, STATION.getZ() - 3.5, 0, 0);
-        }).waitTicks(40).onServerRun(p -> {
-            var level = p.serverLevel();
-            level.setBlockAndUpdate(STATION, DroneBlocks.DRONE_STATION.get().defaultBlockState());
-            var be = (DroneStationBlockEntity) level.getBlockEntity(STATION);
-            try {
-                be.replaceBlueprint("DroneHut.schem", java.nio.file.Files.readAllBytes(fixtures[0].resolve("Village/DroneHut.schem")));
-            } catch (java.io.IOException ex) {
-                throw new RuntimeException(ex);
-            }
-        }).waitUntil(() -> mc().level != null && mc().level.getBlockEntity(STATION) instanceof DroneStationBlockEntity b
-                && b.getBlueprint() != null, 400, "the client never got the station's schematic");
+        }).waitTicks(40);
+        if (ae2()) {
+            seq.run(() -> {
+                fixtures[0] = mc().gameDirectory.toPath().resolve("eb-kit-station-test");
+                try {
+                    DronePickerTest.writeFixtures(fixtures[0]);
+                } catch (java.io.IOException ex) {
+                    throw new RuntimeException(ex);
+                }
+                SchematicLibrary.setExtraFolders(List.of(fixtures[0]));
+            }).onServerRun(p -> {
+                var level = p.serverLevel();
+                level.setBlockAndUpdate(STATION, DroneBlocks.DRONE_STATION.get().defaultBlockState());
+                var be = (DroneStationBlockEntity) level.getBlockEntity(STATION);
+                try {
+                    be.replaceBlueprint("DroneHut.schem", java.nio.file.Files.readAllBytes(fixtures[0].resolve("Village/DroneHut.schem")));
+                } catch (java.io.IOException ex) {
+                    throw new RuntimeException(ex);
+                }
+            }).waitUntil(() -> mc().level != null && mc().level.getBlockEntity(STATION) instanceof DroneStationBlockEntity b
+                    && b.getBlueprint() != null, 400, "the client never got the station's schematic");
+        }
 
         for (Entry e : entries()) addEntry(seq, e, 0);
 
@@ -162,6 +175,7 @@ final class KitScreensTest {
 
         seq.run(() -> {
             KitTheme.setMode(KitThemeMode.AUTO);
+            RadialMenu.keepOpen = false;
             mc().options.guiScale().set(saved[0]);
             mc().resizeDisplay();
         });
@@ -186,6 +200,12 @@ final class KitScreensTest {
                     .run(() -> setScale(3)).waitTicks(12)
                     .check(e.name() + "-scale-2x", () -> scaleProblems(2, e.name()))
                     .run(() -> setScale(0)).waitTicks(12)
+                    .run(() -> pickTheme(1)).waitTicks(4)
+                    .run(() -> {
+                        KitDisplayMenu m = menu();
+                        if (m != null && m.popover.isOpen()) m.popover.close();
+                    }).waitTicks(4)
+                    .check(e.name() + "-dark-closed", () -> fitProblems(e.name()))
                     .run(() -> pickTheme(0)).waitTicks(4)
                     .run(() -> {
                         KitDisplayMenu m = menu();
@@ -297,6 +317,8 @@ final class KitScreensTest {
             if (!w.visible || w.getWidth() <= 0 || w.getHeight() <= 0) continue;
             if (Boolean.TRUE.equals(SKIP.get(w))) continue;
             String label = w.getMessage().getString();
+            // The server config scrolls: what is below the fold is clipped, not lost
+            if (name.equals("server-config") && w.getY() >= s.height) continue;
             boolean off = w.getX() < -1 || w.getY() < -1 || w.getX() + w.getWidth() > s.width + 1 || w.getY() + w.getHeight() > s.height + 1;
             if (off && !(w instanceof net.minecraft.client.gui.components.EditBox && w.getWidth() > s.width)) {
                 f.add(w.getClass().getSimpleName() + " \"" + label + "\" is off the screen at " + w.getX() + "," + w.getY()
