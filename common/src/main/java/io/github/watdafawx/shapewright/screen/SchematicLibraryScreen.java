@@ -1,6 +1,11 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.hud.MenuSkin;
+import io.github.watdafawx.shapewright.client.kit.GuiKitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitScrollbar;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary.Entry;
 import io.github.watdafawx.shapewright.screen.SchematicLibraryFilter.FolderCount;
@@ -29,16 +34,20 @@ import java.util.function.Supplier;
  * picture per schematic (loaded only for the cards on screen). Picking returns to the parent screen
  * with the schematic's name.
  */
-public class SchematicLibraryScreen extends Screen {
+public class SchematicLibraryScreen extends Screen implements KitScaled {
 
     private static final int[] THUMB_SIZES = {56, 80, 112};
     /** Remembered between openings. */
     private static int sizeLevel = 1;
 
-    private static final int GAP = 4, BAR = 6, DOUBLE_CLICK_MS = 400, MENU_ROW = 12, MENU_ROWS = 12;
+    private static final int GAP = 4, BAR = KitScrollbar.SMALL_W, DOUBLE_CLICK_MS = 400, MENU_ROW = 12, MENU_ROWS = 12;
     /** Hover preview: picture resolution, how long the pointer rests on a card before it shows, its largest size on screen. */
     private static final int HOVER_SIDE = 256, HOVER_DELAY_MS = 250, HOVER_MAX = 160;
 
+    /** Text on the fixed dark picture cutout. */
+    private static final int ON_DARK = 0xFFB8BECD;
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("schematic-library", 800, 520);
+    private KitDisplayMenu display;
     private final Screen parent;
     private final Consumer<String> onPick;
     private final Supplier<List<Entry>> source;
@@ -95,6 +104,11 @@ public class SchematicLibraryScreen extends Screen {
         this.scrollToSelected = this.selected != null;
     }
 
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
     // ---- layout ---------------------------------------------------------------------------------------
 
     private int panelX() { return (width - panelW) / 2; }
@@ -123,6 +137,8 @@ public class SchematicLibraryScreen extends Screen {
         panelH = Math.min(height - 16, 500);
         int px = panelX(), py = panelY();
 
+        display = KitUi.display(this, SCALE);
+        addRenderableWidget(display.trigger(px + panelW - 6 - 16, py + 4));
         search = new SearchBox(font, px + 6, py + 22, 150, 18, Component.translatable("shapewright.library.search"));
         search.setValue(query);
         search.setResponder(text -> {
@@ -132,7 +148,7 @@ public class SchematicLibraryScreen extends Screen {
         addRenderableWidget(search);
         setInitialFocus(search);
 
-        folderButton = addRenderableWidget(Button.builder(folderLabel(), b -> {
+        folderButton = addRenderableWidget(ScreenWidgets.flatBuilder(folderLabel(), b -> {
                     menuOpen = !menuOpen;
                     menuScroll = 0;
                 })
@@ -141,19 +157,19 @@ public class SchematicLibraryScreen extends Screen {
         int sx = folderButton.getX() + folderButton.getWidth() + 4;
         for (int i = 0; i < 3; i++) {
             int level = i;
-            Button size = Button.builder(Component.translatable("shapewright.library.size_" + sizeKeys[i]), b -> setSizeLevel(level))
+            Button size = ScreenWidgets.flatBuilder(Component.translatable("shapewright.library.size_" + sizeKeys[i]), b -> setSizeLevel(level))
                     .bounds(sx + i * 20, py + 22, 20, 18)
                     .tooltip(Tooltip.create(Component.translatable("shapewright.library.size_" + sizeKeys[i] + ".tooltip"))).build();
             addRenderableWidget(size);
         }
-        addRenderableWidget(Button.builder(Component.translatable("shapewright.library.reload"), b -> reload())
+        addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("shapewright.library.reload"), b -> reload())
                 .bounds(px + panelW - 6 - 70, py + 22, 70, 18)
                 .tooltip(Tooltip.create(Component.translatable("shapewright.library.reload.tooltip"))).build());
 
         int by = py + panelH - 30;
-        useButton = addRenderableWidget(Button.builder(Component.translatable("shapewright.library.use"), b -> pick())
+        useButton = addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("shapewright.library.use"), b -> pick())
                 .bounds(px + panelW - 6 - 70 - 4 - 80, by, 80, 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), b -> onClose())
+        addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("gui.cancel"), b -> onClose())
                 .bounds(px + panelW - 6 - 70, by, 70, 20).build());
         useButton.active = usable(selectedEntry());
 
@@ -365,7 +381,7 @@ public class SchematicLibraryScreen extends Screen {
     }
 
     private int barThumbH() {
-        return Math.max(16, (int) ((long) gridH() * gridH() / Math.max(1, contentH())));
+        return KitScrollbar.THUMB_H;
     }
 
     private int barThumbY(int thumbH) {
@@ -384,10 +400,11 @@ public class SchematicLibraryScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        MenuSkin.backdrop(g, 0, 0, width, height);
+        KitUi.backdrop(g, 0, 0, width, height);
         int px = panelX(), py = panelY();
-        MenuSkin.window(g, px, py, panelW, panelH);
-        MenuSkin.divider(g, px + 6, py + panelH - 42, panelW - 12);
+        KitUi.panel(g, px, py, panelW, panelH);
+        KitUi.divider(g, px + 6, py + panelH - 42, panelW - 12);
+        KitUi.inset(g, gridX() - 1, gridY() - 1, gridW() + 2, gridH() + 2);
     }
 
     @Override
@@ -395,13 +412,14 @@ public class SchematicLibraryScreen extends Screen {
         boolean overMenu = menuOpen && (inMenu(mouseX, mouseY) || folderButton.isMouseOver(mouseX, mouseY));
         super.render(g, overMenu ? -1 : mouseX, overMenu ? -1 : mouseY, partialTick);
         int px = panelX(), py = panelY();
-        g.drawString(font, title, px + 6, py + 7, 0xFFFFFF);
+        GuiKitTheme t = KitUi.theme();
+        g.drawString(font, title, px + 8, py + 7, t.text, false);
         String count = shown.size() == all.size()
                 ? (all.size() == 1 ? I18n.get("shapewright.library.count_one")
                         : I18n.get("shapewright.library.count", SchematicLibraryFilter.count(all.size())))
                 : I18n.get("shapewright.library.count_filtered", SchematicLibraryFilter.count(shown.size()),
                         SchematicLibraryFilter.count(all.size()));
-        g.drawString(font, count, px + 6 + font.width(title) + 10, py + 7, Ui.MUTED);
+        g.drawString(font, count, px + 8 + font.width(title) + 10, py + 7, t.muted, false);
 
         int hovered = menuOpen ? -1 : cardAt(mouseX, mouseY);
         renderGrid(g, hovered);
@@ -430,9 +448,8 @@ public class SchematicLibraryScreen extends Screen {
         int max = maxScroll();
         if (max > 0) {
             int bx = gx + gw - BAR, thumbH = barThumbH();
-            g.fill(bx, gy, bx + BAR, gy + gh, 0xFF101010);
             int ty = barThumbY(thumbH);
-            g.fill(bx, ty, bx + BAR, ty + thumbH, draggingBar ? Ui.BORDER_HOVER : Ui.BORDER);
+            KitScrollbar.paint(g, KitUi.theme(), bx, gy, BAR, gh, ty, true, draggingBar);
         }
         g.disableScissor();
     }
@@ -440,9 +457,9 @@ public class SchematicLibraryScreen extends Screen {
     private void drawCard(GuiGraphics g, Entry entry, int x, int y, boolean hover) {
         int w = cardW(), h = cardH(), size = thumbSize();
         boolean isSelected = entry.name().equalsIgnoreCase(selected);
-        g.fill(x, y, x + w, y + h, Ui.BG_CARD);
-        if (isSelected) g.fill(x, y, x + w, y + h, Ui.SELECTED_SURFACE);
-        g.renderOutline(x, y, w, h, isSelected ? Ui.SELECTED_RIM : hover ? Ui.BORDER_HOVER : Ui.BORDER);
+        GuiKitTheme t = KitUi.theme();
+        KitUi.row(g, x, y, w, h, hover, isSelected);
+        if (!isSelected) g.renderOutline(x, y, w, h, hover ? t.focusRing : t.dividerDark);
 
         int tx = x + (w - size) / 2, ty = y + 4;
         g.fill(tx, ty, tx + size, ty + size, 0xFF101010);
@@ -462,15 +479,15 @@ public class SchematicLibraryScreen extends Screen {
         }
 
         int textX = x + 4, textW = w - 8, textY = ty + size + 4;
-        g.drawString(font, trim(SchematicLibraryFilter.leafName(entry.name()), textW), textX, textY, 0xFFFFFF, false);
+        g.drawString(font, trim(SchematicLibraryFilter.leafName(entry.name()), textW), textX, textY, t.rowText, false);
         String folderText = entry.folder().isEmpty() ? I18n.get("shapewright.library.loose") : entry.folder();
-        g.drawString(font, trim(folderText, textW), textX, textY + 10, Ui.MUTED, false);
+        g.drawString(font, trim(folderText, textW), textX, textY + 10, t.rowMuted, false);
         String reason = unavailable.apply(entry);
         if (reason != null) {
-            g.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0x99000000);
-            g.drawString(font, trim(reason, textW), textX, textY + 20, 0xFFFF5555, false);
+            g.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0xB0000000 | (t.rowBg & 0xFFFFFF));
+            g.drawString(font, trim(reason, textW), textX, textY + 20, t.error, false);
         } else {
-            g.drawString(font, trim(entry.ext() + " · " + SchematicLibraryFilter.formatBytes(entry.bytes()), textW), textX, textY + 20, Ui.MUTED, false);
+            g.drawString(font, trim(entry.ext() + " · " + SchematicLibraryFilter.formatBytes(entry.bytes()), textW), textX, textY + 20, t.rowMuted, false);
         }
     }
 
@@ -503,8 +520,8 @@ public class SchematicLibraryScreen extends Screen {
 
         g.pose().pushPose();
         g.pose().translate(0, 0, 400);
-        g.fill(x, y, x + w, y + h, 0xF0101318);
-        g.renderOutline(x, y, w, h, Ui.BORDER_HOVER);
+        GuiKitTheme t = KitUi.theme();
+        t.drawPanel(g, x - 4, y - 4, w + 8, h + 8);
         int tx = x + 6, ty = y + 6;
         g.fill(tx, ty, tx + side, ty + side, 0xFF101010);
 
@@ -519,15 +536,16 @@ public class SchematicLibraryScreen extends Screen {
             g.blit(pic.id, tx + (side - dw) / 2, ty + (side - dh) / 2, dw, dh, 0f, 0f, pic.width, pic.height, pic.width, pic.height);
         }
         if (big != null && big.state == SchematicThumbs.State.LOADING) {
-            g.drawString(font, I18n.get("shapewright.library.rendering"), tx + 3, ty + side - 11, Ui.MUTED, false);
+            g.drawString(font, I18n.get("shapewright.library.rendering"), tx + 3, ty + side - 11, ON_DARK, false);
         } else if (pic == null || pic.state == SchematicThumbs.State.FAILED) {
-            g.drawCenteredString(font, I18n.get("shapewright.library.no_preview"), tx + side / 2, ty + side / 2 - 4, Ui.MUTED);
+            String none = I18n.get("shapewright.library.no_preview");
+            g.drawString(font, none, tx + side / 2 - font.width(none) / 2, ty + side / 2 - 4, ON_DARK, false);
         }
 
         int ly = ty + side + 4;
-        for (FormattedCharSequence line : nameLines) { g.drawString(font, line, x + 4, ly, 0xFFFFFF, false); ly += 10; }
-        for (FormattedCharSequence line : detailLines) { g.drawString(font, line, x + 4, ly, Ui.MUTED, false); ly += 10; }
-        for (FormattedCharSequence line : reasonLines) { g.drawString(font, line, x + 4, ly, 0xFFFF5555, false); ly += 10; }
+        for (FormattedCharSequence line : nameLines) { g.drawString(font, line, x + 4, ly, t.text, false); ly += 10; }
+        for (FormattedCharSequence line : detailLines) { g.drawString(font, line, x + 4, ly, t.muted, false); ly += 10; }
+        for (FormattedCharSequence line : reasonLines) { g.drawString(font, line, x + 4, ly, t.error, false); ly += 10; }
         g.pose().popPose();
     }
 
@@ -545,7 +563,7 @@ public class SchematicLibraryScreen extends Screen {
         int ly = y;
         for (int i = 0; i < lines.size(); i++) {
             for (FormattedCharSequence part : font.split(Component.literal(lines.get(i)), w)) {
-                g.drawString(font, part, x, ly, i == 0 ? 0xFFFFFF : Ui.MUTED, false);
+                g.drawString(font, part, x, ly, i == 0 ? KitUi.theme().rowText : KitUi.theme().rowMuted, false);
                 ly += 10;
             }
             if (i == 0) ly += 4;
@@ -557,15 +575,15 @@ public class SchematicLibraryScreen extends Screen {
         int textW = panelW - 12 - 70 - 80 - 12;
         Entry entry = selectedEntry();
         if (entry == null) {
-            g.drawString(font, trim(I18n.get("shapewright.library.hint"), textW), px + 6, y + 8, Ui.MUTED, false);
+            g.drawString(font, trim(I18n.get("shapewright.library.hint"), textW), px + 6, y + 8, KitUi.muted(), false);
             return;
         }
-        g.drawString(font, trim(entry.name(), textW), px + 6, y + 2, 0xFFFFFF, false);
+        g.drawString(font, trim(entry.name(), textW), px + 6, y + 2, KitUi.text(), false);
         String reason = unavailable.apply(entry);
         String folderText = entry.folder().isEmpty() ? I18n.get("shapewright.library.loose") : entry.folder();
         g.drawString(font, trim(reason != null ? reason
                         : folderText + " · " + entry.ext() + " · " + SchematicLibraryFilter.formatBytes(entry.bytes()), textW),
-                px + 6, y + 14, reason != null ? 0xFFFF5555 : Ui.MUTED, false);
+                px + 6, y + 14, reason != null ? KitUi.theme().error : KitUi.muted(), false);
     }
 
     private void renderMenu(GuiGraphics g, int mouseX, int mouseY) {
@@ -573,16 +591,16 @@ public class SchematicLibraryScreen extends Screen {
         g.pose().translate(0, 0, 400);
         List<String> values = menuValues();
         int x = menuX(), y = menuY(), w = menuW(), rows = menuVisibleRows();
-        g.fill(x, y, x + w, y + rows * MENU_ROW + 2, 0xFF101010);
-        g.renderOutline(x, y, w, rows * MENU_ROW + 2, Ui.BORDER_HOVER);
+        GuiKitTheme t = KitUi.theme();
+        t.drawInsetFrame(g, x, y, w, rows * MENU_ROW + 2, t.rowBg);
         for (int r = 0; r < rows; r++) {
             int i = menuScroll + r;
             if (i >= values.size()) break;
             String value = values.get(i);
             int ry = y + 1 + r * MENU_ROW;
             boolean current = value == folder || (value != null && value.equals(folder));
-            if (inMenu(mouseX, mouseY) && (mouseY - y) / MENU_ROW == r) g.fill(x + 1, ry, x + w - 1, ry + MENU_ROW, Ui.BG_BTN_HOVER);
-            g.drawString(font, trim(menuLabel(value), w - 10), x + 4, ry + 2, current ? Ui.ACCENT : 0xFFFFFF, false);
+            if (inMenu(mouseX, mouseY) && (mouseY - y) / MENU_ROW == r) g.fill(x + 1, ry, x + w - 1, ry + MENU_ROW, t.rowHoverBg);
+            g.drawString(font, trim(menuLabel(value), w - 10), x + 4, ry + 2, current ? t.rowAccentGold : t.rowText, false);
         }
         g.pose().popPose();
     }
