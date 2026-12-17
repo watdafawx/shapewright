@@ -289,31 +289,4 @@ public final class Ui {
     public static GuiKitTheme theme() {
         return KitTheme.get();
     }
-
-    // ======== LEGACY SHIMS: the old look, kept only so screens not yet ported still compile. Delete when none is left. ========
-
-    @Deprecated public static final int TEXT = 0xFFFFFF, MUTED = 0xA8A8A8, ACCENT = 0xFFFF55, SECTION = 0xFFFF55;
-    @Deprecated public static final int BACKGROUND = 0xC0000000, BG_SCREEN = 0xC0000000, BG_PANEL = 0xD0141414, BG_CARD = 0x80000000;
-    @Deprecated public static final int BG_BTN = 0xFF3A3A3A, BG_BTN_HOVER = 0xFF555555, BORDER = 0xFF4A4A4A, BORDER_HOVER = 0xFFC0C0C0;
-    @Deprecated public static final int SELECTED_RIM = 0xFFFFFFFF, SELECTED_SURFACE = 0x30FFFFFF;
-    @Deprecated public static final int AMBER_SURFACE = 0x30FFFF55, AMBER_BORDER = 0xFFFFFF55;
-
-    /** @deprecated a fixed colour cannot follow the theme; pass a {@link Role}. */
-    @Deprecated
-    public static LabelComponent label(Component text, int color) {
-        return label(text, () -> color);
-    }
-
-    /** @deprecated use {@link KitUi.State}. */
-    @Deprecated
-    public static Surface face(io.github.watdafawx.shapewright.hud.MenuSkin.State state) {
-        return face(KitUi.State.valueOf(state.name()));
-    }
-
-    /** @deprecated use {@link KitUi.State}. */
-    @Deprecated
-    static io.github.watdafawx.shapewright.hud.MenuSkin.State state(boolean active, boolean hovered, boolean selected) {
-        return !active ? io.github.watdafawx.shapewright.hud.MenuSkin.State.DISABLED : selected ? io.github.watdafawx.shapewright.hud.MenuSkin.State.SELECTED
-                : hovered ? io.github.watdafawx.shapewright.hud.MenuSkin.State.HOVER : io.github.watdafawx.shapewright.hud.MenuSkin.State.NORMAL;
-    }
 }

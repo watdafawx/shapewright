@@ -141,8 +141,39 @@ final class KitScreensTest {
         }).waitUntil(() -> mc().level != null && mc().level.getBlockEntity(STATION) instanceof DroneStationBlockEntity b
                 && b.getBlueprint() != null, 400, "the client never got the station's schematic");
 
-        for (Entry e : entries()) {
-            seq.run(() -> mc().setScreen(e.make().get())).waitTicks(15)
+        for (Entry e : entries()) addEntry(seq, e, 0);
+
+        // The World Editor and its list windows need the editor open over a selection
+        seq.onServerRun(p -> {
+            var level = p.serverLevel();
+            for (int dx = 0; dx < 6; dx++) for (int dz = 0; dz < 6; dz++) {
+                level.setBlockAndUpdate(STATION.offset(4 + dx, -1, dz), net.minecraft.world.level.block.Blocks.STONE_BRICKS.defaultBlockState());
+                level.setBlockAndUpdate(STATION.offset(4 + dx, 0, dz), net.minecraft.world.level.block.Blocks.OAK_PLANKS.defaultBlockState());
+            }
+        }).waitTicks(10).run(() -> {
+            io.github.watdafawx.shapewright.editor.client.EditorSession.select(
+                    new io.github.watdafawx.shapewright.editor.BlockBox(STATION.offset(4, -1, 0), STATION.offset(9, 0, 5)));
+            io.github.watdafawx.shapewright.editor.client.EditorSession.open();
+        }).waitTicks(15);
+        addEntry(seq, new Entry("world-editor", () -> null), 1);
+        for (String which : List.of("analyze", "biome", "operations"))
+            addEntry(seq, new Entry("editor-" + which, () -> io.github.watdafawx.shapewright.editor.client.EditorSession.listForTest(which)), 2);
+        seq.run(() -> io.github.watdafawx.shapewright.editor.client.EditorSession.close());
+
+        seq.run(() -> {
+            KitTheme.setMode(KitThemeMode.AUTO);
+            mc().options.guiScale().set(saved[0]);
+            mc().resizeDisplay();
+        });
+        return seq;
+    }
+
+    /** {@code leave}: 0 closes to the game, 1 stays, 2 goes back a screen (the editor under a list window). */
+    private static void addEntry(SelfTest.Seq seq, Entry e, int leave) {
+        seq.run(() -> {
+                Screen made = e.make().get();
+                if (made != null && made != mc().screen) mc().setScreen(made);
+            }).waitTicks(15)
                     .check(e.name() + "-has-the-cog", () -> cogProblems(e.name()))
                     .run(() -> press(false, false)).waitTicks(4)
                     .check(e.name() + "-cog-opens-popover", () -> popoverProblems())
@@ -161,14 +192,10 @@ final class KitScreensTest {
                         if (m != null && m.popover.isOpen()) m.popover.close();
                     }).waitTicks(4)
                     .check(e.name() + "-light-closed", () -> fitProblems(e.name()))
-                    .run(() -> mc().setScreen(null)).waitTicks(4);
-        }
-        seq.run(() -> {
-            KitTheme.setMode(KitThemeMode.AUTO);
-            mc().options.guiScale().set(saved[0]);
-            mc().resizeDisplay();
-        });
-        return seq;
+                    .run(() -> {
+                        if (leave == 0) mc().setScreen(null);
+                        else if (leave == 2 && mc().screen != null) mc().screen.onClose();
+                    }).waitTicks(4);
     }
 
     // ---- driving ----

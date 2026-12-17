@@ -1,3 +1,12 @@
+## 5.19.38
+
+Only the client needs updating.
+
+- **Every screen uses the shared GUI kit.** The AE2 look (with AE2 installed it uses AE2's own textures), kit buttons, switches, sliders, scrollbars, fields and item slots, on every screen: Modifiers, Materials, Schematic Library, Shape Generator, Equation Studio, Palette, Floor Designer, Undo History, Anchor View, Pixel Art, Block Picker, Randomizer, the radial menu, the config screens, the Drone Station and the World Editor with its list windows.
+- **Light and Dark themes**, picked from a gear button at the top right of each screen. Ctrl + click flips the theme, Shift + click steps the GUI scale.
+- **A GUI scale for each screen** (Game, Auto or a fixed size), kept in `config/shapewright-screen-scale.properties`.
+- The old "Look" choice for menus is gone from the client config; it only skins the in-world HUD now.
+
 ## 5.19.37
 
 Only the client needs updating.

@@ -388,6 +388,19 @@ public final class EditorSession {
     }
 
     /** Shows one of the mod's screens over the editor; closing it comes back here. */
+    /** For the kit-screens self-test: one of the list windows over the open editor ("analyze", "biome" or "operations"). */
+    public static @Nullable Screen listForTest(String which) {
+        Region region = region();
+        if (screen == null || region == null) return null;
+        away = true;
+        return switch (which) {
+            case "analyze" -> new AnalyzeScreen(screen, region);
+            case "biome" -> new BiomeScreen(screen, region);
+            case "operations" -> new OperationsScreen(screen);
+            default -> null;
+        };
+    }
+
     static void visit(Screen other) {
         away = true;
         Minecraft.getInstance().setScreen(other);
