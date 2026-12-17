@@ -1,9 +1,12 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import io.wispforest.owo.ui.base.BaseComponent;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
 import io.wispforest.owo.ui.component.ButtonComponent;
-import io.wispforest.owo.ui.component.Components;
 import io.wispforest.owo.ui.component.LabelComponent;
 import io.wispforest.owo.ui.component.TextBoxComponent;
 import io.wispforest.owo.ui.container.Containers;
@@ -13,7 +16,6 @@ import io.wispforest.owo.ui.core.Insets;
 import io.wispforest.owo.ui.core.OwoUIAdapter;
 import io.wispforest.owo.ui.core.OwoUIDrawContext;
 import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.Surface;
 import io.wispforest.owo.ui.core.VerticalAlignment;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
@@ -53,7 +55,7 @@ import static io.github.watdafawx.shapewright.screen.Ui.w;
  * canvas-left hero layout, visual style preset tiles, 5 horizontal block swatches with lock badges,
  * collapsible Advanced controls, and 3D relief shading.
  */
-public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
+public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements KitScaled {
 
     public enum Tab {
         FLOOR("floor"),
@@ -76,8 +78,13 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
         public String getNameKey() { return "shapewright.surface_designer.tool." + key; }
     }
 
-    private static final int CONTROL_H = 15;
+    private static final int CONTROL_H = 18;
     private static final int MAX_UNDO = 40;
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("floor-designer", 560, 340);
+    /** Colours inside the canvas and the tiles, which sit on fixed dark cutouts (the art itself, not chrome). */
+    private static final int CANVAS_BG = 0xFF181C24, CANVAS_CHECK = 0xFF1D222C, CANVAS_RIM = 0xFFC0C0C0, CANVAS_HOVER = 0xCCFFFFFF;
+    /** Text drawn on the canvas cutout. */
+    private static final int CUTOUT_TEXT = 0xFFA8ADBB;
     private int sideW = 216;
     private int cardInnerW = 194;
 
@@ -140,6 +147,9 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
     private boolean strokeSnapshotTaken = false;
 
     private FlowLayout root;
+    /** The display cog, built once per init: a rebuild of the layout reuses it (and so its popover). */
+    private io.wispforest.owo.ui.core.Component cog;
+    private KeepScroll inspectorScroll;
     private TextBoxComponent nameBox;
     private String nameDraft;
     private LabelComponent infoLabel;
@@ -280,8 +290,15 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
+    @Override
     protected void init() {
         boolean reopened = uiAdapter != null;
+        // The screen's popovers are dropped when it initialises, so the cog is made anew
+        cog = null;
         super.init();
         if (reopened && root != null) {
             root.clearChildren();
@@ -296,25 +313,19 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
         this.cardInnerW = this.sideW - 22;
         BlockColorCache.ensureReady();
         root.surface(Ui.backdrop());
-        root.padding(Insets.of(8));
+        root.horizontalAlignment(HorizontalAlignment.CENTER).verticalAlignment(VerticalAlignment.CENTER);
 
-        // Top bar: Brand + Floor/Wall/Ceiling pills + Info badge + Randomize
+        // Nearly the whole screen: the canvas wants the room
+        FlowLayout win = Containers.verticalFlow(Sizing.fixed(Math.max(100, width - 16)), Sizing.fixed(Math.max(100, height - 16)));
+        win.surface(Ui.window()).padding(Insets.of(4, 8, 10, 10));
+        win.gap(4);
+        root.child(win);
+
+        // Header: title + info at the left, Randomize and the display cog at the right
         FlowLayout top = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        top.gap(6).verticalAlignment(VerticalAlignment.CENTER).margins(Insets.bottom(6));
-        top.child(Ui.label(title.copy().withStyle(s -> s.withBold(true)), 0xFFFFFF));
-
-        FlowLayout tabs = Containers.horizontalFlow(Sizing.content(), Sizing.content());
-        tabs.gap(3);
-        for (Tab t : Tab.values()) {
-            boolean active = t == tab;
-            Component label = Component.translatable(t.getNameKey())
-                    .withStyle(s -> s.withBold(active).withColor(active ? Ui.ACCENT : 0xE0E0E0));
-            ButtonComponent btn = Ui.pillTab(label, active, b -> selectTab(t));
-            tabs.child(w(btn).sizing(Sizing.fixed(Math.max(46, font.width(label) + 12)), Sizing.fixed(CONTROL_H)));
-        }
-        top.child(tabs);
-
-        infoLabel = Ui.label(Component.empty(), Ui.MUTED);
+        top.gap(8).verticalAlignment(VerticalAlignment.CENTER);
+        top.child(Ui.label(title, Role.TEXT));
+        infoLabel = Ui.muted(Component.empty());
         top.child(infoLabel);
         top.child(Ui.hspace());
 
@@ -329,7 +340,20 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
             rebuildScreen();
         });
         top.child(w(randomize).sizing(Sizing.fixed(font.width(randomize.getMessage()) + 12), Sizing.fixed(CONTROL_H)));
-        root.child(top);
+        if (cog == null) cog = Ui.cog(this, SCALE);
+        top.child(cog);
+        win.child(top);
+
+        // Floor / Wall / Ceiling
+        FlowLayout tabs = Containers.horizontalFlow(Sizing.content(), Sizing.content());
+        tabs.gap(3);
+        for (Tab t : Tab.values()) {
+            boolean active = t == tab;
+            Component label = Component.translatable(t.getNameKey());
+            ButtonComponent btn = Ui.pillTab(label, active, b -> selectTab(t));
+            tabs.child(w(btn).sizing(Sizing.fixed(Math.max(46, font.width(label) + 12)), Sizing.fixed(CONTROL_H)));
+        }
+        win.child(tabs);
 
         // Main body: LEFT hero canvas, RIGHT calm 3-card inspector
         FlowLayout body = Containers.horizontalFlow(Sizing.fill(100), Sizing.expand());
@@ -348,16 +372,17 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
         rightCards.child(buildPaletteCard());
 
         FlowLayout rightPanel = Containers.verticalFlow(Sizing.fixed(sideW), Sizing.fill(100));
-        rightPanel.child(Containers.verticalScroll(Sizing.fill(100), Sizing.fill(100), rightCards));
+        inspectorScroll = new KeepScroll(Sizing.fill(100), Sizing.fill(100), rightCards);
+        rightPanel.child(inspectorScroll);
         body.child(rightPanel);
 
-        root.child(body);
+        win.child(body);
 
-        // Footer bar: schematic name + Cancel + green primary CTA
+        // Footer bar: schematic name + Cancel + primary CTA
         FlowLayout bottom = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        bottom.gap(6).verticalAlignment(VerticalAlignment.CENTER).margins(Insets.top(6));
-        nameBox = Components.textBox(Sizing.fixed(180));
-        w(nameBox).verticalSizing(Sizing.fixed(18));
+        bottom.gap(6).verticalAlignment(VerticalAlignment.CENTER);
+        nameBox = Ui.textBox(Sizing.fixed(180));
+        w(nameBox).verticalSizing(Sizing.fixed(16));
         nameBox.setMaxLength(40);
         nameBox.text(nameDraft);
         nameBox.onChanged().subscribe(s -> nameDraft = s);
@@ -370,10 +395,10 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
             case CEILING -> "shapewright.ceiling_designer.use";
         };
         ButtonComponent cancel = Ui.flatBtn(Component.translatable("gui.cancel"), b -> onClose());
-        ButtonComponent use = Ui.primaryBtn(Component.translatable(useKey).withStyle(s -> s.withBold(true)), b -> saveAndUse());
+        ButtonComponent use = Ui.primaryBtn(Component.translatable(useKey), b -> saveAndUse());
         bottom.child(w(cancel).sizing(Sizing.fixed(64), Sizing.fixed(18)));
         bottom.child(w(use).sizing(Sizing.fixed(Math.max(92, font.width(use.getMessage()) + 16)), Sizing.fixed(18)));
-        root.child(bottom);
+        win.child(bottom);
 
         updateInfo();
     }
@@ -385,7 +410,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
 
         FlowLayout head = Containers.horizontalFlow(Sizing.fixed(cardInnerW), Sizing.content());
         head.verticalAlignment(VerticalAlignment.CENTER);
-        head.child(Ui.label(Component.literal("STYLE").withStyle(s -> s.withBold(true)), Ui.MUTED));
+        head.child(Ui.label(Component.literal("STYLE").withStyle(s -> s.withBold(true)), Role.MUTED));
         head.child(Ui.hspace());
         switch (tab) {
             case FLOOR -> head.child(compactChoice(I18n.get(floorStyle.getNameKey()),
@@ -483,7 +508,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
         FlowLayout card = Ui.card(Containers.verticalFlow(Sizing.fixed(sideW - 10), Sizing.content()));
         card.gap(4);
 
-        card.child(Ui.label(Component.literal("SIZE & SHAPE").withStyle(s -> s.withBold(true)), Ui.MUTED));
+        card.child(Ui.label(Component.literal("SIZE & SHAPE").withStyle(s -> s.withBold(true)), Role.MUTED));
 
         switch (tab) {
             case FLOOR -> {
@@ -561,11 +586,11 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
 
         // Collapsible Advanced section
         String advLabel = (showAdvanced ? "▾ Advanced" : "▸ Advanced");
-        ButtonComponent advBtn = Ui.flatBtn(Component.literal(advLabel).withColor(Ui.MUTED), b -> {
+        ButtonComponent advBtn = Ui.flatBtn(Component.literal(advLabel), b -> {
             showAdvanced = !showAdvanced;
             rebuildScreen();
         });
-        card.child(w(advBtn).sizing(Sizing.fixed(cardInnerW), Sizing.fixed(14)));
+        card.child(w(advBtn).sizing(Sizing.fixed(cardInnerW), Sizing.fixed(CONTROL_H)));
 
         if (showAdvanced) {
             switch (tab) {
@@ -644,9 +669,9 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
 
         FlowLayout head = Containers.horizontalFlow(Sizing.fixed(cardInnerW), Sizing.content());
         head.verticalAlignment(VerticalAlignment.CENTER);
-        head.child(Ui.label(Component.literal("PALETTE").withStyle(s -> s.withBold(true)), Ui.MUTED));
+        head.child(Ui.label(Component.literal("PALETTE").withStyle(s -> s.withBold(true)), Role.MUTED));
         head.child(Ui.hspace());
-        head.child(Ui.label(Component.literal("1–5 · R-click lock"), Ui.MUTED));
+        head.child(Ui.label(Component.literal("1–5 · R-click lock"), Role.MUTED));
         card.child(head);
 
         // 5 horizontal swatch tiles
@@ -681,9 +706,10 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
 
         boolean locked = slotLocked[slot];
         ButtonComponent lockBtn = Ui.pillTab(
-                Component.literal(locked ? "L" : "·").withColor(locked ? Ui.ACCENT : Ui.MUTED),
+                Component.literal(locked ? "L" : "·"),
                 locked, b -> setSlotLocked(slot, !slotLocked[slot]));
-        pickRow.child(w(lockBtn).sizing(Sizing.fixed(18), Sizing.fixed(CONTROL_H)));
+        pickRow.child(w(lockBtn).sizing(Sizing.fixed(18), Sizing.fixed(CONTROL_H))
+                .tooltip(Component.literal("Lock this slot when randomizing (or right-click it)")));
         card.child(pickRow);
 
         // Random + Match buttons
@@ -717,7 +743,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
         card.child(themeRow);
 
         if (themeStatus != null) {
-            card.child(Ui.label(Component.literal(themeStatus), 0x8FD18F));
+            card.child(Ui.label(Component.literal(themeStatus), Role.OK));
         }
         return card;
     }
@@ -730,7 +756,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
         for (Tool t : Tool.values()) {
             boolean active = t == activeTool;
             String text = compact ? I18n.get(t.getNameKey()).substring(0, 1) : I18n.get(t.getNameKey());
-            Component lbl = Component.literal(text).withColor(active ? Ui.ACCENT : 0xE0E0E0);
+            Component lbl = Component.literal(text);
             ButtonComponent btn = Ui.pillTab(lbl, active, b -> {
                 activeTool = t;
                 rebuildScreen();
@@ -741,17 +767,19 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
         bar.child(Ui.hspace());
 
         Component mirrorTxt = Component.literal(compact ? "M" : I18n.get("shapewright.surface_designer.mirror"))
-                .withColor(paintMirror ? 0x8FD18F : Ui.MUTED);
+                .copy();
         ButtonComponent mirrorBtn = Ui.pillTab(mirrorTxt, paintMirror, b -> { paintMirror = !paintMirror; rebuildScreen(); });
         bar.child(w(mirrorBtn).sizing(Sizing.fixed(compact ? 18 : font.width(mirrorTxt) + 8), Sizing.fixed(CONTROL_H)));
 
         Component gridTxt = Component.literal(compact ? "G" : I18n.get("shapewright.surface_designer.grid"))
-                .withColor(showGrid ? 0x8FD18F : Ui.MUTED);
+                .copy();
         ButtonComponent gridBtn = Ui.pillTab(gridTxt, showGrid, b -> { showGrid = !showGrid; rebuildScreen(); });
         bar.child(w(gridBtn).sizing(Sizing.fixed(compact ? 18 : font.width(gridTxt) + 8), Sizing.fixed(CONTROL_H)));
 
-        bar.child(w(Ui.flatBtn(Component.literal("↶"), b -> undo())).sizing(Sizing.fixed(16), Sizing.fixed(CONTROL_H)));
-        bar.child(w(Ui.flatBtn(Component.literal("↷"), b -> redo())).sizing(Sizing.fixed(16), Sizing.fixed(CONTROL_H)));
+        bar.child(w(Ui.flatBtn(Component.literal("↶"), b -> undo())).sizing(Sizing.fixed(18), Sizing.fixed(CONTROL_H))
+                .tooltip(Component.literal("Undo (Ctrl+Z)")));
+        bar.child(w(Ui.flatBtn(Component.literal("↷"), b -> redo())).sizing(Sizing.fixed(18), Sizing.fixed(CONTROL_H))
+                .tooltip(Component.literal("Redo (Ctrl+Y)")));
 
         Component resetTxt = Component.literal(compact ? "R" : I18n.get("shapewright.surface_designer.reset"));
         ButtonComponent clearBtn = Ui.flatBtn(resetTxt, b -> {
@@ -786,8 +814,11 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
 
     private void rebuildScreen() {
         if (root == null) return;
+        // The inspector keeps its scroll position through the rebuild
+        double keep = inspectorScroll != null ? inspectorScroll.offset() : 0;
         root.clearChildren();
         build(root);
+        if (inspectorScroll != null) inspectorScroll.restore(keep);
     }
 
     private void updateInfo() {
@@ -945,9 +976,9 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
     // ---- UI helpers ----
 
     private FlowLayout optRow(String labelKey, io.wispforest.owo.ui.core.Component control) {
-        FlowLayout line = Containers.horizontalFlow(Sizing.fixed(cardInnerW), Sizing.fixed(16));
+        FlowLayout line = Containers.horizontalFlow(Sizing.fixed(cardInnerW), Sizing.fixed(CONTROL_H));
         line.verticalAlignment(VerticalAlignment.CENTER);
-        line.child(Ui.label(Component.translatable(labelKey), 0xE0E0E0));
+        line.child(Ui.label(Component.translatable(labelKey), Role.TEXT));
         line.child(Ui.hspace());
         line.child(control);
         return line;
@@ -967,7 +998,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
         flow.gap(2).verticalAlignment(VerticalAlignment.CENTER);
         flow.child(w(Ui.flatBtn(Component.literal("−"), b -> set.accept(Math.max(min, value - step))))
                 .sizing(Sizing.fixed(16), Sizing.fixed(CONTROL_H)));
-        LabelComponent val = Ui.label(Component.literal(String.valueOf(value)), 0xFFFFFF);
+        LabelComponent val = Ui.label(Component.literal(String.valueOf(value)), Role.TEXT);
         val.horizontalSizing(Sizing.fixed(46));
         val.horizontalTextAlignment(HorizontalAlignment.CENTER);
         flow.child(val);
@@ -1009,7 +1040,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
         @Override
         public void draw(OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
             boolean hover = isInBoundingBox(mouseX, mouseY);
-            ctx.fill(x, y, x + width, y + height, 0xFF12161E);
+            KitUi.cutout(ctx, x, y, width, height);
             int pad = 3;
             int gh = mini.length, gw = mini[0].length;
             int inner = Math.min(width, height) - pad * 2;
@@ -1023,8 +1054,8 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
                     ctx.fill(ox + c * px, oy + r * px, ox + (c + 1) * px, oy + (r + 1) * px, colors[idx]);
                 }
             }
-            int rim = selected ? Ui.SELECTED_RIM : (hover ? Ui.BORDER_HOVER : Ui.BORDER);
-            ctx.renderOutline(x, y, width, height, rim);
+            // The picked style and the hovered one are ringed in the theme's own colours
+            if (selected || hover) ctx.renderOutline(x, y, width, height, KitUi.color(selected ? Role.ACCENT : Role.TEXT));
         }
 
         @Override
@@ -1053,20 +1084,19 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
             boolean locked = slotLocked[slot];
             boolean hover = isInBoundingBox(mouseX, mouseY);
 
-            ctx.fill(x, y, x + width, y + height, selected ? 0xFF252D3F : 0xFF12161F);
+            // The kit's list row: resting, hovered or the picked one
+            KitUi.row(ctx, x, y, width, height, hover, selected);
             Item item = itemOf(slotBlocks[slot]);
             if (item != null && item != Items.AIR) {
                 ctx.renderItem(new ItemStack(item), x + (width - 16) / 2, y + (height - 16) / 2);
             }
             // Slot number badge (top-left)
-            ctx.drawString(font, String.valueOf(slot + 1), x + 2, y + 2, selected ? Ui.ACCENT : Ui.MUTED, false);
-            // Gold lock badge (bottom-right)
+            ctx.drawString(font, String.valueOf(slot + 1), x + 2, y + 2, KitUi.color(selected ? Role.ACCENT : Role.MUTED), false);
+            // Lock badge (bottom-right) and a ring in the accent colour
             if (locked) {
-                ctx.fill(x + width - 9, y + height - 10, x + width - 1, y + height - 1, 0xCC000000);
-                ctx.drawString(font, "L", x + width - 7, y + height - 9, Ui.ACCENT, false);
+                ctx.drawString(font, "L", x + width - 8, y + height - 10, KitUi.color(Role.ACCENT), false);
+                ctx.renderOutline(x, y, width, height, KitUi.color(Role.ACCENT));
             }
-            int rim = selected ? 0xFFFFFFFF : (locked ? Ui.AMBER_BORDER : (hover ? Ui.BORDER_HOVER : Ui.BORDER));
-            ctx.renderOutline(x, y, width, height, rim);
         }
 
         @Override
@@ -1092,7 +1122,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
 
         @Override
         public void draw(OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
-            ctx.fill(x, y, x + width, y + height, 0xFF10131A);
+            KitUi.cutout(ctx, x, y, width, height);
             if (grid == null || grid.length == 0) return;
             int gh = grid.length, gw = grid[0].length;
             int availW = Math.max(16, width - 16);
@@ -1104,14 +1134,14 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
             drawY = y + (height - 14 - totalH) / 2;
 
             int[] colors = resolveSlotColors();
-            ctx.fill(drawX, drawY, drawX + totalW, drawY + totalH, 0xFF181C24);
+            ctx.fill(drawX, drawY, drawX + totalW, drawY + totalH, CANVAS_BG);
 
             for (int r = 0; r < gh; r++) {
                 for (int c = 0; c < gw; c++) {
                     int idx = cellAt(c, r);
                     int px = drawX + c * cellPx, py = drawY + r * cellPx;
                     if (idx < 0 || idx >= colors.length) {
-                        if (((c + r) & 1) == 0) ctx.fill(px, py, px + cellPx, py + cellPx, 0xFF1D222C);
+                        if (((c + r) & 1) == 0) ctx.fill(px, py, px + cellPx, py + cellPx, CANVAS_CHECK);
                         continue;
                     }
                     ctx.fill(px, py, px + cellPx, py + cellPx, colors[idx]);
@@ -1129,13 +1159,13 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
                     }
                 }
             }
-            ctx.renderOutline(drawX - 1, drawY - 1, totalW + 2, totalH + 2, Ui.BORDER_HOVER);
+            ctx.renderOutline(drawX - 1, drawY - 1, totalW + 2, totalH + 2, CANVAS_RIM);
 
             int hx = (int) Math.floor((mouseX - drawX) / (double) cellPx);
             int hy = (int) Math.floor((mouseY - drawY) / (double) cellPx);
             String status;
             if (hx >= 0 && hy >= 0 && hx < gw && hy < gh) {
-                ctx.renderOutline(drawX + hx * cellPx, drawY + hy * cellPx, cellPx, cellPx, 0xCCFFFFFF);
+                ctx.renderOutline(drawX + hx * cellPx, drawY + hy * cellPx, cellPx, cellPx, CANVAS_HOVER);
                 int idx = cellAt(hx, hy);
                 String slotName = (idx >= 0 && idx < SLOT_KEYS.length)
                         ? I18n.get("shapewright.floor_designer.slot." + SLOT_KEYS[idx])
@@ -1146,7 +1176,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> {
             } else {
                 status = I18n.get("shapewright.surface_designer.hint");
             }
-            ctx.drawString(font, status, x + 6, y + height - 11, Ui.MUTED, false);
+            ctx.drawString(font, status, x + 6, y + height - 11, CUTOUT_TEXT, false);
         }
 
         private boolean applyToolAt(double mouseX, double mouseY, int button, boolean isClick) {
