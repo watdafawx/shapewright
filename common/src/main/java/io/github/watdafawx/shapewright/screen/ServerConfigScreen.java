@@ -1,7 +1,15 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.hud.MenuSkin;
+import io.github.watdafawx.shapewright.client.kit.KitEditBox;
+import io.github.watdafawx.shapewright.client.kit.KitIconButton;
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitSwitch;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -11,12 +19,14 @@ import io.github.watdafawx.shapewright.network.PacketHandler;
 import io.github.watdafawx.shapewright.network.UpdateServerConfigC2SPacket;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Server configuration screen with survival and creative sections.
  */
-public class ServerConfigScreen extends Screen {
+public class ServerConfigScreen extends Screen implements KitScaled {
 
     private static final int PANEL_W = 316;
     private static final int HEADER_H = 26;
@@ -24,6 +34,9 @@ public class ServerConfigScreen extends Screen {
     private static final int SECTION_GAP = 12;
     private static final int BOTTOM_BAR_H = 32;
     private static final int CARD_MARGIN_Y = 12;
+    private static final int FIELD_H = 16;
+
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("server-config", PANEL_W + 40, 340);
 
     /** Tooltip keys for survival rows (in order). */
     private static final String[] SURVIVAL_TOOLTIP_KEYS = {
@@ -94,7 +107,13 @@ public class ServerConfigScreen extends Screen {
     private EditBox editorBlocksPerTickField;
 
     // Scrollable widgets in order for repositioning
-    private final List<Object> widgetOrder = new ArrayList<>();
+    private final List<AbstractWidget> widgetOrder = new ArrayList<>();
+
+    /** What was typed so far, by field, so a rebuild (window resize, a new GUI scale) keeps it. */
+    private final Map<String, String> typed = new HashMap<>();
+    private boolean loaded;
+    private final ScrollBar bar = new ScrollBar();
+    private KitIconButton cog;
 
     // Fixed buttons (not scrolled)
     private Button saveBtn;
@@ -111,18 +130,29 @@ public class ServerConfigScreen extends Screen {
     }
 
     @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
+    @Override
     protected void init() {
         super.init(); // (keeps scrollOffset: init runs again on resize)
         widgetOrder.clear();
 
-        survAllowBreaking = scratch.survivalAllowBreaking;
-        survOnlyPlacedBlocks = scratch.survivalOnlyPlacedBlocks;
-        survRequireTools = scratch.survivalRequireTools;
-        survUseDurability = scratch.survivalUseDurability;
-        showWelcomeMessage = scratch.showWelcomeMessage;
-        showBuildModeHint = scratch.showBuildModeHint;
-        animateBuilds = scratch.animateBuilds;
-        editorEnabled = scratch.editorEnabled;
+        // First time only: later builds keep what was switched meanwhile
+        if (!loaded) {
+            loaded = true;
+            survAllowBreaking = scratch.survivalAllowBreaking;
+            survOnlyPlacedBlocks = scratch.survivalOnlyPlacedBlocks;
+            survRequireTools = scratch.survivalRequireTools;
+            survUseDurability = scratch.survivalUseDurability;
+            showWelcomeMessage = scratch.showWelcomeMessage;
+            showBuildModeHint = scratch.showBuildModeHint;
+            animateBuilds = scratch.animateBuilds;
+            editorEnabled = scratch.editorEnabled;
+        }
+
+        cog = addRenderableWidget(KitUi.display(this, SCALE).trigger((width - PANEL_W) / 2 + PANEL_W - 10 - 16, CARD_MARGIN_Y + 5));
 
         int left = (width - PANEL_W) / 2;
         int fieldX = left + 220;
@@ -142,39 +172,25 @@ public class ServerConfigScreen extends Screen {
         survArrayOffsetField = addIntField(fieldX, fieldW, scratch.survivalMaxArrayOffset); y += ROW_H;
 
         // Booleans — same fieldX and fieldW as int fields
-        var btnAllowBreaking = addRenderableWidget(ScreenWidgets.flatBuilder(
-                Component.literal(onOff(survAllowBreaking)),
-                btn -> { survAllowBreaking = !survAllowBreaking; btn.setMessage(Component.literal(onOff(survAllowBreaking))); })
-                .bounds(fieldX, 0, fieldW, 18).build());
-        widgetOrder.add(btnAllowBreaking);
+        addSwitch(survAllowBreaking, on -> survAllowBreaking = on);
         y += ROW_H;
 
-        var btnOnlyPlaced = addRenderableWidget(ScreenWidgets.flatBuilder(
-                Component.literal(onOff(survOnlyPlacedBlocks)),
-                btn -> { survOnlyPlacedBlocks = !survOnlyPlacedBlocks; btn.setMessage(Component.literal(onOff(survOnlyPlacedBlocks))); })
-                .bounds(fieldX, 0, fieldW, 18).build());
-        widgetOrder.add(btnOnlyPlaced);
+        addSwitch(survOnlyPlacedBlocks, on -> survOnlyPlacedBlocks = on);
         y += ROW_H;
 
-        survMaxHardnessField = new EditBox(font, fieldX, 0, fieldW, 18, Component.literal(""));
-        survMaxHardnessField.setValue(formatFloat(scratch.survivalMaxHardness));
+        survMaxHardnessField = new KitEditBox(KitTheme::get, font, fieldX, 0, fieldW, FIELD_H);
+        String hardnessKey = "f" + widgetOrder.size();
+        survMaxHardnessField.setValue(typed.getOrDefault(hardnessKey, formatFloat(scratch.survivalMaxHardness)));
         survMaxHardnessField.setFilter(s -> s.isEmpty() || s.matches("-?\\d{0,5}\\.?\\d{0,2}"));
+        survMaxHardnessField.setResponder(text -> typed.put(hardnessKey, text));
         addRenderableWidget(survMaxHardnessField);
         widgetOrder.add(survMaxHardnessField);
         y += ROW_H;
 
-        var btnRequireTools = addRenderableWidget(ScreenWidgets.flatBuilder(
-                Component.literal(onOff(survRequireTools)),
-                btn -> { survRequireTools = !survRequireTools; btn.setMessage(Component.literal(onOff(survRequireTools))); })
-                .bounds(fieldX, 0, fieldW, 18).build());
-        widgetOrder.add(btnRequireTools);
+        addSwitch(survRequireTools, on -> survRequireTools = on);
         y += ROW_H;
 
-        var btnUseDurability = addRenderableWidget(ScreenWidgets.flatBuilder(
-                Component.literal(onOff(survUseDurability)),
-                btn -> { survUseDurability = !survUseDurability; btn.setMessage(Component.literal(onOff(survUseDurability))); })
-                .bounds(fieldX, 0, fieldW, 18).build());
-        widgetOrder.add(btnUseDurability);
+        addSwitch(survUseDurability, on -> survUseDurability = on);
         y += ROW_H;
 
         y += SECTION_GAP;
@@ -191,34 +207,18 @@ public class ServerConfigScreen extends Screen {
 
         y += SECTION_GAP;
 
-        var btnWelcomeMessage = addRenderableWidget(ScreenWidgets.flatBuilder(
-                        Component.literal(onOff(showWelcomeMessage)),
-                        btn -> { showWelcomeMessage = !showWelcomeMessage; btn.setMessage(Component.literal(onOff(showWelcomeMessage))); })
-                .bounds(fieldX, 0, fieldW, 18).build());
-        widgetOrder.add(btnWelcomeMessage);
+        addSwitch(showWelcomeMessage, on -> showWelcomeMessage = on);
         y += ROW_H;
 
-        var btnBuildModeHint = addRenderableWidget(ScreenWidgets.flatBuilder(
-                        Component.literal(onOff(showBuildModeHint)),
-                        btn -> { showBuildModeHint = !showBuildModeHint; btn.setMessage(Component.literal(onOff(showBuildModeHint))); })
-                .bounds(fieldX, 0, fieldW, 18).build());
-        widgetOrder.add(btnBuildModeHint);
+        addSwitch(showBuildModeHint, on -> showBuildModeHint = on);
         y += ROW_H;
 
         blocksPerTickField = addIntField(fieldX, fieldW, scratch.blocksPerTick); y += ROW_H;
 
-        var btnAnimateBuilds = addRenderableWidget(ScreenWidgets.flatBuilder(
-                        Component.literal(onOff(animateBuilds)),
-                        btn -> { animateBuilds = !animateBuilds; btn.setMessage(Component.literal(onOff(animateBuilds))); })
-                .bounds(fieldX, 0, fieldW, 18).build());
-        widgetOrder.add(btnAnimateBuilds);
+        addSwitch(animateBuilds, on -> animateBuilds = on);
         y += ROW_H;
 
-        var btnEditor = addRenderableWidget(ScreenWidgets.flatBuilder(
-                        Component.literal(onOff(editorEnabled)),
-                        btn -> { editorEnabled = !editorEnabled; btn.setMessage(Component.literal(onOff(editorEnabled))); })
-                .bounds(fieldX, 0, fieldW, 18).build());
-        widgetOrder.add(btnEditor);
+        addSwitch(editorEnabled, on -> editorEnabled = on);
         y += ROW_H;
 
         editorMaxBlocksField = addIntField(fieldX, fieldW, scratch.editorMaxBlocks); y += ROW_H;
@@ -242,12 +242,21 @@ public class ServerConfigScreen extends Screen {
     }
 
     private EditBox addIntField(int x, int w, int value) {
-        EditBox field = new EditBox(font, x, 0, w, 18, Component.literal(""));
-        field.setValue(String.valueOf(value));
+        EditBox field = new KitEditBox(KitTheme::get, font, x, 0, w, FIELD_H);
+        String key = "f" + widgetOrder.size();
+        field.setValue(typed.getOrDefault(key, String.valueOf(value)));
         field.setFilter(s -> s.isEmpty() || s.matches("\\d{0,7}"));
+        field.setResponder(text -> typed.put(key, text));
         addRenderableWidget(field);
         widgetOrder.add(field);
         return field;
+    }
+
+    /** An on/off setting in its row's control column; {@code set} keeps the screen's copy of the value. */
+    private void addSwitch(boolean value, java.util.function.Consumer<Boolean> set) {
+        KitSwitch toggle = new KitSwitch(KitTheme::get, 0, 0, Component.empty(), value, set);
+        addRenderableWidget(toggle);
+        widgetOrder.add(toggle);
     }
 
     private void repositionWidgets() {
@@ -279,9 +288,9 @@ public class ServerConfigScreen extends Screen {
 
     private void setPos(int index, int x, int y) {
         if (index >= widgetOrder.size()) return;
-        Object w = widgetOrder.get(index);
-        if (w instanceof EditBox eb) eb.setPosition(x, y);
-        else if (w instanceof Button btn) btn.setPosition(x, y);
+        AbstractWidget w = widgetOrder.get(index);
+        if (w instanceof KitSwitch sw) sw.setPosition(x + 60 - KitSwitch.W, y + (18 - KitSwitch.H) / 2); // right edge of the fields
+        else w.setPosition(x, y + (18 - w.getHeight()) / 2);
     }
 
     private void save() {
@@ -327,9 +336,12 @@ public class ServerConfigScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        MenuSkin.backdrop(guiGraphics, 0, 0, this.width, this.height);
-        MenuSkin.window(guiGraphics, (width - PANEL_W) / 2, CARD_MARGIN_Y, PANEL_W, height - CARD_MARGIN_Y * 2,
-                HEADER_H, BOTTOM_BAR_H);
+        KitUi.backdrop(guiGraphics, 0, 0, this.width, this.height);
+        int left = (width - PANEL_W) / 2;
+        int cardH = height - CARD_MARGIN_Y * 2;
+        KitUi.panel(guiGraphics, left, CARD_MARGIN_Y, PANEL_W, cardH);
+        KitUi.divider(guiGraphics, left + 10, CARD_MARGIN_Y + HEADER_H, PANEL_W - 20);
+        KitUi.divider(guiGraphics, left + 10, CARD_MARGIN_Y + cardH - BOTTOM_BAR_H, PANEL_W - 20);
     }
 
     @Override
@@ -337,29 +349,27 @@ public class ServerConfigScreen extends Screen {
         int left = (width - PANEL_W) / 2;
         int cardTop = CARD_MARGIN_Y;
         int cardBottom = height - CARD_MARGIN_Y;
-        int scrollTop = cardTop + HEADER_H + 1;
+        int scrollTop = cardTop + HEADER_H + 2;
         int scrollBottom = cardBottom - BOTTOM_BAR_H;
 
         renderBackground(graphics, mouseX, mouseY, partialTick);
 
-        // Fixed header title (never scrolls)
-        graphics.drawString(font, title, left + 14, cardTop + 9, 0xFFFFFF);
+        // Fixed header title (never scrolls), left-aligned: the cog sits at the right
+        KitUi.drawText(graphics, font, title, left + 10, cardTop + 8, Role.TEXT);
 
         int top = scrollTop - 16 - scrollOffset;
         int labelX = left + 14;
 
         // Scissor strictly inside card body between header and footer (both labels & scrolled widgets)
         graphics.enableScissor(left + 1, scrollTop, left + PANEL_W - 1, scrollBottom);
-        for (Object w : widgetOrder) {
-            if (w instanceof net.minecraft.client.gui.components.Renderable r) {
-                r.render(graphics, mouseX, mouseY, partialTick);
-            }
+        for (AbstractWidget w : widgetOrder) {
+            w.render(graphics, mouseX, mouseY, partialTick);
         }
 
         int y = top + 24;
 
         // --- Survival ---
-        graphics.drawString(font, Component.translatable("shapewright.config.section_survival"), labelX, y + 5, 0xFFFF55);
+        KitUi.drawText(graphics, font, Component.translatable("shapewright.config.section_survival"), labelX, y + 5, Role.ACCENT);
         y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.reach"); y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.max_blocks_placed"); y += ROW_H;
@@ -376,7 +386,7 @@ public class ServerConfigScreen extends Screen {
         y += SECTION_GAP;
 
         // --- Creative ---
-        graphics.drawString(font, Component.translatable("shapewright.config.section_creative"), labelX, y + 5, 0xFFFF55);
+        KitUi.drawText(graphics, font, Component.translatable("shapewright.config.section_creative"), labelX, y + 5, Role.ACCENT);
         y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.reach"); y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.max_blocks_placed"); y += ROW_H;
@@ -397,7 +407,10 @@ public class ServerConfigScreen extends Screen {
 
         graphics.disableScissor();
 
-        // Footer buttons are drawn after the scissor so they are never clipped
+        // The scrollbar, then the cog and footer buttons after the scissor so they are never clipped
+        bar.render(graphics, left + PANEL_W - 12, scrollTop, scrollBottom - scrollTop, contentHeight, visibleHeight(),
+                scrollOffset, mouseX, mouseY);
+        if (cog != null) cog.render(graphics, mouseX, mouseY, partialTick);
         if (cancelBtn != null) cancelBtn.render(graphics, mouseX, mouseY, partialTick);
         if (saveBtn != null) saveBtn.render(graphics, mouseX, mouseY, partialTick);
 
@@ -472,7 +485,36 @@ public class ServerConfigScreen extends Screen {
     }
 
     private void drawLabel(GuiGraphics graphics, int x, int y, String key) {
-        graphics.drawString(font, Component.translatable(key), x, y + 5, 0xFFFFFF);
+        KitUi.drawText(graphics, font, Component.translatable(key), x, y + 5, Role.TEXT);
+    }
+
+    private int bodyTop() { return CARD_MARGIN_Y + HEADER_H + 2; }
+    private int bodyHeight() { return height - CARD_MARGIN_Y - BOTTOM_BAR_H - bodyTop(); }
+    /** The height {@link #maxScroll} was worked out from, so the bar's thumb reaches its end exactly when the list does. */
+    private int visibleHeight() { return (height - CARD_MARGIN_Y - BOTTOM_BAR_H) - (CARD_MARGIN_Y + HEADER_H + 8); }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0 && bar.press(mouseX, mouseY, (width - PANEL_W) / 2 + PANEL_W - 12, bodyTop(), bodyHeight(),
+                contentHeight, visibleHeight(), scrollOffset, v -> { scrollOffset = Math.clamp(v, 0, maxScroll); repositionWidgets(); })) {
+            return true;
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
+        if (bar.drag(mouseY, bodyTop(), bodyHeight(), contentHeight, visibleHeight(),
+                v -> { scrollOffset = Math.clamp(v, 0, maxScroll); repositionWidgets(); })) {
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        bar.release();
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
@@ -486,8 +528,6 @@ public class ServerConfigScreen extends Screen {
     public boolean isPauseScreen() {
         return false;
     }
-
-    private static String onOff(boolean value) { return value ? "ON" : "OFF"; }
 
     private static String formatFloat(float v) {
         return v == (int) v ? String.valueOf((int) v) : String.valueOf(v);
