@@ -185,6 +185,8 @@ class ArchitecturalPaletteTest {
         assertFalse(BlockPool.isArchitectural(BlockPool.Traits.solid("minecraft:iron_ore")), "name fallback: ore");
         assertFalse(BlockPool.isArchitectural(BlockPool.Traits.solid("minecraft:tnt")), "name fallback: tnt");
         assertTrue(BlockPool.isArchitectural(BlockPool.Traits.solid("mymod:reactor_core_block")), "'core' is not 'ore'");
+        assertFalse(BlockPool.isArchitectural(BlockPool.Traits.solid("minecraft:blue_glazed_terracotta")), "glazed terracotta is too busy");
+        assertTrue(BlockPool.isArchitectural(BlockPool.Traits.solid("minecraft:blue_terracotta")), "plain terracotta stays");
 
         BlockPool.Traits lamp = BlockPool.Traits.solid("mymod:lamp", 15);
         assertTrue(BlockPool.isEmissive(lamp));

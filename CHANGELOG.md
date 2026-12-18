@@ -1,3 +1,11 @@
+## 5.19.45
+
+Only the client needs updating.
+
+- **Three classic floor patterns in Composed Room:** two new fields, **Tumbling Blocks** (stacked 3D cubes: light tops, mid left faces, dark right faces) and **Octagon and Dot** (Victorian octagons in grout with a dot where four meet; hidden lights sit in the octagon centers), and a new frame, **Greek Key** (a 5-block meander along the walls, mirrored at each wall's middle, with a square boss in every corner; rooms under 23 blocks get the Inset Border instead).
+- These patterns are never thinned out to keep the floor calm: the cube shading, the dots and the key stay, and only the optional detail (bands, focal size) is trimmed around them.
+- **No glazed terracotta in generated palettes:** its arrow faces fought every floor pattern, so the palette generator now leaves it out.
+
 ## 5.19.44
 
 Only the client needs updating.
