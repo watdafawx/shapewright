@@ -24,6 +24,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.language.I18n;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -32,6 +33,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.lwjgl.glfw.GLFW;
 import io.github.watdafawx.shapewright.palette.BlockColorCache;
 import io.github.watdafawx.shapewright.palette.BlockPool;
@@ -50,6 +52,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Random;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -179,6 +182,17 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
     private String themeStatus = null;
     private boolean themeStatusWarn = false;
 
+    // Survival stock: what the player has (block id to count; null with no player), read when the layout is built
+    private Map<String, Integer> stockHave;
+    private final io.wispforest.owo.ui.core.Component[] swatchParts = new io.wispforest.owo.ui.core.Component[5];
+    private final Component[] swatchTips = new Component[5];
+    private final StockBar[] stockBars = new StockBar[5];
+    private LabelComponent stockLabel;
+    private int stockShortCount;
+    private ButtonComponent swapBtn;
+    /** Set by {@link #forRoom} when the block colours were still being scanned: Match runs once they are in. */
+    private boolean matchWhenReady = false;
+
     public FloorDesignerScreen(Screen parent, Consumer<String> onCreated) {
         this(parent, Tab.FLOOR, onCreated);
     }
@@ -192,6 +206,50 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
         this.slotBlocks = FloorThemes.get().getFirst().blocks().clone();
         this.nameDraft = defaultNameForTab();
         regenerate();
+    }
+
+    /**
+     * A floor that matches a room: the Composed style at the room's {@code width x depth}, with the room's most common
+     * wall block locked as the trim (and the next most common, if any, as the base) and the other slots matched to them.
+     *
+     * @param sampledWallBlocks the blocks sampled from the room's walls, one entry per block (repeats count)
+     */
+    public static FloorDesignerScreen forRoom(Screen parent, int width, int depth, List<Item> sampledWallBlocks, Consumer<String> onCreated) {
+        FloorDesignerScreen s = new FloorDesignerScreen(parent, Tab.FLOOR, onCreated);
+        s.floorStyle = FloorDesigner.Style.COMPOSED;
+        s.floorWidth = Math.max(11, Math.min(81, width | 1));
+        s.floorDepth = Math.max(11, Math.min(81, depth | 1));
+        s.floorSquareLock = s.floorWidth == s.floorDepth;
+        s.nameDraft = s.defaultNameForTab();
+
+        List<Item> blocks = new java.util.ArrayList<>();
+        if (sampledWallBlocks != null) {
+            for (Item item : sampledWallBlocks) if (item instanceof BlockItem) blocks.add(item);
+        }
+        List<Item> anchors = SurfacePaletteGenerator.mostCommon(blocks, 2);
+        if (!anchors.isEmpty()) {
+            s.slotBlocks[FloorDesigner.TRIM] = BuiltInRegistries.ITEM.getKey(anchors.get(0)).toString();
+            s.slotLocked[FloorDesigner.TRIM] = true;
+            if (anchors.size() > 1) {
+                s.slotBlocks[FloorDesigner.BASE] = BuiltInRegistries.ITEM.getKey(anchors.get(1)).toString();
+                s.slotLocked[FloorDesigner.BASE] = true;
+            }
+            s.customPalette = true;
+            BlockColorCache.ensureReady();
+            if (BlockColorCache.isScanning()) s.matchWhenReady = true;
+            else s.matchLockedPalette();
+        }
+        s.regenerate();
+        return s;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (matchWhenReady && !BlockColorCache.isScanning()) {
+            matchWhenReady = false;
+            matchLockedPalette();
+        }
     }
 
     public void selectTab(Tab next) {
@@ -764,6 +822,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
         dock.gap(4).margins(Insets.top(5));
 
         int slot = Math.max(0, Math.min(4, activeBrush));
+        stockHave = readStock();
         FlowLayout swatchRow = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
         swatchRow.gap(3).verticalAlignment(VerticalAlignment.CENTER);
         for (int i = 0; i < 5; i++) {
@@ -771,14 +830,26 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
             Item item = itemOf(slotBlocks[i]);
             ItemStack stack = item != null && item != Items.AIR ? new ItemStack(item) : ItemStack.EMPTY;
             Component name = item != null && item != Items.AIR ? item.getDescription() : Component.translatable("shapewright.surface_designer.no_block");
-            Component tip = Component.translatable("shapewright.floor_designer.slot." + SLOT_KEYS[i])
+            swatchTips[i] = Component.translatable("shapewright.floor_designer.slot." + SLOT_KEYS[i])
                     .append(": ").append(name)
                     .append("\n").append(Component.translatable("shapewright.surface_designer.swatch_hint").withStyle(ChatFormatting.GRAY));
-            swatchRow.child(Ui.swatch(i + 1, stack, activeBrush == i && activeTool != Tool.ERASER, slotLocked[i], () -> {
+            swatchParts[i] = Ui.swatch(i + 1, stack, activeBrush == i && activeTool != Tool.ERASER, slotLocked[i], () -> {
                 activeBrush = s;
                 if (activeTool == Tool.ERASER || activeTool == Tool.PICK) activeTool = Tool.BRUSH;
                 rebuildScreen();
-            }, () -> setSlotLocked(s, !slotLocked[s]), tip));
+            }, () -> setSlotLocked(s, !slotLocked[s]), swatchTips[i]);
+            if (stockHave != null) {
+                // A thin gauge under the swatch: how much of what the slot places the player has
+                FlowLayout cell = Containers.verticalFlow(Sizing.content(), Sizing.content());
+                cell.gap(1);
+                cell.child(swatchParts[i]);
+                stockBars[i] = new StockBar();
+                cell.child(stockBars[i]);
+                swatchRow.child(cell);
+            } else {
+                stockBars[i] = null;
+                swatchRow.child(swatchParts[i]);
+            }
         }
 
         // The picked slot: its role and block, which opens the block picker, and its lock
@@ -836,6 +907,23 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
         ButtonComponent saveBtn = Ui.flatBtn(Component.translatable("shapewright.surface_designer.save_theme"), b -> saveCurrentTheme());
         tools.child(w(saveBtn).sizing(Sizing.fixed(font.width(saveBtn.getMessage()) + 12), Sizing.fixed(CONTROL_H)));
         dock.child(tools);
+
+        // Survival stock: have / need per slot, and one click to swap short slots for blocks the player has
+        stockLabel = null;
+        swapBtn = null;
+        if (stockHave != null) {
+            FlowLayout stockRow = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+            stockRow.gap(3).verticalAlignment(VerticalAlignment.CENTER);
+            stockRow.child(Ui.muted(Component.translatable("shapewright.surface_designer.stock.title"))
+                    .tooltip(Component.translatable("shapewright.surface_designer.stock.description")));
+            stockLabel = Ui.label(Component.empty(), () -> KitUi.color(stockShortCount == 0 ? Role.OK : Role.ERROR));
+            stockRow.child(stockLabel);
+            stockRow.child(Ui.hspace());
+            swapBtn = Ui.flatBtn(Component.translatable("shapewright.surface_designer.swap_missing"), b -> swapMissing());
+            stockRow.child(w(swapBtn).sizing(Sizing.fixed(font.width(swapBtn.getMessage()) + 12), Sizing.fixed(CONTROL_H))
+                    .tooltip(Component.translatable("shapewright.surface_designer.swap_missing.description")));
+            dock.child(stockRow);
+        }
 
         if (themeStatus != null) {
             dock.child(Ui.label(Component.literal(themeStatus), themeStatusWarn ? Role.MUTED : Role.OK));
@@ -930,6 +1018,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
         };
         String dims = depth > 1 ? (w + " × " + h + " × " + depth) : (w + " × " + h);
         infoLabel.text(Component.literal(dims + "  ·  " + count + " blocks"));
+        refreshStock();
     }
 
     private int cellAt(int x, int y) {
@@ -996,48 +1085,134 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
         painted.put(((long) y << 32) | (x & 0xFFFFFFFFL), value);
     }
 
-    private void saveAndUse() {
-        if (minecraft == null) return;
+    /** Receives one block of the design: its schematic cell, its palette slot and the canvas cell it comes from. */
+    @FunctionalInterface
+    private interface PlacementSink {
+        void place(int x, int y, int z, int slot, int col, int row);
+    }
+
+    /**
+     * Every block the design places, canvas paint included: floor cells (and their relief layer), wall cells with the
+     * base backing a relief block, ceiling cells with the base above a coffer and the fill between.
+     */
+    private void forEachPlacement(PlacementSink sink) {
         int h = grid.length, w = grid[0].length;
         int halfW = w / 2, halfH = h / 2;
-        BlockState[] states = new BlockState[slotBlocks.length];
-        for (int i = 0; i < slotBlocks.length; i++) {
-            Item item = itemOf(slotBlocks[i]);
-            if (item instanceof BlockItem bi) states[i] = bi.getBlock().defaultBlockState();
-        }
-        Map<Cell, BlockState> blocks = new HashMap<>();
         for (int r = 0; r < h; r++) {
             for (int c = 0; c < w; c++) {
                 int idx = cellAt(c, r);
-                if (idx < 0 || idx >= states.length || states[idx] == null) continue;
+                if (idx < 0 || idx >= SLOT_KEYS.length) continue;
                 int rel = relief != null ? relief[r][c] : 0;
                 switch (tab) {
                     case FLOOR -> {
-                        blocks.put(new Cell(c - halfW, 0, r - halfH), states[idx]);
-                        if (floorRelief && rel > 0) {
-                            blocks.put(new Cell(c - halfW, 1, r - halfH), states[idx]);
-                        }
+                        sink.place(c - halfW, 0, r - halfH, idx, c, r);
+                        if (floorRelief && rel > 0) sink.place(c - halfW, 1, r - halfH, idx, c, r);
                     }
                     case WALL -> {
                         int wy = h - 1 - r;
-                        blocks.put(new Cell(c - halfW, wy, rel), states[idx]);
-                        if (rel > 0 && states[WallDesigner.BASE] != null) {
-                            blocks.put(new Cell(c - halfW, wy, 0), states[WallDesigner.BASE]);
-                        }
+                        sink.place(c - halfW, wy, rel, idx, c, r);
+                        if (rel > 0) sink.place(c - halfW, wy, 0, WallDesigner.BASE, c, r);
                     }
                     case CEILING -> {
                         int cy = -rel;
-                        blocks.put(new Cell(c - halfW, cy, r - halfH), states[idx]);
-                        if (rel > 0 && states[CeilingDesigner.BASE] != null) {
-                            blocks.put(new Cell(c - halfW, 0, r - halfH), states[CeilingDesigner.BASE]);
-                            for (int fillY = -1; fillY > cy; fillY--) {
-                                blocks.put(new Cell(c - halfW, fillY, r - halfH), states[idx]);
-                            }
+                        sink.place(c - halfW, cy, r - halfH, idx, c, r);
+                        if (rel > 0) {
+                            sink.place(c - halfW, 0, r - halfH, CeilingDesigner.BASE, c, r);
+                            for (int fillY = -1; fillY > cy; fillY--) sink.place(c - halfW, fillY, r - halfH, idx, c, r);
                         }
                     }
                 }
             }
         }
+    }
+
+    /** How many blocks each of the five slots places. */
+    private int[] slotNeeds() {
+        int[] need = new int[SLOT_KEYS.length];
+        if (grid != null) forEachPlacement((x, y, z, s, c, r) -> need[s]++);
+        return need;
+    }
+
+    /** What the local player has (inventory plus ME and other providers), by block id; null without a player. */
+    private Map<String, Integer> readStock() {
+        if (minecraft == null || minecraft.player == null) return null;
+        Map<String, Integer> have = new HashMap<>();
+        BlockPool.availableCounts(minecraft.player)
+                .forEach((item, n) -> have.merge(BuiltInRegistries.ITEM.getKey(item).toString(), n, Integer::sum));
+        return have;
+    }
+
+    /** Brings the stock gauges, swatch tips, summary and Swap Missing in line with the design as it stands. */
+    private void refreshStock() {
+        if (stockHave == null || grid == null) return;
+        int[] need = slotNeeds();
+        int shortCount = 0;
+        boolean swappable = false;
+        for (int i = 0; i < SLOT_KEYS.length; i++) {
+            int have = stockHave.getOrDefault(slotBlocks[i], 0);
+            boolean isShort = SurfacePaletteGenerator.isShort(slotBlocks[i], need[i], stockHave);
+            if (isShort) {
+                shortCount++;
+                if (!slotLocked[i]) swappable = true;
+            }
+            if (stockBars[i] != null) stockBars[i].set(have, need[i]);
+            if (swatchParts[i] != null && swatchTips[i] != null) {
+                Component line = Component.translatable("shapewright.surface_designer.stock", have, need[i])
+                        .withStyle(isShort ? ChatFormatting.RED : ChatFormatting.GRAY);
+                swatchParts[i].tooltip(swatchTips[i].copy().append("\n").append(line));
+            }
+        }
+        stockShortCount = shortCount;
+        if (stockLabel != null) {
+            stockLabel.text(shortCount == 0 ? Component.translatable("shapewright.surface_designer.stock.ok")
+                    : Component.translatable("shapewright.surface_designer.stock.short", shortCount));
+        }
+        if (swapBtn != null) swapBtn.active(swappable && !stockHave.isEmpty());
+    }
+
+    /** Swaps each unlocked slot the player is short of for the nearest block they have enough of. */
+    private void swapMissing() {
+        if (minecraft == null || minecraft.player == null) return;
+        int[] need = slotNeeds();
+        for (int i = 0; i < need.length; i++) if (slotLocked[i]) need[i] = 0;
+        String[] next = SurfacePaletteGenerator.swapMissing(slotBlocks, need, minecraft.player);
+        int changed = 0;
+        for (int i = 0; i < slotBlocks.length; i++) {
+            if (!Objects.equals(next[i], slotBlocks[i])) {
+                slotBlocks[i] = next[i];
+                changed++;
+            }
+        }
+        if (changed > 0) customPalette = true;
+        themeStatus = changed > 0 ? I18n.get("shapewright.surface_designer.swap_missing.done", changed)
+                : I18n.get("shapewright.surface_designer.swap_missing.none");
+        themeStatusWarn = changed == 0;
+        rebuildScreen();
+    }
+
+    private void saveAndUse() {
+        if (minecraft == null) return;
+        // Each slot's block, upright and lying along X and along Z (the same state when it has no axis)
+        BlockState[][] states = new BlockState[slotBlocks.length][3];
+        for (int i = 0; i < slotBlocks.length; i++) {
+            Item item = itemOf(slotBlocks[i]);
+            if (!(item instanceof BlockItem bi)) continue;
+            BlockState st = bi.getBlock().defaultBlockState();
+            boolean axis = st.hasProperty(BlockStateProperties.AXIS);
+            states[i][FloorDesigner.AXIS_DEFAULT] = st;
+            states[i][FloorDesigner.AXIS_X] = axis ? st.setValue(BlockStateProperties.AXIS, Direction.Axis.X) : st;
+            states[i][FloorDesigner.AXIS_Z] = axis ? st.setValue(BlockStateProperties.AXIS, Direction.Axis.Z) : st;
+        }
+        // Parquet and herringbone planks lie woven: logs, basalt and pillars turn their grain with the plank
+        int[][] axes = tab == Tab.FLOOR
+                ? FloorDesigner.axisMap(floorConfig(floorStyle, floorWidth, floorDepth, floorComplexity, floorBorder), grid) : null;
+        Map<Cell, BlockState> blocks = new HashMap<>();
+        forEachPlacement((x, y, z, s, c, r) -> {
+            if (s >= states.length) return;
+            int axis = axes != null && r < axes.length && c < axes[r].length ? axes[r][c] : FloorDesigner.AXIS_DEFAULT;
+            BlockState st = states[s][axis];
+            if (st != null) blocks.put(new Cell(x, y, z), st);
+        });
         String raw = nameBox != null && !nameBox.getValue().isBlank() ? nameBox.getValue() : defaultNameForTab();
         String name = SchematicWriter.safeName(raw);
         try {
@@ -1115,6 +1290,32 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
     private static Item itemOf(String id) {
         ResourceLocation loc = id == null || id.isEmpty() ? null : ResourceLocation.tryParse(id);
         return loc == null ? null : BuiltInRegistries.ITEM.get(loc);
+    }
+
+    // ---- Stock gauge ----
+
+    /** A 20 x 2 gauge under a swatch: the share of the slot's blocks the player has, in the theme's OK or error colour. */
+    private static class StockBar extends BaseComponent {
+        private int have, need;
+
+        StockBar() {
+            sizing(Sizing.fixed(20), Sizing.fixed(2));
+        }
+
+        void set(int have, int need) {
+            this.have = have;
+            this.need = need;
+        }
+
+        @Override
+        public void draw(OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
+            if (need <= 0) return;
+            ctx.fill(x, y, x + width, y + height, (KitUi.color(Role.MUTED) & 0x00FFFFFF) | 0x50000000);
+            boolean enough = have >= need;
+            int filled = enough ? width : (int) Math.round(width * Math.min(1.0, have / (double) need));
+            if (filled > 0) ctx.fill(x, y, x + filled, y + height, KitUi.color(enough ? Role.OK : Role.ERROR));
+            else ctx.fill(x, y, x + 2, y + height, KitUi.color(Role.ERROR));
+        }
     }
 
     // ---- Visual Preset Thumbnail Tile ----
