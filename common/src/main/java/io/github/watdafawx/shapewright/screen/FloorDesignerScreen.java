@@ -220,6 +220,20 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
         applyGenerated(slotLocked);
     }
 
+    /** Test/showcase helper: applies a composed floor config + room dimensions and generates a fresh architectural palette. */
+    public void devShowcase(FloorDesigner.ComposerConfig cfg, int width, int depth, long paletteSeed) {
+        this.tab = Tab.FLOOR;
+        this.floorStyle = FloorDesigner.Style.COMPOSED;
+        this.floorComposer = cfg;
+        this.floorWidth = width | 1;
+        this.floorDepth = depth | 1;
+        this.floorSquareLock = (this.floorWidth == this.floorDepth);
+        String[] next = SurfacePaletteGenerator.generate(slotBlocks, null, BlockPool.Source.ALL_ARCHITECTURAL, null, new Random(paletteSeed));
+        System.arraycopy(next, 0, slotBlocks, 0, slotBlocks.length);
+        regenerate();
+        rebuildScreen();
+    }
+
     public void matchLockedPalette() {
         boolean anyLocked = false;
         for (boolean l : slotLocked) if (l) { anyLocked = true; break; }

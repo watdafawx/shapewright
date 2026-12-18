@@ -228,6 +228,49 @@ final class KitScreensTest {
                     .check(e.name() + "-dark-glass", () -> fitProblems(e.name()))
                     .run(() -> KitTheme.setGlass(false)).waitTicks(4);
         }
+        if (e.name().equals("floor-designer")) {
+            var FD = io.github.watdafawx.shapewright.shape.FloorDesigner.ComposerConfig.defaults();
+            seq.run(() -> {
+                        if (mc().screen instanceof FloorDesignerScreen f) {
+                            f.devShowcase(new io.github.watdafawx.shapewright.shape.FloorDesigner.ComposerConfig(
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FieldStyle.PARQUET,
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FrameStyle.DOUBLE_PINSTRIPE,
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FocalStyle.COMPASS,
+                                    false), 31, 31, 101L);
+                        }
+                    }).waitTicks(6)
+                    .check("floor-ex-parquet-compass", () -> fitProblems(e.name()))
+                    .run(() -> {
+                        if (mc().screen instanceof FloorDesignerScreen f) {
+                            f.devShowcase(new io.github.watdafawx.shapewright.shape.FloorDesigner.ComposerConfig(
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FieldStyle.HERRINGBONE,
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FrameStyle.CORNER_BOSSES,
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FocalStyle.OCTAGON,
+                                    true), 33, 33, 202L);
+                        }
+                    }).waitTicks(6)
+                    .check("floor-ex-herringbone-octagon", () -> fitProblems(e.name()))
+                    .run(() -> {
+                        if (mc().screen instanceof FloorDesignerScreen f) {
+                            f.devShowcase(new io.github.watdafawx.shapewright.shape.FloorDesigner.ComposerConfig(
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FieldStyle.DIAGONAL_TILE,
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FrameStyle.INSET_BORDER,
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FocalStyle.DIAMOND,
+                                    true), 29, 29, 303L);
+                        }
+                    }).waitTicks(6)
+                    .check("floor-ex-diagonal-diamond", () -> fitProblems(e.name()))
+                    .run(() -> {
+                        if (mc().screen instanceof FloorDesignerScreen f) {
+                            f.devShowcase(new io.github.watdafawx.shapewright.shape.FloorDesigner.ComposerConfig(
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FieldStyle.GRADIENT,
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FrameStyle.RUNNER,
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FocalStyle.MEDALLION,
+                                    true), 45, 25, 404L);
+                        }
+                    }).waitTicks(6)
+                    .check("floor-ex-gradient-hall", () -> fitProblems(e.name()));
+        }
         seq.run(() -> {
                         if (leave == 0) mc().setScreen(null);
                         else if (leave == 2 && mc().screen != null) mc().screen.onClose();
