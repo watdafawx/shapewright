@@ -16,11 +16,26 @@ public final class KitPreferences {
         cfg.save();
     }
 
+    /** Frosted Glass (translucent surfaces), on top of Light or Dark. */
+    public static boolean savedGlass() {
+        return io.github.watdafawx.shapewright.config.ClientConfig.INSTANCE.getGuiGlass();
+    }
+
+    public static void saveGlass(boolean glass) {
+        var cfg = io.github.watdafawx.shapewright.config.ClientConfig.INSTANCE;
+        cfg.setGuiGlass(glass);
+        cfg.save();
+    }
+
     public static GuiKitTheme load() {
-        return load(savedMode());
+        return load(savedMode(), savedGlass());
     }
 
     public static GuiKitTheme load(KitThemeMode mode) {
-        return GuiKitTheme.load(GuiKitTheme.Mode.valueOf(mode.name()));
+        return load(mode, savedGlass());
+    }
+
+    public static GuiKitTheme load(KitThemeMode mode, boolean glass) {
+        return GuiKitTheme.load(GuiKitTheme.Mode.valueOf(mode.name()), glass);
     }
 }

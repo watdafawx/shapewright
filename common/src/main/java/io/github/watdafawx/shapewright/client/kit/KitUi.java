@@ -119,9 +119,7 @@ public final class KitUi {
 
     /** One list row: resting, hovered or the picked one. */
     public static void row(GuiGraphics g, int x, int y, int w, int h, boolean hovered, boolean selected) {
-        GuiKitTheme t = theme();
-        g.fill(x, y, x + w, y + h, selected ? t.rowSelBg : hovered ? t.rowHoverBg : t.rowBg);
-        if (selected) g.renderOutline(x, y, w, h, t.rowSelBorder);
+        theme().drawRow(g, x, y, w, h, hovered, selected);
     }
 
     // ---- the display cog ----

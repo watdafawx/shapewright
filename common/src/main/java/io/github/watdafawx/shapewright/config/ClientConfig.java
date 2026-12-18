@@ -49,6 +49,8 @@ public class ClientConfig {
     private String hudLook = "vanilla";
     /** The look every screen wears (the display cog): auto, light or dark. */
     private String guiTheme = "auto";
+    /** Frosted Glass: every screen's surfaces drawn as translucent glass (the display cog). */
+    private boolean guiGlass = false;
 
     // --- Web bridge (local HTTP server the Shapewright web app talks to) ---
     public static final boolean DEFAULT_WEB_BRIDGE_ENABLED = true;
@@ -130,6 +132,14 @@ public class ClientConfig {
         this.guiTheme = mode.name().toLowerCase(java.util.Locale.ROOT);
     }
 
+    public boolean getGuiGlass() {
+        return guiGlass;
+    }
+
+    public void setGuiGlass(boolean glass) {
+        this.guiGlass = glass;
+    }
+
     public String getHudLook() {
         return hudLook;
     }
@@ -196,6 +206,7 @@ public class ClientConfig {
         obj.addProperty("showGizmo", showGizmo);
         obj.addProperty("hudLook", hudLook);
         obj.addProperty("guiTheme", guiTheme);
+        obj.addProperty("guiGlass", guiGlass);
         obj.addProperty("webBridgeEnabled", webBridgeEnabled);
         obj.addProperty("webBridgePort", webBridgePort);
         obj.addProperty("webBridgeToken", webBridgeToken);
@@ -218,6 +229,7 @@ public class ClientConfig {
             if (obj.has("showGizmo")) setShowGizmo(obj.get("showGizmo").getAsBoolean());
             if (obj.has("hudLook")) setHudLook(obj.get("hudLook").getAsString());
             if (obj.has("guiTheme")) guiTheme = obj.get("guiTheme").getAsString();
+            if (obj.has("guiGlass")) guiGlass = obj.get("guiGlass").getAsBoolean();
             if (!obj.has("previewStyle")) dropOldPreviewDefaults();
             if (obj.has("webBridgeEnabled")) setWebBridgeEnabled(obj.get("webBridgeEnabled").getAsBoolean());
             if (obj.has("webBridgePort")) setWebBridgePort(obj.get("webBridgePort").getAsInt());

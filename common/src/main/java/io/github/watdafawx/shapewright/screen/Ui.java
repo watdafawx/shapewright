@@ -1,6 +1,7 @@
 package io.github.watdafawx.shapewright.screen;
 
 import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
@@ -81,6 +82,80 @@ public final class Ui {
         return new UiParts.Btn(text, onPress).selected(selected);
     }
 
+    /**
+     * A square icon button (16x16) with a hover tooltip, which is also its narration. Set {@code active(false)} to grey it out:
+     * the face turns to the disabled one and the icon to the disabled text colour.
+     */
+    public static ButtonComponent iconBtn(KitSprites.Icon icon, Component tooltip, java.util.function.Consumer<ButtonComponent> onPress) {
+        return iconBtn(icon, tooltip, 16, onPress);
+    }
+
+    /** {@link #iconBtn} at the height of the row's other controls (at least 15 px, so the glyph keeps its padding). */
+    public static ButtonComponent iconBtn(KitSprites.Icon icon, Component tooltip, int size,
+            java.util.function.Consumer<ButtonComponent> onPress) {
+        int s = Math.max(15, size);
+        ButtonComponent b = new UiParts.IconBtn(icon, tooltip, onPress);
+        w(b).sizing(Sizing.fixed(s), Sizing.fixed(s));
+        w(b).tooltip(tooltip);
+        return b;
+    }
+
+    /** {@link #iconBtn} that shows as the picked one of a group (a tool). */
+    public static ButtonComponent iconBtn(KitSprites.Icon icon, Component tooltip, boolean selected,
+            java.util.function.Consumer<ButtonComponent> onPress) {
+        ButtonComponent b = iconBtn(icon, tooltip, 16, onPress);
+        ((UiParts.IconBtn) b).selected(selected);
+        return b;
+    }
+
+    /**
+     * A connected strip of mutually exclusive choices (tabs, tools): one outer edge, 1 px dividers, the picked one lit. 16 px tall,
+     * every segment as wide as the widest label. A click on another segment picks it and calls {@code onSelect} with its index.
+     */
+    public static io.wispforest.owo.ui.core.Component segmented(java.util.List<Component> labels, int selected,
+            java.util.function.IntConsumer onSelect) {
+        return new UiParts.Segmented(labels, java.util.List.of(), java.util.List.of(), selected, onSelect);
+    }
+
+    /** {@link #segmented} with an icon per segment and no words; {@code tooltips} (same order) name each segment on hover. */
+    public static io.wispforest.owo.ui.core.Component segmented(java.util.List<KitSprites.Icon> icons, java.util.List<Component> tooltips,
+            int selected, java.util.function.IntConsumer onSelect) {
+        java.util.List<Component> empty = java.util.Collections.nCopies(icons.size(), Component.empty());
+        return new UiParts.Segmented(empty, icons, tooltips, selected, onSelect);
+    }
+
+    /**
+     * A {@code - [value] +} stepper, 16 px tall: the buttons and the scroll wheel step by {@code step}, or {@code shiftStep} with
+     * Shift held; the value stays within {@code [min, max]} and every change is passed to {@code onChange}.
+     */
+    public static io.wispforest.owo.ui.core.Component stepper(int value, int step, int shiftStep, int min, int max,
+            java.util.function.Consumer<Integer> onChange) {
+        return new UiParts.Stepper(value, step, shiftStep, min, max, onChange);
+    }
+
+    /**
+     * The bar over a collapsible section, full width and 14 px tall: a down chevron when open, a right chevron when folded, then
+     * the label. A click runs {@code onToggle} (the screen flips its state and rebuilds the section).
+     */
+    public static io.wispforest.owo.ui.core.Component collapsibleHeader(Component label, boolean expanded, Runnable onToggle) {
+        return new UiParts.Header(label, expanded, onToggle);
+    }
+
+    /**
+     * A 20x20 block swatch: the item in a slot cell, its slot number small in the top-left corner (none for {@code slot <= 0}),
+     * a lock badge when {@code locked}, outlined when {@code selected}. Left click runs {@code onSelect}, right click
+     * {@code onToggleLock} (either may be null).
+     */
+    public static io.wispforest.owo.ui.core.Component swatch(int slot, net.minecraft.world.item.ItemStack stack, boolean selected,
+            boolean locked, Runnable onSelect, Runnable onToggleLock, Component tooltip) {
+        return new UiParts.Swatch(slot, stack, selected, locked, onSelect, onToggleLock, tooltip);
+    }
+
+    /** A button that opens a menu: the label, then a down chevron at its right edge. */
+    public static ButtonComponent dropBtn(Component text, java.util.function.Consumer<ButtonComponent> onPress) {
+        return new UiParts.Btn(text, onPress).dropdown(text);
+    }
+
     /** The kit's on/off switch (22x12). */
     public static io.wispforest.owo.ui.core.Component toggleSwitch(boolean on, Runnable flip) {
         return new UiParts.Switch(on, flip);
@@ -157,13 +232,13 @@ public final class Ui {
     private static final int SCROLL_ENTRIES = 14;
 
     /**
-     * A button showing the current choice with a ▼; clicking opens a menu of every option (current one
-     * marked). Picking applies it, then runs {@code after}.
+     * A button showing the current choice with a down chevron ({@link #dropBtn}); clicking opens a menu of every option (current
+     * one marked). Picking applies it, then runs {@code after}.
      */
     public static <T> ButtonComponent choice(net.minecraft.client.gui.screens.Screen screen,
             FlowLayout root, String shown, java.util.List<T> options, java.util.function.Function<T, String> name,
             java.util.function.Consumer<T> pick, Runnable after) {
-        return flatBtn(Component.literal(shown + "  ▼"), b -> openMenu(screen, root, b, shown, options, name, pick, after));
+        return dropBtn(Component.literal(shown), b -> openMenu(screen, root, b, shown, options, name, pick, after));
     }
 
     /**

@@ -1,3 +1,11 @@
+## 5.19.41
+
+Only the client needs updating.
+
+- Bundles Fox UI 1.1.0.
+- **Frosted Glass:** a switch in the settings gear, under Light / Dark, makes every screen's panels, lists, buttons and fields see-through glass in either theme. Text stays readable over bright and dark worlds.
+- Dropdown buttons show a drawn chevron instead of a font arrow.
+
 ## 5.19.40
 
 - Bundles [Fox UI 1.0.0](https://github.com/watdafawx/Fox-UI/releases/tag/v1.0.0). No separate library download is needed.

@@ -4,6 +4,7 @@ import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitIconButton;
 import io.github.watdafawx.foxui.KitSprites;
+import io.github.watdafawx.foxui.KitSwitch;
 import io.github.watdafawx.foxui.KitTrackSlider;
 
 import java.util.ArrayList;
@@ -15,8 +16,9 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
- * One cog button that opens a {@link KitPopover} with the two "how does this screen look" settings: the theme (Auto / Light /
- * Dark) and the screen's GUI scale (Game, Auto, 1x ... Nx). Replaces a theme icon and a scale button side by side.
+ * One cog button that opens a {@link KitPopover} with the "how does this screen look" settings: the theme (Auto / Light /
+ * Dark), Frosted Glass on top of it, and the screen's GUI scale (Game, Auto, 1x ... Nx). Replaces a theme icon and a scale button
+ * side by side.
  *
  * <p>Host screen: build it in {@code init()} and add the trigger where the old theme icon was; the popover itself is drawn
  * and fed input by {@link KitPopovers}, so nothing else is needed. The screen supplies {@code onTheme} (save the mode, reload its
@@ -49,7 +51,9 @@ public final class KitDisplayMenu {
     private final KitScaleBinding binding;
     private final List<KitButton> themeButtons = new ArrayList<>();
     private final KitTrackSlider scale;
-    private int extraY = 70;
+    /** Set after the popover's content renderer, which reads it; null only during construction. */
+    private KitSwitch glass;
+    private int extraY = 86;
     private KitIconButton trigger;
     private boolean reopenOnDraw;
 
@@ -58,6 +62,12 @@ public final class KitDisplayMenu {
      * @param binding where this screen keeps its GUI scale
      */
     public KitDisplayMenu(Screen screen, Supplier<GuiKitTheme> theme, Consumer<KitThemeMode> onTheme, KitScaleBinding binding) {
+        this(screen, theme, onTheme, KitTheme::setGlass, binding);
+    }
+
+    /** @param onGlass called with Frosted Glass on or off; the screen saves it (the shared theme then reloads) */
+    public KitDisplayMenu(Screen screen, Supplier<GuiKitTheme> theme, Consumer<KitThemeMode> onTheme, Consumer<Boolean> onGlass,
+            KitScaleBinding binding) {
         this.screen = screen;
         BY_SCREEN.put(screen, this);
         this.theme = theme;
@@ -71,9 +81,10 @@ public final class KitDisplayMenu {
             boolean dark = theme.get().dark;
             themeButtons.get(0).setSelected(!dark);
             themeButtons.get(1).setSelected(dark);
+            if (this.glass != null) this.glass.setOn(theme.get().glass);
 
             gg.drawString(font, Component.translatable("shapewright.display.theme"), x, y + 1, t.muted, false);
-            gg.drawString(font, Component.translatable("shapewright.display.scale"), x, y + 36, t.muted, false);
+            gg.drawString(font, Component.translatable("shapewright.display.scale"), x, y + 52, t.muted, false);
         });
 
         int gap = 3;
@@ -83,10 +94,14 @@ public final class KitDisplayMenu {
         themeButtons.add(popover.add(new ThemeChoice(theme, CONTENT_W - bw - gap, Component.translatable("shapewright.display.theme.dark"), KitSprites.Icon.MOON,
                 b -> onTheme.accept(KitThemeMode.DARK)), bw + gap, 12));
 
+        // Frosted Glass sits right under Light / Dark: it is a look on top of either.
+        glass = popover.add(new KitSwitch(theme, 0, 0, Component.translatable("shapewright.display.glass"), theme.get().glass, onGlass), 0, 35);
+        glass.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("shapewright.display.glass.tip")));
+
         int steps = 1 + Math.min(binding.maxScale(), KitScale.windowMax());
         scale = popover.add(new KitTrackSlider(theme, 0, 0, CONTENT_W, 14, Component.empty(), 0, 0, steps, indexOf(binding.get(), steps - 1),
                 "", v -> {
-                }).formatter(KitDisplayMenu::stepLabel).onCommit(this::commitScale), 0, 48);
+                }).formatter(KitDisplayMenu::stepLabel).onCommit(this::commitScale), 0, 64);
     }
 
     /**
@@ -240,6 +255,10 @@ public final class KitDisplayMenu {
 
     public KitTrackSlider devScaleSlider() {
         return scale;
+    }
+
+    public KitSwitch devGlassSwitch() {
+        return glass;
     }
 
     /** Moves the scale slider to a step and runs the same commit a mouse release does. */
