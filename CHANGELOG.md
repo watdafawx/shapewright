@@ -4,7 +4,10 @@ Only the client needs updating.
 
 - **Shape Generator:** the Shapes / Designs / Saved and 3D / Top / Front / Side tabs are connected strips, Undo and Redo are icon buttons that grey out when there is nothing to step, section headers use the kit's chevron header, and dropdowns (including Export) show the drawn chevron. Mirror X, Y and Z are one row of X / Y / Z toggles.
 - **Layer slider:** under the preview, drag along the slider to show the build up to a layer (look inside a hollow shape, or at each step of stairs). The "All" button shows every layer again.
-- **Palette:** the All blocks / Favorites / Presets tabs are one strip, the eight suggestion modes sit in an even two-row grid, and the suggestion count and band width use the kit's stepper.
+- **Palette:** the All blocks / Favorites / Presets tabs are one strip, the suggestion modes sit in an even grid, and the suggestion count and band width use the kit's stepper.
+- **Architectural palettes:** a new Architectural suggestion builds palettes by the 70/20/10 rule. It picks a calm base, a close-value secondary like a weathered twin, a trim with strong light/dark contrast and a matched accent. Suggestions now prefer blocks of the same material or mod, so Create, Chipped or Quark blocks pair with their own family.
+- **Palette generator works with any modpack:** blocks are chosen by their properties rather than a vanilla name list. Accents can use any modded light block, not only the six vanilla lights. The generator can also limit itself to craftable blocks, blocks in your inventory, or a single mod.
+- **Composed Room floor style:** builds a room floor from four layers: a calm field (plain, weathered, parquet, herringbone, diagonal tile or edge gradient), a frame (inset border, double pinstripe, corner bosses or runner), a focal point (medallion, octagon, diamond or compass) and optional hidden lights. Lights sit on an even grid 5-6 blocks apart to keep the room mob-proof. The style fills any rectangular room and keeps details in proportion, so small rooms stay calm. Long rooms get one focal point per bay.
 
 ## 5.19.41
 
