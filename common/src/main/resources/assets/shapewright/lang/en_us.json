@@ -1806,5 +1806,9 @@ Off places them as before. Needs Blocks per tick above 0.",
   "shapewright.display.scale.game": "Game",
   "shapewright.display.scale.auto": "Auto",
   "shapewright.kit.on": "ON",
-  "shapewright.kit.off": "OFF"
+  "shapewright.kit.off": "OFF",
+  "shapewright.anchor_tool.flush.on": "Floor: Flush",
+  "shapewright.anchor_tool.flush.off": "Floor: On Top",
+  "shapewright.anchor_tool.flush.desc": "Ctrl+scroll: toggle flush with the floor or on top",
+  "shapewright.hud.anchor_flush": "Flush with the floor"
 }
