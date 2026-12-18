@@ -83,8 +83,8 @@ public final class KitDisplayMenu {
             themeButtons.get(1).setSelected(dark);
             if (this.glass != null) this.glass.setOn(theme.get().glass);
 
-            gg.drawString(font, Component.translatable("shapewright.display.theme"), x, y + 1, t.muted, false);
-            gg.drawString(font, Component.translatable("shapewright.display.scale"), x, y + 52, t.muted, false);
+            gg.drawString(font, Component.translatable("shapewright.display.theme"), x, y + 1, KitText.secondary(), false);
+            gg.drawString(font, Component.translatable("shapewright.display.scale"), x, y + 52, KitText.secondary(), false);
         });
 
         int gap = 3;

@@ -74,6 +74,13 @@ public class RandomizerScreen extends AbstractContainerScreen<RandomizerMenu> im
         return true;
     }
 
+    /** The kit's dim instead of vanilla's dark gradient, which would hide the blurred world. */
+    @Override
+    public void renderTransparentBackground(GuiGraphics graphics) {
+        if (KitUi.theme().glass) KitUi.backdrop(graphics, 0, 0, width, height);
+        else super.renderTransparentBackground(graphics);
+    }
+
     /** The panel, the ratio cells and every slot of the menu; the widgets (the cog) are drawn over it. */
     @Override
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {

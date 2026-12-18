@@ -880,7 +880,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
         row.verticalAlignment(VerticalAlignment.CENTER).padding(Insets.horizontal(2));
         WellParts.row(row, selected, select);
         row.child(new ThumbnailComponent(thumbnail).margins(Insets.right(4)));
-        row.child(fittedLabel(text, color, rowW - THUMB - 10 - (delete != null ? ROW_ICON + 2 : 0)));
+        row.child(fittedLabel(text, WellParts.onRow(selected, color), rowW - THUMB - 10 - (delete != null ? ROW_ICON + 2 : 0)));
         if (delete != null) {
             row.child(Ui.hspace());
             row.child(WellParts.icon(KitSprites.Icon.CLEAR, ROW_ICON, I18n.get("shapewright.screen.delete_template"), delete));
@@ -966,13 +966,13 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
             ShapeParams.Operation op = params.parts().get(index).operation();
             String opText = I18n.get(op.getNameKey());
             room -= font.width(opText) + 4 + ROW_ICON + 1;
-            row.child(fittedLabel(name, WellParts.TEXT, room));
+            row.child(fittedLabel(name, WellParts.onRow(selected, WellParts.TEXT), room));
             row.child(Ui.hspace());
-            row.child(Ui.label(Component.literal(opText), operationColor(op)).margins(Insets.right(4)));
+            row.child(Ui.label(Component.literal(opText), WellParts.onRow(selected, operationColor(op))).margins(Insets.right(4)));
             row.child(eyeButton(index, shape.hidden()).margins(Insets.right(1)));
             row.child(WellParts.icon(KitSprites.Icon.CLEAR, ROW_ICON, I18n.get("shapewright.screen.remove_part"), () -> removePart(index)));
         } else {
-            row.child(fittedLabel(name, WellParts.TEXT, room));
+            row.child(fittedLabel(name, WellParts.onRow(selected, WellParts.TEXT), room));
             row.child(Ui.hspace());
             row.child(eyeButton(index, shape.hidden()));
         }
@@ -1996,7 +1996,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
                 context.fill(x, y + 5, handleX + HANDLE_W / 2, y + H - 4, KitUi.selectionFill());
             }
             boolean hot = dragging || isInBoundingBox(mouseX, mouseY);
-            KitUi.button(context, handleX, y, HANDLE_W, H,
+            KitUi.handle(context, handleX, y, HANDLE_W, H,
                     dragging || preview.layer >= 0 ? KitUi.State.SELECTED : hot ? KitUi.State.HOVER : KitUi.State.NORMAL);
         }
 
@@ -2129,6 +2129,12 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
             preview.scroll(params, amount);
             return true;
         }
+    }
+
+    /** Docked, the world is the preview: it stays sharp. */
+    @Override
+    public boolean blursWorld() {
+        return !docked;
     }
 
     @Override

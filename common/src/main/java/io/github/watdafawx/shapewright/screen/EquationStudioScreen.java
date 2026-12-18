@@ -279,7 +279,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
         String rawName = I18n.get(preset.nameKey()).replace(" (2D)", "").replace(" (3D)", "");
         FlowLayout footer = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(11));
         footer.verticalAlignment(VerticalAlignment.CENTER);
-        footer.child(WellParts.label(fit(rawName, cardW - 6), WellParts.TEXT));
+        footer.child(WellParts.label(fit(rawName, cardW - 6), WellParts.onRow(selected, WellParts.TEXT)));
         card.child(footer);
 
         card.tooltip(wrapped(I18n.get(preset.nameKey()) + "\n" + preset.formula()));

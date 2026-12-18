@@ -4,6 +4,7 @@ import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
 import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitText;
 import io.github.watdafawx.shapewright.client.kit.KitScaled;
 import io.github.watdafawx.foxui.KitScrollbar;
 import io.github.watdafawx.foxui.KitSprites;
@@ -212,11 +213,11 @@ public class DroneStationScreen extends Screen implements KitScaled {
     }
 
     private static int textColor() {
-        return theme().text;
+        return KitText.primary();
     }
 
     private static int dimColor() {
-        return theme().muted;
+        return KitText.secondary();
     }
 
     private static int rowText() {

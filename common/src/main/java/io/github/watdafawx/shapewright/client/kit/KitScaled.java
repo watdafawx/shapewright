@@ -6,4 +6,12 @@ package io.github.watdafawx.shapewright.client.kit;
  */
 public interface KitScaled {
     KitScaleBinding scaleBinding();
+
+    /**
+     * Whether Frosted Glass blurs the world behind this screen. False for a screen the player works in the world through (the world
+     * editor, the docked shape panel): its panels are glass, but the world stays sharp.
+     */
+    default boolean blursWorld() {
+        return true;
+    }
 }

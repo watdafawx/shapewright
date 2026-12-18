@@ -1,6 +1,7 @@
 package io.github.watdafawx.shapewright.client.kit;
 
 import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitBackdrop;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -34,8 +35,8 @@ public final class KitUi {
     public static int color(Role role) {
         GuiKitTheme t = theme();
         return switch (role) {
-            case TEXT -> t.text;
-            case MUTED -> t.muted;
+            case TEXT -> KitText.primary();
+            case MUTED -> KitText.secondary();
             case ACCENT -> t.accentGold;
             case ERROR -> t.error;
             case OK -> t.accentGreen;
@@ -43,11 +44,11 @@ public final class KitUi {
     }
 
     public static int text() {
-        return theme().text;
+        return KitText.primary();
     }
 
     public static int muted() {
-        return theme().muted;
+        return KitText.secondary();
     }
 
     /** Draws text the kit way: no drop shadow, theme colour. */
@@ -65,14 +66,19 @@ public final class KitUi {
 
     // ---- surfaces ----
 
-    /** Dims the world behind a modal screen. */
+    /** Dims the world behind a modal screen; lightly under Frosted Glass, where {@link KitWorld} has already blurred it. */
     public static void backdrop(GuiGraphics g, int x, int y, int w, int h) {
-        g.fill(x, y, x + w, y + h, 0x90000000);
+        KitBackdrop.dim(g, theme(), x, y, w, h);
     }
 
     /** A panel: the AE2 background, or its procedural twin. Drawn exactly in the given rectangle. */
     public static void panel(GuiGraphics g, int x, int y, int w, int h) {
         theme().drawPanel(g, x, y, w, h);
+    }
+
+    /** A menu or popup that opens over other widgets: a panel that hides what is under it, also under Frosted Glass. */
+    public static void popup(GuiGraphics g, int x, int y, int w, int h) {
+        theme().drawPopover(g, x, y, w, h);
     }
 
     /** A window whose content fills the given rectangle: the panel frame is drawn just outside it. */
@@ -85,7 +91,7 @@ public final class KitUi {
         theme().drawInsetFrame(g, x, y, w, h, theme().wellBg);
     }
 
-    /** Like {@link #inset} over a fixed dark cutout (a 3D preview, a canvas). */
+    /** Like {@link #inset} over a fixed dark cutout (a 3D preview, a canvas). Opaque in every look, Frosted Glass included. */
     public static void cutout(GuiGraphics g, int x, int y, int w, int h) {
         theme().drawInsetFrame(g, x, y, w, h, 0xFF151822);
     }
@@ -102,6 +108,7 @@ public final class KitUi {
     public static void button(GuiGraphics g, int x, int y, int w, int h, State state) {
         GuiKitTheme t = theme();
         // AE2 marks a picked face by colour alone: the light-blue selection key, never an outline or underline.
+        // Frosted Glass: the translucent selection blue with its accent edge.
         t.drawButtonBg(g, x, y, w, h, state != State.DISABLED, state == State.HOVER, state == State.SELECTED);
     }
 
@@ -119,7 +126,12 @@ public final class KitUi {
 
     /** AE2's selection colour as a fill (frosted when glass): a filled track, an ON slot, the part of a range that is picked. */
     public static int selectionFill() {
-        return theme().btnHoverFill;
+        return theme().rowSelFill;
+    }
+
+    /** The handle of a slider drawn by hand, over its track. */
+    public static void handle(GuiGraphics g, int x, int y, int w, int h, State state) {
+        theme().drawHandle(g, x, y, w, h, state != State.DISABLED, state == State.HOVER, state == State.SELECTED);
     }
 
     /** Text colour for a label drawn on {@link #button}. */

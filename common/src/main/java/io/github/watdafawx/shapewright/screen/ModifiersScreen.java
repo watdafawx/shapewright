@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.shapewright.client.kit.KitText;
 import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
 import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
 import io.github.watdafawx.shapewright.client.kit.KitScaled;
@@ -253,7 +254,7 @@ public class ModifiersScreen extends Screen implements KitScaled {
                 boolean hovered = mouseX >= lx + 18 && mouseX < lx + LIST_W - 47 && mouseY >= ry && mouseY < ry + ROW_H - 1;
                 KitUi.row(graphics, lx, ry, LIST_W, ROW_H - 1, hovered, i == selectedIndex);
                 graphics.drawString(font, filteredModifiers.get(i).getDisplayName().getString(),
-                        lx + 20, ry + 7, KitUi.theme().rowText, false);
+                        lx + 20, ry + 7, KitText.rowText(i == selectedIndex), false);
             }
         }
     }

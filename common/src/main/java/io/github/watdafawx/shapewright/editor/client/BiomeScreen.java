@@ -2,6 +2,7 @@ package io.github.watdafawx.shapewright.editor.client;
 
 import io.github.watdafawx.shapewright.editor.Region;
 import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitText;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.screen.BlockSearch;
 import io.github.watdafawx.shapewright.utilities.ItemQuery;
@@ -136,8 +137,8 @@ public final class BiomeScreen extends ListScreen {
             String mod = row.id().getNamespace().equals("minecraft") ? "" : row.id().getNamespace();
             int right = getX() + getWidth() - 5 - font.width(mod);
             g.drawString(font, font.plainSubstrByWidth(row.name().getString(), right - getX() - 32),
-                    getX() + 28, getY() + 5, theme.rowText, false);
-            g.drawString(font, mod, right, getY() + 5, theme.rowMuted, false);
+                    getX() + 28, getY() + 5, KitText.rowText(current), false);
+            g.drawString(font, mod, right, getY() + 5, KitText.rowMuted(current), false);
         }
 
         @Override

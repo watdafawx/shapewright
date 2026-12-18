@@ -3,11 +3,17 @@ package io.github.watdafawx.shapewright.mixin;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.HitResult;
+import io.github.watdafawx.foxui.KitBackdrop;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipeline;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.buildmode.BuildModeEnum;
 import io.github.watdafawx.shapewright.buildmode.BuildModes;
+import io.github.watdafawx.shapewright.client.kit.KitWorld;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.PostChain;
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -18,12 +24,24 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * Extends the crosshair raytrace ({@code hitResult}) to the effective build reach
  * when a build mode is active, so that pick-block (middle-click) and the block highlight
- * work at extended range.
+ * work at extended range. Also lends the game's menu blur to the gui kit ({@link KitWorld}).
  */
 @Mixin(GameRenderer.class)
-public class MixinGameRenderer {
+public class MixinGameRenderer implements KitWorld.Blur {
 
     @Shadow @Final Minecraft minecraft;
+    @Shadow @Nullable private PostChain blurEffect;
+
+    /** Gui kit: Frosted Glass blurs the world once per frame. */
+    @Inject(method = "render", at = @At("HEAD"))
+    private void shapewright$newFrame(DeltaTracker deltaTracker, boolean renderLevel, CallbackInfo ci) {
+        KitBackdrop.beginFrame();
+    }
+
+    @Override
+    public void shapewright$blurWorld(GuiGraphics g, float partialTick) {
+        KitBackdrop.blur(g, blurEffect, partialTick);
+    }
 
     @Inject(method = "pick(F)V", at = @At("TAIL"))
     private void onPick(float partialTicks, CallbackInfo ci) {

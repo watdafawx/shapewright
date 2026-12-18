@@ -19,7 +19,7 @@ import net.minecraft.util.Mth;
 
 /**
  * A small floating panel anchored to a widget, with a caret pointing at it: the kit's popover (settings flyout, "more" menu,
- * a quick picker). Opaque, themed like {@link GuiKitTheme#drawPanel}, drawn above everything the screen draws.
+ * a quick picker). Themed with {@link GuiKitTheme#drawPopover} (nearly solid under Frosted Glass), drawn above everything the screen draws.
  *
  * <p><b>Using it in a screen</b>: call {@link #attach(Screen)} in {@code init()}; {@link KitPopovers} then draws it after the screen
  * and gives it every mouse and key event while it is open (Esc closes it first), so no other glue is needed.
@@ -262,13 +262,13 @@ public class KitPopover extends AbstractWidget {
         gg.pose().translate(0.0F, 0.0F, 400.0F);
 
         // No drop shadow (AE2 draws none): the panel's own outline separates it from the panel beneath.
-        theme.drawPanel(gg, x, y, w, h);
+        theme.drawPopover(gg, x, y, w, h);
         drawCaret(gg, theme, x, y, w, h);
 
         int cx = x + PAD;
         int cy = y + PAD + headerH();
         if (title != null) {
-            gg.drawString(font, font.plainSubstrByWidth(title.getString(), contentW), cx, y + PAD, theme.text, false);
+            gg.drawString(font, font.plainSubstrByWidth(title.getString(), contentW), cx, y + PAD, KitText.primary(), false);
             theme.drawDivider(gg, cx, y + PAD + 10, contentW);
         }
 
@@ -284,7 +284,7 @@ public class KitPopover extends AbstractWidget {
     /** A pixel triangle on the edge facing the anchor: outlined in the panel's dark line, filled with the panel colour. */
     private void drawCaret(GuiGraphics gg, GuiKitTheme theme, int x, int y, int w, int h) {
         int line = theme.edge;
-        int fill = theme.panelFill;
+        int fill = theme.popoverFill;
 
         // d = 0 is the apex, CARET - 1 the row touching the panel; lateral runs -d..d. Rows d >= CARET are inside the panel,
         // where the fill covers the panel's own border so the caret opens into the body instead of sitting on a line.

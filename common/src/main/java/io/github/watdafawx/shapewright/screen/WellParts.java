@@ -4,6 +4,7 @@ import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.foxui.KitIconButton;
 import io.github.watdafawx.foxui.KitSprites;
+import io.github.watdafawx.shapewright.client.kit.KitText;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.wispforest.owo.ui.component.LabelComponent;
@@ -36,9 +37,12 @@ final class WellParts {
 
     // ---- text colours ----
 
-    /** Text in a well, on a list row (resting, hovered or picked) or on the panel. */
-    static final IntSupplier TEXT = () -> onWell(0xFFEDF0F7, 0xFF1D1F2C);
-    static final IntSupplier MUTED = () -> onWell(0xFF9EA6BC, 0xFF42475B);
+    /**
+     * Text in a well or on the panel. Dark mode: near-white primary and secondary text (never grey on dark); a picked row is a light
+     * face, so a label on it goes through {@link #onRow}. Light mode: the same dark inks as before.
+     */
+    static final IntSupplier TEXT = () -> KitTheme.get().dark ? KitText.primary() : onWell(0xFFEDF0F7, 0xFF1D1F2C);
+    static final IntSupplier MUTED = () -> KitTheme.get().dark ? KitText.secondary() : onWell(0xFF9EA6BC, 0xFF42475B);
     static final IntSupplier ACCENT = () -> onWell(0xFFFFCA4F, 0xFF7C4400);
     static final IntSupplier BLUE = () -> onWell(0xFF7CC8FF, 0xFF16569C);
     static final IntSupplier GREEN = () -> onWell(0xFF6AFF90, 0xFF0E6028);
@@ -48,16 +52,39 @@ final class WellParts {
     /** Solved colours, by raw colour and background: the solver is a search, and every label asks every frame. */
     private static final Map<Long, Integer> SOLVED = new HashMap<>();
 
-    /** The colour for the theme in use, nudged until it is readable on every surface a well, a row or the panel has. */
+    /** The colour for the theme in use, nudged until it is readable on every surface a well or the panel has. */
     private static int onWell(int forDark, int forLight) {
         GuiKitTheme t = KitTheme.get();
         int raw = t.dark ? forDark : forLight;
-        // The worst background: the lightest one for light text, the darkest one for dark text
-        int a = t.panelBg, b = t.dark ? t.rowSelBg : t.wellBg;
+        // The worst background: the lightest one for light text, the darkest one for dark text. Dark mode leaves out the picked
+        // row (a light face): text on it is dark ink, chosen by onRow, so the rest of the text stays light.
+        int a = t.panelBg, b = t.dark ? lighter(t.wellBg, t.rowHoverBg) : t.wellBg;
         boolean aLighter = GuiKitTheme.relativeLuminance(a) > GuiKitTheme.relativeLuminance(b);
         int worst = aLighter == t.dark ? a : b;
+        return solved(raw, worst);
+    }
+
+    private static int lighter(int a, int b) {
+        return GuiKitTheme.relativeLuminance(a) >= GuiKitTheme.relativeLuminance(b) ? a : b;
+    }
+
+    private static int solved(int raw, int worst) {
         if (SOLVED.size() > 256) SOLVED.clear();
         return SOLVED.computeIfAbsent((long) raw << 32 | (worst & 0xFFFFFFFFL), k -> GuiKitTheme.ensureContrast(raw, worst, 4.6));
+    }
+
+    /**
+     * The colour for a label on a list row: as given while the row is plain, and in Dark mode dark ink on the light face of the
+     * picked row, solved against that face so an accent (green, red ...) stays readable on it too. Light mode is unchanged.
+     */
+    static IntSupplier onRow(boolean selected, IntSupplier color) {
+        if (!selected) return color;
+        return () -> {
+            GuiKitTheme t = KitTheme.get();
+            if (!t.dark) return color.getAsInt();
+            if (color == TEXT || color == MUTED) return t.rowSelText;
+            return solved(color.getAsInt(), t.rowSelBg);
+        };
     }
 
     static LabelComponent label(String text, IntSupplier color) {
@@ -103,7 +130,7 @@ final class WellParts {
     /** Makes {@code flow} a clickable heading: a groove under it, lit while the mouse is on it. */
     static void headingRow(FlowLayout flow, Runnable action) {
         clickable(flow, (ctx, c, over) -> {
-            if (over) ctx.fill(c.x(), c.y(), c.x() + c.width(), c.y() + c.height() - 2, KitUi.theme().rowHoverBg);
+            if (over) ctx.fill(c.x(), c.y(), c.x() + c.width(), c.y() + c.height() - 2, KitUi.theme().rowHoverFill);
             KitUi.divider(ctx, c.x(), c.y() + c.height() - 2, c.width());
         }, action);
     }
@@ -193,7 +220,9 @@ final class WellParts {
         @Override
         public void renderWidget(GuiGraphics gg, int mouseX, int mouseY, float delta) {
             GuiKitTheme t = KitTheme.get();
-            KitEditBox.paint(this, gg, Minecraft.getInstance().font, t, editable && this.active, hint, since);
+            boolean ownHint = KitText.ownsPlaceholder(this, t, hint);
+            KitEditBox.paint(this, gg, Minecraft.getInstance().font, t, editable && this.active, ownHint ? null : hint, since);
+            if (ownHint) KitText.drawPlaceholder(this, gg, Minecraft.getInstance().font, hint);
             if (invalid) gg.renderOutline(getX(), getY(), getWidth(), getHeight(), t.error);
         }
     }

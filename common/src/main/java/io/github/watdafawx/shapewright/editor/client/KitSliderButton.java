@@ -14,9 +14,6 @@ import net.minecraft.network.chat.Component;
  */
 abstract class KitSliderButton extends AbstractSliderButton {
 
-    /** The bar is a fixed dark inset on both themes, so its text is a fixed light colour (both checked against it). */
-    private static final int LABEL = 0xFFF0F3FA, LABEL_OFF = 0xFF8D95AA;
-
     KitSliderButton(int x, int y, int w, int h, double value) {
         super(x, y, w, h, Component.empty(), value);
     }
@@ -28,7 +25,7 @@ abstract class KitSliderButton extends AbstractSliderButton {
         // An AE2 text field holds the readout; the value bar runs in AE2's selection blue along its bottom
         t.drawFieldBg(g, x, y, w, h, true, false);
 
-        int accent = t.btnHoverFill;
+        int accent = t.glass ? t.rowSelBorder : t.btnHoverFill;
         // Where a click at this value lands: AbstractSliderButton maps the pointer over x + 4 .. x + w - 4
         int edge = x + 4 + (int) Math.round((w - 8) * value);
         int barTop = y + h - 4;
@@ -38,7 +35,7 @@ abstract class KitSliderButton extends AbstractSliderButton {
                 g.fill(x + 2, y + 2, edge, barTop, (0x24 << 24) | (accent & 0xFFFFFF));
                 g.fill(x + 1, barTop, edge, y + h - 1, accent);
             }
-            g.fill(Math.max(x + 1, edge - 2), y + 1, Math.min(x + w - 1, edge), y + h - 1, 0xFFF2F2F2);
+            g.fill(Math.max(x + 1, edge - 2), y + 1, Math.min(x + w - 1, edge), y + h - 1, t.glass ? t.rowSelBorder : 0xFFF2F2F2);
         }
 
         if (active && isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard()) {
@@ -48,6 +45,6 @@ abstract class KitSliderButton extends AbstractSliderButton {
         Font font = Minecraft.getInstance().font;
         Component label = getMessage();
         int start = x + Math.max(4, (w - font.width(label)) / 2);
-        GuiKitTheme.drawClippedText(g, font, label, start, x + w - 4, y + (h - 7) / 2 - 1, active ? LABEL : LABEL_OFF, false);
+        GuiKitTheme.drawClippedText(g, font, label, start, x + w - 4, y + (h - 7) / 2 - 1, active ? t.fieldText : t.fieldDisabledText, false);
     }
 }

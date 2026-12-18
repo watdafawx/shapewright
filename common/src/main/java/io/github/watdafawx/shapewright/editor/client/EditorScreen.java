@@ -921,6 +921,12 @@ public final class EditorScreen extends Screen implements KitScaled {
     // -------------------------------------------------------------------------
 
     /** Nothing: the world is what is being worked on, so no dimming or blur. */
+    /** The editor is worked in the world: it stays sharp behind the glass panels. */
+    @Override
+    public boolean blursWorld() {
+        return false;
+    }
+
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {}
 

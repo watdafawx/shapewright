@@ -1,6 +1,7 @@
 package io.github.watdafawx.shapewright.screen;
 
 import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitText;
 import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
 import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
 import io.github.watdafawx.shapewright.client.kit.KitScaled;
@@ -589,9 +590,9 @@ public class MaterialsScreen extends Screen implements KitScaled {
         int px = panelX(), py = panelY();
 
         GuiKitTheme t = KitUi.theme();
-        g.drawString(font, title, px + 8, py + 7, t.text, false);
+        g.drawString(font, title, px + 8, py + 7, KitText.primary(), false);
         String totals = I18n.get("shapewright.screen.materials_total", total, rows.size());
-        g.drawString(font, totals, px + 8, py + 23, t.muted, false);
+        g.drawString(font, totals, px + 8, py + 23, KitText.secondary(), false);
         int absent = 0;
         Map<String, String> chosen = substitutor == null ? Map.of() : substitutor.substitutions();
         for (var e : unknown) if (!chosen.containsKey(e.getKey())) absent += e.getValue();
@@ -614,7 +615,7 @@ public class MaterialsScreen extends Screen implements KitScaled {
         int cMiss = rightDataEdge - 58;
         int cNet = cMiss - 58, cHave = cNet - 58, cNeed = cHave - 58;
         int hy = py + 34;
-        int head = t.muted;
+        int head = KitText.secondary();
         g.drawString(font, I18n.get("shapewright.screen.materials_block"), px + 8, hy, head, false);
         g.drawString(font, I18n.get("shapewright.screen.materials_needed"), cNeed, hy, head, false);
         g.drawString(font, I18n.get("shapewright.screen.materials_have"), cHave, hy, head, false);
@@ -630,15 +631,15 @@ public class MaterialsScreen extends Screen implements KitScaled {
             int i = r + scroll;
             if (i >= rowCount()) break;
             int y = listTop() + r * ROW_H;
-            g.fill(px + 5, y - 2, px + panelW - 5, y + ROW_H - 2, r % 2 == 1 ? t.rowHoverBg : t.rowBg);
+            g.fill(px + 5, y - 2, px + panelW - 5, y + ROW_H - 2, r % 2 == 1 ? t.rowHoverFill : t.rowFill);
             if (i < shownUnknown.size()) {
                 String id = shownUnknown.get(i).getKey();
                 ResourceLocation key = activeSubs.containsKey(id) ? ResourceLocation.tryParse(activeSubs.get(id)) : null;
                 Block block = key == null ? null : BuiltInRegistries.BLOCK.getOptional(key).orElse(null);
                 g.renderItem(new ItemStack(block == null || block.asItem() == Items.AIR ? Items.BARRIER : block.asItem()), px + 6, y);
                 g.drawString(font, font.plainSubstrByWidth(MissingBlocks.name(id), cNeed - px - 34), px + 26, y + 4,
-                        block == null ? t.rowAccentGold : t.rowText, false);
-                g.drawString(font, amount(shownUnknown.get(i).getValue()), cNeed, y + 4, t.rowText, false);
+                        block == null ? t.rowAccentGold : KitText.rowText(), false);
+                g.drawString(font, amount(shownUnknown.get(i).getValue()), cNeed, y + 4, KitText.rowText(), false);
                 String state = block == null ? I18n.get("shapewright.screen.materials_not_in_game") : "-> " + block.getName().getString();
                 g.drawString(font, font.plainSubstrByWidth(state, cSwap - cHave - 6), cHave, y + 4, block == null ? t.rowAccentGold : t.rowAccentGreen, false);
                 int by = y + 1;
@@ -654,7 +655,7 @@ public class MaterialsScreen extends Screen implements KitScaled {
             int needed = shownRows.get(i - shownUnknown.size()).getValue();
             ItemStack stack = new ItemStack(item);
             g.renderItem(stack, px + 6, y);
-            g.drawString(font, font.plainSubstrByWidth(stack.getHoverName().getString(), cNeed - px - 34), px + 26, y + 4, t.rowText, false);
+            g.drawString(font, font.plainSubstrByWidth(stack.getHoverName().getString(), cNeed - px - 34), px + 26, y + 4, KitText.rowText(), false);
             if (mouseX >= px + 6 && mouseX < px + 22 && mouseY >= y && mouseY < y + 16) hovered = stack;
 
             int have = minecraft != null && minecraft.player != null
@@ -669,8 +670,8 @@ public class MaterialsScreen extends Screen implements KitScaled {
                 crafting = AE2Integration.getCachedCrafting(item);
             }
             int missing = creative ? 0 : Math.max(0, needed - have - net);
-            g.drawString(font, amount(needed), cNeed, y + 4, t.rowText, false);
-            g.drawString(font, amount(have), cHave, y + 4, have >= needed ? t.rowAccentGreen : t.rowText, false);
+            g.drawString(font, amount(needed), cNeed, y + 4, KitText.rowText(), false);
+            g.drawString(font, amount(have), cHave, y + 4, have >= needed ? t.rowAccentGreen : KitText.rowText(), false);
             if (ae2) g.drawString(font, amount(net), cNet, y + 4, t.accentBlue, false);
             g.drawString(font, missing == 0 ? "✔" : amount(missing), cMiss, y + 4, missing == 0 ? t.rowAccentGreen : t.error, false);
 
@@ -691,7 +692,7 @@ public class MaterialsScreen extends Screen implements KitScaled {
             if (showCraft) {
                 boolean overBtn = mouseX >= cCraft && mouseX < cCraft + CRAFT_BTN_W && mouseY >= by && mouseY < by + BTN_H;
                 if (pendingCrafts.contains(item)) {
-                    g.drawString(font, "...", cCraft + 16, y + 4, t.rowMuted, false);
+                    g.drawString(font, "...", cCraft + 16, y + 4, KitText.rowMuted(), false);
                 } else if (missing > 0 && craftable) {
                     int toCraft = missing - crafting;
                     if (toCraft > 0) {
@@ -717,7 +718,7 @@ public class MaterialsScreen extends Screen implements KitScaled {
         bar.render(g, barX(), listTop(), listHeight(), rowCount(), visibleRows(), scroll, mouseX, mouseY);
         if (rowCount() > visibleRows()) {
             g.drawString(font, (scroll + 1) + "–" + Math.min(rowCount(), scroll + visibleRows()) + " / " + rowCount()
-                    + "  " + I18n.get("shapewright.screen.scroll_for_more"), px + 8, py + panelH - 17, t.muted, false);
+                    + "  " + I18n.get("shapewright.screen.scroll_for_more"), px + 8, py + panelH - 17, KitText.secondary(), false);
         }
         if (hovered != null) g.renderTooltip(font, hovered, mouseX, mouseY);
         else if (hoveredTip != null) g.renderTooltip(font, hoveredTip, mouseX, mouseY);

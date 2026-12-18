@@ -130,9 +130,10 @@ public class RadialMenu extends Screen implements KitScaled {
 		// Ease-out scale: starts at 0.8, reaches 1.0 as visibility reaches 1.0
 		final double scale = 0.8 + 0.2 * visibility;
 
-		final int bgColor = (int) (visibility * 150) << 24;
-
-		graphics.fill(0, 0, width, height, bgColor);
+		// The kit's dim, fading in with the menu (lighter under Frosted Glass, where the world is blurred)
+		final boolean glass = KitUi.theme().glass;
+		final int dim = glass ? KitUi.theme().backdropFill : 150 << 24;
+		graphics.fill(0, 0, width, height, (int) (visibility * (dim >>> 24)) << 24 | (dim & 0xFFFFFF));
 
 //		RenderSystem.disableTexture();
 		RenderSystem.disableDepthTest();

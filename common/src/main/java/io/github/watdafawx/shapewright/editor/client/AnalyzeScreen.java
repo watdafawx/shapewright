@@ -4,6 +4,7 @@ import io.github.watdafawx.shapewright.editor.Region;
 import io.github.watdafawx.shapewright.editor.Slices;
 import io.github.watdafawx.shapewright.hud.HudModel;
 import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitText;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.screen.BlockSearch;
 import io.github.watdafawx.shapewright.utilities.ItemQuery;
@@ -171,7 +172,7 @@ public final class AnalyzeScreen extends ListScreen {
             String tally = number(row.count()) + "  " + share;
             int right = getX() + getWidth() - 5 - font.width(tally);
             // Air cannot be picked, so it reads as muted
-            int text = active ? theme.rowText : theme.rowMuted;
+            int text = active ? KitText.rowText() : KitText.rowMuted();
             g.drawString(font, font.plainSubstrByWidth(row.block().getName().getString(), right - getX() - 26),
                     getX() + 22, getY() + 5, text, false);
             g.drawString(font, tally, right, getY() + 5, text, false);

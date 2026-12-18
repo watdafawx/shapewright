@@ -13,6 +13,7 @@
     "MixinCamera",
     "MixinKeyboardHandler",
     "MixinGameRenderer",
+    "MixinGui",
     "MixinMouseHandler",
     "MixinMinecraft",
     "MixinKitScreen",

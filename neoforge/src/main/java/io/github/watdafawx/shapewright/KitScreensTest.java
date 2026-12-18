@@ -1,6 +1,7 @@
 package io.github.watdafawx.shapewright;
 
 import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitBackdrop;
 import io.github.watdafawx.shapewright.drones.block.entity.DroneStationBlockEntity;
 import io.github.watdafawx.shapewright.drones.client.gui.DroneStationScreen;
 import io.github.watdafawx.shapewright.drones.init.DroneBlocks;
@@ -14,6 +15,7 @@ import io.github.watdafawx.shapewright.client.kit.KitPopovers;
 import io.github.watdafawx.shapewright.client.kit.KitScaled;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitThemeMode;
+import io.github.watdafawx.shapewright.client.kit.KitWorld;
 import io.github.watdafawx.shapewright.screen.AnchorViewScreen;
 import io.github.watdafawx.shapewright.screen.BlockPickerScreen;
 import io.github.watdafawx.shapewright.screen.ClientConfigScreen;
@@ -220,14 +222,14 @@ final class KitScreensTest {
                         if (m != null && m.popover.isOpen()) m.popover.close();
                     }).waitTicks(4)
                     .check(e.name() + "-light-closed", () -> fitProblems(e.name()));
-        if (e.name().equals("floor-designer") || e.name().equals("shape-generator")) {
-            seq.run(() -> {
-                        KitTheme.setMode(KitThemeMode.DARK);
-                        KitTheme.setGlass(true);
-                    }).waitTicks(6)
-                    .check(e.name() + "-dark-glass", () -> fitProblems(e.name()))
-                    .run(() -> KitTheme.setGlass(false)).waitTicks(4);
-        }
+        seq.run(() -> {
+                    KitTheme.setMode(KitThemeMode.LIGHT);
+                    KitTheme.setGlass(true);
+                }).waitTicks(6)
+                .check(e.name() + "-light-glass", () -> glassProblems(e.name()))
+                .run(() -> KitTheme.setMode(KitThemeMode.DARK)).waitTicks(6)
+                .check(e.name() + "-dark-glass", () -> glassProblems(e.name()))
+                .run(() -> KitTheme.setGlass(false)).waitTicks(4);
         if (e.name().equals("floor-designer")) {
             var FD = io.github.watdafawx.shapewright.shape.FloorDesigner.ComposerConfig.defaults();
             seq.run(() -> {
@@ -431,6 +433,17 @@ final class KitScreensTest {
     }
 
     /** Nothing off the screen, and no label cut short. */
+    /** Frosted Glass is on, the last frame blurred the world exactly when this screen asks for it, and everything still fits. */
+    private static List<String> glassProblems(String name) {
+        List<String> f = new ArrayList<>(fitProblems(name));
+        Screen s = screen();
+        if (s == null) return f;
+        if (!KitTheme.glass()) f.add("Frosted Glass is not on");
+        if (KitBackdrop.isBlurred() != KitWorld.blurs(s)) f.add("world blurred: " + KitBackdrop.isBlurred() + ", wanted: " + KitWorld.blurs(s));
+        if (!KitWorld.hidesHud(s)) f.add("the HUD is drawn behind " + s.getClass().getSimpleName());
+        return f;
+    }
+
     private static List<String> fitProblems(String name) {
         List<String> f = new ArrayList<>();
         Screen s = screen();

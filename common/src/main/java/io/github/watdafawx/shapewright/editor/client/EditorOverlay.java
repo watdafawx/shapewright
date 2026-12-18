@@ -1,6 +1,7 @@
 package io.github.watdafawx.shapewright.editor.client;
 
 import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitText;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -21,8 +22,8 @@ final class EditorOverlay {
         int onPanel() {
             GuiKitTheme t = KitUi.theme();
             return switch (this) {
-                case TEXT -> t.text;
-                case MUTED -> t.muted;
+                case TEXT -> KitText.primary();
+                case MUTED -> KitText.secondary();
                 case ACCENT -> t.accentGold;
                 case LEG -> t.accentBlue;
             };
@@ -53,7 +54,7 @@ final class EditorOverlay {
     /** The flat face of a block slot, which the item is drawn over. Finish with {@link #wellEdge}. */
     static void wellFace(GuiGraphics g, int x, int y, int w, int h, boolean hovered, boolean selected) {
         GuiKitTheme t = KitUi.theme();
-        g.fill(x, y, x + w, y + h, selected ? t.rowSelBg : hovered ? t.rowHoverBg : t.wellBg);
+        g.fill(x, y, x + w, y + h, selected ? t.rowSelFill : hovered ? t.rowHoverFill : t.wellFill);
     }
 
     /** The edge of a block slot, drawn after its item. */
@@ -64,10 +65,10 @@ final class EditorOverlay {
 
     /** Text on a block slot's well. */
     static int wellText() {
-        return KitUi.theme().rowText;
+        return KitText.rowText();
     }
 
     static int wellMuted() {
-        return KitUi.theme().rowMuted;
+        return KitText.rowMuted();
     }
 }

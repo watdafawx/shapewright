@@ -9,6 +9,7 @@ import io.github.watdafawx.foxui.KitNumericStepper;
 import io.github.watdafawx.foxui.KitSegmentedControl;
 import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.foxui.KitSwitch;
+import io.github.watdafawx.shapewright.client.kit.KitText;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.wispforest.owo.ui.base.BaseComponent;
@@ -365,7 +366,9 @@ final class UiParts {
             GuiKitTheme t = KitTheme.get();
             setTextColor(t.fieldText);
             setTextColorUneditable(t.fieldDisabledText);
-            KitEditBox.paint(this, gg, Minecraft.getInstance().font, t, editable && this.active, hint, since);
+            boolean ownHint = KitText.ownsPlaceholder(this, t, hint);
+            KitEditBox.paint(this, gg, Minecraft.getInstance().font, t, editable && this.active, ownHint ? null : hint, since);
+            if (ownHint) KitText.drawPlaceholder(this, gg, Minecraft.getInstance().font, hint);
         }
 
         @Override

@@ -57,7 +57,7 @@ public final class Ui {
 
     /** Behind a dropdown: solid, so what is under it does not read through. */
     public static Surface menuSurface() {
-        return (ctx, c) -> KitUi.panel(ctx, c.x(), c.y(), c.width(), c.height());
+        return (ctx, c) -> KitUi.popup(ctx, c.x(), c.y(), c.width(), c.height());
     }
 
     // ---- buttons ----
