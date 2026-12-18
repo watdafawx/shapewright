@@ -274,14 +274,14 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
             line.gap(3);
             for (int i = start; i < start + perRow; i++) {
                 if (i >= all.length) {
-                    line.child(Containers.horizontalFlow(Sizing.expand(), Sizing.fixed(BTN_H))); // keeps the last row's cells the same width
+                    line.child(Containers.horizontalFlow(Sizing.fill(32), Sizing.fixed(BTN_H))); // keeps the last row's cells the same width
                     continue;
                 }
                 Mode mode = all[i];
                 line.child(w(btn(Component.translatable(mode.getNameKey()), b -> {
                     rerollSeed = 0;
                     suggest(mode);
-                })).horizontalSizing(Sizing.expand()).tooltip(Component.translatable(mode.getNameKey() + ".description")));
+                })).horizontalSizing(Sizing.fill(32)).tooltip(Component.translatable(mode.getNameKey() + ".description")));
             }
             modes.child(line);
         }

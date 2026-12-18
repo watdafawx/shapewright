@@ -392,7 +392,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
             regenerate();
             rebuildScreen();
         });
-        top.child(w(randomize).sizing(Sizing.fixed(font.width(randomize.getMessage()) + 12), Sizing.fixed(CONTROL_H)));
+        top.child(w(randomize).sizing(Sizing.fixed(font.width(randomize.getMessage()) + 12), Sizing.fixed(18)));
         if (cog == null) cog = Ui.cog(this, SCALE, 18); // as tall as Randomize
         top.child(cog);
         win.child(top);

@@ -219,8 +219,16 @@ final class KitScreensTest {
                         KitDisplayMenu m = menu();
                         if (m != null && m.popover.isOpen()) m.popover.close();
                     }).waitTicks(4)
-                    .check(e.name() + "-light-closed", () -> fitProblems(e.name()))
-                    .run(() -> {
+                    .check(e.name() + "-light-closed", () -> fitProblems(e.name()));
+        if (e.name().equals("floor-designer") || e.name().equals("shape-generator")) {
+            seq.run(() -> {
+                        KitTheme.setMode(KitThemeMode.DARK);
+                        KitTheme.setGlass(true);
+                    }).waitTicks(6)
+                    .check(e.name() + "-dark-glass", () -> fitProblems(e.name()))
+                    .run(() -> KitTheme.setGlass(false)).waitTicks(4);
+        }
+        seq.run(() -> {
                         if (leave == 0) mc().setScreen(null);
                         else if (leave == 2 && mc().screen != null) mc().screen.onClose();
                     }).waitTicks(4);
