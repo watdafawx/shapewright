@@ -538,8 +538,9 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
                 I18n.get("shapewright.screen.slice_all.description")).margins(Insets.left(2)));
         tools.child(layers.margins(Insets.bottom(2)));
 
-        FlowLayout actions = Containers.horizontalFlow(Sizing.content(), Sizing.content());
-        actions.gap(2);
+        // Materials and Export share the full footer width as two even halves, on their own row under the view tabs
+        FlowLayout actions = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+        actions.gap(4);
         ButtonComponent materials = textButton("shapewright.screen.materials", "shapewright.screen.materials.description",
                 () -> {
                     if (minecraft == null || refuseTooBig()) return;
@@ -566,20 +567,20 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
                             };
                     minecraft.setScreen(new MaterialsScreen(this, preview.requiredItems(params), sub));
                 });
-        actions.child(w(materials).verticalSizing(Sizing.fixed(CONTROL_H)));
+        actions.child(w(materials).sizing(Sizing.fill(49), Sizing.fixed(CONTROL_H)));
         String exportText = I18n.get("shapewright.screen.export");
         ButtonComponent export = Ui.dropBtn(Component.literal(exportText), b -> Ui.openMenu(this, root, b, "",
                 GhostCompat.isAvailable() ? List.of(".schem", ".litematic", ".nbt", GHOST) : List.of(".schem", ".litematic", ".nbt"),
                 ext -> I18n.get(ext.equals(".schem") ? "shapewright.screen.export_schem"
                         : ext.equals(".litematic") ? "shapewright.screen.export_litematic"
                         : ext.equals(GHOST) ? "shapewright.screen.export_ghost" : "shapewright.screen.export_nbt"), this::export, () -> {}));
-        w(export).sizing(Sizing.fixed(font.width(exportText) + DROP_EXTRA), Sizing.fixed(CONTROL_H));
+        w(export).sizing(Sizing.fill(49), Sizing.fixed(CONTROL_H));
         w(export).tooltip(wrapped(I18n.get("shapewright.screen.export_schem.description") + "\n"
                 + I18n.get("shapewright.screen.export_litematic.description") + "\n"
                 + I18n.get("shapewright.screen.export_nbt.description")));
         actions.child(w(export));
-        tools.child(actions);
         panel.child(tools);
+        panel.child(actions);
         return panel;
     }
 

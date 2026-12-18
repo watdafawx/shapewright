@@ -231,9 +231,9 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         FlowLayout right = Ui.panel(Containers.verticalFlow(Sizing.expand(), Sizing.fill(100)));
         right.gap(5);
 
-        // Search, hide copies, rescan, status (wraps onto more lines when narrow)
-        FlowLayout searchRow = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
-        searchRow.gap(6);
+        // Search, pool filter, rescan on one row; Hide copies and the status sit on the tabs row below
+        FlowLayout searchRow = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+        searchRow.gap(6).verticalAlignment(VerticalAlignment.CENTER);
         TextBoxComponent search = Ui.textBox(Sizing.fixed(150));
         w(search).verticalSizing(Sizing.fixed(FIELD_H));
         search.setHint(Component.translatable("shapewright.screen.palette_search"));
@@ -257,11 +257,9 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
             return true;
         });
         fillCopies();
-        searchRow.child(copiesRow);
         searchRow.child(w(btn(Component.translatable("shapewright.screen.palette_rescan"), b -> { BlockColorCache.scan(); poolRevision++; applyPool(); }))
                 .tooltip(Component.translatable("shapewright.screen.palette_rescan.description")));
         status = Ui.muted(Component.empty());
-        searchRow.child(status);
         right.child(searchRow);
 
         // Suggestion strategies: an even 3-column grid (every button the same width), so none is left alone on a line
@@ -291,8 +289,8 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         suggestionRow.gap(4);
         right.child(suggestionRow);
 
-        tabs = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
-        tabs.gap(3).margins(Insets.top(4));
+        tabs = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+        tabs.gap(3).margins(Insets.top(4)).verticalAlignment(VerticalAlignment.CENTER);
         right.child(tabs);
 
         content = Containers.verticalFlow(Sizing.fill(100), Sizing.expand());
@@ -326,7 +324,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
 
     /** The 3D preview's height: what is left of the window after the other controls, within reason. */
     private int previewHeight() {
-        return Math.max(70, Math.min(220, height - 300));
+        return Math.max(70, Math.min(210, height - 310));
     }
 
     private void fillLeft() {
@@ -446,6 +444,9 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
                 refresh();
             })).margins(Insets.left(8)).tooltip(Component.translatable("shapewright.screen.palette_reload_presets.description")));
         }
+        tabs.child(Ui.hspace());
+        tabs.child(copiesRow);
+        tabs.child(status.margins(Insets.left(6)));
     }
 
     private void fillContent() {

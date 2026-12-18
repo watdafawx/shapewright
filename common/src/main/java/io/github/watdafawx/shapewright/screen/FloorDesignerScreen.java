@@ -99,7 +99,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
     private static final int CANVAS_BG = 0xFF181C24, CANVAS_CHECK = 0xFF1D222C, CANVAS_RIM = 0xFFC0C0C0, CANVAS_HOVER = 0xCCFFFFFF;
     /** Text drawn on the canvas cutout. */
     private static final int CUTOUT_TEXT = 0xFFA8ADBB;
-    private int sideW = 216;
+    private int sideW = 230;
     private int cardInnerW = 194;
 
     private static final String[] SLOT_KEYS = {"base", "primary", "secondary", "trim", "accent"};
@@ -146,6 +146,8 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
 
     // Shared palette & canvas tools
     private int themeIndex = 0;
+    /** True once the slots were randomized or hand-picked, so the theme dropdown reads "Custom" instead of a stale theme name. */
+    private boolean customPalette = false;
     private BlockPool.Source paletteSource = BlockPool.Source.ALL_ARCHITECTURAL;
     private final String[] slotBlocks;
     private final boolean[] slotLocked = new boolean[5];
@@ -230,6 +232,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
         this.floorSquareLock = (this.floorWidth == this.floorDepth);
         String[] next = SurfacePaletteGenerator.generate(slotBlocks, null, BlockPool.Source.ALL_ARCHITECTURAL, null, new Random(paletteSeed));
         System.arraycopy(next, 0, slotBlocks, 0, slotBlocks.length);
+        customPalette = true;
         regenerate();
         rebuildScreen();
     }
@@ -245,6 +248,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
         String[] next = SurfacePaletteGenerator.generate(slotBlocks, locks, paletteSource, null, rng);
         boolean same = java.util.Arrays.equals(next, 0, slotBlocks.length, slotBlocks, 0, slotBlocks.length);
         System.arraycopy(next, 0, slotBlocks, 0, slotBlocks.length);
+        if (!same) customPalette = true;
         boolean anyFree = false;
         for (boolean l : locks) if (!l) { anyFree = true; break; }
         themeStatus = same && anyFree && paletteSource != BlockPool.Source.ALL_ARCHITECTURAL
@@ -373,7 +377,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
     @Override
     protected void build(FlowLayout root) {
         this.root = root;
-        this.sideW = Math.min(216, Math.max(166, (this.width * 42) / 100));
+        this.sideW = Math.min(230, Math.max(166, (this.width * 42) / 100));
         this.cardInnerW = this.sideW - 22;
         BlockColorCache.ensureReady();
         root.surface(Ui.backdrop());
@@ -788,7 +792,10 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
             minecraft.setScreen(new BlockPickerScreen(this,
                     Component.translatable("shapewright.floor_designer.slot." + SLOT_KEYS[slot]),
                     picked -> {
-                        if (picked != null) slotBlocks[slot] = BuiltInRegistries.ITEM.getKey(picked).toString();
+                        if (picked != null) {
+                            slotBlocks[slot] = BuiltInRegistries.ITEM.getKey(picked).toString();
+                            customPalette = true;
+                        }
                     }));
         });
         w(pickBtn).tooltip(Component.translatable("shapewright.surface_designer.pick_block"));
@@ -797,31 +804,35 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
                 slotLocked[slot], b -> setSlotLocked(slot, !slotLocked[slot]))));
         dock.child(swatchRow);
 
-        // Source, Random / Match, theme: wraps onto a second line in a narrow window
-        FlowLayout tools = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
-        tools.gap(3);
-        tools.child(Ui.muted(Component.translatable("shapewright.surface_designer.source")).margins(Insets.top(4)));
+        // Source, Random / Match, theme, Save: one aligned row; the theme dropdown takes the slack
+        FlowLayout tools = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+        tools.gap(3).verticalAlignment(VerticalAlignment.CENTER);
+        tools.child(Ui.muted(Component.translatable("shapewright.surface_designer.source")));
         tools.child(w(Ui.choice(this, root, I18n.get(paletteSource.getNameKey()), List.of(BlockPool.Source.values()),
                 src -> I18n.get(src.getNameKey()), src -> {
                     paletteSource = src;
                     themeStatus = null;
                     rebuildScreen();
                 }, () -> {}))
-                .sizing(Sizing.fixed(92), Sizing.fixed(CONTROL_H))
+                .sizing(Sizing.fixed(84), Sizing.fixed(CONTROL_H))
                 .tooltip(Component.translatable("shapewright.surface_designer.source.description")));
-        ButtonComponent randBtn = Ui.flatBtn(Component.translatable("shapewright.surface_designer.random_palette"), b -> randomizePalette());
-        ButtonComponent matchBtn = Ui.flatBtn(Component.translatable("shapewright.surface_designer.match_palette"), b -> matchLockedPalette());
-        tools.child(w(randBtn).sizing(Sizing.fixed(font.width(randBtn.getMessage()) + 12), Sizing.fixed(CONTROL_H)));
-        tools.child(w(matchBtn).sizing(Sizing.fixed(font.width(matchBtn.getMessage()) + 12), Sizing.fixed(CONTROL_H)));
+        ButtonComponent randBtn = Ui.flatBtn(Component.literal("Random"), b -> randomizePalette());
+        ButtonComponent matchBtn = Ui.flatBtn(Component.literal("Match"), b -> matchLockedPalette());
+        tools.child(w(randBtn).sizing(Sizing.fixed(font.width(randBtn.getMessage()) + 12), Sizing.fixed(CONTROL_H))
+                .tooltip(Component.translatable("shapewright.surface_designer.random_palette")));
+        tools.child(w(matchBtn).sizing(Sizing.fixed(font.width(matchBtn.getMessage()) + 12), Sizing.fixed(CONTROL_H))
+                .tooltip(Component.translatable("shapewright.surface_designer.match_palette")));
 
         List<FloorThemes.Theme> themes = FloorThemes.get();
         if (themeIndex >= themes.size()) themeIndex = 0;
-        tools.child(w(Ui.choice(this, root, themeLabel(themes.get(themeIndex)), themes, FloorDesignerScreen::themeLabel, t -> {
+        String themeShown = customPalette ? "Custom" : themeLabel(themes.get(themeIndex));
+        tools.child(w(Ui.choice(this, root, themeShown, themes, FloorDesignerScreen::themeLabel, t -> {
             themeIndex = themes.indexOf(t);
             System.arraycopy(t.blocks(), 0, slotBlocks, 0, slotBlocks.length);
+            customPalette = false;
             themeStatus = null;
             rebuildScreen();
-        }, () -> {})).sizing(Sizing.fixed(104), Sizing.fixed(CONTROL_H)));
+        }, () -> {})).sizing(Sizing.expand(), Sizing.fixed(CONTROL_H)));
         ButtonComponent saveBtn = Ui.flatBtn(Component.translatable("shapewright.surface_designer.save_theme"), b -> saveCurrentTheme());
         tools.child(w(saveBtn).sizing(Sizing.fixed(font.width(saveBtn.getMessage()) + 12), Sizing.fixed(CONTROL_H)));
         dock.child(tools);
@@ -883,6 +894,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
             for (int i = 0; i < themes.size(); i++) {
                 if (themes.get(i).id().equals(id)) {
                     themeIndex = i;
+                    customPalette = false;
                     break;
                 }
             }
@@ -1258,7 +1270,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
                 String relStr = rel != 0 ? ("  ·  " + I18n.get("shapewright.surface_designer.depth") + " " + (rel > 0 ? "+" + rel : rel)) : "";
                 status = "(" + hx + ", " + hy + ")  ·  " + slotName + relStr;
             } else {
-                status = I18n.get("shapewright.surface_designer.hint_zoom");
+                status = "Drag: paint · R-drag: erase · Scroll: zoom · 0: reset";
             }
             ctx.disableScissor();
             if (canvasZoom > MIN_ZOOM + 0.01f) {
