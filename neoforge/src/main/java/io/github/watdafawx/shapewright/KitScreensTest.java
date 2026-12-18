@@ -269,7 +269,37 @@ final class KitScreensTest {
                                     true), 45, 25, 404L);
                         }
                     }).waitTicks(6)
-                    .check("floor-ex-gradient-hall", () -> fitProblems(e.name()));
+                    .check("floor-ex-gradient-hall", () -> fitProblems(e.name()))
+                    .run(() -> {
+                        if (mc().screen instanceof FloorDesignerScreen f) {
+                            f.devShowcase(new io.github.watdafawx.shapewright.shape.FloorDesigner.ComposerConfig(
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FieldStyle.TUMBLING_BLOCK,
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FrameStyle.INSET_BORDER,
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FocalStyle.NONE,
+                                    false), 33, 33, 505L);
+                        }
+                    }).waitTicks(6)
+                    .check("floor-ex-tumbling-cubes", () -> fitProblems(e.name()))
+                    .run(() -> {
+                        if (mc().screen instanceof FloorDesignerScreen f) {
+                            f.devShowcase(new io.github.watdafawx.shapewright.shape.FloorDesigner.ComposerConfig(
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FieldStyle.PLAIN,
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FrameStyle.GREEK_KEY,
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FocalStyle.MEDALLION,
+                                    true), 35, 35, 606L);
+                        }
+                    }).waitTicks(6)
+                    .check("floor-ex-greek-key", () -> fitProblems(e.name()))
+                    .run(() -> {
+                        if (mc().screen instanceof FloorDesignerScreen f) {
+                            f.devShowcase(new io.github.watdafawx.shapewright.shape.FloorDesigner.ComposerConfig(
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FieldStyle.OCTAGON_DOT,
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FrameStyle.DOUBLE_PINSTRIPE,
+                                    io.github.watdafawx.shapewright.shape.FloorDesigner.FocalStyle.NONE,
+                                    true), 31, 31, 707L);
+                        }
+                    }).waitTicks(6)
+                    .check("floor-ex-octagon-dot", () -> fitProblems(e.name()));
         }
         seq.run(() -> {
                         if (leave == 0) mc().setScreen(null);

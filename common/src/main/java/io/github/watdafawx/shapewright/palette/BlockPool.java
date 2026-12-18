@@ -131,10 +131,14 @@ public final class BlockPool {
         return isArchitectural(t) && t.lightEmission() >= EMISSIVE_LIGHT;
     }
 
-    /** True for the functional, terrain and storage blocks the property checks cannot tell apart. */
+    /**
+     * True for the functional, terrain and storage blocks the property checks cannot tell apart, and for glazed
+     * terracotta, whose busy arrow faces fight any floor pattern.
+     */
     public static boolean nameExcluded(String id) {
         String path = path(id);
-        if (path.contains("infested") || (EXCLUDED_PATHS.contains(path) && "minecraft".equals(namespace(id)))) return true;
+        if (path.contains("infested") || path.contains("glazed_terracotta")
+                || (EXCLUDED_PATHS.contains(path) && "minecraft".equals(namespace(id)))) return true;
         for (String token : path.split("_")) if (EXCLUDED_TOKENS.contains(token)) return true;
         return false;
     }

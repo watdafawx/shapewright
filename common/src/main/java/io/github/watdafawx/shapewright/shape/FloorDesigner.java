@@ -56,7 +56,10 @@ public final class FloorDesigner {
         public String getNameKey() { return "shapewright.floor_designer.outline." + key; }
     }
 
-    /** The calm field that covers most of a composed floor (BASE with SECONDARY, its close-value twin). */
+    /**
+     * The field that covers most of a composed floor: calm ones are BASE with SECONDARY, its close-value twin;
+     * the tile patterns ({@link #TUMBLING_BLOCK}, {@link #OCTAGON_DOT}) also shade with PRIMARY and TRIM.
+     */
     public enum FieldStyle {
         /** One block. */
         PLAIN("plain"),
@@ -69,7 +72,17 @@ public final class FloorDesigner {
         /** Diamond (45 degree) checker. */
         DIAGONAL_TILE("diagonal_tile"),
         /** Secondary at the walls fading (dithered) to base at the center. */
-        GRADIENT("gradient");
+        GRADIENT("gradient"),
+        /**
+         * Tumbling blocks: stacked isometric cubes, base top faces, secondary left faces and primary right faces.
+         * Cubes are 12 blocks wide (16 from complexity 4).
+         */
+        TUMBLING_BLOCK("tumbling_block"),
+        /**
+         * Victorian octagon and dot: base octagons (5 x 5, corners cut) in secondary grout, with a dot where four
+         * meet (a primary center with trim arms). Repeats every 6 blocks from an octagon on the room's center.
+         */
+        OCTAGON_DOT("octagon_dot");
 
         public final String key;
         FieldStyle(String key) { this.key = key; }
@@ -86,7 +99,12 @@ public final class FloorDesigner {
         /** An inset trim line with square bosses (accent centers) on its corners. */
         CORNER_BOSSES("corner_bosses"),
         /** A carpet runner along the long axis, edged in trim, with primary lozenges. */
-        RUNNER("runner");
+        RUNNER("runner"),
+        /**
+         * A 5 block Greek key (meander) band along the walls, mirrored at the middle of each wall, with a square
+         * boss in each corner. Rooms under {@link #GREEK_KEY_MIN} on their short side get {@link #INSET_BORDER}.
+         */
+        GREEK_KEY("greek_key");
 
         public final String key;
         FrameStyle(String key) { this.key = key; }
@@ -131,7 +149,7 @@ public final class FloorDesigner {
             Random r = new Random(seed * 0x5DEECE66DL + 0x2F0F);
             FieldStyle[] fields = FieldStyle.values();
             FrameStyle[] frames = {FrameStyle.INSET_BORDER, FrameStyle.DOUBLE_PINSTRIPE, FrameStyle.CORNER_BOSSES,
-                    FrameStyle.RUNNER, FrameStyle.INSET_BORDER, FrameStyle.NONE};
+                    FrameStyle.RUNNER, FrameStyle.INSET_BORDER, FrameStyle.NONE, FrameStyle.GREEK_KEY};
             FocalStyle[] focals = {FocalStyle.MEDALLION, FocalStyle.OCTAGON, FocalStyle.DIAMOND, FocalStyle.COMPASS};
             return new ComposerConfig(fields[r.nextInt(fields.length)], frames[r.nextInt(frames.length)],
                     focals[r.nextInt(focals.length)], true);
@@ -747,7 +765,9 @@ public final class FloorDesigner {
 
     /**
      * Most of a composed floor that may be framing (TRIM + PRIMARY) before details are dropped. The aim is
-     * about 20%; wall skirting alone is a quarter of a 15 x 15 room, hence the headroom.
+     * about 20%; wall skirting alone is a quarter of a 15 x 15 room, hence the headroom. Pattern layers the
+     * player picked (a tile field's own shading and dots, the Greek key band) count as field here: the cap
+     * trims optional detail, never the pattern itself. See {@link #composedBalance}.
      */
     public static final double MAX_FRAMING = 0.32;
     /** Most of a composed floor that may be accent. */
@@ -760,18 +780,35 @@ public final class FloorDesigner {
     /** Returned by a focal shape for a cell it leaves to the layers below. */
     private static final int KEEP = -2;
     private static final int[][] BAYER4 = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    /** Smallest short side that fits a Greek key band (one full key each side of every wall's middle). */
+    public static final int GREEK_KEY_MIN = 23;
+    /** Width of the Greek key band, wall ring included, and the length of one key along it. */
+    private static final int KEY_BAND = 5, KEY_PERIOD = 6;
+    /** Octagon-and-dot repeat; hidden lights use it too so they sit in octagon centers. */
+    private static final int OCTAGON_PERIOD = 6;
+
+    /** A composed floor and which of its cells a pattern layer drew. */
+    private record Layers(int[][] grid, boolean[][] pattern) {}
 
     /**
      * Shares of a floor's filled cells, by the 70/20/10 rule: {@code {field, framing, accent}} where field is
      * BASE + SECONDARY, framing is PRIMARY + TRIM and accent is ACCENT. All 0 for an empty grid.
      */
     public static double[] balance(int[][] grid) {
+        return balance(grid, null);
+    }
+
+    /** {@link #balance(int[][])}, counting PRIMARY and TRIM cells marked in {@code pattern} as field. */
+    public static double[] balance(int[][] grid, @Nullable boolean[][] pattern) {
         int field = 0, framing = 0, accent = 0;
-        for (int[] row : grid) {
-            for (int v : row) {
-                switch (v) {
+        for (int z = 0; z < grid.length; z++) {
+            for (int x = 0; x < grid[z].length; x++) {
+                switch (grid[z][x]) {
                     case BASE, SECONDARY -> field++;
-                    case PRIMARY, TRIM -> framing++;
+                    case PRIMARY, TRIM -> {
+                        if (pattern != null && pattern[z][x]) field++;
+                        else framing++;
+                    }
                     case ACCENT -> accent++;
                     default -> { }
                 }
@@ -789,32 +826,49 @@ public final class FloorDesigner {
      * {@link #MAX_FRAMING} and accent at most {@link #MAX_ACCENT}, so small rooms stay calm too.
      */
     public static int[][] compose(Config cfg, ComposerConfig cc) {
-        int[][] grid = null;
-        for (int level = TOP_LEVEL; level >= 0; level--) {
-            grid = composeAt(cfg, cc, level);
-            double[] b = balance(grid);
-            if (b[1] <= MAX_FRAMING && b[2] <= MAX_ACCENT) break;
-        }
-        return grid;
+        return layered(cfg, cc).grid();
     }
 
-    private static int[][] composeAt(Config cfg, ComposerConfig cc, int level) {
+    /**
+     * The shares {@link #compose} holds to {@link #MAX_FRAMING} and {@link #MAX_ACCENT}: {@link #balance(int[][])}
+     * of the composed floor with pattern-layer cells counted as field.
+     */
+    public static double[] composedBalance(Config cfg) {
+        Layers l = layered(cfg, cfg.composerOrSeeded());
+        return balance(l.grid(), l.pattern());
+    }
+
+    private static Layers layered(Config cfg, ComposerConfig cc) {
+        Layers l = null;
+        for (int level = TOP_LEVEL; level >= 0; level--) {
+            l = composeAt(cfg, cc, level);
+            double[] b = balance(l.grid(), l.pattern());
+            if (b[1] <= MAX_FRAMING && b[2] <= MAX_ACCENT) break;
+        }
+        return l;
+    }
+
+    private static Layers composeAt(Config cfg, ComposerConfig cc, int level) {
         int w = cfg.width(), d = cfg.depth();
         int cx = w / 2, cz = d / 2;
         int shortSide = Math.min(w, d);
         boolean alongX = w > d;
         int[][] grid = new int[d][w];
         boolean[][] focalMask = new boolean[d][w];
+        // Cells a pattern layer (field, Greek key) drew last; the balance counts them as field
+        boolean[][] pattern = new boolean[d][w];
 
-        // 1. The calm field
+        // 1. The field
         int maxEdge = (shortSide - 1) / 2;
         for (int z = 0; z < d; z++)
-            for (int x = 0; x < w; x++)
+            for (int x = 0; x < w; x++) {
                 grid[z][x] = field(cc.field(), x - cx, z - cz, edge(x, z, w, d), maxEdge, cfg);
+                pattern[z][x] = true;
+            }
 
         // 2. Frame
         int inset = shortSide >= 27 ? 3 : 2;
-        if (level >= 1) frame(grid, cc.frame(), inset, level, alongX);
+        if (level >= 1) frame(grid, pattern, cc.frame(), inset, level, alongX);
 
         // 3. Focal point(s), one per square bay
         if (cc.focal() != FocalStyle.NONE) {
@@ -824,18 +878,27 @@ public final class FloorDesigner {
                     for (int x = Math.max(0, c[0] - radius - 1); x <= Math.min(w - 1, c[0] + radius + 1); x++) {
                         focalMask[z][x] = true;
                         int v = focal(cc.focal(), x - c[0], z - c[1], radius);
-                        if (v != KEEP) grid[z][x] = v;
+                        if (v != KEEP) {
+                            grid[z][x] = v;
+                            pattern[z][x] = false;
+                        }
                     }
                 }
             }
         }
 
         // 4. Skirting along the walls
-        if (cfg.border()) applyBorder(grid);
+        if (cfg.border()) {
+            applyBorder(grid);
+            for (int z = 0; z < d; z++)
+                for (int x = 0; x < w; x++)
+                    if (edge(x, z, w, d) == 0) pattern[z][x] = false;
+        }
 
-        // 5. Hidden lights on a symmetric grid
-        if (cc.hiddenLighting()) placeLights(grid, focalMask, cc.lightSpacing());
-        return grid;
+        // 5. Hidden lights on a symmetric grid (in the octagon centers of an octagon-and-dot field)
+        int spacing = cc.lightSpacing() == 0 && cc.field() == FieldStyle.OCTAGON_DOT ? OCTAGON_PERIOD : cc.lightSpacing();
+        if (cc.hiddenLighting()) placeLights(grid, focalMask, spacing);
+        return new Layers(grid, pattern);
     }
 
     /** Blocks from (x, z) to the nearest wall (0 on the outer ring). */
@@ -869,7 +932,50 @@ public final class FloorDesigner {
                 double threshold = (BAYER4[Math.floorMod(lz, 4)][Math.floorMod(lx, 4)] + 0.5) / 16.0;
                 yield threshold < (1 - t) * 0.7 ? SECONDARY : BASE;
             }
+            case TUMBLING_BLOCK -> tumblingBlock(lx, lz, cfg.complexity() >= 4 ? 4 : 3);
+            case OCTAGON_DOT -> octagonDot(lx, lz);
         };
+    }
+
+    /**
+     * One cell of a tumbling-block field of cubes {@code 4s} wide, drawn with 2:1 isometric slopes. Each cube is a
+     * hexagon around a lattice point, (4s, 0) and (2s, 3s) apart: its top face is the rhombus above the point, its
+     * left and right faces the parallelograms below. Cells are sampled half a block down so the rhombus rows run
+     * 1, 5, 9, 9, 5, 1 (s = 3); cells on a face boundary go to a side face, which keeps the tops crisp.
+     */
+    private static int tumblingBlock(int lx, int lz, int s) {
+        double zc = lz + 0.5;
+        int j0 = (int) Math.floor(zc / (3.0 * s));
+        int side = -1;
+        for (int j = j0 - 2; j <= j0 + 2; j++) {
+            int x1 = lx - 2 * s * j;
+            double z = zc - 3.0 * s * j;
+            int i0 = Math.floorDiv(x1, 4 * s);
+            for (int i = i0 - 1; i <= i0 + 2; i++) {
+                int x = x1 - 4 * s * i;
+                if (Math.abs(x) / 2.0 + Math.abs(z + s) < s) return BASE;
+                if (side >= 0) continue;
+                if (x >= -2 * s && x < 0 && x / 2.0 <= z && z <= x / 2.0 + 2 * s) side = SECONDARY;
+                else if (x >= 0 && x < 2 * s && -x / 2.0 <= z && z <= -x / 2.0 + 2 * s) side = PRIMARY;
+            }
+        }
+        return side < 0 ? BASE : side;
+    }
+
+    /** One cell of an octagon-and-dot field with an octagon on the room's center. */
+    private static int octagonDot(int lx, int lz) {
+        int ax = Math.abs(octagonOffset(lx)), az = Math.abs(octagonOffset(lz));
+        int h = OCTAGON_PERIOD / 2;
+        if (ax == h && az == h) return PRIMARY;                                    // dot center
+        if ((ax == h && az == h - 1) || (ax == h - 1 && az == h)) return TRIM;      // dot arms
+        if (ax == h || az == h || (ax == h - 1 && az == h - 1)) return SECONDARY; // grout, cut corners
+        return BASE;
+    }
+
+    /** Offset from the nearest octagon center, -2..3. */
+    private static int octagonOffset(int l) {
+        int m = Math.floorMod(l, OCTAGON_PERIOD);
+        return m > OCTAGON_PERIOD / 2 ? m - OCTAGON_PERIOD : m;
     }
 
     /** Deterministic 0..1 noise per cell and seed. */
@@ -880,10 +986,21 @@ public final class FloorDesigner {
         return (h & 0xFFFF) / 65536.0;
     }
 
-    /** Draws the frame layer: lines {@code inset} blocks from the walls (primary bands only at the top level). */
-    private static void frame(int[][] g, FrameStyle style, int inset, int level, boolean alongX) {
+    /**
+     * Draws the frame layer: lines {@code inset} blocks from the walls (primary bands only at the top level), or
+     * the Greek key band, which is a pattern layer and marked so in {@code pattern}.
+     */
+    private static void frame(int[][] g, boolean[][] pattern, FrameStyle style, int inset, int level, boolean alongX) {
         if (style == FrameStyle.NONE) return;
         int d = g.length, w = g[0].length, shortSide = Math.min(w, d);
+        if (style == FrameStyle.GREEK_KEY) {
+            if (shortSide < GREEK_KEY_MIN) {
+                frame(g, pattern, FrameStyle.INSET_BORDER, inset, level, alongX);
+                return;
+            }
+            greekKey(g, pattern);
+            return;
+        }
         int cx = w / 2, cz = d / 2;
         boolean bands = level >= TOP_LEVEL && shortSide >= 19;
         int runnerHalf = Math.max(1, (int) Math.round(shortSide * 0.1));
@@ -894,28 +1011,33 @@ public final class FloorDesigner {
         for (int z = 0; z < d; z++) {
             for (int x = 0; x < w; x++) {
                 int e = edge(x, z, w, d);
+                int v = KEEP;
                 switch (style) {
                     case INSET_BORDER -> {
-                        if (e == inset) g[z][x] = TRIM;
-                        else if (bands && e == inset + 1) g[z][x] = PRIMARY;
+                        if (e == inset) v = TRIM;
+                        else if (bands && e == inset + 1) v = PRIMARY;
                     }
                     case DOUBLE_PINSTRIPE -> {
-                        if (e == inset) g[z][x] = TRIM;
-                        else if (level >= TOP_LEVEL && e == inset + 2) g[z][x] = PRIMARY;
+                        if (e == inset) v = TRIM;
+                        else if (level >= TOP_LEVEL && e == inset + 2) v = PRIMARY;
                     }
                     case CORNER_BOSSES -> {
-                        if (e == bossLine) g[z][x] = TRIM;
+                        if (e == bossLine) v = TRIM;
                     }
                     case RUNNER -> {
                         int across = Math.abs(alongX ? z - cz : x - cx);
                         int along = Math.abs(alongX ? x - cx : z - cz);
                         int toEnd = alongX ? Math.min(x, w - 1 - x) : Math.min(z, d - 1 - z);
                         if (across > runnerHalf || toEnd < inset) break;
-                        if (across == runnerHalf || toEnd == inset) g[z][x] = TRIM;
-                        else if (level >= TOP_LEVEL && across + Math.abs(Math.floorMod(along, period) - period / 2) <= runnerHalf - 1) g[z][x] = PRIMARY;
-                        else g[z][x] = SECONDARY;
+                        if (across == runnerHalf || toEnd == inset) v = TRIM;
+                        else if (level >= TOP_LEVEL && across + Math.abs(Math.floorMod(along, period) - period / 2) <= runnerHalf - 1) v = PRIMARY;
+                        else v = SECONDARY;
                     }
                     default -> { }
+                }
+                if (v != KEEP) {
+                    g[z][x] = v;
+                    pattern[z][x] = false;
                 }
             }
         }
@@ -928,11 +1050,65 @@ public final class FloorDesigner {
                             if (x < 0 || z < 0 || x >= w || z >= d) continue;
                             int c = Math.max(Math.abs(x - bx), Math.abs(z - bz));
                             g[z][x] = c == boss ? TRIM : c == 0 ? ACCENT : PRIMARY;
+                            pattern[z][x] = false;
                         }
                     }
                 }
             }
         }
+    }
+
+    /**
+     * The Greek key band: a running meander along each wall from its middle out to the corners (mirrored at the
+     * middle), a square boss in each corner, and plain rails where a wall's run is too short for another key.
+     */
+    private static void greekKey(int[][] g, boolean[][] pattern) {
+        int d = g.length, w = g[0].length, cx = w / 2, cz = d / 2;
+        for (int z = 0; z < d; z++) {
+            for (int x = 0; x < w; x++) {
+                int ex = Math.min(x, w - 1 - x), ez = Math.min(z, d - 1 - z);
+                int v;
+                if (ex < KEY_BAND && ez < KEY_BAND) {
+                    int c = Math.max(Math.abs(ex - KEY_BAND / 2), Math.abs(ez - KEY_BAND / 2));
+                    v = c == KEY_BAND / 2 ? TRIM : c == 0 ? PRIMARY : KEEP;
+                } else if (ez < KEY_BAND) {
+                    v = meander(Math.abs(x - cx), ez, cx - KEY_BAND) ? TRIM : KEEP;
+                } else if (ex < KEY_BAND) {
+                    v = meander(Math.abs(z - cz), ex, cz - KEY_BAND) ? TRIM : KEEP;
+                } else {
+                    continue;
+                }
+                if (v != KEEP) {
+                    g[z][x] = v;
+                    pattern[z][x] = true;
+                }
+            }
+        }
+    }
+
+    /**
+     * Whether a cell of a wall's meander run is on the key line. {@code u} is the distance from the wall's
+     * middle, {@code e} from the wall (0..4), {@code run} the last {@code u} before the corner boss. One key,
+     * with {@code c} its column from the middle:
+     * <pre>
+     *   e0  #.####    the line runs along the wall,
+     *   e1  #.#...    turns in at c2,
+     *   e2  #.###.    hooks round,
+     *   e3  #...#.
+     *   e4  #####.    and comes back out down c0 to the next key.
+     * </pre>
+     */
+    private static boolean meander(int u, int e, int run) {
+        if (u == 0) return e == 0;
+        int key = (u - 1) / KEY_PERIOD;
+        if ((key + 1) * KEY_PERIOD > run) return e == 0 || e == KEY_BAND - 1; // rails to the corner boss
+        int c = (u - 1) % KEY_PERIOD;
+        return c == 0
+                || (e == 4 && c <= 4)
+                || (c == 4 && e >= 2)
+                || (e == 2 && c >= 2 && c <= 4)
+                || (c == 2 && e <= 2)
+                || (e == 0 && c >= 2);
     }
 
     /** Focal radius for a room's short side, by complexity, smaller at lower detail levels. */

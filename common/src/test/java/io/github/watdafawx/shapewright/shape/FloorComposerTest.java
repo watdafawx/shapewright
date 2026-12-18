@@ -25,6 +25,21 @@ class FloorComposerTest {
         return FloorDesigner.generate(Config.composed(w, d, cc, 3, 7, border));
     }
 
+    /** Fields and frames that draw a pattern layer, which the balance counts as field. */
+    private static boolean patterned(ComposerConfig cc, int shortSide) {
+        return cc.field() == FieldStyle.TUMBLING_BLOCK || cc.field() == FieldStyle.OCTAGON_DOT
+                || (cc.frame() == FrameStyle.GREEK_KEY && shortSide >= GREEK_KEY_MIN);
+    }
+
+    private static void assertMirrorSymmetric(int[][] g, String what) {
+        int d = g.length, w = g[0].length;
+        for (int z = 0; z < d; z++)
+            for (int x = 0; x < w; x++) {
+                assertEquals(g[z][x], g[z][w - 1 - x], "mirror x " + what + " at " + x + "," + z);
+                assertEquals(g[z][x], g[d - 1 - z][x], "mirror z " + what + " at " + x + "," + z);
+            }
+    }
+
     private static int count(int[][] g, int v) {
         int n = 0;
         for (int[] row : g) for (int c : row) if (c == v) n++;
@@ -65,8 +80,11 @@ class FloorComposerTest {
                             ComposerConfig cc = new ComposerConfig(field, frame, focal, lit);
                             // The skirting alone is a third of an 11 x 11 room, so it is only checked from 15 up
                             boolean border = Math.min(room[0], room[1]) >= 15;
-                            double[] b = balance(composed(room[0], room[1], cc, border));
+                            Config cfg = Config.composed(room[0], room[1], cc, 3, 7, border);
+                            double[] b = composedBalance(cfg);
                             String what = room[0] + "x" + room[1] + " " + cc + " border=" + border;
+                            if (!patterned(cc, Math.min(room[0], room[1])))
+                                assertArrayEquals(balance(FloorDesigner.generate(cfg)), b, 1e-9, "no pattern layer: " + what);
                             assertTrue(b[0] >= 0.56, "field " + b[0] + " " + what);
                             assertTrue(b[1] <= MAX_FRAMING, "framing " + b[1] + " " + what);
                             assertTrue(b[2] <= MAX_ACCENT, "accent " + b[2] + " " + what);
@@ -151,6 +169,7 @@ class FloorComposerTest {
     @Test
     void everyFieldStyleIsMostlyCalm() {
         for (FieldStyle field : FieldStyle.values()) {
+            if (field == FieldStyle.TUMBLING_BLOCK || field == FieldStyle.OCTAGON_DOT) continue; // tile patterns, below
             int[][] g = composed(33, 33, new ComposerConfig(field, FrameStyle.NONE, FocalStyle.NONE, false), false);
             assertEquals(33 * 33, count(g, BASE) + count(g, SECONDARY), field + " is only base and secondary");
             double secondary = count(g, SECONDARY) / (33.0 * 33);
@@ -158,6 +177,138 @@ class FloorComposerTest {
             else assertTrue(secondary > 0.05 && secondary <= 0.55, field + " secondary share " + secondary);
             if (field == FieldStyle.WEATHERED) assertEquals(0.17, secondary, 0.05, "weathering is subtle");
         }
+    }
+
+    @Test
+    void tumblingBlocksShadeThreeFacesOfEveryCube() {
+        int[][] g = composed(33, 33, new ComposerConfig(FieldStyle.TUMBLING_BLOCK, FrameStyle.NONE, FocalStyle.NONE, false), false);
+        int n = 33 * 33;
+        assertEquals(n, count(g, BASE) + count(g, SECONDARY) + count(g, PRIMARY), "top, left and right faces only");
+        for (int v : new int[]{BASE, SECONDARY, PRIMARY}) {
+            double share = count(g, v) / (double) n;
+            assertTrue(share > 0.25 && share < 0.40, "face " + v + " share " + share);
+        }
+        for (int z = 0; z < 33; z++)
+            for (int x = 0; x < 33; x++) {
+                // The cubes mirror across the room's middle; a mirror swaps the left and right faces
+                assertEquals(g[z][x] == BASE, g[z][32 - x] == BASE, "top faces mirror at " + x + "," + z);
+                // Cubes repeat every 12 blocks across and every (6, 9) down at complexity 3
+                if (x + 12 < 33) assertEquals(g[z][x], g[z][x + 12], "repeat across at " + x + "," + z);
+                if (x + 6 < 33 && z + 9 < 33) assertEquals(g[z][x], g[z + 9][x + 6], "repeat down at " + x + "," + z);
+            }
+        // Every top face (light) sits directly above its cube's two side faces
+        assertEquals(BASE, g[16 - 3][16], "top face above the center vertex");
+        assertEquals(SECONDARY, g[16 + 2][16 - 2], "left face below it");
+        assertEquals(PRIMARY, g[16 + 2][16 + 2], "right face below it");
+    }
+
+    @Test
+    void tumblingBlocksKeepTheirShadingUnderFramesAndFocals() {
+        for (FrameStyle frame : FrameStyle.values()) {
+            for (FocalStyle focal : FocalStyle.values()) {
+                ComposerConfig cc = new ComposerConfig(FieldStyle.TUMBLING_BLOCK, frame, focal, true);
+                int[][] g = composed(33, 33, cc, true);
+                int[][] bare = composed(33, 33, new ComposerConfig(FieldStyle.TUMBLING_BLOCK, FrameStyle.NONE, FocalStyle.NONE, false), false);
+                assertTrue(balance(g)[1] > MAX_FRAMING, cc + ": the cube shading alone is more than the framing cap");
+                // Between the frame band and the focal point the cubes are untouched (bar hidden lights)
+                for (int z = 7; z < 26; z++)
+                    for (int x = 7; x < 26; x++) {
+                        if (frame == FrameStyle.RUNNER || Math.hypot(x - 16, z - 16) <= 7) continue;
+                        if (g[z][x] != ACCENT) assertEquals(bare[z][x], g[z][x], cc + " cube shading at " + x + "," + z);
+                    }
+                if (frame == FrameStyle.INSET_BORDER || frame == FrameStyle.DOUBLE_PINSTRIPE)
+                    assertEquals(TRIM, g[3][16], cc + " keeps its frame line");
+                if (focal != FocalStyle.NONE) assertEquals(ACCENT, g[16][16], cc + " keeps its focal point");
+            }
+        }
+    }
+
+    @Test
+    void octagonDotTilesFromTheCenter() {
+        int[][] g = composed(31, 31, new ComposerConfig(FieldStyle.OCTAGON_DOT, FrameStyle.NONE, FocalStyle.NONE, false), false);
+        assertMirrorSymmetric(g, "octagon dot");
+        for (int z = 0; z < 31; z++)
+            for (int x = 0; x < 31; x++) {
+                assertEquals(g[z][x], g[x][z], "octagon dot is square-symmetric at " + x + "," + z);
+                if (x + 6 < 31) assertEquals(g[z][x], g[z][x + 6], "repeats every 6 at " + x + "," + z);
+            }
+        int c = 15;
+        assertEquals(BASE, g[c][c], "an octagon on the center");
+        assertEquals(SECONDARY, g[c + 2][c + 2], "octagon corners are cut");
+        assertEquals(SECONDARY, g[c][c + 3], "grout between octagons");
+        assertEquals(PRIMARY, g[c + 3][c + 3], "a dot where four octagons meet");
+        for (int[] arm : new int[][]{{2, 3}, {4, 3}, {3, 2}, {3, 4}}) assertEquals(TRIM, g[c + arm[1]][c + arm[0]], "dot arm");
+        double base = count(g, BASE) / (31.0 * 31);
+        assertTrue(base > 0.5, "mostly octagons: " + base);
+        assertTrue(count(g, PRIMARY) > 0 && count(g, TRIM) > 0 && count(g, SECONDARY) > 0);
+
+        // Hidden lights sit in the octagon centers
+        int[][] lit = composed(31, 31, new ComposerConfig(FieldStyle.OCTAGON_DOT, FrameStyle.DOUBLE_PINSTRIPE, FocalStyle.NONE, true), true);
+        assertMirrorSymmetric(lit, "lit octagon dot");
+        int lights = 0;
+        for (int z = 0; z < 31; z++)
+            for (int x = 0; x < 31; x++)
+                if (lit[z][x] == ACCENT) {
+                    lights++;
+                    assertEquals(0, Math.floorMod(x - c, 6), "light in an octagon center at " + x + "," + z);
+                    assertEquals(0, Math.floorMod(z - c, 6), "light in an octagon center at " + x + "," + z);
+                }
+        assertTrue(lights > 0);
+    }
+
+    @Test
+    void greekKeyRunsAroundTheRoom() {
+        for (int[] room : new int[][]{{35, 35}, {23, 23}, {45, 25}, {41, 41}, {81, 33}}) {
+            int w = room[0], d = room[1];
+            int[][] g = composed(w, d, new ComposerConfig(FieldStyle.PLAIN, FrameStyle.GREEK_KEY, FocalStyle.NONE, false), true);
+            String what = w + "x" + d;
+            assertMirrorSymmetric(g, "greek key " + what);
+            // Corner bosses
+            assertEquals(PRIMARY, g[2][2], what);
+            assertEquals(TRIM, g[4][4], what);
+            assertEquals(BASE, g[3][3], what);
+            // The first key on each side of a wall's middle: up the inner column, hooked back toward the wall
+            int cx = w / 2;
+            for (int e = 0; e <= 4; e++) assertEquals(TRIM, g[e][cx + 1], what + " key stem e" + e);
+            assertEquals(BASE, g[2][cx], what + " gap at the wall's middle");
+            assertEquals(TRIM, g[4][cx + 5], what + " top bar");
+            assertEquals(BASE, g[4][cx + 6], what + " gap after the top bar");
+            assertEquals(TRIM, g[2][cx + 3], what + " hook");
+            assertEquals(BASE, g[3][cx + 3], what + " inside the hook");
+            // Nothing past the band
+            for (int z = 5; z < d - 5; z++)
+                for (int x = 5; x < w - 5; x++) assertEquals(BASE, g[z][x], what + " field at " + x + "," + z);
+            if (w == d) {
+                for (int z = 0; z < d; z++)
+                    for (int x = 0; x < w; x++) assertEquals(g[z][x], g[x][z], what + " walls match at " + x + "," + z);
+            }
+        }
+        // Too small for a key: the inset border instead
+        for (int size : new int[]{11, 15, 21}) {
+            int[][] key = composed(size, size, new ComposerConfig(FieldStyle.PLAIN, FrameStyle.GREEK_KEY, FocalStyle.MEDALLION, true), true);
+            int[][] inset = composed(size, size, new ComposerConfig(FieldStyle.PLAIN, FrameStyle.INSET_BORDER, FocalStyle.MEDALLION, true), true);
+            assertArrayEquals(inset, key, size + "x" + size);
+        }
+    }
+
+    @Test
+    void showcaseFloorsKeepEveryLayer() {
+        int[][] cubes = composed(33, 33, new ComposerConfig(FieldStyle.TUMBLING_BLOCK, FrameStyle.INSET_BORDER, FocalStyle.NONE, false), true);
+        assertTrue(count(cubes, PRIMARY) > 33 * 33 / 4, "cube shading kept");
+        assertEquals(TRIM, cubes[3][16], "inset border kept");
+
+        int[][] key = composed(35, 35, new ComposerConfig(FieldStyle.PLAIN, FrameStyle.GREEK_KEY, FocalStyle.MEDALLION, true), true);
+        int[][] bareKey = composed(35, 35, new ComposerConfig(FieldStyle.PLAIN, FrameStyle.GREEK_KEY, FocalStyle.NONE, false), true);
+        for (int z = 0; z < 35; z++)
+            for (int x = 0; x < 35; x++)
+                if (Math.min(Math.min(x, 34 - x), Math.min(z, 34 - z)) < 5 && bareKey[z][x] == TRIM)
+                    assertEquals(TRIM, key[z][x], "key line kept at " + x + "," + z);
+        assertEquals(ACCENT, key[17][17], "medallion kept");
+        assertTrue(count(key, TRIM) > count(bareKey, TRIM), "medallion ring drawn");
+
+        int[][] dots = composed(31, 31, new ComposerConfig(FieldStyle.OCTAGON_DOT, FrameStyle.DOUBLE_PINSTRIPE, FocalStyle.NONE, true), true);
+        assertEquals(TRIM, dots[3][15], "pinstripe kept");
+        assertEquals(PRIMARY, dots[18][18], "dots kept");
     }
 
     @Test
