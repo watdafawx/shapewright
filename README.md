@@ -1,15 +1,18 @@
-<p align="center"><img src="docs/banner.png" alt="Shapewright" width="720"></p>
+<p align="center"><img src="docs/banner.png" alt="Shapewright" width="840"></p>
+<p align="center"><img src="docs/icon.gif" alt="Shapewright Icon" width="96"></p>
 
-Shapewright is a building mod for Minecraft 1.21.1 (NeoForge and Fabric). Pick a shape, deform it, preview it in the world and place it in one click. It also has mirrors, arrays, build modes, palettes and a block randomizer. Works in survival mode too.
+Shapewright is a building mod for Minecraft 1.21.1 (NeoForge and Fabric). Pick a shape, deform it, preview it in the world and place it in one click. It also has mirrors, arrays, build modes, architectural palettes, a layered room floor designer and a block randomizer. Works in survival mode too.
 
 > **Based on [Effortless Building](https://github.com/Requios/effortless-building-multi) by Requios** (LGPLv3). Shapewright is a fork that has grown into its own mod, with a new id, so it does not replace or conflict with the original.
 
-* **Shape Generator** with 35+ parametric shapes (including **Roof**, **Frustum**, **Catenary Cable**, **Ring**, **Quarter Pipe**, **Ellipse**, **Bezier Tube**, and **Equation**), combine parts (unite, subtract, intersect, exclude), tilt and rotate
+* **Shape Generator** with 35+ parametric shapes (including **Roof**, **Frustum**, **Catenary Cable**, **Ring**, **Quarter Pipe**, **Ellipse**, **Bezier Tube**, and **Equation**), combine parts (unite, subtract, intersect, exclude), tilt, rotate, and inspect interiors with the **Y-layer slice scrubber**
 * **Equation Studio**: visual 2D & 3D formula gallery with 14 built-in presets, Desmos-style tweak sliders, clickable math chips, live 3D preview, and syntax validation
-* **Unified Surface Designer (Floor / Wall / Ceiling)**: procedural multi-block patterns with 1–3 layer 3D relief depth, Smart Palette Generator (`Random Palette` & `Match Locked`), canvas paint tools, and JSON-extensible themes
+* **Unified Surface Designer (Floor / Wall / Ceiling)**: **Composed Room** layered floor generator (Plain, Weathered, Parquet, Herringbone, Diagonal Tile, Edge Gradient, **Tumbling Blocks**, **Octagon & Dot** + Inset Border, Double Pinstripe, Corner Bosses, Runner, **Greek Key** + Medallion/Octagon/Diamond/Compass + auto-spaced **Hidden Lighting**), oriented wood/pillar parquet export, block-texture canvas preview with scroll-wheel zoom, live survival stock + 1-click **Swap Missing**
+* **Modpack- & Survival-Aware Palette Engine**: CIELAB **Architectural (70/20/10)** harmony with material-family pairing across any modpack, `All Blocks` / `Craftable` / `Inventory (+ ME)` source filtering, auto-discovered modded light blocks, and live **hover-to-preview** in the 3D test room
+* **Fox UI 1.1.0 (Light, Dark & Frosted Glass)**: AE2-inspired interface with live Light, Dark, and semi-transparent **Frosted Glass** themes plus per-screen GUI scale from the top-right settings cog
 * **Smooth Fit**: automatically fits curved shapes with slabs and stairs of your held block (sampled 8×8×8 per block)
 * **Modifiers**: twist, taper, shear, wave, bend, grow/shrink, noise, decimate, with a movable origin
-* **Docked live-world editing**: lock a preview in the world, nudge/rotate with the anchor toolbar or docked side panel, and see real block textures
+* **Docked live-world editing**: lock a preview in the world, nudge/rotate/toggle **Flush Floor** with the anchor toolbar or docked side panel, and see real block textures
 * **Place and break** many blocks at once, mirror, array, radial mirror, undo and redo
 * **World editor**: fly a free camera, box out a region and fill, replace or delete it (creative and operators)
 * **Block palettes**, schematics, pixel art, JSON-extensible designs/themes, randomizer bag
