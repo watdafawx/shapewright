@@ -16,6 +16,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -169,9 +170,14 @@ public final class BuildHud {
     }
 
     public static HudModel.Cell icon(BuildPipelineClient.AnchorTool tool) {
+        // The floor toggle shows what it does to the floor: a full block when flush, a slab when on top
+        if (tool == BuildPipelineClient.AnchorTool.FLUSH) {
+            return new HudModel.Cell(new ItemStack(BuildPipelineClient.isAnchorFlush() ? Items.STONE : Items.STONE_SLAB), null);
+        }
         return new HudModel.Cell(switch (tool) {
             case MOVE -> AllIcons.I_TOOL_MOVE;
             case LIFT -> AllIcons.I_TOOL_LIFT;
+            case FLUSH -> AllIcons.I_TOOL_LIFT; // never drawn: replaced above by an item
             case POSITION -> AllIcons.I_TOOL_POSITION;
             case ROTATE -> AllIcons.I_TOOL_ROTATE;
             case FLIP -> AllIcons.I_TOOL_FLIP;
@@ -193,8 +199,28 @@ public final class BuildHud {
             default -> copy ? "shapewright.anchor_tool.hint_paste" : "shapewright.anchor_tool.hint";
         }, key);
         toolBar(g, tools.stream().map(BuildHud::icon).toList(), tools.indexOf(selected), focused,
-                Component.translatable(selected.getNameKey()), Component.translatable(selected.getDescriptionKey()), help,
-                anchorStatus());
+                toolName(selected), toolDescription(selected), help, anchorStatus());
+    }
+
+    /** The tool's name; the floor toggle names the state it is in, so the bar says it at a glance. */
+    private static Component toolName(BuildPipelineClient.AnchorTool tool) {
+        if (tool == BuildPipelineClient.AnchorTool.FLUSH) return floorState();
+        return Component.translatable(tool.getNameKey());
+    }
+
+    private static Component toolDescription(BuildPipelineClient.AnchorTool tool) {
+        if (tool == BuildPipelineClient.AnchorTool.FLUSH) {
+            return Component.translatableWithFallback(tool.getDescriptionKey(),
+                    "Ctrl+scroll switches between sitting on the floor and replacing it");
+        }
+        return Component.translatable(tool.getDescriptionKey());
+    }
+
+    /** Where the anchored floor will sit: flush with (replacing) the floor underfoot, or on top of it. */
+    private static Component floorState() {
+        return BuildPipelineClient.isAnchorFlush()
+                ? Component.translatableWithFallback("shapewright.anchor_tool.flush.on", "Floor: Flush")
+                : Component.translatableWithFallback("shapewright.anchor_tool.flush.off", "Floor: On Top");
     }
 
     /** The size of the anchored shape and, in survival, what is still needed for it. */
@@ -211,6 +237,11 @@ public final class BuildHud {
         List<HudModel.Line> lines = new ArrayList<>();
         int blocks = BuildPipelineClient.anchorBlockCount();
         boolean copy = BuildPipelineClient.isCopyAnchored();
+        // Flush is the unusual state, so another tool in hand still says so; the floor tool's own name already does
+        if (BuildPipelineClient.isAnchorFlush() && BuildPipelineClient.getAnchorTool() != BuildPipelineClient.AnchorTool.FLUSH) {
+            lines.add(new HudModel.Line(Component.translatableWithFallback("shapewright.hud.anchor_flush",
+                    "Flush with the floor"), HudModel.Tone.NETWORK));
+        }
         if (copy) {
             var anchored = BuildPipelineClient.getAnchorBlocks();
             int blocked = anchored == null ? 0 : anchored.size() - blocks;

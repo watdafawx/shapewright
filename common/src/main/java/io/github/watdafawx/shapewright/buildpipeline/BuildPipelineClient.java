@@ -115,6 +115,8 @@ public class BuildPipelineClient {
     private static final long RELEASE_MILLIS = 3_000;
     /** Only part of it could be built; what stands already is dropped from the preview. */
     private static boolean anchorPartial = false;
+    /** Sunk one block so its floor replaces the one underfoot (flush); false when it sits on top, as locked. */
+    private static boolean anchorFlush = false;
 
     /** A preview too big to work out per frame: its prepared state and where its anchor block is. */
     public record BigView(BigGhost.State state, BlockPos origin) {}
@@ -180,6 +182,7 @@ public class BuildPipelineClient {
         previewLocked = true;
         anchorAdjusted = false;
         anchorPartial = false;
+        anchorFlush = false;
         releaseAskedUntil = 0;
 
         // The click sequence is captured; start over so the next right-click places the anchor
@@ -233,6 +236,7 @@ public class BuildPipelineClient {
         anchorTool = pickedCopyTool;
         anchorAdjusted = false;
         anchorPartial = false;
+        anchorFlush = false;
         releaseAskedUntil = 0;
         copyCheckedAt = Util.getMillis();
     }
@@ -300,6 +304,7 @@ public class BuildPipelineClient {
         anchorTool = AnchorTool.MOVE;
         releaseAskedUntil = 0;
         anchorPartial = false;
+        anchorFlush = false;
     }
 
     /** The build mode the anchor was locked in, or null when nothing is anchored. */
@@ -324,6 +329,28 @@ public class BuildPipelineClient {
         anchorAdjusted = true;
         anchorPartial = false;
         reanchor(a, first, second, third, a.hitLocation().add(dx, dy, dz), a.shape());
+    }
+
+    /** Whether the anchored preview sits flush with the floor (sunk one block) rather than on top of it. */
+    public static boolean isAnchorFlush() {
+        return anchor != null && anchorFlush;
+    }
+
+    /**
+     * Flips the anchored preview between sitting on top of the floor and flush with it: down one block to
+     * replace the floor, up one block to sit on it again, so two toggles land on the exact starting height.
+     * Does nothing (and keeps the state) when the moved preview cannot be worked out.
+     */
+    public static void toggleAnchorFlush() {
+        Anchor a = anchor;
+        if (a == null) return;
+        boolean wasAdjusted = anchorAdjusted;
+        nudgeAnchor(0, anchorFlush ? 1 : -1, 0);
+        if (anchor == a) { // reanchor found nothing to place; the preview did not move
+            anchorAdjusted = wasAdjusted;
+            return;
+        }
+        anchorFlush = !anchorFlush;
     }
 
     /** Whether the anchored preview can be turned (only shapes from the generator can). */
@@ -429,7 +456,7 @@ public class BuildPipelineClient {
 
     /** What the controls do to the anchored preview. */
     public enum AnchorTool {
-        MOVE("move"), LIFT("lift"), POSITION("position"), ROTATE("rotate"), FLIP("flip"), CUT("cut"),
+        MOVE("move"), LIFT("lift"), FLUSH("flush"), POSITION("position"), ROTATE("rotate"), FLIP("flip"), CUT("cut"),
         EDIT("edit"), VIEW("view");
 
         public final String key;
@@ -455,7 +482,7 @@ public class BuildPipelineClient {
      */
     public static java.util.List<AnchorTool> availableAnchorTools() {
         if (isCopyAnchored()) {
-            return java.util.List.of(AnchorTool.MOVE, AnchorTool.LIFT, AnchorTool.POSITION, AnchorTool.ROTATE,
+            return java.util.List.of(AnchorTool.MOVE, AnchorTool.LIFT, AnchorTool.FLUSH, AnchorTool.POSITION, AnchorTool.ROTATE,
                     AnchorTool.FLIP, AnchorTool.CUT);
         }
         java.util.List<AnchorTool> tools = new java.util.ArrayList<>(java.util.List.of(AnchorTool.values()));
@@ -508,6 +535,7 @@ public class BuildPipelineClient {
         switch (anchorTool) {
             case MOVE -> pushAnchor(n);
             case LIFT -> nudgeAnchorRelative(0, 0, n);
+            case FLUSH -> toggleAnchorFlush();
             case POSITION -> positionDistance = Math.max(1, Math.min(100, positionDistance + n));
             case ROTATE -> rotateAnchor(direction);
             case FLIP -> {

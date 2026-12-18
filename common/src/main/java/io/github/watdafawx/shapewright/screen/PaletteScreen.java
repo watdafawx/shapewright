@@ -114,6 +114,16 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     private List<Item> suggestion = List.of();
     private String suggestionNote = "";
 
+    // ---- hover preview ----
+    /** A palette shown in the 3D preview while the mouse is over a preset, favorite or suggestion mode; never saved. */
+    private @Nullable BlockPalette hoverPalette;
+    /** What set {@link #hoverPalette}, so only that control's mouse-leave puts the active palette back. */
+    private @Nullable Object hoverSource;
+    private record SuggestKey(Mode mode, List<Item> start, int count, PoolFilter pool, int poolRevision) {}
+    private record SuggestResult(List<Item> items, String note) {}
+    /** Un-rerolled suggestions, so hovering a mode (and clicking it) works the colours out once, not every frame. */
+    private final Map<SuggestKey, SuggestResult> suggestCache = new HashMap<>();
+
     // ---- 3D preview camera ----
     private float yaw = -35, pitch = 25, zoom = 1;
     /** Show the Shape Generator's selected shape (built with the palette) instead of the test room. */
@@ -276,10 +286,13 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
                     continue;
                 }
                 Mode mode = all[i];
-                line.child(w(btn(Component.translatable(mode.getNameKey()), b -> {
+                io.wispforest.owo.ui.core.Component modeButton = w(btn(Component.translatable(mode.getNameKey()), b -> {
                     rerollSeed = 0;
                     suggest(mode);
-                })).horizontalSizing(Sizing.fill(32)).tooltip(Component.translatable(mode.getNameKey() + ".description")));
+                })).horizontalSizing(Sizing.fill(32)).tooltip(Component.translatable(mode.getNameKey() + ".description"));
+                modeButton.mouseEnter().subscribe(() -> previewSuggestion(mode));
+                modeButton.mouseLeave().subscribe(() -> endHover(mode));
+                line.child(modeButton);
             }
             modes.child(line);
         }
@@ -312,6 +325,8 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
 
     /** Rebuilds everything that depends on the palette, the suggestion or the tab. */
     private void refresh() {
+        hoverPalette = null; // rows are rebuilt below and will not report the mouse leaving
+        hoverSource = null;
         fillLeft();
         fillSuggestion();
         fillTabs();
@@ -461,7 +476,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
                 List<PaletteClientState.Favorite> favorites = PaletteClientState.getFavorites();
                 if (favorites.isEmpty()) list.child(Ui.muted(Component.translatable("shapewright.screen.palette_no_favorites")).maxWidth(260));
                 for (PaletteClientState.Favorite f : favorites) {
-                    list.child(paletteRow(f.name(), f.palette().custom(), () -> load(f.palette()), () -> {
+                    list.child(paletteRow(f.name(), f.palette().custom(), f.palette(), () -> load(f.palette()), () -> {
                         PaletteClientState.deleteFavorite(f.name());
                         refresh();
                     }));
@@ -475,7 +490,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
                 FlowLayout list = Containers.verticalFlow(Sizing.fill(100), Sizing.content());
                 list.gap(2);
                 for (PalettePresets.Preset p : PalettePresets.get()) {
-                    list.child(paletteRow(p.name(), p.blocks(), () -> load(p.toPalette(palette)), null));
+                    list.child(paletteRow(p.name(), p.blocks(), null, () -> load(p.toPalette(palette)), null));
                 }
                 listScroll = new KeepScroll(Sizing.fill(100), Sizing.fill(100), list);
                 listScrollTab = tab;
@@ -485,16 +500,28 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         }
     }
 
-    /** A favorite or preset: its name and blocks; click loads it. */
-    private FlowLayout paletteRow(String name, List<Item> blocks, Runnable load, @Nullable Runnable delete) {
+    /**
+     * A favorite or preset: its name and blocks; click loads it, and the mouse over it previews it.
+     *
+     * @param shown what the preview shows while hovered; null builds it from the blocks with the current palette's settings
+     */
+    private FlowLayout paletteRow(String name, List<Item> blocks, @Nullable BlockPalette shown, Runnable load, @Nullable Runnable delete) {
         FlowLayout row = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(SLOT + 2));
         row.gap(6).verticalAlignment(VerticalAlignment.CENTER).padding(Insets.horizontal(4));
         boolean[] hot = {false};
         row.surface((ctx, c) -> KitUi.row(ctx, c.x(), c.y(), c.width(), c.height(), hot[0], false));
-        row.mouseEnter().subscribe(() -> hot[0] = true);
-        row.mouseLeave().subscribe(() -> hot[0] = false);
+        row.mouseEnter().subscribe(() -> {
+            hot[0] = true;
+            startHover(row, shown != null ? shown : palette.withSource(BlockPalette.Source.CUSTOM).withCustom(blocks));
+        });
+        row.mouseLeave().subscribe(() -> {
+            hot[0] = false;
+            endHover(row);
+        });
         row.mouseDown().subscribe((x, y, button) -> {
             if (button != 0) return false;
+            hoverPalette = null; // the row is about to be rebuilt and will not see the mouse leave
+            hoverSource = null;
             load.run();
             return true;
         });
@@ -536,6 +563,8 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     }
 
     private void load(BlockPalette p) {
+        hoverPalette = null;
+        hoverSource = null;
         palette = p;
         enabled = true;
         apply();
@@ -576,6 +605,14 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     /** Runs a strategy from the palette's blocks (or the held block when it has none). */
     private void suggest(Mode mode) {
         lastMode = mode;
+        SuggestResult result = suggestionFor(mode, rerollSeed);
+        suggestion = result.items();
+        suggestionNote = result.note();
+        fillSuggestion();
+    }
+
+    /** The blocks a strategy starts from: the palette's, or the held block when it has none. */
+    private List<Swatch> suggestionStart() {
         Map<Item, Integer> colors = BlockColorCache.colors();
         List<Swatch> start = new ArrayList<>();
         for (Item item : currentBlocks()) {
@@ -586,6 +623,23 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
             Item held = minecraft.player.getMainHandItem().getItem();
             if (colors.containsKey(held)) start.add(swatch(held, colors.get(held)));
         }
+        return start;
+    }
+
+    /**
+     * What a strategy gives. A plain run (no reroll) is kept per mode, starting blocks, count and pool, so it
+     * is worked out once however long the mouse rests on the button.
+     */
+    private SuggestResult suggestionFor(Mode mode, long seed) {
+        List<Swatch> start = suggestionStart();
+        SuggestKey key = null;
+        if (seed == 0 && !BlockColorCache.isScanning()) {
+            List<Item> startItems = new ArrayList<>();
+            for (Swatch w : start) BuiltInRegistries.ITEM.getOptional(ResourceLocation.parse(w.id())).ifPresent(startItems::add);
+            key = new SuggestKey(mode, startItems, suggestCount, pool, poolRevision);
+            SuggestResult cached = suggestCache.get(key);
+            if (cached != null) return cached;
+        }
         // Suggestions never offer copies of the same block, nor blocks outside the chosen pool
         List<Swatch> all = new ArrayList<>();
         Predicate<Item> rule = poolRule();
@@ -593,19 +647,54 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
             if (rule == null || rule.test(item)) all.add(swatch(item, rgb));
         });
         if (all.isEmpty() || start.isEmpty() && mode != Mode.SURPRISE) {
-            suggestion = List.of();
-            suggestionNote = I18n.get(all.isEmpty() ? "shapewright.screen.palette_scanning"
-                    : "shapewright.screen.suggest.need_seed");
-        } else {
-            if (start.isEmpty()) start.add(all.getFirst());
-            List<Item> out = new ArrayList<>();
-            for (Swatch w : PaletteSuggester.suggest(mode, start, all, suggestCount, rerollSeed)) {
-                BuiltInRegistries.ITEM.getOptional(ResourceLocation.parse(w.id())).ifPresent(out::add);
-            }
-            suggestion = out;
-            suggestionNote = "";
+            return new SuggestResult(List.of(), I18n.get(all.isEmpty() ? "shapewright.screen.palette_scanning"
+                    : "shapewright.screen.suggest.need_seed"));
         }
-        fillSuggestion();
+        if (start.isEmpty()) start.add(all.getFirst());
+        List<Item> out = new ArrayList<>();
+        for (Swatch w : PaletteSuggester.suggest(mode, start, all, suggestCount, seed)) {
+            BuiltInRegistries.ITEM.getOptional(ResourceLocation.parse(w.id())).ifPresent(out::add);
+        }
+        SuggestResult result = new SuggestResult(out, "");
+        if (key != null && !out.isEmpty()) {
+            if (suggestCache.size() > 64) suggestCache.clear();
+            suggestCache.put(key, result);
+        }
+        return result;
+    }
+
+    // ---- hover preview: the preview shows what a click would load, until the mouse leaves ----
+
+    private void startHover(Object source, BlockPalette shown) {
+        hoverSource = source;
+        hoverPalette = shown;
+    }
+
+    private void endHover(Object source) {
+        if (hoverSource != source) return;
+        hoverSource = null;
+        hoverPalette = null;
+    }
+
+    /** Shows what a strategy would suggest from the current blocks; nothing when it has no result yet. */
+    private void previewSuggestion(Mode mode) {
+        SuggestResult result = suggestionFor(mode, 0);
+        if (result.items().isEmpty()) {
+            endHover(mode);
+            return;
+        }
+        startHover(mode, palette.withSource(BlockPalette.Source.CUSTOM).withCustom(result.items()));
+    }
+
+    /** The palette the 3D preview draws: the one under the mouse, else the one being edited. */
+    private BlockPalette shownPalette() {
+        return hoverPalette != null ? hoverPalette : palette;
+    }
+
+    private List<Item> shownBlocks() {
+        BlockPalette hover = hoverPalette;
+        if (hover == null) return currentBlocks();
+        return minecraft != null && minecraft.player != null ? hover.resolve(minecraft.player) : hover.custom();
     }
 
     /** The rule of the chosen pool for one block, or null when every block counts. Lights are included. */
@@ -617,6 +706,8 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
 
     /** Draws the screen again (a control's label changed). */
     private void rebuildAll() {
+        hoverPalette = null;
+        hoverSource = null;
         root.clearChildren();
         build(root);
     }
@@ -625,6 +716,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     private void applyPool() {
         poolRevision++;
         grid.setFilter(poolRule(), List.of(pool, poolRevision));
+        suggestCache.clear();
         suggestion = List.of();
         suggestionNote = "";
     }
@@ -826,10 +918,10 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         @Override
         public void draw(OwoUIDrawContext g, int mouseX, int mouseY, float partialTicks, float delta) {
             KitUi.cutout(g, x, y, width, height);
-            List<Item> blocks = currentBlocks();
+            List<Item> blocks = shownBlocks();
             if (showShape) {
-                // Follow the palette being edited here, even while it is switched off
-                shapePreview.useOverride(palette, blocks.isEmpty() ? null : blocks);
+                // Follow the palette being edited here (or hovered), even while it is switched off
+                shapePreview.useOverride(shownPalette(), blocks.isEmpty() ? null : blocks);
                 try {
                     shapePreview.render(g, font, x, y, width, height, ShapeClientState.getActive());
                 } finally {
@@ -873,8 +965,9 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
             var dispatcher = minecraft.getBlockRenderer();
             VertexConsumer buffer = g.bufferSource().getBuffer(Sheets.cutoutBlockSheet());
             Map<Item, float[]> tints = new HashMap<>();
+            BlockPalette shown = shownPalette();
             for (int[] c : cells) {
-                int index = palette.pattern().index(blocks.size(), palette.band(), c[0], c[1], c[2], 0, height3d - 1,
+                int index = shown.pattern().index(blocks.size(), shown.band(), c[0], c[1], c[2], 0, height3d - 1,
                         BlockPos.asLong(c[0], c[1], c[2]));
                 Item item = blocks.get(index);
                 if (!(item instanceof BlockItem blockItem)) continue;
