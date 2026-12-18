@@ -559,6 +559,87 @@ public final class FloorDesigner {
         return (u % 2 == 0) ? SECONDARY : BASE;
     }
 
+    // -------------------------------------------------------------------------
+    // Plank orientation (blocks with an axis: logs, stripped logs, basalt, pillars, bamboo blocks)
+    // -------------------------------------------------------------------------
+
+    /** {@link #axisMap} value: the block keeps its default (upright) axis. */
+    public static final int AXIS_DEFAULT = 0;
+    /** {@link #axisMap} value: the plank runs along X (east-west). */
+    public static final int AXIS_X = 1;
+    /** {@link #axisMap} value: the plank runs along Z (north-south). */
+    public static final int AXIS_Z = 2;
+
+    /**
+     * Which way each plank of a wood floor runs, so blocks with an axis (logs, basalt, pillars) lie with their grain
+     * woven: {@link #AXIS_X} or {@link #AXIS_Z} on the plank cells of {@link Style#PARQUET} and {@link Style#HERRINGBONE},
+     * and of a {@link Style#COMPOSED} floor's parquet or herringbone field; {@link #AXIS_DEFAULT} everywhere else (grout,
+     * trim, frames, focal points, lights, empty cells). Basketweave squares alternate X and Z like a checkerboard;
+     * herringbone planks alternate with their neighbors, as the arms of each L do.
+     *
+     * @param grid the floor {@link #generate} made for {@code cfg} ({@code depth x width})
+     * @return a {@code depth x width} grid of axis values
+     */
+    public static int[][] axisMap(Config cfg, int[][] grid) {
+        int d = grid.length, w = d == 0 ? 0 : grid[0].length;
+        int[][] axes = new int[d][w];
+        if (d == 0 || w == 0) return axes;
+        switch (cfg.style()) {
+            case PARQUET -> {
+                int tile = 3 + cfg.complexity();
+                for (int z = 0; z < d; z++)
+                    for (int x = 0; x < w; x++) {
+                        int v = grid[z][x];
+                        if (v != PRIMARY && v != SECONDARY) continue;
+                        int lx = Math.floorMod(x, tile), lz = Math.floorMod(z, tile);
+                        if (lx == 0 || lz == 0) continue; // tile grout
+                        // A flipped square's stripes change along x: its planks run along z
+                        boolean flip = ((Math.floorDiv(x, tile) + Math.floorDiv(z, tile)) & 1) == 0;
+                        axes[z][x] = flip ? AXIS_Z : AXIS_X;
+                    }
+            }
+            case HERRINGBONE -> {
+                int len = 2 + cfg.complexity();
+                for (int z = 0; z < d; z++)
+                    for (int x = 0; x < w; x++) {
+                        int v = grid[z][x];
+                        if (v == EMPTY || v == TRIM || v == ACCENT) continue;
+                        axes[z][x] = Math.floorMod(x + z, len * 2) < len ? AXIS_X : AXIS_Z;
+                    }
+            }
+            case COMPOSED -> {
+                ComposerConfig cc = cfg.composerOrSeeded();
+                if (cc.field() != FieldStyle.PARQUET && cc.field() != FieldStyle.HERRINGBONE) break;
+                if (d != cfg.depth() || w != cfg.width()) break;
+                boolean[][] pattern = layered(cfg, cc).pattern();
+                int cx = w / 2, cz = d / 2;
+                for (int z = 0; z < d; z++)
+                    for (int x = 0; x < w; x++) {
+                        int v = grid[z][x];
+                        if (!pattern[z][x] || (v != BASE && v != SECONDARY)) continue;
+                        axes[z][x] = composedFieldAxis(cc.field(), x - cx, z - cz, cfg.complexity());
+                    }
+            }
+            default -> { }
+        }
+        return axes;
+    }
+
+    /** The plank axis of a composed parquet or herringbone field cell at (lx, lz) from the room's center. */
+    private static int composedFieldAxis(FieldStyle field, int lx, int lz, int complexity) {
+        if (field == FieldStyle.PARQUET) {
+            int t = complexity <= 2 ? 2 : 3;
+            int ox = lx + t / 2, oz = lz + t / 2;
+            // "across" squares stack their planks in rows (the plank index changes along z): they run along x
+            boolean across = ((Math.floorDiv(ox, t) + Math.floorDiv(oz, t)) & 1) == 0;
+            return across ? AXIS_X : AXIS_Z;
+        }
+        int len = complexity <= 2 ? 2 : 3;
+        int zig = Math.abs(Math.floorMod(lz, 2 * len) - len);
+        // Neighboring herringbone planks are square to each other: even planks run along x, odd along z
+        return (Math.floorDiv(Math.abs(lx) + zig, len) & 1) == 0 ? AXIS_X : AXIS_Z;
+    }
+
     /** 11. Parquet: alternating horizontal & vertical basketweave wood/stone squares. */
     private static int parquet(int x, int z, Config cfg) {
         int tile = 3 + cfg.complexity(); // 4..8

@@ -1,3 +1,10 @@
+## 5.19.46
+
+Only the client needs updating.
+
+- **Woven wood floors:** Parquet and Herringbone floors (and the Parquet and Herringbone fields of Composed Room) now lay blocks that have a grain (logs, stripped logs, basalt, pillars, bamboo blocks) along their plank: basketweave squares alternate east-west and north-south, and each herringbone plank turns against its neighbors, so the pattern shows in the wood itself.
+- **Survival stock in the Surface Designer:** a thin bar under each palette swatch shows how much of that slot's blocks you have (inventory plus a linked ME network), and its tooltip reads have / need. A Stock line sums it up, and **Swap Missing** swaps every unlocked slot you are short of for the closest-coloured block you have enough of.
+- **Floor for a room:** other screens can open the Surface Designer sized to a room, with the room's most common wall block locked as the trim (the next one as the base) and the rest of the palette matched to them.
 ## 5.19.45
 
 Only the client needs updating.

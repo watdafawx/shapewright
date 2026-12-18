@@ -199,4 +199,76 @@ class ArchitecturalPaletteTest {
         assertTrue(BlockPool.accepts(BlockPool.Traits.solid("minecraft:stone"), "  ", null, false), "blank filter is all mods");
         assertFalse(BlockPool.accepts(BlockPool.Traits.solid("minecraft:stone"), null, id -> false, false), "source rule applies");
     }
+
+    // ---- Survival stock: Swap Missing ----
+
+    private static int rgbOf(String id) {
+        return BLOCKS.stream().filter(s -> s.id().equals(id)).findFirst().map(Swatch::rgb).orElse(0x808080);
+    }
+
+    private static final Swatch RED_LAMP = new Swatch("test:red_lamp", 0xB02020);
+
+    @Test
+    void swapMissingTakesTheClosestBlockInStock() {
+        String[] current = {"minecraft:stone_bricks", "minecraft:oak_planks", "minecraft:spruce_planks",
+                "minecraft:deepslate_tiles", "minecraft:red_wool"};
+        int[] need = {100, 20, 20, 30, 5};
+        java.util.Map<String, Integer> have = new java.util.HashMap<>();
+        have.put("minecraft:stone_bricks", 10);       // short
+        have.put("minecraft:cobblestone", 50);        // close to stone bricks but not enough
+        have.put("minecraft:polished_andesite", 150);
+        have.put("minecraft:andesite", 200);
+        have.put("minecraft:oak_planks", 64);         // covered
+        have.put("minecraft:spruce_planks", 5);       // short
+        have.put("minecraft:dark_oak_planks", 40);
+        have.put("minecraft:deepslate_tiles", 30);    // exactly enough
+        have.put("minecraft:orange_wool", 10);
+        have.put(RED_LAMP.id(), 10);
+        List<Swatch> pool = BLOCKS.stream().filter(s -> have.containsKey(s.id())).toList();
+
+        String[] out = SurfacePaletteGenerator.swapMissing(current, need, have, pool, List.of(RED_LAMP), ArchitecturalPaletteTest::rgbOf);
+        assertEquals("minecraft:polished_andesite", out[0], "the nearest grey with 100 in stock");
+        assertEquals("minecraft:oak_planks", out[1], "a covered slot is kept");
+        assertEquals("minecraft:dark_oak_planks", out[2], "the nearest brown with 20 in stock");
+        assertEquals("minecraft:deepslate_tiles", out[3], "exactly enough is enough");
+        assertEquals(RED_LAMP.id(), out[4], "the accent may become a light");
+        assertEquals(5, new HashSet<>(List.of(out)).size(), "no block in two slots: " + List.of(out));
+        for (int i = 0; i < out.length; i++) assertFalse(SurfacePaletteGenerator.isShort(out[i], need[i], have), "slot " + i + " covered");
+        assertEquals("minecraft:stone_bricks", current[0], "the input is not changed");
+    }
+
+    @Test
+    void swapMissingKeepsLightsOutOfTheBaseAndSkipsUnneededSlots() {
+        String[] current = {"minecraft:red_wool", "minecraft:oak_planks", "minecraft:calcite", "minecraft:tuff", "minecraft:cyan_wool"};
+        int[] need = {40, 0, 10, 0, 0};
+        java.util.Map<String, Integer> have = java.util.Map.of(RED_LAMP.id(), 64, "minecraft:white_concrete", 5);
+        String[] out = SurfacePaletteGenerator.swapMissing(current, need, have, List.of(new Swatch("minecraft:white_concrete", 0xCFD5D6)),
+                List.of(RED_LAMP), ArchitecturalPaletteTest::rgbOf);
+        assertEquals("minecraft:red_wool", out[0], "only the accent takes a light; nothing else covers 40");
+        assertEquals("minecraft:oak_planks", out[1], "a slot that places nothing is never short");
+        assertEquals("minecraft:calcite", out[2], "5 white concrete do not cover 10");
+        assertEquals("minecraft:cyan_wool", out[4]);
+    }
+
+    @Test
+    void swapMissingNeverReusesAnotherSlotsBlock() {
+        String[] current = {"minecraft:andesite", "minecraft:polished_andesite", "minecraft:oak_planks", "minecraft:tuff", "minecraft:red_wool"};
+        int[] need = {50, 10, 0, 0, 0};
+        // polished andesite is the nearest to andesite, and it is in stock, but the primary already uses it
+        java.util.Map<String, Integer> have = java.util.Map.of("minecraft:polished_andesite", 500, "minecraft:stone_bricks", 60);
+        List<Swatch> pool = List.of(get("minecraft:polished_andesite"), get("minecraft:stone_bricks"));
+        String[] out = SurfacePaletteGenerator.swapMissing(current, need, have, pool, List.of(), ArchitecturalPaletteTest::rgbOf);
+        assertEquals("minecraft:stone_bricks", out[0]);
+        assertEquals("minecraft:polished_andesite", out[1], "covered");
+    }
+
+    @Test
+    void mostCommonRanksSampledBlocks() {
+        List<String> samples = new ArrayList<>(List.of("a", "b", "b", "c", "b", "a"));
+        samples.add(null);
+        assertEquals(List.of("b", "a"), SurfacePaletteGenerator.mostCommon(samples, 2));
+        assertEquals(List.of("b", "a", "c"), SurfacePaletteGenerator.mostCommon(samples, 9));
+        assertEquals(List.of("x", "y"), SurfacePaletteGenerator.mostCommon(List.of("x", "y"), 2), "ties keep first-seen order");
+        assertTrue(SurfacePaletteGenerator.mostCommon(List.of(), 2).isEmpty());
+    }
 }

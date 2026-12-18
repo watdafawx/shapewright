@@ -329,6 +329,123 @@ class FloorComposerTest {
         assertTrue(looks.size() > 3, "Randomize gives different layer stacks");
     }
 
+    // ---- Plank orientation ----
+
+    /** Every oriented cell's grain runs along its plank: an X plank's row keeps one value in its tile, a Z plank's column does. */
+    private static void assertGrainFollowsPlanks(int[][] g, int[][] axes, int tile, int ox, int oz) {
+        int d = g.length, w = g[0].length;
+        for (int z = 0; z < d; z++)
+            for (int x = 0; x < w; x++) {
+                if (axes[z][x] == AXIS_DEFAULT) continue;
+                int tx = Math.floorDiv(x + ox, tile), tz = Math.floorDiv(z + oz, tile);
+                for (int k = 0; k < tile; k++) {
+                    int nx = axes[z][x] == AXIS_X ? tx * tile - ox + k : x;
+                    int nz = axes[z][x] == AXIS_Z ? tz * tile - oz + k : z;
+                    if (nx < 0 || nz < 0 || nx >= w || nz >= d || axes[nz][nx] == AXIS_DEFAULT) continue;
+                    assertEquals(axes[z][x], axes[nz][nx], "one axis per square at " + x + "," + z);
+                    assertEquals(g[z][x], g[nz][nx], "plank " + (axes[z][x] == AXIS_X ? "row" : "column") + " is one block at " + x + "," + z);
+                }
+            }
+    }
+
+    @Test
+    void parquetAxisMapWeavesSquaresAlternately() {
+        Config cfg = new Config(Style.PARQUET, FloorDesigner.Outline.SQUARE, 33, 33, 8, 3, 1, false);
+        int[][] g = FloorDesigner.generate(cfg);
+        int[][] axes = FloorDesigner.axisMap(cfg, g);
+        int tile = 6; // 3 + complexity
+        assertEquals(AXIS_DEFAULT, axes[0][0], "grout keeps its default axis");
+        assertEquals(AXIS_DEFAULT, axes[6][9], "grout keeps its default axis");
+        int x = 0, z = 0, both = 0;
+        for (int tz = 0; tz < 5; tz++)
+            for (int tx = 0; tx < 5; tx++) {
+                int a = axes[tz * tile + 2][tx * tile + 2], right = axes[tz * tile + 2][(tx + 1) * tile + 2];
+                int below = axes[(tz + 1) * tile + 2][tx * tile + 2];
+                assertNotEquals(AXIS_DEFAULT, a);
+                assertNotEquals(a, right, "neighboring squares turn 90 degrees");
+                assertNotEquals(a, below, "neighboring squares turn 90 degrees");
+                if (a == AXIS_X) x++; else z++;
+                both++;
+            }
+        assertEquals(both, x + z);
+        assertTrue(x > 0 && z > 0, "both X and Z planks");
+        assertGrainFollowsPlanks(g, axes, tile, 0, 0);
+    }
+
+    @Test
+    void herringboneAxisMapAlternatesTheArms() {
+        Config cfg = new Config(Style.HERRINGBONE, FloorDesigner.Outline.SQUARE, 33, 33, 8, 3, 1, true);
+        int[][] g = FloorDesigner.generate(cfg);
+        int[][] axes = FloorDesigner.axisMap(cfg, g);
+        int len = 5; // 2 + complexity
+        int x0 = 0, zs = 0;
+        for (int z = 1; z < 32; z++)
+            for (int x = 1; x < 32; x++) {
+                if (axes[z][x] == AXIS_DEFAULT) {
+                    assertTrue(g[z][x] == TRIM || g[z][x] == ACCENT, "only trim keeps its axis");
+                    continue;
+                }
+                if (axes[z][x] == AXIS_X) x0++; else zs++;
+                if (x + len < 32 && axes[z][x + len] != AXIS_DEFAULT)
+                    assertNotEquals(axes[z][x], axes[z][x + len], "the next arm turns at " + x + "," + z);
+            }
+        assertTrue(x0 > 0 && zs > 0, "both X and Z arms");
+        for (int i = 0; i < 33; i++) assertEquals(AXIS_DEFAULT, axes[0][i], "the trim border keeps its axis");
+    }
+
+    @Test
+    void composedParquetFieldWeavesAndFramingStaysUpright() {
+        Config plain = Config.composed(33, 33, new ComposerConfig(FieldStyle.PARQUET, FrameStyle.NONE, FocalStyle.NONE, false), 2, 7, false);
+        int[][] g = FloorDesigner.generate(plain);
+        int[][] axes = FloorDesigner.axisMap(plain, g);
+        for (int[] row : axes) for (int a : row) assertNotEquals(AXIS_DEFAULT, a, "a bare parquet field is all planks");
+        // t = 2; squares start one block before the center (ox = lx + 1)
+        int t = 2, off = 1 - 33 / 2;
+        assertGrainFollowsPlanks(g, axes, t, off, off);
+        assertNotEquals(axes[16][16], axes[16][18], "neighboring squares turn 90 degrees");
+        assertNotEquals(axes[16][16], axes[18][16], "neighboring squares turn 90 degrees");
+
+        Config framed = Config.composed(33, 33, new ComposerConfig(FieldStyle.PARQUET, FrameStyle.INSET_BORDER, FocalStyle.MEDALLION, true), 3, 7, true);
+        int[][] fg = FloorDesigner.generate(framed);
+        int[][] fa = FloorDesigner.axisMap(framed, fg);
+        int oriented = 0;
+        for (int z = 0; z < 33; z++)
+            for (int x = 0; x < 33; x++) {
+                if (fg[z][x] == TRIM || fg[z][x] == PRIMARY || fg[z][x] == ACCENT) assertEquals(AXIS_DEFAULT, fa[z][x], "framing at " + x + "," + z);
+                if (fa[z][x] != AXIS_DEFAULT) oriented++;
+            }
+        assertEquals(AXIS_DEFAULT, fa[16][16], "the medallion keeps its axis");
+        assertTrue(oriented > 33 * 33 / 3, "most of the field is planks: " + oriented);
+    }
+
+    @Test
+    void composedHerringbonePlanksAlternateWithTheirNeighbors() {
+        Config cfg = Config.composed(31, 25, new ComposerConfig(FieldStyle.HERRINGBONE, FrameStyle.NONE, FocalStyle.NONE, false), 3, 7, false);
+        int[][] g = FloorDesigner.generate(cfg);
+        int[][] axes = FloorDesigner.axisMap(cfg, g);
+        int x = 0, z = 0;
+        for (int r = 0; r < g.length; r++)
+            for (int c = 0; c < g[0].length; c++) {
+                // Each plank is one block, its neighbors the other: grain and colour alternate together
+                assertEquals(g[r][c] == BASE ? AXIS_X : AXIS_Z, axes[r][c], "at " + c + "," + r);
+                if (axes[r][c] == AXIS_X) x++; else z++;
+            }
+        assertTrue(x > 0 && z > 0, "both X and Z planks");
+        assertMirrorSymmetric(axes, "herringbone axes meet in a V");
+    }
+
+    @Test
+    void stylesWithoutPlanksKeepTheDefaultAxis() {
+        Config[] cfgs = {
+                new Config(Style.MANDALA, FloorDesigner.Outline.QUATREFOIL, 21, 21, 8, 3, 1, true),
+                Config.composed(21, 21, new ComposerConfig(FieldStyle.WEATHERED, FrameStyle.INSET_BORDER, FocalStyle.MEDALLION, true), 3, 7, true),
+                Config.composed(21, 21, new ComposerConfig(FieldStyle.OCTAGON_DOT, FrameStyle.NONE, FocalStyle.NONE, false), 3, 7, true)};
+        for (Config cfg : cfgs) {
+            int[][] axes = FloorDesigner.axisMap(cfg, FloorDesigner.generate(cfg));
+            for (int[] row : axes) for (int a : row) assertEquals(AXIS_DEFAULT, a, cfg.style() + " " + cfg.composer());
+        }
+    }
+
     @Test
     void everyStyleStillGenerates() {
         for (Style style : Style.values()) {

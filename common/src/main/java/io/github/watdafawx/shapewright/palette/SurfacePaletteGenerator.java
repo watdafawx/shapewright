@@ -135,6 +135,91 @@ public final class SurfacePaletteGenerator {
         return out;
     }
 
+    // -------------------------------------------------------------------------
+    // Survival stock
+    // -------------------------------------------------------------------------
+
+    /**
+     * Swaps every slot the player is short of for the nearest block (CIELAB, preferring the slot's material family)
+     * that they have enough of, from their inventory and any registered {@link BlockPool.AvailabilityProvider}.
+     *
+     * @param need blocks each slot places
+     * @return see {@link #swapMissing(String[], int[], Map, List, List, ToIntFunction)}
+     */
+    public static String[] swapMissing(String[] current, int[] need, Player player) {
+        Map<Item, Integer> counts = BlockPool.availableCounts(player);
+        Map<String, Integer> have = new HashMap<>();
+        counts.forEach((item, n) -> have.merge(BuiltInRegistries.ITEM.getKey(item).toString(), n, Integer::sum));
+        Map<Item, Integer> colors = BlockColorCache.distinctColors();
+        Predicate<Item> inStock = BlockPool.available(counts, 1);
+        List<Swatch> pool = BlockPool.swatches(BlockPool.filter(colors, null, inStock, false));
+        List<Swatch> lights = BlockPool.swatches(BlockPool.filter(colors, null, inStock, true));
+        return swapMissing(current, need, have, pool, lights, SurfacePaletteGenerator::rgbOf);
+    }
+
+    /**
+     * The pure rule behind {@link #swapMissing(String[], int[], Player)}. A slot is short when it places blocks
+     * ({@code need[i] > 0}) and {@code have} holds fewer of its block. Each short slot, the biggest need first, takes
+     * the block nearest its own color (CIELAB distance less {@link PaletteSuggester#familyBonus}) of which {@code have}
+     * holds at least {@code need[i]} and that no other slot uses. Only the accent may become a light.
+     *
+     * @param pool   building blocks in stock (no lights)
+     * @param lights lights in stock, for the accent
+     * @param rgbOf  colors of the current blocks, which need not be in stock
+     * @return a copy of {@code current}; a short slot nothing in stock covers keeps its block
+     */
+    public static String[] swapMissing(String[] current, int[] need, Map<String, Integer> have, List<Swatch> pool,
+                                       List<Swatch> lights, ToIntFunction<String> rgbOf) {
+        String[] out = Arrays.copyOf(current, current.length);
+        List<Integer> shortSlots = new ArrayList<>();
+        for (int i = 0; i < Math.min(out.length, need.length); i++) {
+            if (isShort(out[i], need[i], have)) shortSlots.add(i);
+        }
+        shortSlots.sort((a, b) -> Integer.compare(need[b], need[a]));
+        for (int i : shortSlots) {
+            double[] target = out[i] != null && !out[i].isEmpty() ? PaletteSuggester.lab(rgbOf.applyAsInt(out[i])) : null;
+            Swatch best = null;
+            double bestScore = Double.MAX_VALUE;
+            List<List<Swatch>> sources = i == ACCENT ? List.of(pool, lights) : List.of(pool);
+            for (List<Swatch> from : sources) {
+                for (Swatch w : from) {
+                    if (have.getOrDefault(w.id(), 0) < need[i] || inUse(out, w.id())) continue;
+                    double score = target == null ? 0
+                            : PaletteSuggester.distance(target, PaletteSuggester.lab(w.rgb())) - PaletteSuggester.familyBonus(out[i], w.id());
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = w;
+                    }
+                }
+            }
+            if (best != null) out[i] = best.id();
+        }
+        return out;
+    }
+
+    /** True when a slot places blocks and {@code have} holds fewer than {@code need} of its block. */
+    public static boolean isShort(@Nullable String id, int need, Map<String, Integer> have) {
+        if (need <= 0) return false;
+        return id == null || id.isEmpty() || have.getOrDefault(id, 0) < need;
+    }
+
+    private static boolean inUse(String[] slots, String id) {
+        for (String s : slots) if (id.equals(s)) return true;
+        return false;
+    }
+
+    /**
+     * The distinct values of {@code samples}, most common first (ties keep first-seen order), at most {@code limit};
+     * nulls are skipped. E.g. the blocks a room's walls are built from.
+     */
+    public static <T> List<T> mostCommon(List<T> samples, int limit) {
+        Map<T, Integer> counts = new java.util.LinkedHashMap<>();
+        for (T s : samples) if (s != null) counts.merge(s, 1, Integer::sum);
+        List<T> out = new ArrayList<>(counts.keySet());
+        out.sort((a, b) -> Integer.compare(counts.get(b), counts.get(a)));
+        return new ArrayList<>(out.subList(0, Math.min(Math.max(0, limit), out.size())));
+    }
+
     private static Swatch pick(Role role, double[] target, double refL, List<Swatch> pool, List<Swatch> picked,
                                String anchor, Random rng) {
         Swatch w = PaletteSuggester.pickRole(role, target, refL, pool, picked, anchor, rng);
