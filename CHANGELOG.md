@@ -1,3 +1,13 @@
+## 5.19.43
+
+Only the client needs updating.
+
+- **Surface Designer:** rebuilt on the Fox UI kit. The Floor / Wall / Ceiling tabs and the Brush / Fill / Erase / Pick tools are connected strips, Undo and Redo are icon buttons that grey out when there is nothing to step, sizes use the kit's stepper (wheel, Shift for bigger steps), dropdowns show the drawn chevron and Advanced is a collapsible header. The five palette swatches sit under the canvas with the block picker, lock, block source, Random / Match and themes, so the palette is in view at 1080p without scrolling. Every style tile shows its name on hover.
+- **Composed Room is the default floor:** it is the first tile, and its Field, Frame, Focal Point and Hidden Lighting controls replace Outline. Randomize picks a new set of layers.
+- **Palette source:** Random and Match can take their blocks from all architectural blocks, only craftable blocks, or only what is in your inventory.
+- **Canvas:** cells show the block's own texture once they are 6 px or bigger. The wheel zooms 1x to 4x around the cursor, a middle drag pans, and 0 fits the grid again.
+- **Palette screen:** the block grid and the suggestions leave out TNT, ores, unbreakable and functional blocks by default. A dropdown next to the search box switches to craftable blocks, your inventory, or every scanned block. The suggestion modes sit in a 3 x 3 grid.
+
 ## 5.19.42
 
 Only the client needs updating.

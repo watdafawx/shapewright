@@ -16,6 +16,7 @@ import io.github.watdafawx.shapewright.utilities.ItemQuery;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
+import java.util.function.Predicate;
 
 /**
  * A scrollable, searchable grid of every scanned block, sorted by color (greys by lightness, then around
@@ -41,6 +42,9 @@ public class BlockGrid {
     // Big packs have 18k+ blocks: filter and sort only when something changes
     private List<Item> cache = List.of();
     private Object cacheKey = null;
+    /** Keeps only these blocks (null: all scanned ones); {@link #filterToken} says when the rule changed. */
+    private @Nullable Predicate<Item> filter;
+    private Object filterToken = "";
 
     public BlockGrid() {
         this(false);
@@ -63,6 +67,16 @@ public class BlockGrid {
 
     public String search() { return search; }
 
+    /**
+     * Limits the grid to the blocks {@code rule} accepts (null for every scanned block). {@code token} must differ
+     * whenever the rule's answers can (the grid caches its list by it). Has no effect on {@link #everyBlock()}.
+     */
+    public void setFilter(@Nullable Predicate<Item> rule, Object token) {
+        this.filter = rule;
+        this.filterToken = token;
+        scroll = 0;
+    }
+
     public boolean hideCopies() { return hideCopies; }
 
     public void toggleHideCopies() {
@@ -73,11 +87,12 @@ public class BlockGrid {
     /** Blocks shown, in grid order. */
     public List<Item> items() {
         Map<Item, Integer> colors = every ? Map.of() : hideCopies ? BlockColorCache.distinctColors() : BlockColorCache.colors();
-        Object key = List.of(System.identityHashCode(colors), colors.size(), search, hideCopies);
+        Object key = List.of(System.identityHashCode(colors), colors.size(), search, hideCopies, filterToken);
         if (!key.equals(cacheKey)) {
             ItemQuery query = ItemQuery.parse(search);
             List<Item> list = new ArrayList<>();
             for (Item item : every ? allItems() : colors.keySet()) {
+                if (!every && filter != null && !filter.test(item)) continue;
                 if (BlockSearch.matches(query, item)) list.add(item);
             }
             if (!every) list.sort(Comparator.comparingDouble(item -> hueKey(colors.get(item))));

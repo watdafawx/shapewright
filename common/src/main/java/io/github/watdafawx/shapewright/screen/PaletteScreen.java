@@ -47,6 +47,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import java.util.function.Predicate;
 
 import static io.github.watdafawx.shapewright.screen.Ui.choice;
 import static io.github.watdafawx.shapewright.screen.Ui.w;
@@ -74,6 +75,22 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
 
     private enum Tab { ALL, FAVORITES, PRESETS }
 
+    /** What the block grid and the suggestions may use: a {@link BlockPool.Source}, or every scanned block. */
+    private enum PoolFilter {
+        BUILDING(BlockPool.Source.ALL_ARCHITECTURAL, "shapewright.palette.source.all_architectural"),
+        CRAFTABLE(BlockPool.Source.CRAFTABLE, "shapewright.palette.source.craftable"),
+        INVENTORY(BlockPool.Source.AVAILABLE, "shapewright.palette.source.available"),
+        EVERYTHING(null, "shapewright.screen.palette_pool.everything");
+
+        final @Nullable BlockPool.Source source;
+        final String nameKey;
+
+        PoolFilter(@Nullable BlockPool.Source source, String nameKey) {
+            this.source = source;
+            this.nameKey = nameKey;
+        }
+    }
+
     private final Screen parent;
     /** Set when the palette is being picked for someone else: the building palette is left alone. */
     private final @Nullable Consumer<BlockPalette> use;
@@ -88,6 +105,10 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     private KeepScroll leftScroll; // the left column, which scrolls when the window is short
     private final BlockGrid grid = new BlockGrid();
     private int suggestCount = 5;
+    /** Which blocks the grid and the suggestions draw from: plain building blocks by default (no TNT, ores, unbreakable blocks). */
+    private PoolFilter pool = PoolFilter.BUILDING;
+    /** Bumped to make the grid re-read its filter (the inventory or the scan changed). */
+    private int poolRevision = 0;
     private Mode lastMode = null;
     private long rerollSeed = 0;
     private List<Item> suggestion = List.of();
@@ -151,6 +172,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     protected void build(FlowLayout root) {
         this.root = root;
         BlockColorCache.ensureReady();
+        grid.setFilter(poolRule(), List.of(pool, poolRevision));
         root.surface(Ui.backdrop());
         root.horizontalAlignment(HorizontalAlignment.CENTER).verticalAlignment(VerticalAlignment.CENTER);
 
@@ -223,6 +245,10 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
             if (tab != Tab.ALL) { tab = Tab.ALL; refresh(); }
         });
         searchRow.child(w(search));
+        searchRow.child(w(choice(this, root, I18n.get(pool.nameKey), List.of(PoolFilter.values()), f -> I18n.get(f.nameKey),
+                f -> { pool = f; applyPool(); }, this::rebuildAll))
+                .sizing(Sizing.fixed(104), Sizing.fixed(FIELD_H))
+                .tooltip(Component.translatable("shapewright.screen.palette_pool.description")));
         copiesRow = Containers.horizontalFlow(Sizing.content(), Sizing.fixed(BTN_H));
         copiesRow.gap(4).verticalAlignment(VerticalAlignment.CENTER);
         copiesRow.mouseDown().subscribe((x, y, button) -> {
@@ -232,15 +258,15 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         });
         fillCopies();
         searchRow.child(copiesRow);
-        searchRow.child(w(btn(Component.translatable("shapewright.screen.palette_rescan"), b -> BlockColorCache.scan()))
+        searchRow.child(w(btn(Component.translatable("shapewright.screen.palette_rescan"), b -> { BlockColorCache.scan(); poolRevision++; applyPool(); }))
                 .tooltip(Component.translatable("shapewright.screen.palette_rescan.description")));
         status = Ui.muted(Component.empty());
         searchRow.child(status);
         right.child(searchRow);
 
-        // Suggestion strategies: an even grid of two rows (every button the same width), so none is left alone on a line
+        // Suggestion strategies: an even 3-column grid (every button the same width), so none is left alone on a line
         Mode[] all = Mode.values();
-        int perRow = (all.length + 1) / 2;
+        int perRow = 3;
         FlowLayout modes = Containers.verticalFlow(Sizing.fill(100), Sizing.content());
         modes.gap(3);
         for (int start = 0; start < all.length; start += perRow) {
@@ -559,9 +585,12 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
             Item held = minecraft.player.getMainHandItem().getItem();
             if (colors.containsKey(held)) start.add(swatch(held, colors.get(held)));
         }
-        // Suggestions never offer copies of the same block
+        // Suggestions never offer copies of the same block, nor blocks outside the chosen pool
         List<Swatch> all = new ArrayList<>();
-        BlockColorCache.distinctColors().forEach((item, rgb) -> all.add(swatch(item, rgb)));
+        Predicate<Item> rule = poolRule();
+        BlockColorCache.distinctColors().forEach((item, rgb) -> {
+            if (rule == null || rule.test(item)) all.add(swatch(item, rgb));
+        });
         if (all.isEmpty() || start.isEmpty() && mode != Mode.SURPRISE) {
             suggestion = List.of();
             suggestionNote = I18n.get(all.isEmpty() ? "shapewright.screen.palette_scanning"
@@ -576,6 +605,27 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
             suggestionNote = "";
         }
         fillSuggestion();
+    }
+
+    /** The rule of the chosen pool for one block, or null when every block counts. Lights are included. */
+    private @Nullable Predicate<Item> poolRule() {
+        if (pool.source == null) return null;
+        Predicate<Item> allowed = BlockPool.allowed(pool.source, minecraft != null ? minecraft.player : null);
+        return item -> BlockPool.isArchitectural(BlockPool.traitsOf(item)) && (allowed == null || allowed.test(item));
+    }
+
+    /** Draws the screen again (a control's label changed). */
+    private void rebuildAll() {
+        root.clearChildren();
+        build(root);
+    }
+
+    /** Points the grid at the chosen pool and drops a suggestion made from another one. */
+    private void applyPool() {
+        poolRevision++;
+        grid.setFilter(poolRule(), List.of(pool, poolRevision));
+        suggestion = List.of();
+        suggestionNote = "";
     }
 
     private static Swatch swatch(Item item, int rgb) {
