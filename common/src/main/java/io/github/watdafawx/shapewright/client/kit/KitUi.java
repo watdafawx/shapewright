@@ -101,20 +101,31 @@ public final class KitUi {
     /** The face of a button, for rows and cards that are clicked like one. */
     public static void button(GuiGraphics g, int x, int y, int w, int h, State state) {
         GuiKitTheme t = theme();
-        boolean active = state != State.DISABLED;
-        boolean hovered = state == State.HOVER;
-        t.drawButtonBg(g, x, y, w, h, active, hovered);
-        if (state == State.SELECTED) {
-            int bar = t.dark ? 0xFF7CC0F5 : 0xFF1D62A8;
-            g.fill(x + 2, y + h - 3, x + w - 2, y + h - 1, bar);
-            g.renderOutline(x, y, w, h, bar);
-        }
+        // AE2 marks a picked face by colour alone: the light-blue selection key, never an outline or underline.
+        t.drawButtonBg(g, x, y, w, h, state != State.DISABLED, state == State.HOVER, state == State.SELECTED);
+    }
+
+    /**
+     * The ring around a picked or hovered tile (a swatch, a preset): AE2's selection blue when picked, the same at half strength
+     * on hover. Every clickable tile in the mod uses this, so selection never shows in a second colour.
+     */
+    public static void tileRing(GuiGraphics g, int x, int y, int w, int h, boolean selected, boolean hovered) {
+        GuiKitTheme t = theme();
+        if (selected)
+            g.renderOutline(x, y, w, h, t.rowSelBorder);
+        else if (hovered)
+            g.renderOutline(x, y, w, h, (0x90 << 24) | (t.rowSelBorder & 0xFFFFFF));
+    }
+
+    /** AE2's selection colour as a fill (frosted when glass): a filled track, an ON slot, the part of a range that is picked. */
+    public static int selectionFill() {
+        return theme().btnHoverFill;
     }
 
     /** Text colour for a label drawn on {@link #button}. */
     public static int buttonText(State state) {
         GuiKitTheme t = theme();
-        return state == State.DISABLED ? t.btnDisabledText : state == State.HOVER ? t.btnHoverText : t.btnText;
+        return state == State.DISABLED ? t.btnDisabledText : state == State.HOVER || state == State.SELECTED ? t.btnHoverText : t.btnText;
     }
 
     /** One list row: resting, hovered or the picked one. */

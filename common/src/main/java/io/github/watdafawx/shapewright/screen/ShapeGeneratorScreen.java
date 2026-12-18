@@ -1992,7 +1992,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
             int handleX = x + 1 + (int) Math.round(preview.layerFraction(params) * travel);
             // What is shown, filled in up to the handle
             if (preview.layer >= 0) {
-                context.fill(x + 2, y + 5, handleX + HANDLE_W / 2, y + H - 5, 0xFF000000 | KitUi.color(KitUi.Role.ACCENT));
+                context.fill(x, y + 5, handleX + HANDLE_W / 2, y + H - 4, KitUi.selectionFill());
             }
             boolean hot = dragging || isInBoundingBox(mouseX, mouseY);
             KitUi.button(context, handleX, y, HANDLE_W, H,

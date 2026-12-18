@@ -261,9 +261,7 @@ public class KitPopover extends AbstractWidget {
         gg.pose().pushPose();
         gg.pose().translate(0.0F, 0.0F, 400.0F);
 
-        gg.fill(x + 2, y + 3, x + w + 2, y + h + 3, theme.dark ? 0x66000000 : 0x40000000);
-        // A dark rim all round: the popover floats over a panel of the same colour, so the panel's own border is not enough to separate them.
-        gg.renderOutline(x - 1, y - 1, w + 2, h + 2, theme.dark ? 0xFF10121A : 0xFF3C3E50);
+        // No drop shadow (AE2 draws none): the panel's own outline separates it from the panel beneath.
         theme.drawPanel(gg, x, y, w, h);
         drawCaret(gg, theme, x, y, w, h);
 
@@ -285,7 +283,7 @@ public class KitPopover extends AbstractWidget {
 
     /** A pixel triangle on the edge facing the anchor: outlined in the panel's dark line, filled with the panel colour. */
     private void drawCaret(GuiGraphics gg, GuiKitTheme theme, int x, int y, int w, int h) {
-        int line = theme.glass ? theme.edge : theme.dark ? 0xFF10121A : 0xFF3C3E50;
+        int line = theme.edge;
         int fill = theme.panelFill;
 
         // d = 0 is the apex, CARET - 1 the row touching the panel; lateral runs -d..d. Rows d >= CARET are inside the panel,

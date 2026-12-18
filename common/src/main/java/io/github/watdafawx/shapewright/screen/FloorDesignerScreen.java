@@ -1125,8 +1125,8 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
                     ctx.fill(ox + c * px, oy + r * px, ox + (c + 1) * px, oy + (r + 1) * px, colors[idx]);
                 }
             }
-            // The picked style and the hovered one are ringed in the theme's own colours
-            if (selected || hover) ctx.renderOutline(x, y, width, height, KitUi.color(selected ? Role.ACCENT : Role.TEXT));
+            // The picked style and the hovered one are ringed in AE2's selection blue, like every other tile
+            KitUi.tileRing(ctx, x, y, width, height, selected, hover);
         }
 
         @Override

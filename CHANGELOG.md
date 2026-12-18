@@ -1,3 +1,11 @@
+## 5.19.44
+
+Only the client needs updating.
+
+- **AE2 look, exactly:** buttons, panels, fields, slots, scrollbars, switches and tick boxes now use AE2's own shapes and colours, and the Dark theme uses AE2 Darkmode's. Done, Use Floor, Build it and other main buttons no longer have a green outline and green bar under them: they are ordinary AE2 buttons.
+- **Selection is one colour:** picked tabs, tools, toggles and tiles light up in AE2's light blue instead of an outline with a bar under it. Floor style tiles were ringed in gold and palette swatches in blue: both now use blue. Hotbar slots in use on the Palette screen are tinted blue instead of green, and the layer slider fills in blue instead of gold.
+- Popovers no longer cast a drop shadow, and sliders no longer get an outline on hover.
+
 ## 5.19.43
 
 Only the client needs updating.

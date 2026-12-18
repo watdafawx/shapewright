@@ -704,8 +704,9 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
                     int sx = x + slot * SLOT;
                     boolean on = palette.hasHotbarSlot(slot);
                     KitSprites.drawSlot(g, KitTheme.get(), sx, y);
-                    if (on) g.fill(sx + 1, y + 1, sx + SLOT - 3, y + SLOT - 3, (KitUi.color(Role.OK) & 0xFFFFFF) | ON_SLOT_ALPHA);
-                    if (on) g.renderOutline(sx, y, SLOT - 2, SLOT - 2, 0xFF000000 | KitUi.color(Role.OK));
+                    // A slot in use: AE2's selection blue washed over the slot and ringed, as a picked tile
+                    if (on) g.fill(sx + 1, y + 1, sx + SLOT - 3, y + SLOT - 3, (KitUi.selectionFill() & 0xFFFFFF) | ON_SLOT_ALPHA);
+                    if (on) KitUi.tileRing(g, sx, y, SLOT - 2, SLOT - 2, true, false);
                     ItemStack stack = minecraft != null && minecraft.player != null ? minecraft.player.getInventory().getItem(slot) : ItemStack.EMPTY;
                     g.renderItem(stack, sx + 1, y + 1);
                     if (over(mouseX, mouseY, sx, y) && !stack.isEmpty()) hoveredItem = stack.getItem();

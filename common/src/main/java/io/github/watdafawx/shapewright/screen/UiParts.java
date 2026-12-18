@@ -69,12 +69,11 @@ final class UiParts {
             GuiKitTheme t = KitTheme.get();
             KitButton.paintFace(gg, t, this, selected, primary);
             if (dropdown == null) {
-                KitButton.paintLabel(gg, t, this, getMessage());
+                KitButton.paintLabel(gg, t, this, getMessage(), selected);
                 return;
             }
-            boolean hovered = active && isHovered();
-            int color = !active ? t.btnDisabledText : hovered ? t.btnHoverText : t.btnText;
-            int yOff = t.buttonTextYOffset(active, hovered);
+            int color = KitButton.labelColor(t, this, selected);
+            int yOff = t.buttonTextYOffset(active, KitButton.isHot(this));
             var font = Minecraft.getInstance().font;
             int right = getX() + width - 14;
             int startX = getX() + Math.max(4, (right - getX() - font.width(dropdown)) / 2);
@@ -102,10 +101,9 @@ final class UiParts {
         public void renderWidget(net.minecraft.client.gui.GuiGraphics gg, int mouseX, int mouseY, float delta) {
             GuiKitTheme t = KitTheme.get();
             KitButton.paintFace(gg, t, this, selected, false);
-            boolean hovered = active && isHovered();
-            int color = !active ? t.btnDisabledText : hovered ? t.btnHoverText : t.btnText;
+            int color = KitButton.labelColor(t, this, selected);
             KitSprites.drawIcon(gg, t, icon, getX() + (width - 16) / 2,
-                    getY() + (height - 16) / 2 + t.buttonTextYOffset(active, hovered), color);
+                    getY() + (height - 16) / 2 + t.buttonTextYOffset(active, KitButton.isHot(this)), color);
         }
     }
 
@@ -253,7 +251,7 @@ final class UiParts {
     }
 
     /**
-     * A block swatch: the kit's slot cell with the item in it, its slot number small in the top-left corner and a gold lock badge
+     * A block swatch: the kit's slot cell with the item in it, its slot number small in the top-left corner and a lock badge
      * in the bottom-right when locked. Left click picks it, right click locks or unlocks it.
      */
     static final class Swatch extends BaseComponent {
@@ -281,12 +279,7 @@ final class UiParts {
             GuiKitTheme t = KitTheme.get();
             KitSprites.drawSlot(ctx, t, x + 1, y + 1);
             if (stack != null && !stack.isEmpty()) ctx.renderItem(stack, x + 2, y + 2);
-            boolean hovered = isInBoundingBox(mouseX, mouseY);
-            if (selected) {
-                ctx.renderOutline(x, y, width, height, t.rowSelBorder);
-            } else if (hovered) {
-                ctx.renderOutline(x, y, width, height, (0x90 << 24) | (t.rowSelBorder & 0xFFFFFF));
-            }
+            KitUi.tileRing(ctx, x, y, width, height, selected, isInBoundingBox(mouseX, mouseY));
             // Corner marks sit above the item (items draw up to z 150 + their depth).
             var pose = ctx.pose();
             pose.pushPose();
@@ -300,7 +293,7 @@ final class UiParts {
             }
             if (locked) {
                 ctx.fill(x + width - 8, y + height - 8, x + width - 1, y + height - 1, (0xD0 << 24) | (t.panelBg & 0xFFFFFF));
-                KitSprites.drawIcon(ctx, t, KitSprites.Icon.LOCK, x + width - 8.5f, y + height - 8.5f, 0.5f, t.accentGold);
+                KitSprites.drawIcon(ctx, t, KitSprites.Icon.LOCK, x + width - 8.5f, y + height - 8.5f, 0.5f, t.text);
             }
             pose.popPose();
         }
@@ -377,7 +370,7 @@ final class UiParts {
 
         @Override
         public void drawFocusHighlight(OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
-            // The kit field draws its own focus ring.
+            // No focus frame: as in AE2, the caret alone shows the field has focus.
         }
     }
 
