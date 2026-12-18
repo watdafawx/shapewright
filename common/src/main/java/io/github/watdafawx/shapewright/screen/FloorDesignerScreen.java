@@ -814,13 +814,13 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
                     themeStatus = null;
                     rebuildScreen();
                 }, () -> {}))
-                .sizing(Sizing.fixed(84), Sizing.fixed(CONTROL_H))
+                .sizing(Sizing.fixed(74), Sizing.fixed(CONTROL_H))
                 .tooltip(Component.translatable("shapewright.surface_designer.source.description")));
         ButtonComponent randBtn = Ui.flatBtn(Component.literal("Random"), b -> randomizePalette());
         ButtonComponent matchBtn = Ui.flatBtn(Component.literal("Match"), b -> matchLockedPalette());
-        tools.child(w(randBtn).sizing(Sizing.fixed(font.width(randBtn.getMessage()) + 12), Sizing.fixed(CONTROL_H))
+        tools.child(w(randBtn).sizing(Sizing.fixed(font.width(randBtn.getMessage()) + 10), Sizing.fixed(CONTROL_H))
                 .tooltip(Component.translatable("shapewright.surface_designer.random_palette")));
-        tools.child(w(matchBtn).sizing(Sizing.fixed(font.width(matchBtn.getMessage()) + 12), Sizing.fixed(CONTROL_H))
+        tools.child(w(matchBtn).sizing(Sizing.fixed(font.width(matchBtn.getMessage()) + 10), Sizing.fixed(CONTROL_H))
                 .tooltip(Component.translatable("shapewright.surface_designer.match_palette")));
 
         List<FloorThemes.Theme> themes = FloorThemes.get();

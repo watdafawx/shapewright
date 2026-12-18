@@ -446,7 +446,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         }
         tabs.child(Ui.hspace());
         tabs.child(copiesRow);
-        tabs.child(status.margins(Insets.left(6)));
+        tabs.child(status.margins(Insets.left(2)));
     }
 
     private void fillContent() {
