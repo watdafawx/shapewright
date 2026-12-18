@@ -1,3 +1,9 @@
+## 5.19.42
+
+- **Architectural palettes:** a new Architectural suggestion builds palettes by the 70/20/10 rule. It picks a calm base, a close-value secondary like a weathered twin, a trim with strong light/dark contrast and a matched accent. Suggestions now prefer blocks of the same material or mod, so Create, Chipped or Quark blocks pair with their own family.
+- **Palette generator works with any modpack:** blocks are chosen by their properties rather than a vanilla name list. Accents can use any modded light block, not only the six vanilla lights. The generator can also limit itself to craftable blocks, blocks in your inventory, or a single mod (the Floor Designer controls come in a later update).
+- **Composed Room floor style:** builds a room floor from four layers: a calm field (plain, weathered, parquet, herringbone, diagonal tile or edge gradient), a frame (inset border, double pinstripe, corner bosses or runner), a focal point (medallion, octagon, diamond or compass) and optional hidden lights. Lights sit on an even grid 5-6 blocks apart to keep the room mob-proof. The style fills any rectangular room and keeps details in proportion, so small rooms stay calm. Long rooms get one focal point per bay.
+
 ## 5.19.41
 
 Only the client needs updating.

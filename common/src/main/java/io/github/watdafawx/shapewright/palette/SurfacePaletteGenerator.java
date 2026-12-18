@@ -1,219 +1,170 @@
 package io.github.watdafawx.shapewright.palette;
 
+import io.github.watdafawx.shapewright.palette.PaletteSuggester.Role;
+import io.github.watdafawx.shapewright.palette.PaletteSuggester.Swatch;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashSet;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.Set;
+import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 
 /**
  * Generates harmonious 5-slot architectural palettes ({@code [base, primary, secondary, trim, accent]})
  * either completely at random or matched to any locked anchor slots (e.g. Base and Primary, or any subset).
+ * <p>
+ * Uses {@link PaletteSuggester}'s CIELAB roles (70/20/10: calm base, close-value secondary, crisp trim,
+ * matched accent) on the blocks {@link BlockPool} allows, so it works with any modpack, only craftable blocks or
+ * only what the player has. The accent prefers one of the pack's lights. Client-side (reads the color scan).
  */
 public final class SurfacePaletteGenerator {
 
-    private static final String[] LIGHT_BLOCKS = {
-            "minecraft:sea_lantern",
-            "minecraft:glowstone",
-            "minecraft:shroomlight",
-            "minecraft:ochre_froglight",
-            "minecraft:verdant_froglight",
-            "minecraft:pearlescent_froglight"
-    };
-
-    private static final String[] EXCLUDE_FRAGMENTS = {
-            "tnt", "spawner", "command", "barrier", "bedrock", "sponge", "slime", "honey",
-            "magma", "ice", "leaves", "ore", "coral", "egg", "cake", "redstone", "piston",
-            "observer", "dropper", "dispenser", "furnace", "smoker", "blast", "crafting",
-            "jukebox", "note_block", "melon", "pumpkin", "hay", "target", "sculk", "mushroom",
-            "bee", "hive", "composter", "barrel", "bookshelf", "lectern", "loom", "cartography",
-            "fletching", "smithing", "chiseled_bookshelf", "crafter", "vault", "trial",
-            "shulker", "glazed", "powder", "sand", "gravel", "dirt", "grass", "podzol",
-            "mycelium", "farmland", "path", "snow", "clay", "soul_", "netherrack", "end_stone",
-            "raw_", "ancient_debris", "netherite", "diamond_block", "emerald_block", "lapis_block",
-            "gold_block", "iron_block", "coal_block", "dried_kelp", "bone_block", "wart_block"
-    };
-
-    private record Entry(String id, float h, float s, float l) {}
+    public static final int SLOTS = 5;
+    private static final int BASE = 0, PRIMARY = 1, SECONDARY = 2, TRIM = 3, ACCENT = 4;
+    /** How often the accent is a light (when the pool has one). */
+    private static final float LIGHT_ACCENT_CHANCE = 0.75f;
+    /** Hue turns for the primary: same family, neighbors, opposite. */
+    private static final double[] HARMONY_SHIFTS = {0, 0, 28, -28, 180, 150, -150};
 
     private SurfacePaletteGenerator() {}
 
     /**
-     * Generates a 5-slot palette. Any slot with {@code locked[i] == true} is preserved verbatim;
-     * unlocked slots are chosen to harmonize with the locked anchors (or a random anchor if none locked).
+     * Generates a 5-slot palette from every architectural block. Any slot with {@code locked[i] == true} is
+     * preserved verbatim; unlocked slots are chosen to harmonize with the locked anchors (or a random calm base
+     * if none are locked).
      */
     public static String[] generate(String[] current, boolean[] locked, Random rng) {
-        List<Entry> pool = buildPool();
-        String[] out = current.clone();
-        if (pool.isEmpty()) return out;
+        return generate(current, locked, BlockPool.Source.ALL_ARCHITECTURAL, null, rng);
+    }
 
-        Set<String> used = new HashSet<>();
-        List<Entry> anchors = new ArrayList<>();
-        for (int i = 0; i < 5; i++) {
-            if (locked != null && i < locked.length && locked[i] && current[i] != null && !current[i].isEmpty()) {
-                used.add(current[i]);
-                anchors.add(entryOf(current[i]));
+    /**
+     * Like {@link #generate(String[], boolean[], Random)}, from the blocks of {@code source} (for the local
+     * player) and, when {@code modFilter} is set, of that mod only (e.g. {@code "create"}).
+     */
+    public static String[] generate(String[] current, boolean[] locked, BlockPool.Source source,
+                                    @Nullable String modFilter, Random rng) {
+        return generate(current, locked, BlockPool.allowed(source, localPlayer()), modFilter, rng);
+    }
+
+    /**
+     * Like {@link #generate(String[], boolean[], Random)}, from the blocks {@code allowed} accepts (null for
+     * any), e.g. {@link BlockPool#available(Map, int)} with counts from an ME network.
+     */
+    public static String[] generate(String[] current, boolean[] locked, @Nullable Predicate<Item> allowed,
+                                    @Nullable String modFilter, Random rng) {
+        Map<Item, Integer> colors = BlockColorCache.distinctColors();
+        List<Swatch> pool = BlockPool.swatches(BlockPool.filter(colors, modFilter, allowed, false));
+        List<Swatch> lights = BlockPool.swatches(BlockPool.filter(colors, modFilter, allowed, true));
+        return compose(current, locked, pool, lights, SurfacePaletteGenerator::rgbOf, rng);
+    }
+
+    /**
+     * The palette rules on plain swatches (pure; what {@code generate} runs).
+     *
+     * @param pool   building blocks to choose from (no lights)
+     * @param lights light blocks for the accent; may be empty
+     * @param rgbOf  colors of locked blocks that may not be in the pools
+     * @return a copy of {@code current} (at least 5 long) with every unlocked slot filled where a block fits;
+     *         a slot nothing fits keeps its current block
+     */
+    public static String[] compose(String[] current, boolean[] locked, List<Swatch> pool, List<Swatch> lights,
+                                   ToIntFunction<String> rgbOf, Random rng) {
+        String[] out = Arrays.copyOf(current, Math.max(SLOTS, current.length));
+        if (pool.isEmpty() && lights.isEmpty()) return out;
+
+        Map<String, Integer> known = new HashMap<>();
+        for (Swatch w : pool) known.put(w.id(), w.rgb());
+        for (Swatch w : lights) known.put(w.id(), w.rgb());
+        ToIntFunction<String> color = id -> known.containsKey(id) ? known.get(id) : rgbOf.applyAsInt(id);
+
+        Swatch[] slot = new Swatch[SLOTS];
+        List<Swatch> picked = new ArrayList<>();
+        String anchor = null;
+        for (int i = 0; i < SLOTS; i++) {
+            if (isLocked(locked, i) && out[i] != null && !out[i].isEmpty()) {
+                slot[i] = new Swatch(out[i], color.applyAsInt(out[i]));
+                picked.add(slot[i]);
+                if (anchor == null) anchor = out[i];
             }
         }
 
-        // Determine primary anchor hue/lightness
-        Entry anchorA;
-        Entry anchorB = null;
-        if (anchors.isEmpty()) {
-            anchorA = pool.get(rng.nextInt(pool.size()));
-        } else {
-            anchorA = anchors.getFirst();
-            if (anchors.size() >= 2) anchorB = anchors.get(1);
-        }
-
-        // Pick a color harmony offset
-        float[] schemes = {28f, -28f, 180f, 150f, -150f, 120f, 0f};
-        float harmonyShift = schemes[rng.nextInt(schemes.length)];
-        float baseH = anchorA.h();
-        float baseL = anchorA.l();
-        float primaryH = anchorB != null ? anchorB.h() : wrapHue(baseH + harmonyShift);
-        float primaryS = anchorB != null ? anchorB.s() : Math.max(0.28f, Math.min(0.75f, anchorA.s() + 0.25f));
-        float primaryL = anchorB != null ? anchorB.l() : (baseL > 0.55f ? 0.42f : 0.62f);
-
-        // Slot 0: Base (calm foundation)
-        if (!isLocked(locked, 0)) {
-            float targetL = primaryL > 0.52f ? 0.28f + rng.nextFloat() * 0.14f : 0.65f + rng.nextFloat() * 0.18f;
-            float targetS = Math.min(0.30f, anchorA.s() * 0.6f);
-            out[0] = pickClosest(pool, used, baseH, targetS, targetL, rng);
-        }
-
-        // Slot 1: Primary (bold pattern color)
-        if (!isLocked(locked, 1)) {
-            out[1] = pickClosest(pool, used, primaryH, primaryS, primaryL, rng);
-        }
-
-        // Slot 2: Secondary (supporting mid-tone between Base and Primary)
-        if (!isLocked(locked, 2)) {
-            float secH = lerpHue(entryOf(out[0]).h(), entryOf(out[1]).h(), 0.5f);
-            float secS = (entryOf(out[0]).s() + entryOf(out[1]).s()) * 0.5f;
-            float secL = (entryOf(out[0]).l() + entryOf(out[1]).l()) * 0.5f;
-            out[2] = pickClosest(pool, used, secH, secS, secL, rng);
-        }
-
-        // Slot 3: Trim (high-contrast architectural border/frame)
-        if (!isLocked(locked, 3)) {
-            float avgL = (entryOf(out[0]).l() + entryOf(out[1]).l()) * 0.5f;
-            float trimL = avgL > 0.48f ? 0.18f + rng.nextFloat() * 0.12f : 0.78f + rng.nextFloat() * 0.12f;
-            float trimS = Math.min(0.35f, entryOf(out[1]).s() * 0.5f);
-            out[3] = pickClosest(pool, used, primaryH, trimS, trimL, rng);
-        }
-
-        // Slot 4: Accent (emissive light block matching the palette, or bright focal jewel)
-        if (!isLocked(locked, 4)) {
-            if (rng.nextFloat() < 0.75f) {
-                List<Entry> lights = new ArrayList<>();
-                for (String id : LIGHT_BLOCKS) {
-                    if (!used.contains(id)) lights.add(entryOf(id));
-                }
-                if (!lights.isEmpty()) {
-                    out[4] = pickClosest(lights, used, primaryH, 0.55f, 0.78f, rng);
-                } else {
-                    out[4] = pickClosest(pool, used, wrapHue(primaryH + 180f), 0.75f, 0.72f, rng);
-                }
+        // Base: locked, derived from the first locked block, or a random calm block
+        if (slot[BASE] == null) {
+            if (anchor != null) {
+                double[] a = PaletteSuggester.lch(PaletteSuggester.lab(color.applyAsInt(anchor)));
+                slot[BASE] = PaletteSuggester.pickRole(Role.BASE, PaletteSuggester.roleTarget(Role.BASE, a, 0), a[0], pool, picked, anchor, rng);
             } else {
-                out[4] = pickClosest(pool, used, wrapHue(primaryH + 180f), 0.72f, 0.72f, rng);
+                slot[BASE] = randomCalm(pool, rng);
+            }
+            if (slot[BASE] != null) {
+                picked.add(slot[BASE]);
+                if (anchor == null) anchor = slot[BASE].id();
+            }
+        }
+        if (slot[BASE] == null) return out;
+        double[] b = PaletteSuggester.lch(PaletteSuggester.lab(slot[BASE].rgb()));
+        double shift = HARMONY_SHIFTS[rng.nextInt(HARMONY_SHIFTS.length)];
+
+        if (slot[PRIMARY] == null) slot[PRIMARY] = pick(Role.PRIMARY, PaletteSuggester.roleTarget(Role.PRIMARY, b, shift), b[0], pool, picked, anchor, rng);
+        if (slot[SECONDARY] == null) slot[SECONDARY] = pick(Role.SECONDARY, PaletteSuggester.roleTarget(Role.SECONDARY, b, 0), b[0], pool, picked, anchor, rng);
+        // The trim contrasts with the base, the field it frames
+        if (slot[TRIM] == null) slot[TRIM] = pick(Role.TRIM, PaletteSuggester.roleTarget(Role.TRIM, b, 0), b[0], pool, picked, anchor, rng);
+        if (slot[ACCENT] == null) {
+            double[] p = slot[PRIMARY] != null ? PaletteSuggester.lch(PaletteSuggester.lab(slot[PRIMARY].rgb())) : b;
+            double accentHue = p[1] >= 6 ? p[2] : b[2];
+            if (!lights.isEmpty() && (pool.isEmpty() || rng.nextFloat() < LIGHT_ACCENT_CHANCE)) {
+                // Lights: the one nearest the palette's hue, bright
+                slot[ACCENT] = pick(Role.ACCENT, new double[]{78, 40, accentHue}, b[0], lights, picked, anchor, rng);
+            }
+            if (slot[ACCENT] == null) {
+                double[] t = PaletteSuggester.roleTarget(Role.ACCENT, new double[]{b[0], p[1], accentHue}, rng.nextBoolean() ? 0 : 180);
+                slot[ACCENT] = pick(Role.ACCENT, t, b[0], pool, picked, anchor, rng);
             }
         }
 
+        for (int i = 0; i < SLOTS; i++) if (!isLocked(locked, i) && slot[i] != null) out[i] = slot[i].id();
         return out;
+    }
+
+    private static Swatch pick(Role role, double[] target, double refL, List<Swatch> pool, List<Swatch> picked,
+                               String anchor, Random rng) {
+        Swatch w = PaletteSuggester.pickRole(role, target, refL, pool, picked, anchor, rng);
+        if (w != null) picked.add(w);
+        return w;
+    }
+
+    /** A random block calm enough for a base (low chroma, not too dark or bright), or any block if none is. */
+    private static Swatch randomCalm(List<Swatch> pool, Random rng) {
+        if (pool.isEmpty()) return null;
+        List<Swatch> calm = new ArrayList<>();
+        for (Swatch w : pool) {
+            double[] c = PaletteSuggester.lch(PaletteSuggester.lab(w.rgb()));
+            if (c[1] <= 20 && c[0] >= 28 && c[0] <= 85) calm.add(w);
+        }
+        List<Swatch> from = calm.isEmpty() ? pool : calm;
+        return from.get(rng.nextInt(from.size()));
     }
 
     private static boolean isLocked(boolean[] locked, int i) {
         return locked != null && i < locked.length && locked[i];
     }
 
-    private static List<Entry> buildPool() {
-        List<Entry> list = new ArrayList<>();
-        Map<Item, Integer> map = BlockColorCache.distinctColors();
-        for (var e : map.entrySet()) {
-            ResourceLocation loc = BuiltInRegistries.ITEM.getKey(e.getKey());
-            if (loc == null) continue;
-            String path = loc.getPath();
-            if (isExcluded(path)) continue;
-            float[] hsl = rgbToHsl(e.getValue());
-            list.add(new Entry(loc.toString(), hsl[0], hsl[1], hsl[2]));
-        }
-        return list;
-    }
-
-    private static boolean isExcluded(String path) {
-        for (String bad : EXCLUDE_FRAGMENTS) {
-            if (path.contains(bad)) return true;
-        }
-        return false;
-    }
-
-    private static Entry entryOf(String id) {
+    private static int rgbOf(String id) {
         ResourceLocation loc = id == null ? null : ResourceLocation.tryParse(id);
-        Item item = loc == null ? null : BuiltInRegistries.ITEM.get(loc);
-        int rgb = item != null ? BlockColorCache.colorOf(item) : 0x808080;
-        float[] hsl = rgbToHsl(rgb);
-        return new Entry(id != null ? id : "minecraft:stone", hsl[0], hsl[1], hsl[2]);
+        if (loc == null) return 0x808080;
+        return BuiltInRegistries.ITEM.getOptional(loc).map(BlockColorCache::colorOf).orElse(0x808080);
     }
 
-    private static String pickClosest(List<Entry> pool, Set<String> used, float th, float ts, float tl, Random rng) {
-        List<Entry> candidates = new ArrayList<>();
-        for (Entry e : pool) {
-            if (!used.contains(e.id())) candidates.add(e);
-        }
-        if (candidates.isEmpty()) candidates.addAll(pool);
-        candidates.sort(Comparator.comparingDouble(e -> colorDist(e, th, ts, tl)));
-        int topK = Math.min(5, candidates.size());
-        Entry chosen = candidates.get(rng.nextInt(topK));
-        used.add(chosen.id());
-        return chosen.id();
-    }
-
-    private static double colorDist(Entry e, float th, float ts, float tl) {
-        float dh = Math.abs(e.h() - th);
-        if (dh > 180f) dh = 360f - dh;
-        double hNorm = (dh / 180.0) * Math.max(0.2, ts);
-        double ds = e.s() - ts;
-        double dl = (e.l() - tl) * 1.4;
-        return hNorm * hNorm + ds * ds + dl * dl;
-    }
-
-    private static float wrapHue(float h) {
-        float r = h % 360f;
-        return r < 0 ? r + 360f : r;
-    }
-
-    private static float lerpHue(float a, float b, float t) {
-        float diff = b - a;
-        if (diff > 180f) diff -= 360f;
-        if (diff < -180f) diff += 360f;
-        return wrapHue(a + diff * t);
-    }
-
-    private static float[] rgbToHsl(int rgb) {
-        float r = ((rgb >> 16) & 0xFF) / 255f;
-        float g = ((rgb >> 8) & 0xFF) / 255f;
-        float b = (rgb & 0xFF) / 255f;
-        float max = Math.max(r, Math.max(g, b));
-        float min = Math.min(r, Math.min(g, b));
-        float l = (max + min) * 0.5f;
-        float s, h;
-        if (max == min) {
-            h = 0f;
-            s = 0f;
-        } else {
-            float d = max - min;
-            s = l > 0.5f ? d / (2f - max - min) : d / (max + min);
-            if (max == r) h = ((g - b) / d + (g < b ? 6f : 0f)) * 60f;
-            else if (max == g) h = ((b - r) / d + 2f) * 60f;
-            else h = ((r - g) / d + 4f) * 60f;
-        }
-        return new float[]{h, s, l};
+    private static @Nullable Player localPlayer() {
+        return Minecraft.getInstance().player;
     }
 }

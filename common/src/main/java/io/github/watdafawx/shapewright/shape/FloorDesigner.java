@@ -1,5 +1,9 @@
 package io.github.watdafawx.shapewright.shape;
 
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 
 /**
@@ -30,7 +34,9 @@ public final class FloorDesigner {
         GRADIENT("gradient"),
         HERRINGBONE("herringbone"),
         PARQUET("parquet"),
-        RUG_RUNNER("rug_runner");
+        RUG_RUNNER("rug_runner"),
+        /** A room floor stacked from {@link ComposerConfig} layers: field, frame, focal point, hidden lights. */
+        COMPOSED("composed");
 
         public final String key;
         Style(String key) { this.key = key; }
@@ -50,7 +56,98 @@ public final class FloorDesigner {
         public String getNameKey() { return "shapewright.floor_designer.outline." + key; }
     }
 
-    public record Config(Style style, Outline outline, int width, int depth, int symmetry, int complexity, int seed, boolean border) {
+    /** The calm field that covers most of a composed floor (BASE with SECONDARY, its close-value twin). */
+    public enum FieldStyle {
+        /** One block. */
+        PLAIN("plain"),
+        /** About one block in six is the secondary, scattered like wear. */
+        WEATHERED("weathered"),
+        /** Basketweave of 2x1 planks (complexity up to 2) or 3x1 planks. */
+        PARQUET("parquet"),
+        /** Zig-zag plank rows meeting in a V on the center line. */
+        HERRINGBONE("herringbone"),
+        /** Diamond (45 degree) checker. */
+        DIAGONAL_TILE("diagonal_tile"),
+        /** Secondary at the walls fading (dithered) to base at the center. */
+        GRADIENT("gradient");
+
+        public final String key;
+        FieldStyle(String key) { this.key = key; }
+        public String getNameKey() { return "shapewright.floor_designer.field." + key; }
+    }
+
+    /** Lines and bands that frame a composed floor (TRIM and PRIMARY). */
+    public enum FrameStyle {
+        NONE("none"),
+        /** A trim line inset from the walls, with a primary band inside it on bigger floors. */
+        INSET_BORDER("inset_border"),
+        /** A trim line and a primary line two blocks inside it. */
+        DOUBLE_PINSTRIPE("double_pinstripe"),
+        /** An inset trim line with square bosses (accent centers) on its corners. */
+        CORNER_BOSSES("corner_bosses"),
+        /** A carpet runner along the long axis, edged in trim, with primary lozenges. */
+        RUNNER("runner");
+
+        public final String key;
+        FrameStyle(String key) { this.key = key; }
+        public String getNameKey() { return "shapewright.floor_designer.frame." + key; }
+    }
+
+    /** The centerpiece of a composed floor; long rooms get one per square bay. */
+    public enum FocalStyle {
+        NONE("none"),
+        MEDALLION("medallion"),
+        OCTAGON("octagon"),
+        DIAMOND("diamond"),
+        COMPASS("compass");
+
+        public final String key;
+        FocalStyle(String key) { this.key = key; }
+        public String getNameKey() { return "shapewright.floor_designer.focal." + key; }
+    }
+
+    /**
+     * The layers of a {@link Style#COMPOSED} floor. {@code lightSpacing} 0 picks 5 or 6 to suit the room;
+     * otherwise 4..8 blocks between hidden lights.
+     */
+    public record ComposerConfig(FieldStyle field, FrameStyle frame, FocalStyle focal, boolean hiddenLighting, int lightSpacing) {
+        public ComposerConfig {
+            if (field == null) field = FieldStyle.PLAIN;
+            if (frame == null) frame = FrameStyle.NONE;
+            if (focal == null) focal = FocalStyle.NONE;
+            lightSpacing = lightSpacing <= 0 ? 0 : Math.max(4, Math.min(8, lightSpacing));
+        }
+
+        public ComposerConfig(FieldStyle field, FrameStyle frame, FocalStyle focal, boolean hiddenLighting) {
+            this(field, frame, focal, hiddenLighting, 0);
+        }
+
+        public static ComposerConfig defaults() {
+            return new ComposerConfig(FieldStyle.WEATHERED, FrameStyle.INSET_BORDER, FocalStyle.MEDALLION, true);
+        }
+
+        /** Layers chosen from a seed (what Randomize gives when no layers were picked). Always lit. */
+        public static ComposerConfig fromSeed(int seed) {
+            Random r = new Random(seed * 0x5DEECE66DL + 0x2F0F);
+            FieldStyle[] fields = FieldStyle.values();
+            FrameStyle[] frames = {FrameStyle.INSET_BORDER, FrameStyle.DOUBLE_PINSTRIPE, FrameStyle.CORNER_BOSSES,
+                    FrameStyle.RUNNER, FrameStyle.INSET_BORDER, FrameStyle.NONE};
+            FocalStyle[] focals = {FocalStyle.MEDALLION, FocalStyle.OCTAGON, FocalStyle.DIAMOND, FocalStyle.COMPASS};
+            return new ComposerConfig(fields[r.nextInt(fields.length)], frames[r.nextInt(frames.length)],
+                    focals[r.nextInt(focals.length)], true);
+        }
+
+        public ComposerConfig withField(FieldStyle f) { return new ComposerConfig(f, frame, focal, hiddenLighting, lightSpacing); }
+        public ComposerConfig withFrame(FrameStyle f) { return new ComposerConfig(field, f, focal, hiddenLighting, lightSpacing); }
+        public ComposerConfig withFocal(FocalStyle f) { return new ComposerConfig(field, frame, f, hiddenLighting, lightSpacing); }
+        public ComposerConfig withHiddenLighting(boolean on) { return new ComposerConfig(field, frame, focal, on, lightSpacing); }
+    }
+
+    /**
+     * @param composer layers for {@link Style#COMPOSED}; null derives them from {@code seed}. Other styles ignore it.
+     */
+    public record Config(Style style, Outline outline, int width, int depth, int symmetry, int complexity, int seed, boolean border,
+                         @Nullable ComposerConfig composer) {
         public Config {
             width = Math.max(11, Math.min(81, width | 1));
             depth = Math.max(11, Math.min(81, depth | 1));
@@ -58,8 +155,26 @@ public final class FloorDesigner {
             complexity = Math.max(1, Math.min(5, complexity));
         }
 
+        public Config(Style style, Outline outline, int width, int depth, int symmetry, int complexity, int seed, boolean border) {
+            this(style, outline, width, depth, symmetry, complexity, seed, border, null);
+        }
+
         public Config(Style style, Outline outline, int size, int symmetry, int complexity, int seed, boolean border) {
-            this(style, outline, size, size, symmetry, complexity, seed, border);
+            this(style, outline, size, size, symmetry, complexity, seed, border, null);
+        }
+
+        /** A composed room floor of {@code width x depth}. */
+        public static Config composed(int width, int depth, ComposerConfig composer, int complexity, int seed, boolean border) {
+            return new Config(Style.COMPOSED, Outline.SQUARE, width, depth, 8, complexity, seed, border, composer);
+        }
+
+        public Config withComposer(@Nullable ComposerConfig c) {
+            return new Config(style, outline, width, depth, symmetry, complexity, seed, border, c);
+        }
+
+        /** The layers a composed floor uses: the given ones, or ones derived from the seed. */
+        public ComposerConfig composerOrSeeded() {
+            return composer != null ? composer : ComposerConfig.fromSeed(seed);
         }
 
         public int size() {
@@ -90,6 +205,10 @@ public final class FloorDesigner {
         double petalSharp = 0.6 + rng.nextDouble() * 0.9;
         int subVariant = rng.nextInt(3);
 
+        if (cfg.style() == Style.COMPOSED) {
+            return compose(cfg, cfg.composerOrSeeded());
+        }
+
         if (cfg.style() == Style.PROCEDURAL) {
             generateProcedural(grid, cfg, rng);
             if (cfg.border()) applyBorder(grid);
@@ -106,7 +225,7 @@ public final class FloorDesigner {
                 }
                 grid[z][x] = switch (cfg.style()) {
                     case MANDALA -> mandala(dx, dz, cfg, freq1, freq2, phase, ringPos, petalSharp);
-                    case PROCEDURAL -> BASE;
+                    case PROCEDURAL, COMPOSED -> BASE;
                     case FLORAL -> floral(dx, dz, x - halfW, z - halfD, Math.min(halfW, halfD), cfg, freq1, phase, subVariant);
                     case SUNBURST -> sunburst(dx, dz, cfg, petalSharp, phase);
                     case CRESCENT -> crescent(dx, dz, cfg, subVariant);
@@ -620,6 +739,311 @@ public final class FloorDesigner {
                 for (int x = 1; x < w - 1; x++)
                     if (outlineCells[z][x]) grid[z][x] = TRIM;
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Layered composer (Style.COMPOSED)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Most of a composed floor that may be framing (TRIM + PRIMARY) before details are dropped. The aim is
+     * about 20%; wall skirting alone is a quarter of a 15 x 15 room, hence the headroom.
+     */
+    public static final double MAX_FRAMING = 0.32;
+    /** Most of a composed floor that may be accent. */
+    public static final double MAX_ACCENT = 0.12;
+    /**
+     * Detail levels: 4 everything; 3 no primary bands, focal at 80%; 2 focal at 60%; 1 focal reduced to a
+     * jewel; 0 no frame either.
+     */
+    private static final int TOP_LEVEL = 4;
+    /** Returned by a focal shape for a cell it leaves to the layers below. */
+    private static final int KEEP = -2;
+    private static final int[][] BAYER4 = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+
+    /**
+     * Shares of a floor's filled cells, by the 70/20/10 rule: {@code {field, framing, accent}} where field is
+     * BASE + SECONDARY, framing is PRIMARY + TRIM and accent is ACCENT. All 0 for an empty grid.
+     */
+    public static double[] balance(int[][] grid) {
+        int field = 0, framing = 0, accent = 0;
+        for (int[] row : grid) {
+            for (int v : row) {
+                switch (v) {
+                    case BASE, SECONDARY -> field++;
+                    case PRIMARY, TRIM -> framing++;
+                    case ACCENT -> accent++;
+                    default -> { }
+                }
+            }
+        }
+        double total = field + framing + accent;
+        if (total == 0) return new double[3];
+        return new double[]{field / total, framing / total, accent / total};
+    }
+
+    /**
+     * A composed room floor: always the full {@code width x depth} rectangle (the outline is not used).
+     * Layers, bottom to top: field, frame, focal point(s), skirting ({@code border}), hidden lights. Detail is
+     * dropped a level at a time (primary bands, then focal size, then the frame) until framing is at most
+     * {@link #MAX_FRAMING} and accent at most {@link #MAX_ACCENT}, so small rooms stay calm too.
+     */
+    public static int[][] compose(Config cfg, ComposerConfig cc) {
+        int[][] grid = null;
+        for (int level = TOP_LEVEL; level >= 0; level--) {
+            grid = composeAt(cfg, cc, level);
+            double[] b = balance(grid);
+            if (b[1] <= MAX_FRAMING && b[2] <= MAX_ACCENT) break;
+        }
+        return grid;
+    }
+
+    private static int[][] composeAt(Config cfg, ComposerConfig cc, int level) {
+        int w = cfg.width(), d = cfg.depth();
+        int cx = w / 2, cz = d / 2;
+        int shortSide = Math.min(w, d);
+        boolean alongX = w > d;
+        int[][] grid = new int[d][w];
+        boolean[][] focalMask = new boolean[d][w];
+
+        // 1. The calm field
+        int maxEdge = (shortSide - 1) / 2;
+        for (int z = 0; z < d; z++)
+            for (int x = 0; x < w; x++)
+                grid[z][x] = field(cc.field(), x - cx, z - cz, edge(x, z, w, d), maxEdge, cfg);
+
+        // 2. Frame
+        int inset = shortSide >= 27 ? 3 : 2;
+        if (level >= 1) frame(grid, cc.frame(), inset, level, alongX);
+
+        // 3. Focal point(s), one per square bay
+        if (cc.focal() != FocalStyle.NONE) {
+            int radius = focalRadius(shortSide, cfg.complexity(), level);
+            for (int[] c : focalCenters(w, d)) {
+                for (int z = Math.max(0, c[1] - radius - 1); z <= Math.min(d - 1, c[1] + radius + 1); z++) {
+                    for (int x = Math.max(0, c[0] - radius - 1); x <= Math.min(w - 1, c[0] + radius + 1); x++) {
+                        focalMask[z][x] = true;
+                        int v = focal(cc.focal(), x - c[0], z - c[1], radius);
+                        if (v != KEEP) grid[z][x] = v;
+                    }
+                }
+            }
+        }
+
+        // 4. Skirting along the walls
+        if (cfg.border()) applyBorder(grid);
+
+        // 5. Hidden lights on a symmetric grid
+        if (cc.hiddenLighting()) placeLights(grid, focalMask, cc.lightSpacing());
+        return grid;
+    }
+
+    /** Blocks from (x, z) to the nearest wall (0 on the outer ring). */
+    private static int edge(int x, int z, int w, int d) {
+        return Math.min(Math.min(x, w - 1 - x), Math.min(z, d - 1 - z));
+    }
+
+    /** The field value at (lx, lz) from the room's center. */
+    private static int field(FieldStyle style, int lx, int lz, int edge, int maxEdge, Config cfg) {
+        return switch (style) {
+            case PLAIN -> BASE;
+            case WEATHERED -> hash01(lx, lz, cfg.seed()) < 0.17 ? SECONDARY : BASE;
+            case PARQUET -> {
+                int t = cfg.complexity() <= 2 ? 2 : 3;
+                int ox = lx + t / 2, oz = lz + t / 2; // 3x1: the middle tile sits on the center
+                boolean across = ((Math.floorDiv(ox, t) + Math.floorDiv(oz, t)) & 1) == 0;
+                int plank = across ? Math.floorMod(oz, t) : Math.floorMod(ox, t);
+                yield (plank & 1) == 1 ? SECONDARY : BASE;
+            }
+            case HERRINGBONE -> {
+                int len = cfg.complexity() <= 2 ? 2 : 3;
+                int zig = Math.abs(Math.floorMod(lz, 2 * len) - len);
+                yield (Math.floorDiv(Math.abs(lx) + zig, len) & 1) == 0 ? BASE : SECONDARY;
+            }
+            case DIAGONAL_TILE -> {
+                int t = cfg.complexity() <= 2 ? 2 : 3;
+                yield ((Math.floorDiv(lx + lz, t) + Math.floorDiv(lx - lz, t)) & 1) == 0 ? BASE : SECONDARY;
+            }
+            case GRADIENT -> {
+                double t = maxEdge <= 0 ? 1 : Math.min(1.0, (double) edge / maxEdge);
+                double threshold = (BAYER4[Math.floorMod(lz, 4)][Math.floorMod(lx, 4)] + 0.5) / 16.0;
+                yield threshold < (1 - t) * 0.7 ? SECONDARY : BASE;
+            }
+        };
+    }
+
+    /** Deterministic 0..1 noise per cell and seed. */
+    private static double hash01(int x, int z, int seed) {
+        int h = x * 374761393 + z * 668265263 + seed * 1442695041;
+        h = (h ^ (h >>> 13)) * 1274126177;
+        h ^= h >>> 16;
+        return (h & 0xFFFF) / 65536.0;
+    }
+
+    /** Draws the frame layer: lines {@code inset} blocks from the walls (primary bands only at the top level). */
+    private static void frame(int[][] g, FrameStyle style, int inset, int level, boolean alongX) {
+        if (style == FrameStyle.NONE) return;
+        int d = g.length, w = g[0].length, shortSide = Math.min(w, d);
+        int cx = w / 2, cz = d / 2;
+        boolean bands = level >= TOP_LEVEL && shortSide >= 19;
+        int runnerHalf = Math.max(1, (int) Math.round(shortSide * 0.1));
+        // Bosses sit far enough in to leave a field gap between them and the skirting
+        int boss = bands ? 2 : 1;
+        int bossLine = Math.max(inset, boss + 2);
+        int period = 2 * runnerHalf + 2;
+        for (int z = 0; z < d; z++) {
+            for (int x = 0; x < w; x++) {
+                int e = edge(x, z, w, d);
+                switch (style) {
+                    case INSET_BORDER -> {
+                        if (e == inset) g[z][x] = TRIM;
+                        else if (bands && e == inset + 1) g[z][x] = PRIMARY;
+                    }
+                    case DOUBLE_PINSTRIPE -> {
+                        if (e == inset) g[z][x] = TRIM;
+                        else if (level >= TOP_LEVEL && e == inset + 2) g[z][x] = PRIMARY;
+                    }
+                    case CORNER_BOSSES -> {
+                        if (e == bossLine) g[z][x] = TRIM;
+                    }
+                    case RUNNER -> {
+                        int across = Math.abs(alongX ? z - cz : x - cx);
+                        int along = Math.abs(alongX ? x - cx : z - cz);
+                        int toEnd = alongX ? Math.min(x, w - 1 - x) : Math.min(z, d - 1 - z);
+                        if (across > runnerHalf || toEnd < inset) break;
+                        if (across == runnerHalf || toEnd == inset) g[z][x] = TRIM;
+                        else if (level >= TOP_LEVEL && across + Math.abs(Math.floorMod(along, period) - period / 2) <= runnerHalf - 1) g[z][x] = PRIMARY;
+                        else g[z][x] = SECONDARY;
+                    }
+                    default -> { }
+                }
+            }
+        }
+        if (style == FrameStyle.CORNER_BOSSES) {
+            int[] xs = {bossLine, w - 1 - bossLine}, zs = {bossLine, d - 1 - bossLine};
+            for (int bx : xs) {
+                for (int bz : zs) {
+                    for (int z = bz - boss; z <= bz + boss; z++) {
+                        for (int x = bx - boss; x <= bx + boss; x++) {
+                            if (x < 0 || z < 0 || x >= w || z >= d) continue;
+                            int c = Math.max(Math.abs(x - bx), Math.abs(z - bz));
+                            g[z][x] = c == boss ? TRIM : c == 0 ? ACCENT : PRIMARY;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Focal radius for a room's short side, by complexity, smaller at lower detail levels. */
+    private static int focalRadius(int shortSide, int complexity, int level) {
+        int r = (int) Math.max(2, Math.min(10, Math.round(shortSide * (0.12 + 0.01 * complexity))));
+        return switch (level) {
+            case TOP_LEVEL -> r;
+            case 3 -> Math.max(2, (int) Math.round(r * 0.8));
+            case 2 -> Math.max(2, (int) Math.round(r * 0.6));
+            default -> 1;
+        };
+    }
+
+    /** Centers of the focal points: the room's center, or one per square bay along a long room (mirrored). */
+    static List<int[]> focalCenters(int w, int d) {
+        int cx = w / 2, cz = d / 2;
+        boolean alongX = w > d;
+        int longSide = Math.max(w, d), shortSide = Math.min(w, d);
+        int bays = Math.max(1, Math.min(4, longSide / shortSide));
+        List<int[]> out = new ArrayList<>();
+        double step = (double) longSide / bays;
+        for (int i = 0; i < bays; i++) {
+            double off = (i - (bays - 1) / 2.0) * step;
+            int o = (int) Math.signum(off) * (int) Math.round(Math.abs(off));
+            out.add(alongX ? new int[]{cx + o, cz} : new int[]{cx, cz + o});
+        }
+        return out;
+    }
+
+    /** One focal shape of radius {@code r} at offset (dx, dz) from its center, or {@link #KEEP}. */
+    private static int focal(FocalStyle style, int dx, int dz, int r) {
+        double dist = Math.hypot(dx, dz);
+        int adx = Math.abs(dx), adz = Math.abs(dz);
+        int m = adx + adz, c = Math.max(adx, adz);
+        double core = 0.15 * r + 0.5;
+        return switch (style) {
+            case MEDALLION -> {
+                if (dist > r + 0.5) yield KEEP;
+                if (dist > r - 0.5) yield TRIM;
+                if (dist < core) yield ACCENT;
+                yield dist <= 0.55 * r ? PRIMARY : SECONDARY;
+            }
+            case OCTAGON -> {
+                int k = (int) Math.round(r * 1.45);
+                if (!inOctagon(dx, dz, r, k)) yield KEEP;
+                if (!inOctagon(dx + 1, dz, r, k) || !inOctagon(dx - 1, dz, r, k)
+                        || !inOctagon(dx, dz + 1, r, k) || !inOctagon(dx, dz - 1, r, k)) yield TRIM;
+                if (m < core) yield ACCENT;
+                yield m <= Math.max(1, r / 2) ? PRIMARY : SECONDARY;
+            }
+            case DIAMOND -> {
+                if (m > r) yield KEEP;
+                if (m == r) yield TRIM;
+                if (m < core) yield ACCENT;
+                int inner = r / 2;
+                if (r >= 4 && m == inner) yield TRIM;
+                yield m < inner ? PRIMARY : SECONDARY;
+            }
+            case COMPASS -> {
+                if (dist > r + 0.5) yield KEEP;
+                if (dist > r - 0.5) yield TRIM;
+                if (dist < core) yield ACCENT;
+                int b = Math.min(adx, adz);
+                if (b <= (r - 1 - c) * 0.4) {
+                    // Cardinal needle, one half light and one dark (turns with the needle)
+                    int side = adx >= adz ? Integer.signum(dx) * Integer.signum(dz) : -Integer.signum(dx) * Integer.signum(dz);
+                    yield side >= 0 ? PRIMARY : TRIM;
+                }
+                double u = Math.abs(dx + dz) / Math.sqrt(2), v = Math.abs(dx - dz) / Math.sqrt(2);
+                if (Math.min(u, v) <= (0.7 * r - Math.max(u, v)) * 0.35) yield SECONDARY;
+                yield KEEP;
+            }
+            case NONE -> KEEP;
+        };
+    }
+
+    private static boolean inOctagon(int dx, int dz, int r, int k) {
+        return Math.max(Math.abs(dx), Math.abs(dz)) <= r && Math.abs(dx) + Math.abs(dz) <= k;
+    }
+
+    /**
+     * Accent lights on a grid through the room's center, {@code spacing} apart (0: 5 or 6, whichever leaves
+     * the outer lights 2-4 blocks from the walls), never on the wall ring, a trim line, a focal point or next
+     * to another accent. Mobs need block light 0 to spawn, so the floor stays dark-proof.
+     */
+    private static void placeLights(int[][] g, boolean[][] focalMask, int spacing) {
+        int d = g.length, w = g[0].length, cx = w / 2, cz = d / 2;
+        int s = spacing > 0 ? spacing : lightSpacing(cx, cz);
+        for (int z = cz - (cz - 1) / s * s; z <= d - 2; z += s) {
+            for (int x = cx - (cx - 1) / s * s; x <= w - 2; x += s) {
+                if (focalMask[z][x] || g[z][x] == TRIM || g[z][x] == ACCENT || accentNear(g, x, z, 2)) continue;
+                g[z][x] = ACCENT;
+            }
+        }
+    }
+
+    /** Hidden light spacing (5 or 6) that keeps the outermost lights 2-4 blocks from the walls. */
+    static int lightSpacing(int cx, int cz) {
+        int best = 6, bestBad = Integer.MAX_VALUE;
+        for (int s : new int[]{6, 5}) {
+            int bad = Math.abs((cx - 1) % s + 1 - 3) + Math.abs((cz - 1) % s + 1 - 3);
+            if (bad < bestBad) { best = s; bestBad = bad; }
+        }
+        return best;
+    }
+
+    private static boolean accentNear(int[][] g, int x, int z, int range) {
+        for (int zz = Math.max(0, z - range); zz <= Math.min(g.length - 1, z + range); zz++)
+            for (int xx = Math.max(0, x - range); xx <= Math.min(g[0].length - 1, x + range); xx++)
+                if (g[zz][xx] == ACCENT) return true;
+        return false;
     }
 
     /** Draws a crisp 1-block trim outline on any filled cell adjacent to an empty cell or grid edge. */
