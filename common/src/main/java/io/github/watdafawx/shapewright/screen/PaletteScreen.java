@@ -143,13 +143,6 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         return b;
     }
 
-    /** A small square-ish button (the steppers). */
-    private static ButtonComponent miniBtn(String text, Consumer<ButtonComponent> press) {
-        ButtonComponent b = Ui.flatBtn(Component.literal(text), press);
-        w(b).sizing(Sizing.fixed(16), Sizing.fixed(FIELD_H));
-        return b;
-    }
-
     // =========================================================================
     // Build
     // =========================================================================
@@ -245,14 +238,26 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         searchRow.child(status);
         right.child(searchRow);
 
-        // Suggestion strategies (wrap onto more lines when narrow)
-        FlowLayout modes = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
+        // Suggestion strategies: an even grid of two rows (every button the same width), so none is left alone on a line
+        Mode[] all = Mode.values();
+        int perRow = (all.length + 1) / 2;
+        FlowLayout modes = Containers.verticalFlow(Sizing.fill(100), Sizing.content());
         modes.gap(3);
-        for (Mode mode : Mode.values()) {
-            modes.child(w(btn(Component.translatable(mode.getNameKey()), b -> {
-                rerollSeed = 0;
-                suggest(mode);
-            })).tooltip(Component.translatable(mode.getNameKey() + ".description")));
+        for (int start = 0; start < all.length; start += perRow) {
+            FlowLayout line = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+            line.gap(3);
+            for (int i = start; i < start + perRow; i++) {
+                if (i >= all.length) {
+                    line.child(Containers.horizontalFlow(Sizing.expand(), Sizing.fixed(BTN_H))); // keeps the last row's cells the same width
+                    continue;
+                }
+                Mode mode = all[i];
+                line.child(w(btn(Component.translatable(mode.getNameKey()), b -> {
+                    rerollSeed = 0;
+                    suggest(mode);
+                })).horizontalSizing(Sizing.expand()).tooltip(Component.translatable(mode.getNameKey() + ".description")));
+            }
+            modes.child(line);
         }
         right.child(modes);
 
@@ -360,25 +365,11 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     }
 
     private io.wispforest.owo.ui.core.Component bandField() {
-        FlowLayout flow = Containers.horizontalFlow(Sizing.content(), Sizing.content());
-        flow.gap(2).verticalAlignment(VerticalAlignment.CENTER);
-        TextBoxComponent box = Ui.textBox(Sizing.fixed(40));
-        w(box).verticalSizing(Sizing.fixed(FIELD_H));
-        box.text(String.valueOf(palette.band()));
-        box.setFilter(s -> s.matches("\\d*"));
-        box.onChanged().subscribe(s -> {
-            try {
-                palette = palette.withBand(Integer.parseInt(s));
-                apply();
-            } catch (NumberFormatException ignored) {
-            }
+        // 1 to 64 blocks per band (BlockPalette clamps the same way); Shift steps by 5
+        return Ui.stepper(palette.band(), 1, 5, 1, 64, v -> {
+            palette = palette.withBand(v);
+            apply();
         });
-        IntConsumer step = d -> box.text(String.valueOf(Math.max(1, palette.band() + d)));
-        flow.child(w(miniBtn("−", b -> step.accept(-1))));
-        flow.child(w(box));
-        flow.child(w(miniBtn("+", b -> step.accept(1))));
-        w(box).mouseScroll().subscribe((x, y, amount) -> { step.accept(amount > 0 ? 1 : -1); return true; });
-        return flow;
     }
 
     // =========================================================================
@@ -387,9 +378,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
 
     private void fillSuggestion() {
         suggestionRow.clearChildren();
-        suggestionRow.child(w(miniBtn("−", b -> { suggestCount = Math.max(2, suggestCount - 1); fillSuggestion(); })));
-        suggestionRow.child(Ui.label(Component.literal(String.valueOf(suggestCount)), Role.TEXT).margins(Insets.top(4)));
-        suggestionRow.child(w(miniBtn("+", b -> { suggestCount = Math.min(SUGGEST_COUNT_MAX, suggestCount + 1); fillSuggestion(); })));
+        suggestionRow.child(Ui.stepper(suggestCount, 1, 1, 2, SUGGEST_COUNT_MAX, v -> suggestCount = v));
         suggestionRow.child(Ui.muted(Component.translatable("shapewright.screen.suggest.blocks")).margins(Insets.top(4)));
         ButtonComponent reroll = btn(Component.translatable("shapewright.screen.palette_reroll"), b -> {
             rerollSeed = (rerollSeed * 31 + System.nanoTime()) | 1;
@@ -414,13 +403,17 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
 
     private void fillTabs() {
         tabs.clearChildren();
+        List<Component> labels = new ArrayList<>();
         for (Tab t : Tab.values()) {
             String text = I18n.get("shapewright.screen.palette_tab." + t.name().toLowerCase());
             if (t == Tab.FAVORITES) text += " (" + PaletteClientState.getFavorites().size() + ")";
             if (t == Tab.PRESETS) text += " (" + PalettePresets.get().size() + ")";
-            ButtonComponent b = Ui.pillTab(Component.literal(text), tab == t, btn -> { if (tab != t) { tab = t; refresh(); } });
-            tabs.child(w(b).verticalSizing(Sizing.fixed(BTN_H)));
+            labels.add(Component.literal(text));
         }
+        tabs.child(Ui.segmented(labels, tab.ordinal(), i -> {
+            Tab picked = Tab.values()[i];
+            if (tab != picked) { tab = picked; refresh(); }
+        }));
         if (tab == Tab.PRESETS) {
             tabs.child(w(btn(Component.translatable("shapewright.screen.palette_reload_presets"), b -> {
                 PalettePresets.reload();
@@ -484,8 +477,8 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         row.child(new SwatchesComponent(blocks, null));
         if (delete != null) {
             row.child(Ui.hspace());
-            row.child(w(Ui.flatBtn(Component.literal("×"), b -> delete.run())).sizing(Sizing.fixed(16), Sizing.fixed(16))
-                    .tooltip(Component.translatable("shapewright.screen.palette_delete_favorite")));
+            row.child(w(Ui.iconBtn(KitSprites.Icon.CLEAR, Component.translatable("shapewright.screen.palette_delete_favorite"),
+                    b -> delete.run())));
         }
         return row;
     }

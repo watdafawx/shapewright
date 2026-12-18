@@ -453,6 +453,25 @@ public final class ShapePreview {
         else layer = layer + dir * step < 0 || layer + dir * step >= depth ? -1 : layer + dir * step;
     }
 
+    /**
+     * Shows layers up to the one a fraction of the way along the slice depth (0 the first, 1 the last); coarse pictures snap to a
+     * whole cube. For a slider over the preview.
+     */
+    public void setLayerAt(ShapeParams params, double fraction) {
+        int depth = depth(params);
+        if (depth <= 0) return;
+        int step = Math.max(1, model.unit() * model.lod());
+        int index = (int) Math.round(Math.max(0, Math.min(1, fraction)) * (depth - 1));
+        layer = Math.min(depth - 1, index / step * step);
+    }
+
+    /** Where {@link #layer} sits along the slice depth, 0 to 1 (1 while every layer shows). */
+    public double layerFraction(ShapeParams params) {
+        int depth = depth(params);
+        if (depth <= 1 || layer < 0) return 1;
+        return Math.min(1, (double) layer / (depth - 1));
+    }
+
     public void nextView() {
         View[] views = View.values();
         view = views[(view.ordinal() + 1) % views.length];

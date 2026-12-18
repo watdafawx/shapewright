@@ -1,3 +1,11 @@
+## 5.19.42
+
+Only the client needs updating.
+
+- **Shape Generator:** the Shapes / Designs / Saved and 3D / Top / Front / Side tabs are connected strips, Undo and Redo are icon buttons that grey out when there is nothing to step, section headers use the kit's chevron header, and dropdowns (including Export) show the drawn chevron. Mirror X, Y and Z are one row of X / Y / Z toggles.
+- **Layer slider:** under the preview, drag along the slider to show the build up to a layer (look inside a hollow shape, or at each step of stairs). The "All" button shows every layer again.
+- **Palette:** the All blocks / Favorites / Presets tabs are one strip, the eight suggestion modes sit in an even two-row grid, and the suggestion count and band width use the kit's stepper.
+
 ## 5.19.41
 
 Only the client needs updating.
