@@ -32,7 +32,11 @@ public final class FloorThemes {
         }
     }
 
+    /** The first one is what a new design starts with. */
     private static final List<Theme> DEFAULTS = List.of(
+            new Theme("gothic_cathedral", null, new String[]{
+                    "minecraft:stone_bricks", "minecraft:deepslate_bricks", "minecraft:polished_andesite",
+                    "minecraft:chiseled_stone_bricks", "minecraft:sea_lantern"}),
             new Theme("pastel_lavender", null, new String[]{
                     "minecraft:smooth_quartz", "minecraft:purple_terracotta", "minecraft:light_gray_terracotta",
                     "minecraft:purple_concrete_powder", "minecraft:sea_lantern"}),
@@ -51,9 +55,6 @@ public final class FloorThemes {
             new Theme("deepslate_quartz", null, new String[]{
                     "minecraft:polished_deepslate", "minecraft:quartz_block", "minecraft:cyan_terracotta",
                     "minecraft:deepslate_bricks", "minecraft:shroomlight"}),
-            new Theme("gothic_cathedral", null, new String[]{
-                    "minecraft:stone_bricks", "minecraft:deepslate_bricks", "minecraft:polished_andesite",
-                    "minecraft:chiseled_stone_bricks", "minecraft:sea_lantern"}),
             new Theme("tudor_manor", null, new String[]{
                     "minecraft:white_terracotta", "minecraft:dark_oak_log", "minecraft:cobblestone",
                     "minecraft:stripped_spruce_log", "minecraft:ochre_froglight"}),

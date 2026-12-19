@@ -21,14 +21,17 @@ beforeAll(() => { setBlocks(blocks); setAtlas(null); });
 const solid = (g: BlockGrid): number => { let n = 0; for (let i = 0; i < g.voxels.length; i++) if (!/(^|:)air$/.test(g.palette[g.voxels[i]])) n++; return n; };
 
 describe('designer styles and limits', () => {
-  it('new styles are not odd-only, classic ones are', () => {
+  it('new styles go to 129, classic ones follow the Java limits (any parity)', () => {
     const ex = extraStylesOf('floor')[0];
     expect(isNewStyle('floor', ex)).toBe(true);
     expect(coerceValue('floor', 'width', 12, ex)).toBe(12);
     expect(coerceValue('floor', 'width', 4, ex)).toBe(5);
     expect(coerceValue('floor', 'width', 500, ex)).toBe(129);
-    expect(coerceValue('floor', 'width', 12, 'MANDALA')).toBe(13);
-    expect(sizeLimits('wall', 'width', 'MEDIEVAL_BAY')).toEqual({ min: 7, max: 35, odd: true });
+    expect(coerceValue('floor', 'width', 12, 'MANDALA')).toBe(12);
+    expect(coerceValue('floor', 'width', 4, 'MANDALA')).toBe(5);
+    expect(coerceValue('floor', 'width', 500, 'MANDALA')).toBe(81);
+    expect(sizeLimits('wall', 'width', 'MEDIEVAL_BAY')).toEqual({ min: 5, max: 35, odd: false });
+    expect(sizeLimits('floor', 'width', 'COMPOSED')).toEqual({ min: 5, max: 81, odd: false });
     expect(sizeLimits('floor', 'outline')).toBeNull();
   });
 

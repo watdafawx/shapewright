@@ -6,7 +6,8 @@ import {
 import type { Designed } from '../src/designers';
 
 const at = (d: Designed, x: number, y: number): number => d.slots[y * d.width + x];
-const inRange = (d: Designed): boolean => Array.from(d.slots).every(v => v >= -1 && v <= 4);
+// -1 empty, 0..4 the five slots, 5 the worn base of a composed floor
+const inRange = (d: Designed): boolean => Array.from(d.slots).every(v => v >= -1 && v <= 5);
 const kinds = ['floor', 'wall', 'ceiling'] as const;
 
 describe('tile', () => {

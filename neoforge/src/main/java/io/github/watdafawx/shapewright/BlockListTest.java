@@ -104,6 +104,7 @@ final class BlockListTest {
         seq.run(() -> pressPlain("shapewright.screen.picker_palette")).waitTicks(10)
                 .check("palette-opens-from-the-picker", () -> screen() instanceof PaletteScreen ? List.of()
                         : List.of("screen is " + screen()))
+                .run(() -> ((PaletteScreen) screen()).showAdvanced()).waitTicks(5)
                 .run(() -> {
                     var grid = find(c -> c.getClass().getSimpleName().equals("GridComponent"));
                     screen().mouseClicked(grid.x() + grid.width() - 3, grid.y() + grid.height() / 20 * 20 - 2, 0);

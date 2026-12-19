@@ -138,6 +138,7 @@ final class ShapeUiShots {
             ShapeClientState.setActive(ShapeParams.defaults(ShapeType.PYRAMID).withSize(14));
             var screen = new io.github.watdafawx.shapewright.screen.PaletteScreen(null);
             mc.setScreen(screen);
+            screen.showAdvanced();
             pressButton(adapter(screen).rootComponent, I18n.get("shapewright.screen.palette_scene_room"));
         }).waitTicks(10).check("palette-screen-shape-1920x1080", () -> {
             Minecraft mc = Minecraft.getInstance();
@@ -241,7 +242,8 @@ final class ShapeUiShots {
         if (clip != null && (c.x() < clip.x() || c.x() + c.width() > clip.x() + clip.width())) {
             issues.add("wider than its scroll area: " + what);
         }
-        if (c instanceof AbstractButton b && mc.font.width(b.getMessage()) + 6 > b.getWidth()) {
+        if (c instanceof AbstractButton b && !io.github.watdafawx.shapewright.screen.Ui.iconOnly(b)
+                && mc.font.width(b.getMessage()) + 6 > b.getWidth()) {
             issues.add("button text does not fit: " + what);
         }
         if (c instanceof LabelComponent && c.parent() != null) {
@@ -363,11 +365,13 @@ final class ShapeUiShots {
             return java.util.Arrays.equals(now, want) ? List.of() : List.of("offset " + java.util.Arrays.toString(now) + " is not centered " + java.util.Arrays.toString(want));
         });
         // Add-part menu: every entry must be on screen
-        // The button is not reachable through the widget tree walk, so click where it is (top of the settings column)
         seq.run(() -> {
             ShapeGeneratorScreen screen = (ShapeGeneratorScreen) Minecraft.getInstance().screen;
-            screen.mouseClicked(330, 44, 0);
-            screen.mouseReleased(330, 44, 0);
+            var add = adapter(screen).rootComponent.childById(io.wispforest.owo.ui.core.Component.class, "shape-add-part");
+            if (add == null) return;
+            int x = add.x() + add.width() / 2, y = add.y() + add.height() / 2;
+            screen.mouseClicked(x, y, 0);
+            screen.mouseReleased(x, y, 0);
             SelfTest.log("add-part clicked, root children now " + adapter(screen).rootComponent.children().size());
         }).waitTicks(8).check("add-part-menu", () -> {
             ShapeGeneratorScreen screen = (ShapeGeneratorScreen) Minecraft.getInstance().screen;
@@ -384,6 +388,63 @@ final class ShapeUiShots {
             return issues;
         });
         return seq.run(() -> Minecraft.getInstance().setScreen(null));
+    }
+
+    /** Clicks the component with this id on the screen that is open. */
+    static void clickById(String id) {
+        var screen = (io.wispforest.owo.ui.base.BaseOwoScreen<?>) Minecraft.getInstance().screen;
+        var control = adapter(screen).rootComponent.childById(io.wispforest.owo.ui.core.Component.class, id);
+        if (control == null) throw new IllegalStateException("No " + id);
+        int x = control.x() + control.width() / 2, y = control.y() + control.height() / 2;
+        screen.mouseClicked(x, y, 0);
+        screen.mouseReleased(x, y, 0);
+    }
+
+    static void libraryControl(String id, boolean click) {
+        var mc = Minecraft.getInstance();
+        var screen = (ShapeGeneratorScreen) mc.screen;
+        var control = adapter(screen).rootComponent.childById(io.wispforest.owo.ui.core.Component.class, id);
+        if (control == null) throw new IllegalStateException("Library control missing: " + id);
+        int x = control.x() + control.width() / 2, y = control.y() + control.height() / 2;
+        if (click) {
+            screen.mouseClicked(x, y, 0);
+            screen.mouseReleased(x, y, 0);
+        } else {
+            double scale = mc.getWindow().getGuiScale();
+            GLFW.glfwSetCursorPos(mc.getWindow().getWindow(), x * scale, y * scale);
+        }
+    }
+
+    static List<String> librarySearchProblems() {
+        var screen = (ShapeGeneratorScreen) Minecraft.getInstance().screen;
+        return adapter(screen).rootComponent.focusHandler().focused() instanceof TextBoxComponent
+                ? List.of() : List.of("Ctrl+F did not reopen and focus library search");
+    }
+
+    static void checkResize(SelfTest.Seq seq) {
+        ShapeParams[] before = new ShapeParams[1];
+        seq.run(() -> {
+            var screen = (ShapeGeneratorScreen) Minecraft.getInstance().screen;
+            var preview = (io.github.watdafawx.shapewright.screen.ShapePreview) field(screen, "preview");
+            before[0] = (ShapeParams) field(screen, "params");
+            for (int y = 0; y < screen.height; y += 2) {
+                for (int x = 0; x < screen.width; x += 2) {
+                    int id = preview.pickResize(x, y);
+                    if (id < 0) continue;
+                    var h = preview.resizeHandles.get(id);
+                    if (h.axis() != 1 || !h.high()) continue;
+                    screen.mouseClicked(x, y, 0);
+                    for (int d = 4; d <= 32; d += 4) screen.mouseDragged(x, y - d, 0, 0, -4);
+                    screen.mouseReleased(x, y - 32, 0);
+                    return;
+                }
+            }
+        }).waitTicks(5).check("shape-height-drag", () -> {
+            var after = (ShapeParams) field(Minecraft.getInstance().screen, "params");
+            return after.equals(before[0]) ? List.of("Dragging the upper handle did not resize the tower") : List.of();
+        }).run(() -> Minecraft.getInstance().screen.keyPressed(GLFW.GLFW_KEY_Z, 0, GLFW.GLFW_MOD_CONTROL))
+                .waitTicks(4).check("shape-height-undo", () -> before[0].equals(field(Minecraft.getInstance().screen, "params"))
+                        ? List.of() : List.of("One undo did not restore the tower"));
     }
 
     private static void logButtons(io.wispforest.owo.ui.core.Component c, String filter) {

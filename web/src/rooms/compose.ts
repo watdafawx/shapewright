@@ -3,7 +3,7 @@
 // Room coordinates: interior x 0..width-1, z 0..depth-1, y 1..height (north = -z, east = +x).
 // The floor's top row is y = 0, so the grid origin is [-wallThickness, -(floorThickness-1), -wallThickness].
 import type { BlockGrid } from '../gen/types';
-import { generateFloor, generateWall, generateCeiling, themes } from '../designers';
+import { generateFloor, generateWall, generateCeiling, themes, wornBlockFor, WEAR } from '../designers';
 import { Canvas } from './canvas';
 import { fitDesigned } from './fit';
 import type { Bbox, Opening, RoomPart, RoomResult, RoomSpec, SlotBlocks, WallSide } from './types';
@@ -108,9 +108,14 @@ const box = (min: [number, number, number], max: [number, number, number]): Bbox
 
 function writeFloor(c: Canvas, spec: RoomSpec, g: RoomGeo): void {
   const cfg = spec.floor;
-  const ids = slotIds(c, slotsOf(spec, cfg.slotBlocks));
+  const blocks = slotsOf(spec, cfg.slotBlocks);
+  const ids = slotIds(c, blocks);
   c.fillBox(-g.wt, g.bottomY, -g.wt, g.W + g.wt - 1, 0, g.D + g.wt - 1, ids[0]);
-  const f = fitDesigned(generateFloor(cfg), g.W, g.D, false);
+  // A composed floor is made for the exact room (5 to 81 a side); every other design is stretched or tiled to it
+  const composed = cfg.style === 'COMPOSED' && g.W <= 81 && g.D <= 81;
+  const f = fitDesigned(generateFloor(composed ? { ...cfg, width: g.W, depth: g.D } : cfg), g.W, g.D, false);
+  // Value 5 (worn base of a composed floor) is built from a look-alike of the Base block, only added when it is used
+  ids[WEAR] = f.slots.includes(WEAR) ? c.id(wornBlockFor(blocks[0])) : ids[0];
   for (let z = 0; z < g.D; z++) for (let x = 0; x < g.W; x++) {
     const i = z * g.W + x, s = f.slots[i];
     if (s < 0) continue;

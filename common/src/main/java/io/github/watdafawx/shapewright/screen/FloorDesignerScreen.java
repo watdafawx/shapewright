@@ -1,10 +1,28 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitSprites;
+import io.github.watdafawx.foxui.KitTrackSlider;
+import io.github.watdafawx.shapewright.Constants;
 import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
 import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.palette.BlockColorCache;
+import io.github.watdafawx.shapewright.palette.BlockPool;
+import io.github.watdafawx.shapewright.palette.SurfacePaletteGenerator;
+import io.github.watdafawx.shapewright.palette.SurfaceSwaps;
+import io.github.watdafawx.shapewright.shape.CeilingDesigner;
+import io.github.watdafawx.shapewright.shape.FloorDesigner;
+import io.github.watdafawx.shapewright.shape.FloorThemes;
+import io.github.watdafawx.shapewright.shape.SchematicWriter;
+import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
+import io.github.watdafawx.shapewright.shape.SurfaceDesigns;
+import io.github.watdafawx.shapewright.shape.SurfaceRecipe;
+import io.github.watdafawx.shapewright.shape.SurfaceRecipe.Surface;
+import io.github.watdafawx.shapewright.shape.SurfaceRecipe.Variant;
+import io.github.watdafawx.shapewright.shape.WallDesigner;
 import io.wispforest.owo.ui.base.BaseComponent;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
 import io.wispforest.owo.ui.component.ButtonComponent;
@@ -19,35 +37,23 @@ import io.wispforest.owo.ui.core.OwoUIDrawContext;
 import io.wispforest.owo.ui.core.Sizing;
 import io.wispforest.owo.ui.core.VerticalAlignment;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.client.resources.language.I18n;
-import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
-import io.github.watdafawx.shapewright.palette.BlockColorCache;
-import io.github.watdafawx.shapewright.palette.BlockPool;
-import io.github.watdafawx.shapewright.palette.SurfacePaletteGenerator;
-import io.github.watdafawx.shapewright.shape.CeilingDesigner;
-import io.github.watdafawx.shapewright.shape.FloorDesigner;
-import io.github.watdafawx.shapewright.shape.FloorThemes;
-import io.github.watdafawx.shapewright.shape.SchematicLibrary;
-import io.github.watdafawx.shapewright.shape.SchematicWriter;
-import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
-import io.github.watdafawx.shapewright.shape.WallDesigner;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
@@ -60,9 +66,12 @@ import java.util.function.Function;
 import static io.github.watdafawx.shapewright.screen.Ui.w;
 
 /**
- * Unified Surface Designer (Floor / Wall / Ceiling) on the Fox UI kit: a canvas hero on the left with the 5-slot palette
- * docked under it (swatches with lock badges, block source, random / match, themes), style preset tiles and size / composer
- * controls on the right. The canvas shows the blocks' own textures once cells are big enough, and zooms with the wheel.
+ * The Surface Designer (Floor / Wall / Ceiling) on the Fox UI kit. Everything being edited is one {@link SurfaceRecipe}, so undo
+ * covers settings, blocks and paint alike, and a saved design opens again as it was left.
+ * <p>
+ * <b>Design</b> mode: four alternatives at the left (the real size in the real blocks; pin one to keep it while the others are
+ * rerolled), the design in the middle (flat, or in 3D to turn), and size / layout / materials / lighting / advanced at the
+ * right. <b>Paint</b> mode: the drawing tools over a bigger canvas, and only the materials beside it.
  */
 public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements KitScaled {
 
@@ -87,111 +96,114 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
         public String getNameKey() { return "shapewright.surface_designer.tool." + key; }
     }
 
+    /** Design shows the settings, Paint the drawing tools. */
+    public enum Mode { DESIGN, PAINT }
+
     private static final int CONTROL_H = 16;
     /** Width of the dropdown buttons in the inspector. */
     private static final int CHOICE_W = 100;
-    private static final int TILES_PER_ROW = 6;
-    private static final float MIN_ZOOM = 1f, MAX_ZOOM = 4f;
-    /** Smallest cell, in pixels, that shows the block's texture rather than its flat colour. */
-    private static final int TEXTURE_CELL_PX = 6;
+    /** Below this the alternatives move from their own column into the inspector. */
+    private static final int NARROW = 440;
+    private static final float MIN_ZOOM = 1f, MAX_ZOOM = 6f;
+    /** Biggest cell, in GUI pixels, a small design is blown up to. */
+    private static final float MAX_FIT_CELL = 28;
     /** Height of the status line under the canvas grid. */
     private static final int STATUS_H = 14;
-    private static final int MAX_UNDO = 40;
+    private static final int MAX_UNDO = 60;
+    /** Steps of one control (typing a size, dragging a slider) within this time are one undo step. */
+    private static final long UNDO_MERGE_MS = 1200;
+    private static final int MAX_HISTORY = 12, SWAPS = 7;
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("floor-designer", 560, 340);
     /** Colours inside the canvas and the tiles, which sit on fixed dark cutouts (the art itself, not chrome). */
     private static final int CANVAS_BG = 0xFF181C24, CANVAS_CHECK = 0xFF1D222C, CANVAS_RIM = 0xFFC0C0C0, CANVAS_HOVER = 0xCCFFFFFF;
     /** Text drawn on the canvas cutout. */
-    private static final int CUTOUT_TEXT = 0xFFA8ADBB;
-    private int sideW = 230;
-    private int cardInnerW = 194;
+    private static final int CUTOUT_TEXT = 0xFFA8ADBB, CUTOUT_WARN = 0xFFF0B050;
 
-    private static final String[] SLOT_KEYS = {"base", "primary", "secondary", "trim", "accent"};
+    private static final String[] SLOT_KEYS = {"base", "primary", "secondary", "trim", "accent", "wear"};
 
     private final Screen parent;
     private final Consumer<String> onCreated;
     private final Random rng = new Random();
 
-    private Tab tab;
+    // The design
+    private SurfaceRecipe recipe;
+    private SurfaceRecipe.Layout layout;
+    private final SurfaceRecipe[] altRecipes = new SurfaceRecipe[Variant.values().length];
+    private final SurfaceRecipe.Layout[] altLayouts = new SurfaceRecipe.Layout[Variant.values().length];
+    private @Nullable Variant shownVariant;
+    /** The frame the floor gets at its size, which may not be the one chosen. */
+    private FloorDesigner.FrameStyle frameDrawn = FloorDesigner.FrameStyle.NONE;
+    /** Counts changes to what the design looks like, for the 3D view. */
+    private int revision;
+
+    private final Deque<SurfaceRecipe> undoStack = new ArrayDeque<>();
+    private final Deque<SurfaceRecipe> redoStack = new ArrayDeque<>();
+    private String lastEdit;
+    private long lastEditAt;
+
+    // Saving
+    /** The name this design was last saved or opened under, or null: saving again goes there. */
+    private @Nullable String savedName;
+    /** The design as it was last saved, opened or handed in: what closing without saving must not lose. */
+    private SurfaceRecipe savedState;
+    private String nameDraft;
+    private boolean nameEdited;
+
+    // View
+    private Mode mode = Mode.DESIGN;
+    private boolean show3d = false;
     private boolean showAdvanced = false;
-
-    // Floor state
-    private FloorDesigner.Style floorStyle = FloorDesigner.Style.COMPOSED;
-    private FloorDesigner.ComposerConfig floorComposer = FloorDesigner.ComposerConfig.defaults();
-    private FloorDesigner.Outline floorOutline = FloorDesigner.Outline.QUATREFOIL;
-    private int floorWidth = 33;
-    private int floorDepth = 33;
-    private boolean floorSquareLock = true;
-    private int floorSymmetry = 8;
-    private int floorComplexity = 3;
-    private int floorSeed = 1;
-    private boolean floorBorder = true;
-    private boolean floorRelief = false;
-
-    // Wall state
-    private WallDesigner.Style wallStyle = WallDesigner.Style.MEDIEVAL_BAY;
-    private int wallWidth = 13;
-    private int wallHeight = 15;
-    private int wallBays = 2;
-    private int wallDepthLayers = 2;
-    private boolean wallOpenWindow = true;
-    private boolean wallDoorway = false;
-    private boolean wallBattlements = false;
-    private int wallSeed = 1;
-
-    // Ceiling state
-    private CeilingDesigner.Style ceilingStyle = CeilingDesigner.Style.COFFERED;
-    private int ceilingWidth = 25;
-    private int ceilingDepth = 25;
-    private int ceilingComplexity = 3;
-    private int ceilingDepthLayers = 2;
-    private boolean ceilingBorder = true;
-    private int ceilingSeed = 1;
-
-    // Shared palette & canvas tools
-    private int themeIndex = 0;
-    /** True once the slots were randomized or hand-picked, so the theme dropdown reads "Custom" instead of a stale theme name. */
-    private boolean customPalette = false;
-    private BlockPool.Source paletteSource = BlockPool.Source.ALL_ARCHITECTURAL;
-    private final String[] slotBlocks;
-    private final boolean[] slotLocked = new boolean[5];
+    private boolean showGrid = false;
     private int activeBrush = FloorDesigner.PRIMARY;
     private Tool activeTool = Tool.BRUSH;
     private boolean paintMirror = true;
-    private boolean showGrid = false;
-
-    // Active grid + optional 3D relief map
-    private int[][] grid;
-    private int[][] relief;
-    private final Map<Long, Integer> painted = new HashMap<>();
-    private final Deque<Map<Long, Integer>> undoStack = new ArrayDeque<>();
-    private final Deque<Map<Long, Integer>> redoStack = new ArrayDeque<>();
     private boolean strokeSnapshotTaken = false;
-    /** Canvas zoom (1 fits the whole grid) and the pan, in pixels, that goes with it. Kept across rebuilds. */
+    /** Pick hands over to the brush: the rest of that press must not paint. */
+    private boolean pressSpent = false;
+    private BlockPool.Source paletteSource = BlockPool.Source.ALL_ARCHITECTURAL;
+    /** The slot whose swap suggestions are open, or -1. */
+    private int swapSlot = -1;
+    /** Blocks to show instead of the design's own while a swap is pointed at; null otherwise. */
+    private String @Nullable [] previewSlots;
+    /** The last base a worn block was looked up for, and that block. */
+    private @Nullable String wornBase;
+    private String wornBlock = "";
+    /** Canvas zoom (1 fits the whole grid) and the pan, in GUI pixels, that goes with it. Kept across rebuilds. */
     private float canvasZoom = MIN_ZOOM;
-    private int panX, panY;
+    private float panX, panY;
     private int gridW, gridH;
-    private ButtonComponent undoBtn, redoBtn;
+    private final VoxelView view3d = new VoxelView();
+    private final BlockFaces blockFaces = new BlockFaces();
+    private Map<Cell, BlockState> blocks3d = Map.of();
+    private Object blocks3dKey;
+    private SurfaceTiles.Skin skin;
+    private String skinKey;
 
+    // Widgets that follow the design without a rebuild
+    private int sideW = 200, cardInnerW = 180;
     private FlowLayout root;
     /** The display cog, built once per init: a rebuild of the layout reuses it (and so its popover). */
     private io.wispforest.owo.ui.core.Component cog;
     private KeepScroll inspectorScroll;
+    private double scrollOnBuild = -1;
     private TextBoxComponent nameBox;
-    private String nameDraft;
-    private LabelComponent infoLabel;
-    private String themeStatus = null;
-    private boolean themeStatusWarn = false;
+    private LabelComponent infoLabel, lightsLabel, stockLabel;
+    /** Holds the line that tells when the chosen frame does not fit; empty when it does. */
+    private FlowLayout frameHint;
+    private ButtonComponent undoBtn, redoBtn, swapBtn, clearPaintBtn;
+    private final LabelComponent[] countLabels = new LabelComponent[SurfaceRecipe.KINDS];
+    private final boolean[] slotShort = new boolean[SurfaceRecipe.KINDS];
+    private String status = "";
+    private boolean statusBad = false;
 
-    // Survival stock: what the player has (block id to count; null with no player), read when the layout is built
+    /** What the player has (block id to count); null when stock does not matter: no player, or creative. */
     private Map<String, Integer> stockHave;
-    private final io.wispforest.owo.ui.core.Component[] swatchParts = new io.wispforest.owo.ui.core.Component[5];
-    private final Component[] swatchTips = new Component[5];
-    private final StockBar[] stockBars = new StockBar[5];
-    private LabelComponent stockLabel;
     private int stockShortCount;
-    private ButtonComponent swapBtn;
+    /** The blocks of the walls around the player: handed in by {@link #forRoom}, else looked up when the screen opens. */
+    private List<Item> room;
     /** Set by {@link #forRoom} when the block colours were still being scanned: Match runs once they are in. */
     private boolean matchWhenReady = false;
+    private boolean wasScanning = false;
 
     public FloorDesignerScreen(Screen parent, Consumer<String> onCreated) {
         this(parent, Tab.FLOOR, onCreated);
@@ -200,12 +212,26 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
     public FloorDesignerScreen(Screen parent, Tab initialTab, Consumer<String> onCreated) {
         super(Component.translatable("shapewright.screen.surface_designer"));
         this.parent = parent;
-        this.tab = initialTab != null ? initialTab : Tab.FLOOR;
         this.onCreated = onCreated;
         FloorThemes.reload();
-        this.slotBlocks = FloorThemes.get().getFirst().blocks().clone();
-        this.nameDraft = defaultNameForTab();
+        FloorThemes.Theme first = FloorThemes.get().getFirst();
+        recipe = freshRecipe(first.blocks());
+        recipe.theme = first.id();
+        recipe.surface = Surface.values()[(initialTab != null ? initialTab : Tab.FLOOR).ordinal()];
+        restoreView();
         regenerate();
+        markSaved(null);
+    }
+
+    /** A new design: each surface starts as one of its alternatives. */
+    private static SurfaceRecipe freshRecipe(String[] blocks) {
+        SurfaceRecipe r = new SurfaceRecipe(blocks);
+        for (Surface s : Surface.values()) {
+            r.surface = s;
+            r.choose(s == Surface.FLOOR ? Variant.ORNATE : Variant.FRAMED);
+        }
+        r.surface = Surface.FLOOR;
+        return r;
     }
 
     /**
@@ -216,192 +242,317 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
      */
     public static FloorDesignerScreen forRoom(Screen parent, int width, int depth, List<Item> sampledWallBlocks, Consumer<String> onCreated) {
         FloorDesignerScreen s = new FloorDesignerScreen(parent, Tab.FLOOR, onCreated);
-        s.floorStyle = FloorDesigner.Style.COMPOSED;
-        s.floorWidth = Math.max(11, Math.min(81, width | 1));
-        s.floorDepth = Math.max(11, Math.min(81, depth | 1));
-        s.floorSquareLock = s.floorWidth == s.floorDepth;
-        s.nameDraft = s.defaultNameForTab();
+        SurfaceRecipe.Limits limits = SurfaceRecipe.limits(Surface.FLOOR);
+        s.recipe.setSize(Math.max(limits.minWidth(), Math.min(limits.maxWidth(), width)),
+                Math.max(limits.minDepth(), Math.min(limits.maxDepth(), depth)));
 
-        List<Item> blocks = new java.util.ArrayList<>();
+        List<Item> blocks = new ArrayList<>();
         if (sampledWallBlocks != null) {
             for (Item item : sampledWallBlocks) if (item instanceof BlockItem) blocks.add(item);
         }
+        s.room = blocks;
         List<Item> anchors = SurfacePaletteGenerator.mostCommon(blocks, 2);
         if (!anchors.isEmpty()) {
-            s.slotBlocks[FloorDesigner.TRIM] = BuiltInRegistries.ITEM.getKey(anchors.get(0)).toString();
-            s.slotLocked[FloorDesigner.TRIM] = true;
+            s.recipe.slots[FloorDesigner.TRIM] = idOf(anchors.get(0));
+            s.recipe.slotLocked[FloorDesigner.TRIM] = true;
             if (anchors.size() > 1) {
-                s.slotBlocks[FloorDesigner.BASE] = BuiltInRegistries.ITEM.getKey(anchors.get(1)).toString();
-                s.slotLocked[FloorDesigner.BASE] = true;
+                s.recipe.slots[FloorDesigner.BASE] = idOf(anchors.get(1));
+                s.recipe.slotLocked[FloorDesigner.BASE] = true;
             }
-            s.customPalette = true;
+            s.recipe.theme = null;
             BlockColorCache.ensureReady();
             if (BlockColorCache.isScanning()) s.matchWhenReady = true;
-            else s.matchLockedPalette();
+            else s.fillSlots(s.recipe, s.recipe.slotLocked);
         }
         s.regenerate();
+        s.markSaved(null);
         return s;
+    }
+
+    /**
+     * Opens a design saved by this screen again, with its settings, seed and paint; {@link SurfaceDesigns#exists} tells whether a
+     * schematic has one. A design that cannot be read opens the designer as new, with a message.
+     */
+    public static FloorDesignerScreen forDesign(Screen parent, String name, Consumer<String> onCreated) {
+        FloorDesignerScreen s = new FloorDesignerScreen(parent, Tab.FLOOR, onCreated);
+        s.openDesign(name, false);
+        s.undoStack.clear();
+        return s;
+    }
+
+    /**
+     * Takes over a palette made elsewhere: base, primary, secondary, trim and light (the accent), as block ids. An id that is
+     * missing or is no block leaves its slot as it was.
+     *
+     * @return this screen
+     */
+    public FloorDesignerScreen withPalette(String[] blockIds) {
+        if (blockIds == null) return this;
+        boolean clean = recipe.equals(savedState);
+        for (int i = 0; i < Math.min(SurfaceRecipe.SLOTS, blockIds.length); i++) {
+            if (SurfaceTiles.itemOf(blockIds[i]) instanceof BlockItem) recipe.slots[i] = blockIds[i];
+        }
+        recipe.theme = null;
+        matchWhenReady = false;
+        regenerate();
+        if (clean) savedState = recipe.copy();
+        rebuildScreen();
+        return this;
     }
 
     @Override
     public void tick() {
         super.tick();
-        if (matchWhenReady && !BlockColorCache.isScanning()) {
+        boolean scanning = BlockColorCache.isScanning();
+        if (matchWhenReady && !scanning) {
             matchWhenReady = false;
-            matchLockedPalette();
+            boolean clean = recipe.equals(savedState);
+            fillSlots(recipe, recipe.slotLocked);
+            regenerate();
+            if (clean) savedState = recipe.copy();
+            rebuildScreen();
+        } else if (wasScanning && !scanning) {
+            rebuildScreen(); // the swap suggestions need the colours
         }
+        wasScanning = scanning;
     }
 
+    // ---- what other code asks for ----
+
     public void selectTab(Tab next) {
-        if (next == null || next == tab) return;
-        tab = next;
-        nameDraft = defaultNameForTab();
-        themeStatus = null;
+        if (next == null || next == currentTab()) return;
+        recipe.surface = Surface.values()[next.ordinal()];
+        status = "";
+        swapSlot = -1;
+        lastEdit = null;
+        restoreView();
         regenerate();
         rebuildScreen();
     }
 
     public Tab currentTab() {
-        return tab;
+        return Tab.values()[recipe.surface.ordinal()];
     }
 
     public String[] currentSlotBlocks() {
-        return slotBlocks.clone();
+        return recipe.slots.clone();
     }
 
     public void setSlotLocked(int slot, boolean locked) {
-        if (slot >= 0 && slot < slotLocked.length) {
-            slotLocked[slot] = locked;
-            rebuildScreen();
+        if (slot >= 0 && slot < SurfaceRecipe.SLOTS) edit(null, r -> r.slotLocked[slot] = locked);
+    }
+
+    /** New blocks in every slot that is not locked. */
+    public void randomizePalette() {
+        generatePalette(recipe.slotLocked);
+    }
+
+    /** New blocks to go with the locked slots (with the base and the primary when none is locked). */
+    public void matchLockedPalette() {
+        boolean any = false;
+        for (boolean l : recipe.slotLocked) any |= l;
+        generatePalette(any ? recipe.slotLocked : new boolean[]{true, true, false, false, false});
+    }
+
+    private void generatePalette(boolean[] locks) {
+        if (recipe.paletteLocked) return;
+        String[] before = recipe.slots.clone();
+        edit(null, r -> fillSlots(r, locks));
+        boolean anyFree = false;
+        for (boolean l : locks) anyFree |= !l;
+        if (Arrays.equals(before, recipe.slots) && anyFree && paletteSource != BlockPool.Source.ALL_ARCHITECTURAL) {
+            say(I18n.get("shapewright.surface_designer.source_empty"), true);
+        } else {
+            say("", false);
         }
     }
 
-    public void randomizePalette() {
-        applyGenerated(slotLocked);
+    /** Fills the unlocked slots from the chosen block source. */
+    private void fillSlots(SurfaceRecipe r, boolean[] locks) {
+        String[] next = SurfacePaletteGenerator.generate(r.slots.clone(), locks.clone(), paletteSource, null, rng);
+        if (Arrays.equals(next, 0, SurfaceRecipe.SLOTS, r.slots, 0, SurfaceRecipe.SLOTS)) return;
+        System.arraycopy(next, 0, r.slots, 0, SurfaceRecipe.SLOTS);
+        r.theme = null;
+    }
+
+    /** The walls' most common block becomes the trim and the next one the base; the other slots are matched to them. */
+    private void matchRoom() {
+        List<Item> anchors = SurfacePaletteGenerator.mostCommon(room, 2);
+        if (anchors.isEmpty() || recipe.paletteLocked) return;
+        edit(null, r -> {
+            boolean[] locks = r.slotLocked.clone();
+            int[] to = {FloorDesigner.TRIM, FloorDesigner.BASE};
+            for (int i = 0; i < anchors.size(); i++) {
+                if (!locks[to[i]]) r.slots[to[i]] = idOf(anchors.get(i));
+                locks[to[i]] = true;
+            }
+            r.theme = null;
+            fillSlots(r, locks);
+        });
+        say(I18n.get("shapewright.surface_designer.match_room.done", anchors.getFirst().getDescription().getString()), false);
+    }
+
+    private void shuffleLayout() {
+        edit(null, r -> r.rerollLayout(rng));
+    }
+
+    /** Both rerolls in one step; a locked layout or palette sits it out. */
+    private void randomizeAll() {
+        edit(null, r -> {
+            r.rerollLayout(rng);
+            if (!r.paletteLocked) fillSlots(r, r.slotLocked);
+        });
     }
 
     /** Test/showcase helper: applies a composed floor config + room dimensions and generates a fresh architectural palette. */
     public void devShowcase(FloorDesigner.ComposerConfig cfg, int width, int depth, long paletteSeed) {
-        this.tab = Tab.FLOOR;
-        this.floorStyle = FloorDesigner.Style.COMPOSED;
-        this.floorComposer = cfg;
-        this.floorWidth = width | 1;
-        this.floorDepth = depth | 1;
-        this.floorSquareLock = (this.floorWidth == this.floorDepth);
-        String[] next = SurfacePaletteGenerator.generate(slotBlocks, null, BlockPool.Source.ALL_ARCHITECTURAL, null, new Random(paletteSeed));
-        System.arraycopy(next, 0, slotBlocks, 0, slotBlocks.length);
-        customPalette = true;
+        recipe.surface = Surface.FLOOR;
+        recipe.floor = recipe.floor.withStyle(FloorDesigner.Style.COMPOSED).withComposer(cfg).withSize(width, depth);
+        String[] next = SurfacePaletteGenerator.generate(recipe.slots, null, BlockPool.Source.ALL_ARCHITECTURAL, null, new Random(paletteSeed));
+        System.arraycopy(next, 0, recipe.slots, 0, SurfaceRecipe.SLOTS);
+        recipe.theme = null;
         regenerate();
+        markSaved(null);
         rebuildScreen();
     }
 
-    public void matchLockedPalette() {
-        boolean anyLocked = false;
-        for (boolean l : slotLocked) if (l) { anyLocked = true; break; }
-        applyGenerated(anyLocked ? slotLocked : new boolean[]{true, true, false, false, false});
-    }
-
-    /** Fills the unlocked slots from the chosen block source; says so when that source has nothing to offer. */
-    private void applyGenerated(boolean[] locks) {
-        String[] next = SurfacePaletteGenerator.generate(slotBlocks, locks, paletteSource, null, rng);
-        boolean same = java.util.Arrays.equals(next, 0, slotBlocks.length, slotBlocks, 0, slotBlocks.length);
-        System.arraycopy(next, 0, slotBlocks, 0, slotBlocks.length);
-        if (!same) customPalette = true;
-        boolean anyFree = false;
-        for (boolean l : locks) if (!l) { anyFree = true; break; }
-        themeStatus = same && anyFree && paletteSource != BlockPool.Source.ALL_ARCHITECTURAL
-                ? I18n.get("shapewright.surface_designer.source_empty") : null;
-        themeStatusWarn = themeStatus != null;
-        rebuildScreen();
-    }
-
-    private String defaultNameForTab() {
-        return switch (tab) {
-            case FLOOR -> floorStyle.key + "_floor";
-            case WALL -> wallStyle.key + "_wall";
-            case CEILING -> ceilingStyle.key + "_ceiling";
-        };
-    }
-
-    private static String themeLabel(FloorThemes.Theme t) {
-        return t.displayName() != null ? t.displayName() : I18n.get(t.getNameKey());
-    }
-
-    private void regenerate() {
-        switch (tab) {
-            case FLOOR -> {
-                grid = FloorDesigner.generate(floorConfig(floorStyle, floorWidth, floorDepth, floorComplexity, floorBorder));
-                int h = grid.length, w = grid[0].length;
-                relief = new int[h][w];
-                if (floorRelief) {
-                    for (int z = 0; z < h; z++) {
-                        for (int x = 0; x < w; x++) {
-                            int v = grid[z][x];
-                            relief[z][x] = (v == FloorDesigner.TRIM || v == FloorDesigner.PRIMARY) ? 1 : 0;
-                        }
+    /**
+     * Test/showcase helper: shows one fixed example, always the same, whatever was open before. {@code corridor} (5 x 17),
+     * {@code even} (12 x 16), {@code room} (39 x 39), {@code wall} (with doorways), {@code ceiling} (coffered), {@code wall3d},
+     * {@code ceiling3d}, {@code paint} (Paint mode, with painted cells the size cut off), {@code pinned} (a pinned alternative
+     * after a reroll), {@code advanced} (the Advanced section open).
+     */
+    public void devShowcaseSurface(String example) {
+        // Base, primary, secondary, trim, light
+        String[] floorBlocks = {"minecraft:deepslate_bricks", "minecraft:yellow_concrete", "minecraft:orange_terracotta",
+                "minecraft:blackstone", "minecraft:sea_lantern"};
+        String[] wallBlocks = {"minecraft:stone_bricks", "minecraft:polished_deepslate", "minecraft:polished_andesite",
+                "minecraft:deepslate_tiles", "minecraft:sea_lantern"};
+        String[] ceilingBlocks = {"minecraft:smooth_quartz", "minecraft:stripped_dark_oak_wood", "minecraft:spruce_planks",
+                "minecraft:dark_oak_planks", "minecraft:sea_lantern"};
+        SurfaceRecipe r = freshRecipe(example.startsWith("wall") ? wallBlocks : example.startsWith("ceiling") ? ceilingBlocks : floorBlocks);
+        FloorDesigner.ComposerConfig roomLayers = new FloorDesigner.ComposerConfig(FloorDesigner.FieldStyle.WEATHERED,
+                FloorDesigner.FrameStyle.INSET_BORDER, FloorDesigner.FocalStyle.COMPASS, true);
+        mode = Mode.DESIGN;
+        show3d = example.endsWith("3d");
+        showAdvanced = false;
+        showGrid = false;
+        swapSlot = -1;
+        double scroll = 0;
+        switch (example) {
+            case "corridor" -> {
+                r.floor = r.floor.withSize(5, 17);
+                r.choose(Variant.FRAMED);
+            }
+            case "even" -> r.floor = r.floor.withSize(12, 16).withComposer(new FloorDesigner.ComposerConfig(FloorDesigner.FieldStyle.WEATHERED,
+                    FloorDesigner.FrameStyle.INSET_BORDER, FloorDesigner.FocalStyle.DIAMOND, true));
+            case "room" -> r.floor = r.floor.withSize(39, 39).withComposer(roomLayers);
+            case "wall", "wall3d" -> {
+                r.surface = Surface.WALL;
+                r.wall = new SurfaceRecipe.Wall(WallDesigner.Style.MEDIEVAL_BAY, 13, 17, 3, 3, true, true, false, 1);
+            }
+            case "ceiling", "ceiling3d" -> {
+                r.surface = Surface.CEILING;
+                r.ceiling = new SurfaceRecipe.Ceiling(CeilingDesigner.Style.COFFERED, 25, 25, 3, 3, 1, true);
+            }
+            case "paint" -> {
+                mode = Mode.PAINT;
+                activeTool = Tool.BRUSH;
+                activeBrush = FloorDesigner.PRIMARY;
+                showGrid = true;
+                r.floor = r.floor.withSize(39, 39).withComposer(roomLayers);
+                SurfaceRecipe.Layout big = r.generate();
+                int w = big.width(), h = big.height();
+                for (int i = 0; i < 5; i++) {
+                    for (int[] at : new int[][]{{i, 0}, {0, i}, {8 + i, 8}, {8, 8 + i}}) {
+                        for (int x : new int[]{at[0], w - 1 - at[0]})
+                            for (int z : new int[]{at[1], h - 1 - at[1]}) r.paint(big, x, z, FloorDesigner.PRIMARY);
                     }
                 }
+                r.floor = r.floor.withSize(33, 33);
             }
-            case WALL -> {
-                grid = WallDesigner.generate(new WallDesigner.Config(
-                        wallStyle, wallWidth, wallHeight, wallOpenWindow, wallBattlements, wallSeed, wallBays, wallDoorway, wallDepthLayers));
-                int h = grid.length, w = grid[0].length;
-                relief = new int[h][w];
-                for (int y = 0; y < h; y++) {
-                    for (int x = 0; x < w; x++) {
-                        relief[y][x] = WallDesigner.reliefFor(grid[y][x], wallDepthLayers);
-                    }
-                }
+            case "pinned" -> {
+                r.floor = r.floor.withSize(33, 33);
+                r.togglePin(Variant.ORNATE);
+                r.rerollLayout(new Random(5));
             }
-            case CEILING -> {
-                CeilingDesigner.Result res = CeilingDesigner.generate(new CeilingDesigner.Config(
-                        ceilingStyle, ceilingWidth, ceilingDepth, ceilingComplexity, ceilingDepthLayers, ceilingSeed, ceilingBorder));
-                grid = res.grid();
-                relief = res.relief();
+            case "advanced" -> {
+                r.floor = r.floor.withSize(39, 39).withComposer(roomLayers);
+                showAdvanced = true;
+                scroll = 10_000;
             }
+            default -> throw new IllegalArgumentException("Unknown surface example: " + example);
         }
-        painted.clear();
+        recipe = r;
         undoStack.clear();
         redoStack.clear();
-        // A grid of another size starts fitted again
-        if (grid[0].length != gridW || grid.length != gridH) {
-            gridW = grid[0].length;
-            gridH = grid.length;
-            canvasZoom = MIN_ZOOM;
-            panX = 0;
-            panY = 0;
+        previewSlots = null;
+        matchWhenReady = false;
+        status = "";
+        restoreView();
+        regenerate();
+        markSaved(null);
+        nameEdited = false;
+        nameDraft = defaultName();
+        rebuildScreen();
+        if (root != null) inspectorScroll.restore(scroll);
+        else scrollOnBuild = scroll;
+    }
+
+    // ---- editing ----
+
+    /** Changes the design as one undo step and lays the screen out again. Nothing happens when the change changes nothing. */
+    private void edit(@Nullable String tag, Consumer<SurfaceRecipe> change) {
+        if (editLive(tag, change)) rebuildScreen();
+    }
+
+    /**
+     * {@link #edit} without laying the screen out again, for a control that must keep its focus or its drag.
+     *
+     * @param tag steps with the same tag in quick succession become one undo step; null never merges
+     */
+    private boolean editLive(@Nullable String tag, Consumer<SurfaceRecipe> change) {
+        SurfaceRecipe before = recipe.copy();
+        change.accept(recipe);
+        if (recipe.equals(before)) return false;
+        pushUndo(tag, before);
+        regenerate();
+        updateInfo();
+        return true;
+    }
+
+    private void pushUndo(@Nullable String tag, SurfaceRecipe before) {
+        long now = System.currentTimeMillis();
+        boolean merge = tag != null && tag.equals(lastEdit) && now - lastEditAt < UNDO_MERGE_MS && !undoStack.isEmpty();
+        if (!merge) {
+            if (undoStack.size() >= MAX_UNDO) undoStack.removeFirst();
+            undoStack.addLast(before);
         }
-    }
-
-    /** The floor generator's settings for {@code style}; a composed floor carries its layers. */
-    private FloorDesigner.Config floorConfig(FloorDesigner.Style style, int width, int depth, int complexity, boolean border) {
-        return new FloorDesigner.Config(style, floorOutline, width, depth, floorSymmetry, complexity, floorSeed, border)
-                .withComposer(style == FloorDesigner.Style.COMPOSED ? floorComposer : null);
-    }
-
-    private void pushUndo() {
-        if (undoStack.size() >= MAX_UNDO) undoStack.removeFirst();
-        undoStack.addLast(new HashMap<>(painted));
+        lastEdit = tag;
+        lastEditAt = now;
         redoStack.clear();
         syncHistoryButtons();
     }
 
     private void undo() {
-        if (undoStack.isEmpty()) return;
-        redoStack.addLast(new HashMap<>(painted));
-        painted.clear();
-        painted.putAll(undoStack.removeLast());
-        syncHistoryButtons();
-        updateInfo();
+        step(undoStack, redoStack);
     }
 
     private void redo() {
-        if (redoStack.isEmpty()) return;
-        undoStack.addLast(new HashMap<>(painted));
-        painted.clear();
-        painted.putAll(redoStack.removeLast());
-        syncHistoryButtons();
-        updateInfo();
+        step(redoStack, undoStack);
+    }
+
+    private void step(Deque<SurfaceRecipe> from, Deque<SurfaceRecipe> to) {
+        if (from.isEmpty()) return;
+        boolean favorite = recipe.favorite;
+        Surface shown = recipe.surface;
+        to.addLast(recipe.copy());
+        recipe = from.removeLast();
+        recipe.favorite = favorite;
+        lastEdit = null;
+        if (recipe.surface != shown) restoreView();
+        regenerate();
+        rebuildScreen();
     }
 
     /** Greys Undo / Redo out when there is nothing to step. */
@@ -409,6 +560,106 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
         if (undoBtn != null) undoBtn.active(!undoStack.isEmpty());
         if (redoBtn != null) redoBtn.active(!redoStack.isEmpty());
     }
+
+    private void regenerate() {
+        layout = recipe.generate();
+        for (Variant v : Variant.values()) {
+            altRecipes[v.ordinal()] = recipe.alternative(v);
+            altLayouts[v.ordinal()] = altRecipes[v.ordinal()].generate();
+        }
+        shownVariant = recipe.variant();
+        frameDrawn = recipe.frameDrawn();
+        revision++;
+        if (!nameEdited && savedName == null) nameDraft = defaultName();
+        // A grid of another size starts fitted again
+        if (layout.width() != gridW || layout.height() != gridH) {
+            gridW = layout.width();
+            gridH = layout.height();
+            resetZoom();
+        }
+    }
+
+    private void resetZoom() {
+        canvasZoom = MIN_ZOOM;
+        panX = 0;
+        panY = 0;
+        view3d.zoom = 1;
+    }
+
+    /**
+     * Fits the canvas again and turns the 3D view to the side the surface is seen from: a floor from above, a wall from in front,
+     * a ceiling from below.
+     */
+    private void restoreView() {
+        switch (recipe.surface) {
+            case FLOOR -> { view3d.yaw = 35; view3d.pitch = 42; }
+            case WALL -> { view3d.yaw = -28; view3d.pitch = 14; }
+            case CEILING -> { view3d.yaw = 35; view3d.pitch = -40; }
+        }
+        resetZoom();
+    }
+
+    private String defaultName() {
+        return recipe.styleKey() + "_" + recipe.surface.key;
+    }
+
+    private void say(String text, boolean bad) {
+        status = text;
+        statusBad = bad;
+    }
+
+    private String[] shownSlots() {
+        return previewSlots != null ? previewSlots : withWear(recipe.slots);
+    }
+
+    /** The five slots' blocks, then the one worn base is built from: the player's own, or a look-alike of the base. */
+    private String[] withWear(String[] slots) {
+        String[] out = Arrays.copyOf(slots, SurfaceRecipe.KINDS);
+        String base = slots[FloorDesigner.BASE];
+        String own = base.equals(recipe.slots[FloorDesigner.BASE]) ? recipe.wear() : null;
+        out[FloorDesigner.WEAR] = own != null ? own : autoWear(base);
+        return out;
+    }
+
+    private String autoWear(String base) {
+        if (base.equals(wornBase)) return wornBlock;
+        BlockColorCache.ensureReady();
+        if (BlockColorCache.isScanning()) return base; // no wear to show until the colours are known
+        String worn = SurfaceSwaps.wornFrom(base);
+        wornBase = base;
+        wornBlock = worn != null ? worn : base;
+        return wornBlock;
+    }
+
+    /** The look of the blocks on show; the textures are looked up again only when the blocks change. */
+    private SurfaceTiles.Skin skin() {
+        String key = recipe.surface + "|" + String.join("|", shownSlots());
+        if (!key.equals(skinKey)) {
+            skinKey = key;
+            skin = new SurfaceTiles.Skin(recipe.surface, shownSlots(), blockFaces);
+        }
+        return skin;
+    }
+
+    private static String idOf(Item item) {
+        return BuiltInRegistries.ITEM.getKey(item).toString();
+    }
+
+    private static Component blockName(String id) {
+        Item item = SurfaceTiles.itemOf(id);
+        return item != null && item != Items.AIR ? item.getDescription() : Component.translatable("shapewright.surface_designer.no_block");
+    }
+
+    private static Component slotName(int slot) {
+        return Component.translatable("shapewright.floor_designer.slot." + SLOT_KEYS[slot]);
+    }
+
+    private static ItemStack stackOf(String id) {
+        Item item = SurfaceTiles.itemOf(id);
+        return item != null && item != Items.AIR ? new ItemStack(item) : ItemStack.EMPTY;
+    }
+
+    // ---- the screen ----
 
     @Override
     protected OwoUIAdapter<FlowLayout> createAdapter() {
@@ -425,6 +676,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
         boolean reopened = uiAdapter != null;
         // The screen's popovers are dropped when it initialises, so the cog is made anew
         cog = null;
+        if (room == null) room = minecraft != null && minecraft.player != null ? RoomSample.around(minecraft.player) : List.of();
         super.init();
         if (reopened && root != null) {
             root.clearChildren();
@@ -433,10 +685,25 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
     }
 
     @Override
+    public void removed() {
+        view3d.close();
+        super.removed();
+    }
+
+    @Override
     protected void build(FlowLayout root) {
         this.root = root;
-        this.sideW = Math.min(230, Math.max(166, (this.width * 42) / 100));
+        boolean narrow = width < NARROW;
+        boolean design = mode == Mode.DESIGN;
+        this.sideW = narrow ? Math.max(150, width * 46 / 100) : Math.max(190, Math.min(250, width * 30 / 100));
         this.cardInnerW = this.sideW - 22;
+        Arrays.fill(countLabels, null);
+        lightsLabel = null;
+        stockLabel = null;
+        frameHint = null;
+        swapBtn = null;
+        clearPaintBtn = null;
+        stockHave = readStock();
         BlockColorCache.ensureReady();
         root.surface(Ui.backdrop());
         root.horizontalAlignment(HorizontalAlignment.CENTER).verticalAlignment(VerticalAlignment.CENTER);
@@ -446,557 +713,48 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
         win.surface(Ui.window()).padding(Insets.of(4, 8, 10, 10));
         win.gap(4);
         root.child(win);
+        win.child(buildHeader(narrow));
 
-        // Header: title + info at the left, Randomize and the display cog at the right
-        FlowLayout top = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        top.gap(8).verticalAlignment(VerticalAlignment.CENTER);
-        top.child(Ui.label(title, Role.TEXT));
-        infoLabel = Ui.muted(Component.empty());
-        top.child(infoLabel);
-        top.child(Ui.hspace());
-
-        ButtonComponent randomize = Ui.flatBtn(Component.translatable("shapewright.floor_designer.randomize"), b -> {
-            int nextSeed = rng.nextInt(1, 9999);
-            switch (tab) {
-                case FLOOR -> {
-                    floorSeed = nextSeed;
-                    if (floorStyle == FloorDesigner.Style.COMPOSED) floorComposer = FloorDesigner.ComposerConfig.fromSeed(nextSeed);
-                }
-                case WALL -> wallSeed = nextSeed;
-                case CEILING -> ceilingSeed = nextSeed;
-            }
-            regenerate();
-            rebuildScreen();
-        });
-        top.child(w(randomize).sizing(Sizing.fixed(font.width(randomize.getMessage()) + 12), Sizing.fixed(18)));
-        if (cog == null) cog = Ui.cog(this, SCALE, 18); // as tall as Randomize
-        top.child(cog);
-        win.child(top);
-
-        // Floor / Wall / Ceiling
-        List<Component> tabLabels = new java.util.ArrayList<>();
-        for (Tab t : Tab.values()) tabLabels.add(Component.translatable(t.getNameKey()));
-        win.child(Ui.segmented(tabLabels, tab.ordinal(), i -> selectTab(Tab.values()[i])));
-
-        // Main body: LEFT hero canvas, RIGHT calm 3-card inspector
         FlowLayout body = Containers.horizontalFlow(Sizing.fill(100), Sizing.expand());
         body.gap(6);
+        if (design && !narrow) body.child(buildGallery());
 
         FlowLayout canvasCol = Containers.verticalFlow(Sizing.expand(), Sizing.fill(100));
-        canvasCol.surface(Ui.inset()).padding(Insets.of(6));
-        canvasCol.child(buildCanvasToolbar());
+        canvasCol.surface(Ui.inset()).padding(Insets.of(5));
+        canvasCol.child(buildToolbar());
         canvasCol.child(new CanvasComponent().sizing(Sizing.fill(100), Sizing.expand()));
-        canvasCol.child(buildPaletteDock());
         body.child(canvasCol);
 
-        FlowLayout rightCards = Containers.verticalFlow(Sizing.content(), Sizing.content());
-        rightCards.gap(4).padding(Insets.right(4));
-        rightCards.child(buildStyleCard());
-        rightCards.child(buildOptionsCard());
-
+        FlowLayout cards = Containers.verticalFlow(Sizing.content(), Sizing.content());
+        cards.gap(4).padding(Insets.right(4));
+        if (design) {
+            if (narrow) cards.child(buildGalleryCard());
+            cards.child(buildSizeCard());
+            cards.child(buildLayoutCard());
+        }
+        cards.child(buildMaterialsCard());
+        if (design) {
+            cards.child(buildLightingCard());
+            cards.child(buildAdvancedCard());
+        }
         FlowLayout rightPanel = Containers.verticalFlow(Sizing.fixed(sideW), Sizing.fill(100));
-        inspectorScroll = new KeepScroll(Sizing.fill(100), Sizing.fill(100), rightCards);
+        inspectorScroll = new KeepScroll(Sizing.fill(100), Sizing.fill(100), cards);
         rightPanel.child(inspectorScroll);
         body.child(rightPanel);
-
         win.child(body);
+        win.child(buildFooter(narrow));
 
-        // Footer bar: schematic name + Cancel + primary CTA
-        FlowLayout bottom = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        bottom.gap(6).verticalAlignment(VerticalAlignment.CENTER);
-        nameBox = Ui.textBox(Sizing.fixed(180));
-        w(nameBox).verticalSizing(Sizing.fixed(16));
-        nameBox.setMaxLength(40);
-        nameBox.text(nameDraft);
-        nameBox.onChanged().subscribe(s -> nameDraft = s);
-        bottom.child(w(nameBox));
-        bottom.child(Ui.hspace());
-
-        String useKey = switch (tab) {
-            case FLOOR -> "shapewright.floor_designer.use";
-            case WALL -> "shapewright.wall_designer.use";
-            case CEILING -> "shapewright.ceiling_designer.use";
-        };
-        ButtonComponent cancel = Ui.flatBtn(Component.translatable("gui.cancel"), b -> onClose());
-        ButtonComponent use = Ui.primaryBtn(Component.translatable(useKey), b -> saveAndUse());
-        bottom.child(w(cancel).sizing(Sizing.fixed(64), Sizing.fixed(18)));
-        bottom.child(w(use).sizing(Sizing.fixed(Math.max(92, font.width(use.getMessage()) + 16)), Sizing.fixed(18)));
-        win.child(bottom);
-
+        if (scrollOnBuild >= 0) {
+            inspectorScroll.restore(scrollOnBuild);
+            scrollOnBuild = -1;
+        }
         updateInfo();
-    }
-
-    /** Card 1: visual style preset tiles (six to a row) + the full style dropdown. */
-    private FlowLayout buildStyleCard() {
-        FlowLayout card = Ui.card(Containers.verticalFlow(Sizing.fixed(sideW - 10), Sizing.content()));
-        card.gap(3);
-
-        FlowLayout head = Containers.horizontalFlow(Sizing.fixed(cardInnerW), Sizing.content());
-        head.verticalAlignment(VerticalAlignment.CENTER);
-        head.child(Ui.label(Component.translatable("shapewright.surface_designer.card.style"), Role.MUTED));
-        head.child(Ui.hspace());
-        switch (tab) {
-            case FLOOR -> head.child(compactChoice(I18n.get(floorStyle.getNameKey()),
-                    FloorDesigner.Style.values(), s -> I18n.get(s.getNameKey()), s -> {
-                        floorStyle = s;
-                        nameDraft = s.key + "_floor";
-                        regenerate();
-                        rebuildScreen();
-                    }));
-            case WALL -> head.child(compactChoice(I18n.get(wallStyle.getNameKey()),
-                    WallDesigner.Style.values(), s -> I18n.get(s.getNameKey()), s -> {
-                        wallStyle = s;
-                        nameDraft = s.key + "_wall";
-                        regenerate();
-                        rebuildScreen();
-                    }));
-            case CEILING -> head.child(compactChoice(I18n.get(ceilingStyle.getNameKey()),
-                    CeilingDesigner.Style.values(), s -> I18n.get(s.getNameKey()), s -> {
-                        ceilingStyle = s;
-                        nameDraft = s.key + "_ceiling";
-                        regenerate();
-                        rebuildScreen();
-                    }));
-        }
-        card.child(head);
-
-        // Thumbnail grid: up to 12 presets in 2 rows of 6, small enough that the options and palette stay in view at 1080p
-        int[] palColors = resolveSlotColors();
-        int tileSize = (cardInnerW - (TILES_PER_ROW - 1) * 3) / TILES_PER_ROW;
-        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
-            FlowLayout tileRow = Containers.horizontalFlow(Sizing.fixed(cardInnerW), Sizing.fixed(tileSize));
-            tileRow.gap(3);
-            boolean anyInRow = false;
-            for (int colIdx = 0; colIdx < TILES_PER_ROW; colIdx++) {
-                int idx = rowIdx * TILES_PER_ROW + colIdx;
-                BaseComponent tile = makePresetTile(idx, tileSize, palColors);
-                if (tile != null) {
-                    tileRow.child(tile);
-                    anyInRow = true;
-                }
-            }
-            if (anyInRow) card.child(tileRow);
-        }
-        return card;
-    }
-
-    private BaseComponent makePresetTile(int idx, int size, int[] palColors) {
-        return switch (tab) {
-            case FLOOR -> {
-                FloorDesigner.Style[] featured = {
-                        FloorDesigner.Style.COMPOSED, FloorDesigner.Style.MANDALA, FloorDesigner.Style.FLORAL,
-                        FloorDesigner.Style.SUNBURST, FloorDesigner.Style.COMPASS, FloorDesigner.Style.ORNATE_TILE,
-                        FloorDesigner.Style.MEDALLION, FloorDesigner.Style.HERRINGBONE, FloorDesigner.Style.RUG_RUNNER,
-                        FloorDesigner.Style.PARQUET, FloorDesigner.Style.ROSE_WINDOW, FloorDesigner.Style.CRESCENT
-                };
-                if (idx >= featured.length) yield null;
-                FloorDesigner.Style st = featured[idx];
-                int[][] mini = FloorDesigner.generate(floorConfig(st, 11, 11, 3, true));
-                yield new PresetTileComponent(mini, palColors, st == floorStyle, size, Component.translatable(st.getNameKey()), () -> {
-                    floorStyle = st;
-                    nameDraft = st.key + "_floor";
-                    regenerate();
-                    rebuildScreen();
-                });
-            }
-            case WALL -> {
-                WallDesigner.Style[] styles = WallDesigner.Style.values();
-                if (idx >= styles.length) yield null;
-                WallDesigner.Style st = styles[idx];
-                int[][] mini = WallDesigner.generate(new WallDesigner.Config(st, 9, 9, wallOpenWindow, wallBattlements, wallSeed, 1, wallDoorway, 1));
-                yield new PresetTileComponent(mini, palColors, st == wallStyle, size, Component.translatable(st.getNameKey()), () -> {
-                    wallStyle = st;
-                    nameDraft = st.key + "_wall";
-                    regenerate();
-                    rebuildScreen();
-                });
-            }
-            case CEILING -> {
-                CeilingDesigner.Style[] styles = CeilingDesigner.Style.values();
-                if (idx >= styles.length) yield null;
-                CeilingDesigner.Style st = styles[idx];
-                int[][] mini = CeilingDesigner.generate(new CeilingDesigner.Config(st, 11, 11, 3, 1, ceilingSeed, true)).grid();
-                yield new PresetTileComponent(mini, palColors, st == ceilingStyle, size, Component.translatable(st.getNameKey()), () -> {
-                    ceilingStyle = st;
-                    nameDraft = st.key + "_ceiling";
-                    regenerate();
-                    rebuildScreen();
-                });
-            }
-        };
-    }
-
-    /** Card 2: size and core options (the composer's layers for a composed floor) + a collapsible Advanced section. */
-    private FlowLayout buildOptionsCard() {
-        FlowLayout card = Ui.card(Containers.verticalFlow(Sizing.fixed(sideW - 10), Sizing.content()));
-        card.gap(3);
-
-        card.child(Ui.label(Component.translatable("shapewright.surface_designer.card.size"), Role.MUTED));
-
-        switch (tab) {
-            case FLOOR -> {
-                card.child(optRow(floorSquareLock ? "shapewright.floor_designer.size" : "shapewright.wall_designer.width",
-                        stepper(floorWidth, 2, 10, 11, 81, v -> {
-                            floorWidth = v | 1;
-                            if (floorSquareLock) floorDepth = floorWidth;
-                            regenerate();
-                            rebuildScreen();
-                        })));
-                if (!floorSquareLock) {
-                    card.child(optRow("shapewright.surface_designer.depth", stepper(floorDepth, 2, 10, 11, 81, v -> {
-                        floorDepth = v | 1;
-                        regenerate();
-                        rebuildScreen();
-                    })));
-                }
-                if (floorStyle == FloorDesigner.Style.COMPOSED) {
-                    // A composed floor fills the room rectangle, so there is no outline: its four layers instead
-                    card.child(optRow("shapewright.floor_designer.field", compactChoice(I18n.get(floorComposer.field().getNameKey()),
-                            FloorDesigner.FieldStyle.values(), f -> I18n.get(f.getNameKey()), f -> {
-                                floorComposer = floorComposer.withField(f);
-                                regenerate();
-                                rebuildScreen();
-                            })));
-                    card.child(optRow("shapewright.floor_designer.frame", compactChoice(I18n.get(floorComposer.frame().getNameKey()),
-                            FloorDesigner.FrameStyle.values(), f -> I18n.get(f.getNameKey()), f -> {
-                                floorComposer = floorComposer.withFrame(f);
-                                regenerate();
-                                rebuildScreen();
-                            })));
-                    card.child(optRow("shapewright.floor_designer.focal", compactChoice(I18n.get(floorComposer.focal().getNameKey()),
-                            FloorDesigner.FocalStyle.values(), f -> I18n.get(f.getNameKey()), f -> {
-                                floorComposer = floorComposer.withFocal(f);
-                                regenerate();
-                                rebuildScreen();
-                            })));
-                    card.child(optRow("shapewright.floor_designer.hidden_lighting", "shapewright.floor_designer.hidden_lighting.description",
-                            Ui.toggleSwitch(floorComposer.hiddenLighting(), () -> {
-                                floorComposer = floorComposer.withHiddenLighting(!floorComposer.hiddenLighting());
-                                regenerate();
-                                rebuildScreen();
-                            })));
-                } else {
-                    card.child(optRow("shapewright.floor_designer.outline", compactChoice(I18n.get(floorOutline.getNameKey()),
-                            FloorDesigner.Outline.values(), o -> I18n.get(o.getNameKey()), o -> {
-                                floorOutline = o;
-                                regenerate();
-                                rebuildScreen();
-                            })));
-                }
-                card.child(optRow("shapewright.floor_designer.border", Ui.toggleSwitch(floorBorder, () -> {
-                    floorBorder = !floorBorder;
-                    regenerate();
-                    rebuildScreen();
-                })));
-            }
-            case WALL -> {
-                card.child(optRow("shapewright.wall_designer.width", stepper(wallWidth, 2, 6, 7, 35, v -> {
-                    wallWidth = v | 1;
-                    regenerate();
-                    rebuildScreen();
-                })));
-                card.child(optRow("shapewright.wall_designer.height", stepper(wallHeight, 1, 5, 7, 35, v -> {
-                    wallHeight = v;
-                    regenerate();
-                    rebuildScreen();
-                })));
-                card.child(optRow("shapewright.wall_designer.bays", stepper(wallBays, 1, 1, 1, 5, v -> {
-                    wallBays = v;
-                    regenerate();
-                    rebuildScreen();
-                })));
-                card.child(optRow("shapewright.surface_designer.depth_layers", stepper(wallDepthLayers, 1, 1, 1, 3, v -> {
-                    wallDepthLayers = v;
-                    regenerate();
-                    rebuildScreen();
-                })));
-            }
-            case CEILING -> {
-                card.child(optRow("shapewright.wall_designer.width", stepper(ceilingWidth, 2, 10, 11, 61, v -> {
-                    ceilingWidth = v | 1;
-                    regenerate();
-                    rebuildScreen();
-                })));
-                card.child(optRow("shapewright.surface_designer.depth", stepper(ceilingDepth, 2, 10, 11, 61, v -> {
-                    ceilingDepth = v | 1;
-                    regenerate();
-                    rebuildScreen();
-                })));
-                card.child(optRow("shapewright.surface_designer.depth_layers", stepper(ceilingDepthLayers, 1, 1, 1, 3, v -> {
-                    ceilingDepthLayers = v;
-                    regenerate();
-                    rebuildScreen();
-                })));
-                card.child(optRow("shapewright.floor_designer.border", Ui.toggleSwitch(ceilingBorder, () -> {
-                    ceilingBorder = !ceilingBorder;
-                    regenerate();
-                    rebuildScreen();
-                })));
-            }
-        }
-
-        // Collapsible Advanced section
-        card.child(Ui.collapsibleHeader(Component.translatable("shapewright.surface_designer.advanced"), showAdvanced, () -> {
-            showAdvanced = !showAdvanced;
-            rebuildScreen();
-        }).sizing(Sizing.fixed(cardInnerW), Sizing.fixed(14)));
-
-        if (showAdvanced) {
-            switch (tab) {
-                case FLOOR -> {
-                    card.child(optRow("shapewright.surface_designer.square_lock", Ui.toggleSwitch(floorSquareLock, () -> {
-                        floorSquareLock = !floorSquareLock;
-                        if (floorSquareLock) floorDepth = floorWidth;
-                        regenerate();
-                        rebuildScreen();
-                    })));
-                    if (floorStyle != FloorDesigner.Style.COMPOSED) {
-                        card.child(optRow("shapewright.floor_designer.symmetry", compactChoice(floorSymmetry + "-way",
-                                new Integer[]{4, 8, 12}, n -> n + "-way", n -> {
-                                    floorSymmetry = n;
-                                    regenerate();
-                                    rebuildScreen();
-                                })));
-                    }
-                    card.child(optRow("shapewright.floor_designer.complexity", stepper(floorComplexity, 1, 1, 1, 5, v -> {
-                        floorComplexity = v;
-                        regenerate();
-                        rebuildScreen();
-                    })));
-                    card.child(optRow("shapewright.surface_designer.relief", Ui.toggleSwitch(floorRelief, () -> {
-                        floorRelief = !floorRelief;
-                        regenerate();
-                        rebuildScreen();
-                    })));
-                    card.child(optRow("shapewright.floor_designer.seed", stepper(floorSeed, 1, 10, 1, 9999, v -> {
-                        floorSeed = v;
-                        regenerate();
-                        rebuildScreen();
-                    })));
-                }
-                case WALL -> {
-                    card.child(optRow("shapewright.wall_designer.open_window", Ui.toggleSwitch(wallOpenWindow, () -> {
-                        wallOpenWindow = !wallOpenWindow;
-                        regenerate();
-                        rebuildScreen();
-                    })));
-                    card.child(optRow("shapewright.wall_designer.doorway", Ui.toggleSwitch(wallDoorway, () -> {
-                        wallDoorway = !wallDoorway;
-                        regenerate();
-                        rebuildScreen();
-                    })));
-                    card.child(optRow("shapewright.wall_designer.battlements", Ui.toggleSwitch(wallBattlements, () -> {
-                        wallBattlements = !wallBattlements;
-                        regenerate();
-                        rebuildScreen();
-                    })));
-                    card.child(optRow("shapewright.floor_designer.seed", stepper(wallSeed, 1, 10, 1, 9999, v -> {
-                        wallSeed = v;
-                        regenerate();
-                        rebuildScreen();
-                    })));
-                }
-                case CEILING -> {
-                    card.child(optRow("shapewright.floor_designer.complexity", stepper(ceilingComplexity, 1, 1, 1, 5, v -> {
-                        ceilingComplexity = v;
-                        regenerate();
-                        rebuildScreen();
-                    })));
-                    card.child(optRow("shapewright.floor_designer.seed", stepper(ceilingSeed, 1, 10, 1, 9999, v -> {
-                        ceilingSeed = v;
-                        regenerate();
-                        rebuildScreen();
-                    })));
-                }
-            }
-        }
-        return card;
-    }
-
-    /**
-     * The palette, docked under the canvas so it is always in view: the five slot swatches (left click picks the brush, right
-     * click locks), the block picker and lock for the picked slot, then the block source, Random / Match and the themes.
-     */
-    private FlowLayout buildPaletteDock() {
-        FlowLayout dock = Containers.verticalFlow(Sizing.fill(100), Sizing.content());
-        dock.gap(4).margins(Insets.top(5));
-
-        int slot = Math.max(0, Math.min(4, activeBrush));
-        stockHave = readStock();
-        FlowLayout swatchRow = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        swatchRow.gap(3).verticalAlignment(VerticalAlignment.CENTER);
-        for (int i = 0; i < 5; i++) {
-            final int s = i;
-            Item item = itemOf(slotBlocks[i]);
-            ItemStack stack = item != null && item != Items.AIR ? new ItemStack(item) : ItemStack.EMPTY;
-            Component name = item != null && item != Items.AIR ? item.getDescription() : Component.translatable("shapewright.surface_designer.no_block");
-            swatchTips[i] = Component.translatable("shapewright.floor_designer.slot." + SLOT_KEYS[i])
-                    .append(": ").append(name)
-                    .append("\n").append(Component.translatable("shapewright.surface_designer.swatch_hint").withStyle(ChatFormatting.GRAY));
-            swatchParts[i] = Ui.swatch(i + 1, stack, activeBrush == i && activeTool != Tool.ERASER, slotLocked[i], () -> {
-                activeBrush = s;
-                if (activeTool == Tool.ERASER || activeTool == Tool.PICK) activeTool = Tool.BRUSH;
-                rebuildScreen();
-            }, () -> setSlotLocked(s, !slotLocked[s]), swatchTips[i]);
-            if (stockHave != null) {
-                // A thin gauge under the swatch: how much of what the slot places the player has
-                FlowLayout cell = Containers.verticalFlow(Sizing.content(), Sizing.content());
-                cell.gap(1);
-                cell.child(swatchParts[i]);
-                stockBars[i] = new StockBar();
-                cell.child(stockBars[i]);
-                swatchRow.child(cell);
-            } else {
-                stockBars[i] = null;
-                swatchRow.child(swatchParts[i]);
-            }
-        }
-
-        // The picked slot: its role and block, which opens the block picker, and its lock
-        Item activeItem = itemOf(slotBlocks[slot]);
-        String slotLabel = I18n.get("shapewright.floor_designer.slot." + SLOT_KEYS[slot]);
-        String blockLabel = activeItem != null && activeItem != Items.AIR ? activeItem.getDescription().getString()
-                : I18n.get("shapewright.surface_designer.no_block");
-        String combined = font.plainSubstrByWidth(slotLabel + ": " + blockLabel, 150);
-        ButtonComponent pickBtn = Ui.flatBtn(Component.literal(combined), b -> {
-            if (minecraft == null) return;
-            minecraft.setScreen(new BlockPickerScreen(this,
-                    Component.translatable("shapewright.floor_designer.slot." + SLOT_KEYS[slot]),
-                    picked -> {
-                        if (picked != null) {
-                            slotBlocks[slot] = BuiltInRegistries.ITEM.getKey(picked).toString();
-                            customPalette = true;
-                        }
-                    }));
-        });
-        w(pickBtn).tooltip(Component.translatable("shapewright.surface_designer.pick_block"));
-        swatchRow.child(w(pickBtn).sizing(Sizing.expand(), Sizing.fixed(CONTROL_H)).margins(Insets.left(4)));
-        swatchRow.child(w(Ui.iconBtn(KitSprites.Icon.LOCK, Component.translatable("shapewright.surface_designer.lock_slot"),
-                slotLocked[slot], b -> setSlotLocked(slot, !slotLocked[slot]))));
-        dock.child(swatchRow);
-
-        // Source, Random / Match, theme, Save: one aligned row; the theme dropdown takes the slack
-        FlowLayout tools = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        tools.gap(3).verticalAlignment(VerticalAlignment.CENTER);
-        tools.child(Ui.muted(Component.translatable("shapewright.surface_designer.source")));
-        tools.child(w(Ui.choice(this, root, I18n.get(paletteSource.getNameKey()), List.of(BlockPool.Source.values()),
-                src -> I18n.get(src.getNameKey()), src -> {
-                    paletteSource = src;
-                    themeStatus = null;
-                    rebuildScreen();
-                }, () -> {}))
-                .sizing(Sizing.fixed(74), Sizing.fixed(CONTROL_H))
-                .tooltip(Component.translatable("shapewright.surface_designer.source.description")));
-        ButtonComponent randBtn = Ui.flatBtn(Component.literal("Random"), b -> randomizePalette());
-        ButtonComponent matchBtn = Ui.flatBtn(Component.literal("Match"), b -> matchLockedPalette());
-        tools.child(w(randBtn).sizing(Sizing.fixed(font.width(randBtn.getMessage()) + 10), Sizing.fixed(CONTROL_H))
-                .tooltip(Component.translatable("shapewright.surface_designer.random_palette")));
-        tools.child(w(matchBtn).sizing(Sizing.fixed(font.width(matchBtn.getMessage()) + 10), Sizing.fixed(CONTROL_H))
-                .tooltip(Component.translatable("shapewright.surface_designer.match_palette")));
-
-        List<FloorThemes.Theme> themes = FloorThemes.get();
-        if (themeIndex >= themes.size()) themeIndex = 0;
-        String themeShown = customPalette ? "Custom" : themeLabel(themes.get(themeIndex));
-        tools.child(w(Ui.choice(this, root, themeShown, themes, FloorDesignerScreen::themeLabel, t -> {
-            themeIndex = themes.indexOf(t);
-            System.arraycopy(t.blocks(), 0, slotBlocks, 0, slotBlocks.length);
-            customPalette = false;
-            themeStatus = null;
-            rebuildScreen();
-        }, () -> {})).sizing(Sizing.expand(), Sizing.fixed(CONTROL_H)));
-        ButtonComponent saveBtn = Ui.flatBtn(Component.translatable("shapewright.surface_designer.save_theme"), b -> saveCurrentTheme());
-        tools.child(w(saveBtn).sizing(Sizing.fixed(font.width(saveBtn.getMessage()) + 12), Sizing.fixed(CONTROL_H)));
-        dock.child(tools);
-
-        // Survival stock: have / need per slot, and one click to swap short slots for blocks the player has
-        stockLabel = null;
-        swapBtn = null;
-        if (stockHave != null) {
-            FlowLayout stockRow = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-            stockRow.gap(3).verticalAlignment(VerticalAlignment.CENTER);
-            stockRow.child(Ui.muted(Component.translatable("shapewright.surface_designer.stock.title"))
-                    .tooltip(Component.translatable("shapewright.surface_designer.stock.description")));
-            stockLabel = Ui.label(Component.empty(), () -> KitUi.color(stockShortCount == 0 ? Role.OK : Role.ERROR));
-            stockRow.child(stockLabel);
-            stockRow.child(Ui.hspace());
-            swapBtn = Ui.flatBtn(Component.translatable("shapewright.surface_designer.swap_missing"), b -> swapMissing());
-            stockRow.child(w(swapBtn).sizing(Sizing.fixed(font.width(swapBtn.getMessage()) + 12), Sizing.fixed(CONTROL_H))
-                    .tooltip(Component.translatable("shapewright.surface_designer.swap_missing.description")));
-            dock.child(stockRow);
-        }
-
-        if (themeStatus != null) {
-            dock.child(Ui.label(Component.literal(themeStatus), themeStatusWarn ? Role.MUTED : Role.OK));
-        }
-        return dock;
-    }
-
-    private FlowLayout buildCanvasToolbar() {
-        // Wraps rather than squeezing in a narrow window; every control is 16 px tall so a row lines up
-        FlowLayout bar = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
-        bar.gap(4).margins(Insets.bottom(5));
-        boolean compact = this.width < 520;
-
-        List<Component> toolLabels = new java.util.ArrayList<>();
-        for (Tool t : Tool.values()) {
-            String text = I18n.get(t.getNameKey());
-            toolLabels.add(Component.literal(compact ? text.substring(0, 1) : text));
-        }
-        bar.child(Ui.segmented(toolLabels, activeTool.ordinal(), i -> {
-            activeTool = Tool.values()[i];
-            rebuildScreen();
-        }));
-
-        Component mirrorTxt = Component.literal(compact ? "M" : I18n.get("shapewright.surface_designer.mirror"));
-        ButtonComponent mirrorBtn = Ui.pillTab(mirrorTxt, paintMirror, b -> { paintMirror = !paintMirror; rebuildScreen(); });
-        bar.child(w(mirrorBtn).sizing(Sizing.fixed(compact ? 18 : font.width(mirrorTxt) + 10), Sizing.fixed(CONTROL_H)));
-
-        Component gridTxt = Component.literal(compact ? "G" : I18n.get("shapewright.surface_designer.grid"));
-        ButtonComponent gridBtn = Ui.pillTab(gridTxt, showGrid, b -> { showGrid = !showGrid; rebuildScreen(); });
-        bar.child(w(gridBtn).sizing(Sizing.fixed(compact ? 18 : font.width(gridTxt) + 10), Sizing.fixed(CONTROL_H)));
-
-        undoBtn = Ui.iconBtn(KitSprites.Icon.UNDO, Component.translatable("shapewright.surface_designer.undo"), b -> undo());
-        redoBtn = Ui.iconBtn(KitSprites.Icon.REDO, Component.translatable("shapewright.surface_designer.redo"), b -> redo());
-        syncHistoryButtons();
-        bar.child(w(undoBtn));
-        bar.child(w(redoBtn));
-
-        Component resetTxt = Component.literal(compact ? "R" : I18n.get("shapewright.surface_designer.reset"));
-        ButtonComponent clearBtn = Ui.flatBtn(resetTxt, b -> {
-            if (!painted.isEmpty()) {
-                pushUndo();
-                painted.clear();
-                updateInfo();
-            }
-        });
-        bar.child(w(clearBtn).sizing(Sizing.fixed(compact ? 18 : font.width(resetTxt) + 10), Sizing.fixed(CONTROL_H)));
-        return bar;
-    }
-
-    private void saveCurrentTheme() {
-        String raw = nameBox != null && !nameBox.getValue().isBlank() ? nameBox.getValue() : "custom_theme";
-        String id = SchematicWriter.safeName(raw);
-        try {
-            FloorThemes.saveCustomTheme(id, raw, slotBlocks);
-            List<FloorThemes.Theme> themes = FloorThemes.get();
-            for (int i = 0; i < themes.size(); i++) {
-                if (themes.get(i).id().equals(id)) {
-                    themeIndex = i;
-                    customPalette = false;
-                    break;
-                }
-            }
-            themeStatus = I18n.get("shapewright.surface_designer.theme_saved", raw);
-            themeStatusWarn = false;
-        } catch (IOException e) {
-            themeStatus = I18n.get("shapewright.surface_designer.save_failed");
-            themeStatusWarn = true;
-        }
-        rebuildScreen();
     }
 
     private void rebuildScreen() {
         if (root == null) return;
+        // A swap that was pointed at is gone with its swatch
+        previewSlots = null;
         // The inspector keeps its scroll position through the rebuild
         double keep = inspectorScroll != null ? inspectorScroll.offset() : 0;
         root.clearChildren();
@@ -1004,162 +762,581 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
         if (inspectorScroll != null) inspectorScroll.restore(keep);
     }
 
-    private void updateInfo() {
-        if (infoLabel == null || grid == null) return;
-        int h = grid.length, w = grid[0].length;
-        int count = 0;
-        for (int r = 0; r < h; r++)
-            for (int c = 0; c < w; c++)
-                if (cellAt(c, r) != FloorDesigner.EMPTY) count++;
-        int depth = switch (tab) {
-            case FLOOR -> floorRelief ? 2 : 1;
-            case WALL -> wallDepthLayers;
-            case CEILING -> ceilingDepthLayers;
-        };
-        String dims = depth > 1 ? (w + " × " + h + " × " + depth) : (w + " × " + h);
-        infoLabel.text(Component.literal(dims + "  ·  " + count + " blocks"));
-        refreshStock();
+    /** Title, Floor / Wall / Ceiling, size and block count; Randomize and the display cog at the right. */
+    private FlowLayout buildHeader(boolean narrow) {
+        FlowLayout top = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+        top.gap(8).verticalAlignment(VerticalAlignment.CENTER);
+        if (!narrow) top.child(Ui.label(title, Role.TEXT));
+        List<Component> tabLabels = new ArrayList<>();
+        for (Tab t : Tab.values()) tabLabels.add(Component.translatable(t.getNameKey()));
+        top.child(Ui.segmented(tabLabels, recipe.surface.ordinal(), i -> selectTab(Tab.values()[i])));
+        infoLabel = Ui.muted(Component.empty());
+        if (width >= 520) top.child(infoLabel);
+        top.child(Ui.hspace());
+        if (mode == Mode.DESIGN) {
+            ButtonComponent randomize = textButton("shapewright.floor_designer.randomize", 18, this::randomizeAll);
+            randomize.active(!recipe.layoutLocked || !recipe.paletteLocked);
+            top.child(w(randomize));
+        }
+        if (cog == null) cog = Ui.cog(this, SCALE, 18); // as tall as Randomize
+        top.child(cog);
+        return top;
     }
 
-    private int cellAt(int x, int y) {
-        Integer over = painted.get(((long) y << 32) | (x & 0xFFFFFFFFL));
-        return over != null ? over : grid[y][x];
+    /** The four alternatives in their own column, with the reroll and the layout lock under them. */
+    private FlowLayout buildGallery() {
+        FlowLayout col = Containers.verticalFlow(Sizing.fixed(Math.max(88, Math.min(190, width * 15 / 100))), Sizing.fill(100));
+        col.gap(3);
+        col.child(new GalleryComponent().sizing(Sizing.fill(100), Sizing.expand()));
+        col.child(shuffleRow());
+        return col;
     }
 
-    private void paintCell(int x, int y, int value) {
-        int h = grid.length, w = grid[0].length;
-        if (x < 0 || y < 0 || x >= w || y >= h) return;
-        if (tab == Tab.FLOOR && grid[y][x] == FloorDesigner.EMPTY && value != FloorDesigner.EMPTY) return;
-        setPaint(x, y, value);
-        if (paintMirror) {
-            int mx = w - 1 - x;
-            int my = h - 1 - y;
-            if (tab == Tab.WALL) {
-                setPaint(mx, y, value);
-            } else {
-                setPaint(mx, y, value);
-                setPaint(x, my, value);
-                setPaint(mx, my, value);
-                if (w == h) {
-                    setPaint(y, x, value);
-                    setPaint(my, x, value);
-                    setPaint(y, mx, value);
-                    setPaint(my, mx, value);
+    private FlowLayout buildGalleryCard() {
+        FlowLayout card = card("shapewright.surface_designer.card.ideas");
+        card.child(new GalleryComponent().sizing(Sizing.fixed(cardInnerW), Sizing.fixed(Math.max(44, cardInnerW / 4 + 12))));
+        card.child(shuffleRow().horizontalSizing(Sizing.fixed(cardInnerW)));
+        return card;
+    }
+
+    private FlowLayout shuffleRow() {
+        FlowLayout row = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+        row.gap(3).verticalAlignment(VerticalAlignment.CENTER);
+        ButtonComponent shuffle = textButton("shapewright.surface_designer.shuffle_layout", CONTROL_H, this::shuffleLayout);
+        shuffle.active(!recipe.layoutLocked);
+        row.child(w(shuffle).horizontalSizing(Sizing.expand()));
+        row.child(w(lockButton("shapewright.surface_designer.lock_layout", recipe.layoutLocked, r -> r.layoutLocked = !r.layoutLocked)));
+        return row;
+    }
+
+    /** Design or Paint, then what goes with it: the view, or the drawing tools and the brush. */
+    private FlowLayout buildToolbar() {
+        FlowLayout col = Containers.verticalFlow(Sizing.fill(100), Sizing.content());
+        col.gap(3).margins(Insets.bottom(4));
+        // Wraps rather than squeezing in a narrow window; every control is 16 px tall so a row lines up
+        FlowLayout bar = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
+        bar.gap(4);
+        bar.child(Ui.segmented(List.of(Component.translatable("shapewright.surface_designer.mode.design"),
+                Component.translatable("shapewright.surface_designer.mode.paint")), mode.ordinal(), i -> {
+            mode = Mode.values()[i];
+            swapSlot = -1;
+            rebuildScreen();
+        }).tooltip(Component.translatable("shapewright.surface_designer.mode.description")));
+        if (mode == Mode.DESIGN) {
+            bar.child(Ui.segmented(List.of(Component.translatable("shapewright.surface_designer.view.flat"),
+                    Component.translatable("shapewright.surface_designer.view.3d")), show3d ? 1 : 0, i -> {
+                show3d = i == 1;
+                rebuildScreen();
+            }).tooltip(Component.translatable("shapewright.surface_designer.view.description")));
+            if (!show3d) bar.child(w(pill("shapewright.surface_designer.grid", showGrid, () -> showGrid = !showGrid)));
+            col.child(bar);
+            return col;
+        }
+
+        List<Component> toolLabels = new ArrayList<>();
+        for (Tool t : Tool.values()) toolLabels.add(Component.translatable(t.getNameKey()));
+        bar.child(Ui.segmented(toolLabels, activeTool.ordinal(), i -> {
+            activeTool = Tool.values()[i];
+            rebuildScreen();
+        }).tooltip(Component.translatable("shapewright.surface_designer.tool.description")));
+        col.child(bar);
+
+        FlowLayout brush = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
+        brush.gap(3);
+        for (int i = 0; i < SurfaceRecipe.SLOTS; i++) {
+            final int s = i;
+            Component tip = slotName(i).copy().append(": ").append(blockName(recipe.slots[i]))
+                    .append("\n").append(Component.translatable("shapewright.surface_designer.brush_hint", i + 1).withStyle(ChatFormatting.GRAY));
+            brush.child(Ui.swatch(i + 1, stackOf(recipe.slots[i]), activeBrush == i && activeTool != Tool.ERASER, false,
+                    () -> pickBrush(s), null, tip));
+        }
+        brush.child(w(pill("shapewright.surface_designer.mirror", paintMirror, () -> paintMirror = !paintMirror)).margins(Insets.top(2)));
+        brush.child(w(pill("shapewright.surface_designer.grid", showGrid, () -> showGrid = !showGrid)).margins(Insets.top(2)));
+        clearPaintBtn = textButton("shapewright.surface_designer.clear_paint", CONTROL_H, () -> edit(null, SurfaceRecipe::clearPaint));
+        brush.child(w(clearPaintBtn).margins(Insets.top(2)));
+        col.child(brush);
+        return col;
+    }
+
+    private void pickBrush(int slot) {
+        activeBrush = slot;
+        if (activeTool == Tool.ERASER || activeTool == Tool.PICK) activeTool = Tool.BRUSH;
+        rebuildScreen();
+    }
+
+    private FlowLayout buildSizeCard() {
+        FlowLayout card = card("shapewright.surface_designer.card.size");
+        SurfaceRecipe.Limits l = SurfaceRecipe.limits(recipe.surface);
+        boolean wall = recipe.surface == Surface.WALL;
+        card.child(optRow(wall ? "shapewright.surface_designer.bay_width" : "shapewright.wall_designer.width", numberField("width", recipe.width(), l.minWidth(), l.maxWidth(),
+                v -> editLive("width", r -> r.setSize(v, r.depth())))));
+        card.child(optRow(wall ? "shapewright.wall_designer.height" : "shapewright.surface_designer.depth",
+                numberField("depth", recipe.depth(), l.minDepth(), l.maxDepth(), v -> editLive("depth", r -> r.setSize(r.width(), v)))));
+        if (wall) {
+            card.child(optRow("shapewright.wall_designer.bays", Ui.stepper(recipe.wall.bays(), 1, 1, 1, 5,
+                    v -> edit("bays", r -> r.wall = r.wall.withBays(v)))));
+            card.child(optRow("shapewright.surface_designer.depth_layers", Ui.stepper(recipe.wall.depthLayers(), 1, 1, 1, 3,
+                    v -> edit("layers", r -> r.wall = r.wall.withDepthLayers(v)))));
+        } else if (recipe.surface == Surface.CEILING) {
+            card.child(optRow("shapewright.surface_designer.depth_layers", Ui.stepper(recipe.ceiling.depthLayers(), 1, 1, 1, 3,
+                    v -> edit("layers", r -> r.ceiling = r.ceiling.withDepthLayers(v)))));
+        }
+        return card;
+    }
+
+    /** Every style by name, and what that style lets you choose. */
+    private FlowLayout buildLayoutCard() {
+        FlowLayout card = card("shapewright.surface_designer.card.layout");
+        switch (recipe.surface) {
+            case FLOOR -> {
+                SurfaceRecipe.Floor f = recipe.floor;
+                card.child(optRow("shapewright.floor_designer.style", compactChoice(I18n.get(f.style().getNameKey()),
+                        FloorDesigner.Style.values(), s -> I18n.get(s.getNameKey()), s -> edit(null, r -> r.floor = r.floor.withStyle(s)))));
+                if (f.style() == FloorDesigner.Style.COMPOSED) {
+                    // A composed floor fills the room rectangle, so there is no outline: its layers instead
+                    FloorDesigner.ComposerConfig c = f.composer();
+                    card.child(optRow("shapewright.floor_designer.field", compactChoice(I18n.get(c.field().getNameKey()),
+                            FloorDesigner.FieldStyle.values(), v -> I18n.get(v.getNameKey()), v -> layers(x -> x.withField(v)))));
+                    card.child(optRow("shapewright.floor_designer.frame", compactChoice(I18n.get(c.frame().getNameKey()),
+                            FloorDesigner.FrameStyle.values(), v -> I18n.get(v.getNameKey()), v -> layers(x -> x.withFrame(v)))));
+                    frameHint = Containers.verticalFlow(Sizing.fixed(cardInnerW), Sizing.content());
+                    card.child(frameHint);
+                    card.child(optRow("shapewright.floor_designer.focal", compactChoice(I18n.get(c.focal().getNameKey()),
+                            FloorDesigner.FocalStyle.values(), v -> I18n.get(v.getNameKey()), v -> layers(x -> x.withFocal(v)))));
+                } else {
+                    card.child(optRow("shapewright.floor_designer.outline", compactChoice(I18n.get(f.outline().getNameKey()),
+                            FloorDesigner.Outline.values(), o -> I18n.get(o.getNameKey()), o -> edit(null, r -> r.floor = r.floor.withOutline(o)))));
                 }
+                card.child(optRow("shapewright.floor_designer.border",
+                        Ui.toggleSwitch(f.border(), () -> edit(null, r -> r.floor = r.floor.withBorder(!r.floor.border())))));
+                card.child(detailSlider(f.complexity(), v -> editLive("detail", r -> r.floor = r.floor.withComplexity(v))));
+            }
+            case WALL -> {
+                SurfaceRecipe.Wall x = recipe.wall;
+                card.child(optRow("shapewright.floor_designer.style", compactChoice(I18n.get(x.style().getNameKey()),
+                        WallDesigner.Style.values(), s -> I18n.get(s.getNameKey()), s -> edit(null, r -> r.wall = r.wall.withStyle(s)))));
+                card.child(optRow("shapewright.wall_designer.open_window",
+                        Ui.toggleSwitch(x.openWindow(), () -> edit(null, r -> r.wall = r.wall.withOpenWindow(!r.wall.openWindow())))));
+                card.child(optRow("shapewright.wall_designer.doorway",
+                        Ui.toggleSwitch(x.doorway(), () -> edit(null, r -> r.wall = r.wall.withDoorway(!r.wall.doorway())))));
+                card.child(optRow("shapewright.wall_designer.battlements",
+                        Ui.toggleSwitch(x.battlements(), () -> edit(null, r -> r.wall = r.wall.withBattlements(!r.wall.battlements())))));
+            }
+            case CEILING -> {
+                SurfaceRecipe.Ceiling c = recipe.ceiling;
+                card.child(optRow("shapewright.floor_designer.style", compactChoice(I18n.get(c.style().getNameKey()),
+                        CeilingDesigner.Style.values(), s -> I18n.get(s.getNameKey()), s -> edit(null, r -> r.ceiling = r.ceiling.withStyle(s)))));
+                card.child(optRow("shapewright.floor_designer.border",
+                        Ui.toggleSwitch(c.border(), () -> edit(null, r -> r.ceiling = r.ceiling.withBorder(!r.ceiling.border())))));
+                card.child(detailSlider(c.complexity(), v -> editLive("detail", r -> r.ceiling = r.ceiling.withComplexity(v))));
             }
         }
-        updateInfo();
+        return card;
     }
 
-    private void floodFill(int sx, int sy, int replacement) {
-        int h = grid.length, w = grid[0].length;
-        if (sx < 0 || sy < 0 || sx >= w || sy >= h) return;
-        int target = cellAt(sx, sy);
-        if (target == replacement) return;
-        if (tab == Tab.FLOOR && target == FloorDesigner.EMPTY) return;
-
-        pushUndo();
-        Deque<int[]> q = new ArrayDeque<>();
-        boolean[][] seen = new boolean[h][w];
-        q.add(new int[]{sx, sy});
-        seen[sy][sx] = true;
-        while (!q.isEmpty()) {
-            int[] p = q.poll();
-            int cx = p[0], cy = p[1];
-            setPaint(cx, cy, replacement);
-            int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-            for (int[] d : dirs) {
-                int nx = cx + d[0], ny = cy + d[1];
-                if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[ny][nx]) continue;
-                if (cellAt(nx, ny) == target) {
-                    seen[ny][nx] = true;
-                    q.add(new int[]{nx, ny});
-                }
-            }
-        }
-        updateInfo();
+    private void layers(java.util.function.UnaryOperator<FloorDesigner.ComposerConfig> change) {
+        edit(null, r -> r.floor = r.floor.withComposer(change.apply(r.floor.composer())));
     }
 
-    private void setPaint(int x, int y, int value) {
-        if (tab == Tab.FLOOR && grid[y][x] == FloorDesigner.EMPTY) return;
-        painted.put(((long) y << 32) | (x & 0xFFFFFFFFL), value);
-    }
-
-    /** Receives one block of the design: its schematic cell, its palette slot and the canvas cell it comes from. */
-    @FunctionalInterface
-    private interface PlacementSink {
-        void place(int x, int y, int z, int slot, int col, int row);
+    /** "Simple ---|--- Detailed". */
+    private FlowLayout detailSlider(int value, Consumer<Integer> set) {
+        FlowLayout line = Containers.horizontalFlow(Sizing.fixed(cardInnerW), Sizing.fixed(CONTROL_H));
+        line.gap(4).verticalAlignment(VerticalAlignment.CENTER);
+        Component simple = Component.translatable("shapewright.surface_designer.detail.simple");
+        Component detailed = Component.translatable("shapewright.surface_designer.detail.detailed");
+        Component tip = Component.translatable("shapewright.surface_designer.detail.description");
+        int sliderW = Math.max(40, cardInnerW - font.width(simple) - font.width(detailed) - 8);
+        KitTrackSlider slider = new KitTrackSlider(KitTheme::get, 0, 0, sliderW, 14, Component.translatable("shapewright.floor_designer.complexity"),
+                0, 1, 5, value, "", set::accept).formatter(v -> "");
+        line.child(Ui.muted(simple).tooltip(tip));
+        line.child(w(slider).sizing(Sizing.fixed(sliderW), Sizing.fixed(14)).tooltip(tip));
+        line.child(Ui.muted(detailed).tooltip(tip));
+        return line;
     }
 
     /**
-     * Every block the design places, canvas paint included: floor cells (and their relief layer), wall cells with the
-     * base backing a relief block, ceiling cells with the base above a coffer and the fill between.
+     * The five roles: the block of each, how many it takes (and, in survival, how many there are), its lock, and blocks to swap
+     * it for, shown on the canvas while pointed at.
      */
-    private void forEachPlacement(PlacementSink sink) {
-        int h = grid.length, w = grid[0].length;
-        int halfW = w / 2, halfH = h / 2;
-        for (int r = 0; r < h; r++) {
-            for (int c = 0; c < w; c++) {
-                int idx = cellAt(c, r);
-                if (idx < 0 || idx >= SLOT_KEYS.length) continue;
-                int rel = relief != null ? relief[r][c] : 0;
-                switch (tab) {
-                    case FLOOR -> {
-                        sink.place(c - halfW, 0, r - halfH, idx, c, r);
-                        if (floorRelief && rel > 0) sink.place(c - halfW, 1, r - halfH, idx, c, r);
-                    }
-                    case WALL -> {
-                        int wy = h - 1 - r;
-                        sink.place(c - halfW, wy, rel, idx, c, r);
-                        if (rel > 0) sink.place(c - halfW, wy, 0, WallDesigner.BASE, c, r);
-                    }
-                    case CEILING -> {
-                        int cy = -rel;
-                        sink.place(c - halfW, cy, r - halfH, idx, c, r);
-                        if (rel > 0) {
-                            sink.place(c - halfW, 0, r - halfH, CeilingDesigner.BASE, c, r);
-                            for (int fillY = -1; fillY > cy; fillY--) sink.place(c - halfW, fillY, r - halfH, idx, c, r);
-                        }
-                    }
-                }
+    private FlowLayout buildMaterialsCard() {
+        FlowLayout card = card("shapewright.surface_designer.card.materials");
+        List<FloorThemes.Theme> themes = FloorThemes.get();
+        String themeShown = themes.stream().filter(t -> t.id().equals(recipe.theme)).findFirst().map(FloorDesignerScreen::themeLabel)
+                .orElse(I18n.get("shapewright.surface_designer.theme.custom"));
+        card.child(optRow("shapewright.floor_designer.theme", w(Ui.choice(this, root, themeShown, themes, FloorDesignerScreen::themeLabel,
+                t -> edit(null, r -> {
+                    System.arraycopy(t.blocks(), 0, r.slots, 0, SurfaceRecipe.SLOTS);
+                    r.theme = t.id();
+                }), () -> {})).sizing(Sizing.fixed(Math.min(120, cardInnerW - 44)), Sizing.fixed(CONTROL_H))));
+
+        for (int i = 0; i < SurfaceRecipe.SLOTS; i++) {
+            card.child(materialRow(i));
+            if (swapSlot == i) card.child(swapStrip(i));
+        }
+        // Worn base is no palette slot of its own: shown only where the design has some
+        countLabels[FloorDesigner.WEAR] = null;
+        if (weathered()) {
+            card.child(materialRow(FloorDesigner.WEAR));
+            if (swapSlot == FloorDesigner.WEAR) card.child(swapStrip(FloorDesigner.WEAR));
+        }
+
+        FlowLayout roll = Containers.horizontalFlow(Sizing.fixed(cardInnerW), Sizing.content());
+        roll.gap(3).verticalAlignment(VerticalAlignment.CENTER);
+        ButtonComponent shuffle = textButton("shapewright.surface_designer.shuffle_palette", CONTROL_H, this::randomizePalette);
+        ButtonComponent match = textButton("shapewright.surface_designer.match_palette", CONTROL_H, this::matchLockedPalette);
+        shuffle.active(!recipe.paletteLocked);
+        match.active(!recipe.paletteLocked);
+        roll.child(w(shuffle).horizontalSizing(Sizing.expand(50)));
+        roll.child(w(match).horizontalSizing(Sizing.expand(50)));
+        roll.child(w(lockButton("shapewright.surface_designer.lock_palette", recipe.paletteLocked, r -> r.paletteLocked = !r.paletteLocked)));
+        card.child(roll);
+        if (room != null && !room.isEmpty()) {
+            ButtonComponent fromRoom = textButton("shapewright.surface_designer.match_room", CONTROL_H, this::matchRoom);
+            fromRoom.active(!recipe.paletteLocked);
+            card.child(w(fromRoom).horizontalSizing(Sizing.fixed(cardInnerW)));
+        }
+
+        // Survival only: what is missing, and one click to swap it for blocks at hand
+        if (stockHave != null) {
+            stockLabel = Ui.label(Component.empty(), () -> KitUi.color(stockShortCount == 0 ? Role.OK : Role.ERROR));
+            stockLabel.tooltip(Component.translatable("shapewright.surface_designer.stock.description"));
+            card.child(stockLabel);
+            swapBtn = textButton("shapewright.surface_designer.swap_missing", CONTROL_H, this::swapMissing);
+            w(swapBtn).mouseEnter().subscribe(() -> previewSlots = withWear(swapMissingResult()));
+            w(swapBtn).mouseLeave().subscribe(() -> previewSlots = null);
+            card.child(w(swapBtn).horizontalSizing(Sizing.fixed(cardInnerW)));
+        }
+        return card;
+    }
+
+    private boolean weathered() {
+        return recipe.surface == Surface.FLOOR && recipe.floor.style() == FloorDesigner.Style.COMPOSED
+                && recipe.floor.composer().field() == FloorDesigner.FieldStyle.WEATHERED;
+    }
+
+    private FlowLayout materialRow(int slot) {
+        boolean wear = slot == FloorDesigner.WEAR;
+        FlowLayout row = Containers.horizontalFlow(Sizing.fixed(cardInnerW), Sizing.content());
+        row.gap(4).verticalAlignment(VerticalAlignment.CENTER);
+        String id = withWear(recipe.slots)[slot];
+        Component tip = slotName(slot).copy().append(": ").append(blockName(id)).append("\n")
+                .append(Component.translatable("shapewright.surface_designer.slot." + SLOT_KEYS[slot] + ".description").withStyle(ChatFormatting.GRAY));
+        row.child(Ui.swatch(wear ? 0 : slot + 1, stackOf(id), swapSlot == slot, !wear && recipe.slotLocked[slot], () -> toggleSwaps(slot),
+                wear ? null : () -> setSlotLocked(slot, !recipe.slotLocked[slot]), tip));
+
+        int midW = cardInnerW - 20 - 16 - 8;
+        FlowLayout mid = Containers.verticalFlow(Sizing.fixed(midW), Sizing.content());
+        mid.gap(1);
+        FlowLayout head = Containers.horizontalFlow(Sizing.fixed(midW), Sizing.content());
+        head.child(Ui.muted(slotName(slot)));
+        head.child(Ui.hspace());
+        countLabels[slot] = Ui.label(Component.empty(), () -> KitUi.color(stockHave == null ? Role.MUTED : slotShort[slot] ? Role.ERROR : Role.OK));
+        head.child(countLabels[slot]);
+        mid.child(head);
+        ButtonComponent name = Ui.dropBtn(Component.literal(clip(blockName(id).getString(), midW - 24)), b -> toggleSwaps(slot));
+        mid.child(w(name).sizing(Sizing.fixed(midW), Sizing.fixed(14)).tooltip(Component.translatable("shapewright.surface_designer.swap.description")));
+        row.child(mid);
+        if (!wear) row.child(w(lockButton("shapewright.surface_designer.lock_slot", recipe.slotLocked[slot], r -> r.slotLocked[slot] = !r.slotLocked[slot])));
+        return row;
+    }
+
+    private void toggleSwaps(int slot) {
+        swapSlot = swapSlot == slot ? -1 : slot;
+        if (mode == Mode.PAINT && slot < SurfaceRecipe.SLOTS) activeBrush = slot;
+        rebuildScreen();
+    }
+
+    /** Blocks close to the slot's own: pointing at one shows it on the canvas, a click takes it. Then every other block. */
+    private FlowLayout swapStrip(int slot) {
+        FlowLayout strip = Containers.ltrTextFlow(Sizing.fixed(cardInnerW), Sizing.content());
+        strip.gap(2).margins(Insets.bottom(2));
+        int need = recipe.needs(layout)[slot];
+        for (String id : SurfaceSwaps.nearest(withWear(recipe.slots), slot, need, stockHave, paletteSource, minecraft != null ? minecraft.player : null,
+                Math.min(SWAPS, cardInnerW / 22))) {
+            Component tip = blockName(id).copy();
+            if (stockHave != null) {
+                int have = stockHave.getOrDefault(id, 0);
+                tip = tip.copy().append("\n").append(Component.translatable("shapewright.surface_designer.stock", have, need)
+                        .withStyle(have >= need ? ChatFormatting.GRAY : ChatFormatting.RED));
+            }
+            var swatch = Ui.swatch(0, stackOf(id), false, false, () -> setBlock(slot, id, true), null, tip);
+            swatch.mouseEnter().subscribe(() -> {
+                String[] next = recipe.slots.clone();
+                if (slot < next.length) next[slot] = id;
+                next = withWear(next);
+                next[slot] = id;
+                previewSlots = next;
+            });
+            swatch.mouseLeave().subscribe(() -> previewSlots = null);
+            strip.child(swatch);
+        }
+        ButtonComponent more = textButton("shapewright.surface_designer.pick_block", CONTROL_H, () -> {
+            if (minecraft != null) minecraft.setScreen(new BlockPickerScreen(this, slotName(slot), picked -> {
+                if (picked != null) setBlock(slot, idOf(picked), false); // coming back lays the screen out
+            }));
+        });
+        strip.child(w(more));
+        return strip;
+    }
+
+    private void setBlock(int slot, String id, boolean rebuild) {
+        boolean changed = editLive(null, r -> {
+            if (slot == FloorDesigner.WEAR) {
+                r.setWear(id);
+                return;
+            }
+            if (id.equals(r.slots[slot])) return;
+            r.slots[slot] = id;
+            r.theme = null;
+        });
+        if (changed && rebuild) rebuildScreen();
+    }
+
+    private FlowLayout buildLightingCard() {
+        FlowLayout card = card("shapewright.surface_designer.card.lighting");
+        if (recipe.surface == Surface.FLOOR && recipe.floor.style() == FloorDesigner.Style.COMPOSED) {
+            FloorDesigner.ComposerConfig c = recipe.floor.composer();
+            card.child(optRow("shapewright.floor_designer.hidden_lighting",
+                    Ui.toggleSwitch(c.hiddenLighting(), () -> layers(x -> x.withHiddenLighting(!x.hiddenLighting())))));
+            if (c.hiddenLighting()) {
+                card.child(optRow("shapewright.surface_designer.light_spacing", compactChoice(spacingName(c.lightSpacing()),
+                        new Integer[]{0, 4, 5, 6, 7, 8}, FloorDesignerScreen::spacingName, v -> layers(x ->
+                                new FloorDesigner.ComposerConfig(x.field(), x.frame(), x.focal(), x.hiddenLighting(), v)))));
             }
         }
+        lightsLabel = Ui.muted(Component.empty());
+        lightsLabel.tooltip(Component.translatable("shapewright.surface_designer.lights.description"));
+        lightsLabel.maxWidth(cardInnerW);
+        card.child(lightsLabel);
+        return card;
     }
 
-    /** How many blocks each of the five slots places. */
-    private int[] slotNeeds() {
-        int[] need = new int[SLOT_KEYS.length];
-        if (grid != null) forEachPlacement((x, y, z, s, c, r) -> need[s]++);
-        return need;
+    private static String spacingName(int spacing) {
+        return spacing == 0 ? I18n.get("shapewright.surface_designer.light_spacing.auto") : I18n.get("shapewright.surface_designer.light_spacing.blocks", spacing);
     }
 
-    /** What the local player has (inventory plus ME and other providers), by block id; null without a player. */
+    private FlowLayout buildAdvancedCard() {
+        FlowLayout card = Ui.card(Containers.verticalFlow(Sizing.fixed(sideW - 10), Sizing.content()));
+        card.gap(3);
+        card.child(Ui.collapsibleHeader(Component.translatable("shapewright.surface_designer.advanced"), showAdvanced, () -> {
+            showAdvanced = !showAdvanced;
+            rebuildScreen();
+        }).sizing(Sizing.fixed(cardInnerW), Sizing.fixed(14)));
+        if (!showAdvanced) return card;
+
+        card.child(optRow("shapewright.floor_designer.seed", numberField("seed", recipe.seed(), 1, SurfaceRecipe.MAX_SEED,
+                v -> editLive("seed", r -> r.reseed(v)))));
+        if (recipe.surface == Surface.FLOOR) {
+            if (recipe.floor.style() != FloorDesigner.Style.COMPOSED) {
+                card.child(optRow("shapewright.floor_designer.symmetry", compactChoice(symmetryName(recipe.floor.symmetry()),
+                        new Integer[]{4, 8, 12}, FloorDesignerScreen::symmetryName, n -> edit(null, r -> r.floor = r.floor.withSymmetry(n)))));
+            }
+            card.child(optRow("shapewright.surface_designer.relief",
+                    Ui.toggleSwitch(recipe.floor.relief(), () -> edit(null, r -> r.floor = r.floor.withRelief(!r.floor.relief())))));
+        }
+        card.child(optRow("shapewright.surface_designer.source", compactChoice(I18n.get(paletteSource.getNameKey()), BlockPool.Source.values(),
+                s -> I18n.get(s.getNameKey()), s -> {
+                    paletteSource = s;
+                    rebuildScreen();
+                })));
+        card.child(w(textButton("shapewright.surface_designer.save_theme", CONTROL_H, this::saveCurrentTheme)).horizontalSizing(Sizing.fixed(cardInnerW)));
+        return card;
+    }
+
+    private static String symmetryName(int n) {
+        return I18n.get("shapewright.surface_designer.symmetry.ways", n);
+    }
+
+    /** Name, favorite and saved designs; undo and redo; then Cancel, Save and Use. */
+    private FlowLayout buildFooter(boolean narrow) {
+        FlowLayout bottom = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+        bottom.gap(4).verticalAlignment(VerticalAlignment.CENTER);
+        nameBox = Ui.textBox(Sizing.fixed(narrow ? 60 : Math.min(160, width * 22 / 100)));
+        w(nameBox).verticalSizing(Sizing.fixed(16));
+        nameBox.setMaxLength(40);
+        nameBox.text(nameDraft);
+        nameBox.onChanged().subscribe(s -> {
+            nameDraft = s;
+            nameEdited = true;
+        });
+        bottom.child(w(nameBox).tooltip(Component.translatable("shapewright.surface_designer.name.description")));
+        bottom.child(w(Ui.iconBtn(recipe.favorite ? KitSprites.Icon.STAR : KitSprites.Icon.STAR_OUTLINE,
+                Component.translatable(recipe.favorite ? "shapewright.surface_designer.unfavorite" : "shapewright.surface_designer.favorite"), 18,
+                b -> toggleFavorite())));
+        Component openText = Component.translatable("shapewright.surface_designer.open");
+        ButtonComponent open = Ui.dropBtn(openText, this::openSavedMenu);
+        bottom.child(w(open).sizing(Sizing.fixed(font.width(openText) + 30), Sizing.fixed(18))
+                .tooltip(Component.translatable("shapewright.surface_designer.open.description")));
+        bottom.child(new StatusText().sizing(Sizing.expand(), Sizing.fixed(10)));
+
+        undoBtn = Ui.iconBtn(KitSprites.Icon.UNDO, Component.translatable("shapewright.surface_designer.undo"), 18, b -> undo());
+        redoBtn = Ui.iconBtn(KitSprites.Icon.REDO, Component.translatable("shapewright.surface_designer.redo"), 18, b -> redo());
+        syncHistoryButtons();
+        bottom.child(w(undoBtn));
+        bottom.child(w(redoBtn));
+        if (!narrow) bottom.child(w(textButton("gui.cancel", 18, this::onClose)));
+        bottom.child(w(textButton("shapewright.surface_designer.save", 18, () -> {
+            if (saveDesign() != null) rebuildScreen();
+        })));
+        Component useText = Component.translatable(switch (recipe.surface) {
+            case FLOOR -> "shapewright.floor_designer.use";
+            case WALL -> "shapewright.wall_designer.use";
+            case CEILING -> "shapewright.ceiling_designer.use";
+        });
+        ButtonComponent use = Ui.primaryBtn(useText, b -> saveAndUse());
+        bottom.child(w(use).sizing(Sizing.fixed(Math.max(narrow ? 0 : 84, font.width(useText) + 12)), Sizing.fixed(18))
+                .tooltip(Component.translatable("shapewright.surface_designer.use.description")).id("surface-use"));
+        return bottom;
+    }
+
+    // ---- small widgets ----
+
+    private FlowLayout card(String titleKey) {
+        FlowLayout card = Ui.card(Containers.verticalFlow(Sizing.fixed(sideW - 10), Sizing.content()));
+        card.gap(3);
+        card.child(Ui.label(Component.translatable(titleKey), Role.TEXT));
+        return card;
+    }
+
+    /** One setting: its label at the left, its control at the right. {@code <key>.description} is the help on hover, if there is one. */
+    private FlowLayout optRow(String labelKey, io.wispforest.owo.ui.core.Component control) {
+        FlowLayout line = Containers.horizontalFlow(Sizing.fixed(cardInnerW), Sizing.fixed(CONTROL_H));
+        line.verticalAlignment(VerticalAlignment.CENTER);
+        LabelComponent label = Ui.label(Component.translatable(labelKey), Role.TEXT);
+        String help = labelKey + ".description";
+        if (I18n.exists(help)) {
+            label.tooltip(Component.translatable(help));
+            if (control.tooltip() == null) control.tooltip(Component.translatable(help));
+        }
+        line.child(label);
+        line.child(Ui.hspace());
+        line.child(control);
+        return line;
+    }
+
+    /** A button as wide as its text, with {@code <key>.description} as help when there is one. */
+    private ButtonComponent textButton(String key, int height, Runnable run) {
+        Component text = Component.translatable(key);
+        ButtonComponent b = Ui.flatBtn(text, x -> run.run());
+        w(b).sizing(Sizing.fixed(font.width(text) + 12), Sizing.fixed(height));
+        String help = key + ".description";
+        if (I18n.exists(help)) w(b).tooltip(Component.translatable(help));
+        return b;
+    }
+
+    /** An on/off button of the canvas bar. */
+    private ButtonComponent pill(String key, boolean on, Runnable flip) {
+        Component text = Component.translatable(key);
+        ButtonComponent b = Ui.pillTab(text, on, x -> {
+            flip.run();
+            rebuildScreen();
+        });
+        w(b).sizing(Sizing.fixed(font.width(text) + 10), Sizing.fixed(CONTROL_H));
+        String help = key + ".description";
+        if (I18n.exists(help)) w(b).tooltip(Component.translatable(help));
+        return b;
+    }
+
+    /** A lock: closed and lit when on, open when off. */
+    private ButtonComponent lockButton(String tipKey, boolean locked, Consumer<SurfaceRecipe> flip) {
+        return Ui.iconBtn(locked ? KitSprites.Icon.LOCK : KitSprites.Icon.UNLOCK, Component.translatable(tipKey), locked, b -> edit(null, flip));
+    }
+
+    /** A dropdown showing the current choice with the kit's chevron; picking one runs {@code pick}. */
+    private <T> io.wispforest.owo.ui.core.Component compactChoice(String shown, T[] options, Function<T, String> name, Consumer<T> pick) {
+        ButtonComponent btn = Ui.choice(this, root, shown, List.of(options), name, pick, () -> {});
+        return w(btn).sizing(Sizing.fixed(Math.min(CHOICE_W, cardInnerW - 58)), Sizing.fixed(CONTROL_H));
+    }
+
+    /**
+     * {@code [-] 39 [+]} where the number can also be typed. A value in range is applied as it is typed; leaving the field puts
+     * back the value in use. Shift steps by 10, and the wheel works while the field has the focus.
+     */
+    private FlowLayout numberField(String what, int value, int min, int max, Consumer<Integer> set) {
+        int[] now = {value};
+        TextBoxComponent box = Ui.textBox(Sizing.fixed(34), Integer.toString(value));
+        box.setMaxLength(Integer.toString(max).length());
+        box.setFilter(s -> s.chars().allMatch(c -> c >= '0' && c <= '9'));
+        w(box).verticalSizing(Sizing.fixed(CONTROL_H));
+        box.onChanged().subscribe(s -> {
+            if (s.isEmpty()) return;
+            int v = Integer.parseInt(s);
+            if (v < min || v > max || v == now[0]) return;
+            now[0] = v;
+            set.accept(v);
+        });
+        w(box).focusLost().subscribe(() -> box.text(Integer.toString(now[0])));
+        Consumer<Integer> step = dir -> box.text(Integer.toString(Math.max(min, Math.min(max, now[0] + dir * (hasShiftDown() ? 10 : 1)))));
+        w(box).mouseScroll().subscribe((x, y, amount) -> {
+            // Only while typing in it: scrolling the panel past the field must not change the design
+            if (amount == 0 || !box.isFocused()) return false;
+            step.accept(amount > 0 ? 1 : -1);
+            return true;
+        });
+        Component tip = Component.translatable("shapewright.surface_designer.number.description", min, max);
+        FlowLayout row = Containers.horizontalFlow(Sizing.content(), Sizing.content());
+        row.child(w(Ui.flatBtn(Component.literal("-"), b -> step.accept(-1))).sizing(Sizing.fixed(CONTROL_H), Sizing.fixed(CONTROL_H)).tooltip(tip));
+        row.child(w(box).tooltip(tip));
+        row.child(w(Ui.flatBtn(Component.literal("+"), b -> step.accept(1))).sizing(Sizing.fixed(CONTROL_H), Sizing.fixed(CONTROL_H)).tooltip(tip));
+        row.id(what);
+        return row;
+    }
+
+    private String clip(String text, int room) {
+        return font.width(text) <= room ? text : font.plainSubstrByWidth(text, room - font.width("…")) + "…";
+    }
+
+    private static String themeLabel(FloorThemes.Theme t) {
+        return t.displayName() != null ? t.displayName() : I18n.get(t.getNameKey());
+    }
+
+    // ---- counts ----
+
+    /** What the local player has (inventory plus ME and other providers), by block id; null when it does not matter. */
     private Map<String, Integer> readStock() {
-        if (minecraft == null || minecraft.player == null) return null;
+        if (minecraft == null || minecraft.player == null || minecraft.player.getAbilities().instabuild) return null;
         Map<String, Integer> have = new HashMap<>();
-        BlockPool.availableCounts(minecraft.player)
-                .forEach((item, n) -> have.merge(BuiltInRegistries.ITEM.getKey(item).toString(), n, Integer::sum));
+        BlockPool.availableCounts(minecraft.player).forEach((item, n) -> have.merge(idOf(item), n, Integer::sum));
         return have;
     }
 
-    /** Brings the stock gauges, swatch tips, summary and Swap Missing in line with the design as it stands. */
-    private void refreshStock() {
-        if (stockHave == null || grid == null) return;
-        int[] need = slotNeeds();
+    /** Brings the size, the material counts, the lights and the stock line in line with the design as it stands. */
+    private void updateInfo() {
+        if (root == null || layout == null) return;
+        int[] need = recipe.needs(layout);
+        int lights = 0;
+        for (int r = 0; r < layout.height(); r++)
+            for (int c = 0; c < layout.width(); c++)
+                if (recipe.cellAt(layout, c, r) == FloorDesigner.ACCENT) lights++;
+        if (infoLabel != null) {
+            infoLabel.text(Component.literal(dimensions() + "  ·  ").append(Component.translatable("shapewright.surface_designer.blocks", Arrays.stream(need).sum())));
+        }
+        if (frameHint != null) {
+            frameHint.clearChildren();
+            FloorDesigner.FrameStyle asked = recipe.floor.composer().frame();
+            if (frameDrawn != asked) {
+                Component text = asked == FloorDesigner.FrameStyle.GREEK_KEY && frameDrawn == FloorDesigner.FrameStyle.INSET_BORDER
+                        ? Component.translatable("shapewright.surface_designer.frame_small.greek_key", FloorDesigner.GREEK_KEY_MIN)
+                        : Component.translatable("shapewright.surface_designer.frame_small", Component.translatable(asked.getNameKey()));
+                LabelComponent hint = Ui.muted(text);
+                hint.maxWidth(cardInnerW);
+                frameHint.child(hint);
+            }
+        }
         int shortCount = 0;
         boolean swappable = false;
-        for (int i = 0; i < SLOT_KEYS.length; i++) {
-            int have = stockHave.getOrDefault(slotBlocks[i], 0);
-            boolean isShort = SurfacePaletteGenerator.isShort(slotBlocks[i], need[i], stockHave);
-            if (isShort) {
+        String[] blocks = withWear(recipe.slots);
+        for (int i = 0; i < SurfaceRecipe.KINDS; i++) {
+            int have = stockHave != null ? stockHave.getOrDefault(blocks[i], 0) : 0;
+            slotShort[i] = stockHave != null && need[i] > 0 && SurfacePaletteGenerator.isShort(blocks[i], need[i], stockHave);
+            if (slotShort[i]) {
                 shortCount++;
-                if (!slotLocked[i]) swappable = true;
+                swappable |= i < SurfaceRecipe.SLOTS && !recipe.slotLocked[i];
             }
-            if (stockBars[i] != null) stockBars[i].set(have, need[i]);
-            if (swatchParts[i] != null && swatchTips[i] != null) {
-                Component line = Component.translatable("shapewright.surface_designer.stock", have, need[i])
-                        .withStyle(isShort ? ChatFormatting.RED : ChatFormatting.GRAY);
-                swatchParts[i].tooltip(swatchTips[i].copy().append("\n").append(line));
+            if (countLabels[i] != null) {
+                countLabels[i].text(Component.literal(stockHave != null ? have + " / " + need[i] : Integer.toString(need[i])));
+                countLabels[i].tooltip(stockHave != null ? Component.translatable("shapewright.surface_designer.stock", have, need[i])
+                        : Component.translatable("shapewright.surface_designer.needed", need[i]));
             }
         }
         stockShortCount = shortCount;
@@ -1168,347 +1345,527 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
                     : Component.translatable("shapewright.surface_designer.stock.short", shortCount));
         }
         if (swapBtn != null) swapBtn.active(swappable && !stockHave.isEmpty());
+        if (clearPaintBtn != null) clearPaintBtn.active(recipe.paintedCount() > 0);
+        if (lightsLabel != null) {
+            Item accent = SurfaceTiles.itemOf(recipe.slots[FloorDesigner.ACCENT]);
+            boolean glows = accent instanceof BlockItem b && b.getBlock().defaultBlockState().getLightEmission() > 0;
+            lightsLabel.text(lights == 0 ? Component.translatable("shapewright.surface_designer.lights.none")
+                    : Component.translatable(glows ? "shapewright.surface_designer.lights" : "shapewright.surface_designer.lights.dark", lights,
+                            blockName(recipe.slots[FloorDesigner.ACCENT])));
+        }
     }
 
-    /** Swaps each unlocked slot the player is short of for the nearest block they have enough of. */
+    private String dimensions() {
+        int depth = switch (recipe.surface) {
+            case FLOOR -> recipe.floor.relief() ? 2 : 1;
+            case WALL -> recipe.wall.depthLayers();
+            case CEILING -> recipe.ceiling.depthLayers();
+        };
+        return layout.width() + " × " + layout.height() + (depth > 1 ? " × " + depth : "");
+    }
+
+    /** The palette with each unlocked slot the player is short of swapped for the nearest block they have enough of. */
+    private String[] swapMissingResult() {
+        if (minecraft == null || minecraft.player == null) return recipe.slots.clone();
+        int[] need = Arrays.copyOf(recipe.needs(layout), SurfaceRecipe.SLOTS);
+        for (int i = 0; i < need.length; i++) if (recipe.slotLocked[i]) need[i] = 0;
+        return SurfacePaletteGenerator.swapMissing(recipe.slots.clone(), need, minecraft.player);
+    }
+
     private void swapMissing() {
-        if (minecraft == null || minecraft.player == null) return;
-        int[] need = slotNeeds();
-        for (int i = 0; i < need.length; i++) if (slotLocked[i]) need[i] = 0;
-        String[] next = SurfacePaletteGenerator.swapMissing(slotBlocks, need, minecraft.player);
+        String[] next = swapMissingResult();
         int changed = 0;
-        for (int i = 0; i < slotBlocks.length; i++) {
-            if (!Objects.equals(next[i], slotBlocks[i])) {
-                slotBlocks[i] = next[i];
-                changed++;
-            }
+        for (int i = 0; i < SurfaceRecipe.SLOTS; i++) if (!Objects.equals(next[i], recipe.slots[i])) changed++;
+        say(changed > 0 ? I18n.get("shapewright.surface_designer.swap_missing.done", changed)
+                : I18n.get("shapewright.surface_designer.swap_missing.none"), changed == 0);
+        edit(null, r -> {
+            if (Arrays.equals(next, r.slots)) return;
+            System.arraycopy(next, 0, r.slots, 0, SurfaceRecipe.SLOTS);
+            r.theme = null;
+        });
+    }
+
+    // ---- saving and opening ----
+
+    private void markSaved(@Nullable String name) {
+        savedName = name;
+        savedState = recipe.copy();
+    }
+
+    private void saveCurrentTheme() {
+        String raw = nameDraft.isBlank() ? "custom_theme" : nameDraft;
+        String id = SchematicWriter.safeName(raw);
+        try {
+            FloorThemes.saveCustomTheme(id, raw, recipe.slots);
+            edit(null, r -> r.theme = id);
+            say(I18n.get("shapewright.surface_designer.theme_saved", raw), false);
+        } catch (IOException e) {
+            say(I18n.get("shapewright.surface_designer.save_failed"), true);
         }
-        if (changed > 0) customPalette = true;
-        themeStatus = changed > 0 ? I18n.get("shapewright.surface_designer.swap_missing.done", changed)
-                : I18n.get("shapewright.surface_designer.swap_missing.none");
-        themeStatusWarn = changed == 0;
         rebuildScreen();
+    }
+
+    /** The blocks the design builds, planks of a woven floor turned along their grain. */
+    public Map<Cell, BlockState> designBlocks() {
+        return blocks(new SurfaceTiles.Skin(recipe.surface, withWear(recipe.slots), blockFaces));
+    }
+
+    private Map<Cell, BlockState> blocks(SurfaceTiles.Skin look) {
+        Map<Cell, BlockState> out = new HashMap<>();
+        recipe.forEachPlacement(layout, (x, y, z, s, c, r) -> {
+            BlockState st = SurfaceTiles.stateAt(look, layout, s, c, r);
+            if (st != null) out.put(new Cell(x, y, z), st);
+        });
+        return out;
+    }
+
+    /**
+     * Writes the schematic and, next to it, the design it came from. Goes back to the file it was opened from or last saved to;
+     * otherwise never over other work.
+     *
+     * @return the name it was saved under, or null when that failed (the player is told)
+     */
+    private @Nullable String saveDesign() {
+        String wanted = SchematicWriter.safeName(nameDraft.isBlank() ? defaultName() : nameDraft);
+        try {
+            String name = SurfaceDesigns.freeName(SurfaceDesigns.folder(), wanted, savedName, recipe);
+            SchematicWriter.write(SurfaceDesigns.folder().resolve(name + SurfaceDesigns.SCHEMATIC_EXT),
+                    designBlocks());
+            SurfaceDesigns.save(SurfaceDesigns.folder(), name, recipe);
+            markSaved(name);
+            nameDraft = name;
+            say(I18n.get("shapewright.surface_designer.saved", name), false);
+            return name;
+        } catch (IOException e) {
+            Constants.LOG.warn("[Shapewright] Cannot save surface design {}", wanted, e);
+            say(I18n.get("shapewright.message.export_failed", e.getMessage()), true);
+            return null;
+        }
     }
 
     private void saveAndUse() {
         if (minecraft == null) return;
-        // Each slot's block, upright and lying along X and along Z (the same state when it has no axis)
-        BlockState[][] states = new BlockState[slotBlocks.length][3];
-        for (int i = 0; i < slotBlocks.length; i++) {
-            Item item = itemOf(slotBlocks[i]);
-            if (!(item instanceof BlockItem bi)) continue;
-            BlockState st = bi.getBlock().defaultBlockState();
-            boolean axis = st.hasProperty(BlockStateProperties.AXIS);
-            states[i][FloorDesigner.AXIS_DEFAULT] = st;
-            states[i][FloorDesigner.AXIS_X] = axis ? st.setValue(BlockStateProperties.AXIS, Direction.Axis.X) : st;
-            states[i][FloorDesigner.AXIS_Z] = axis ? st.setValue(BlockStateProperties.AXIS, Direction.Axis.Z) : st;
-        }
-        // Parquet and herringbone planks lie woven: logs, basalt and pillars turn their grain with the plank
-        int[][] axes = tab == Tab.FLOOR
-                ? FloorDesigner.axisMap(floorConfig(floorStyle, floorWidth, floorDepth, floorComplexity, floorBorder), grid) : null;
-        Map<Cell, BlockState> blocks = new HashMap<>();
-        forEachPlacement((x, y, z, s, c, r) -> {
-            if (s >= states.length) return;
-            int axis = axes != null && r < axes.length && c < axes[r].length ? axes[r][c] : FloorDesigner.AXIS_DEFAULT;
-            BlockState st = states[s][axis];
-            if (st != null) blocks.put(new Cell(x, y, z), st);
-        });
-        String raw = nameBox != null && !nameBox.getValue().isBlank() ? nameBox.getValue() : defaultNameForTab();
-        String name = SchematicWriter.safeName(raw);
-        try {
-            SchematicWriter.write(SchematicLibrary.FOLDERS.getFirst().resolve(name + ".schem"), blocks);
-            onCreated.accept(name);
-            onClose();
-        } catch (IOException e) {
-            if (minecraft.player != null) {
-                minecraft.player.displayClientMessage(Component.translatable("shapewright.message.export_failed", e.getMessage()), false);
+        String name = saveDesign();
+        if (name == null) return;
+        onCreated.accept(name);
+        if (minecraft.screen == this) onClose(); // what took the design may have moved on already
+    }
+
+    /** Starring saves the design as it is; taking the star off only changes the star. */
+    private void toggleFavorite() {
+        recipe.favorite = !recipe.favorite;
+        if (recipe.favorite) {
+            if (saveDesign() == null) recipe.favorite = false;
+        } else if (savedName != null) {
+            try {
+                SurfaceRecipe saved = SurfaceDesigns.load(SurfaceDesigns.folder(), savedName);
+                saved.favorite = false;
+                SurfaceDesigns.save(SurfaceDesigns.folder(), savedName, saved);
+            } catch (IOException e) {
+                say(I18n.get("shapewright.surface_designer.save_failed"), true);
             }
         }
+        rebuildScreen();
+    }
+
+    private record SavedEntry(String label, Runnable open) {}
+
+    private void openSavedMenu(ButtonComponent button) {
+        List<SavedEntry> entries = new ArrayList<>();
+        for (SurfaceDesigns.Saved s : SurfaceDesigns.list(SurfaceDesigns.folder()))
+            entries.add(new SavedEntry((s.favorite() ? "★ " : "") + s.name(), () -> openDesign(s.name(), false)));
+        for (String h : SurfaceDesigns.history(SurfaceDesigns.HISTORY))
+            entries.add(new SavedEntry(I18n.get("shapewright.surface_designer.open.unsaved", h), () -> openDesign(h, true)));
+        if (entries.isEmpty()) {
+            say(I18n.get("shapewright.surface_designer.open.none"), false);
+            return;
+        }
+        Ui.openMenu(this, root, button, "", entries, SavedEntry::label, e -> e.open().run(), () -> {});
+    }
+
+    /** Puts a saved design (or one that was left unsaved) on the canvas; what was there can be undone to, or opened again later. */
+    private void openDesign(String name, boolean fromHistory) {
+        try {
+            SurfaceRecipe next = SurfaceDesigns.load(fromHistory ? SurfaceDesigns.HISTORY : SurfaceDesigns.folder(), name);
+            rememberUnsaved();
+            pushUndo(null, recipe.copy());
+            recipe = next;
+            swapSlot = -1;
+            restoreView();
+            regenerate();
+            markSaved(fromHistory ? null : name);
+            nameEdited = !fromHistory;
+            nameDraft = fromHistory ? defaultName() : name;
+            say(I18n.get("shapewright.surface_designer.opened", name), false);
+        } catch (IOException e) {
+            Constants.LOG.warn("[Shapewright] Cannot open surface design {}", name, e);
+            say(I18n.get("shapewright.surface_designer.open_failed", name), true);
+        }
+        rebuildScreen();
+    }
+
+    /** Keeps changes that were never saved, so Open can bring them back. */
+    private void rememberUnsaved() {
+        if (recipe.equals(savedState)) return;
+        try {
+            SurfaceDesigns.remember(SurfaceDesigns.HISTORY, defaultName(), recipe, MAX_HISTORY);
+        } catch (IOException e) {
+            Constants.LOG.warn("[Shapewright] Cannot keep the unsaved surface design", e);
+        }
+    }
+
+    @Override
+    public void onClose() {
+        rememberUnsaved();
+        if (minecraft != null) minecraft.setScreen(parent);
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if ((modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
-            if (keyCode == GLFW.GLFW_KEY_Z) { undo(); return true; }
-            if (keyCode == GLFW.GLFW_KEY_Y) { redo(); return true; }
+            boolean shift = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
+            if (keyCode == GLFW.GLFW_KEY_Z && !shift) { undo(); return true; }
+            if (keyCode == GLFW.GLFW_KEY_Y || keyCode == GLFW.GLFW_KEY_Z) { redo(); return true; }
         }
-        if (nameBox == null || !nameBox.isFocused()) {
+        var focus = uiAdapter != null ? uiAdapter.rootComponent.focusHandler() : null;
+        if (focus == null || !(focus.focused() instanceof TextBoxComponent)) {
             if (keyCode == GLFW.GLFW_KEY_0 || keyCode == GLFW.GLFW_KEY_KP_0) {
-                canvasZoom = MIN_ZOOM;
-                panX = 0;
-                panY = 0;
+                restoreView();
                 return true;
             }
-            if (keyCode >= GLFW.GLFW_KEY_1 && keyCode <= GLFW.GLFW_KEY_5) {
-                activeBrush = keyCode - GLFW.GLFW_KEY_1;
-                if (activeTool == Tool.ERASER || activeTool == Tool.PICK) activeTool = Tool.BRUSH;
-                rebuildScreen();
+            if (mode == Mode.PAINT && keyCode >= GLFW.GLFW_KEY_1 && keyCode <= GLFW.GLFW_KEY_5) {
+                pickBrush(keyCode - GLFW.GLFW_KEY_1);
                 return true;
             }
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
-    // ---- UI helpers ----
+    // ---- painting ----
 
-    private FlowLayout optRow(String labelKey, io.wispforest.owo.ui.core.Component control) {
-        return optRow(labelKey, null, control);
-    }
-
-    /** One setting: its label at the left (with a hover tip when {@code tipKey} is set), its control at the right. */
-    private FlowLayout optRow(String labelKey, String tipKey, io.wispforest.owo.ui.core.Component control) {
-        FlowLayout line = Containers.horizontalFlow(Sizing.fixed(cardInnerW), Sizing.fixed(CONTROL_H));
-        line.verticalAlignment(VerticalAlignment.CENTER);
-        LabelComponent label = Ui.label(Component.translatable(labelKey), Role.TEXT);
-        if (tipKey != null) label.tooltip(Component.translatable(tipKey));
-        line.child(label);
-        line.child(Ui.hspace());
-        line.child(control);
-        return line;
-    }
-
-    /** A dropdown showing the current choice with the kit's chevron; picking one runs {@code pick}. */
-    private <T> io.wispforest.owo.ui.core.Component compactChoice(String shown, T[] options, Function<T, String> name, Consumer<T> pick) {
-        ButtonComponent btn = Ui.choice(this, root, shown, List.of(options), name, pick, () -> {});
-        return w(btn).sizing(Sizing.fixed(CHOICE_W), Sizing.fixed(CONTROL_H));
-    }
-
-    /** The kit's {@code - value +} stepper: the wheel steps by {@code step}, Shift by {@code shiftStep}. */
-    private static io.wispforest.owo.ui.core.Component stepper(int value, int step, int shiftStep, int min, int max, Consumer<Integer> set) {
-        return Ui.stepper(value, step, shiftStep, min, max, set);
-    }
-
-    private int[] resolveSlotColors() {
-        int[] colors = new int[slotBlocks.length];
-        for (int i = 0; i < slotBlocks.length; i++) {
-            Item item = itemOf(slotBlocks[i]);
-            colors[i] = item != null ? (0xFF000000 | BlockColorCache.colorOf(item)) : 0xFF888888;
-        }
-        return colors;
-    }
-
-    private static Item itemOf(String id) {
-        ResourceLocation loc = id == null || id.isEmpty() ? null : ResourceLocation.tryParse(id);
-        return loc == null ? null : BuiltInRegistries.ITEM.get(loc);
-    }
-
-    // ---- Stock gauge ----
-
-    /** A 20 x 2 gauge under a swatch: the share of the slot's blocks the player has, in the theme's OK or error colour. */
-    private static class StockBar extends BaseComponent {
-        private int have, need;
-
-        StockBar() {
-            sizing(Sizing.fixed(20), Sizing.fixed(2));
-        }
-
-        void set(int have, int need) {
-            this.have = have;
-            this.need = need;
-        }
-
-        @Override
-        public void draw(OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
-            if (need <= 0) return;
-            ctx.fill(x, y, x + width, y + height, (KitUi.color(Role.MUTED) & 0x00FFFFFF) | 0x50000000);
-            boolean enough = have >= need;
-            int filled = enough ? width : (int) Math.round(width * Math.min(1.0, have / (double) need));
-            if (filled > 0) ctx.fill(x, y, x + filled, y + height, KitUi.color(enough ? Role.OK : Role.ERROR));
-            else ctx.fill(x, y, x + 2, y + height, KitUi.color(Role.ERROR));
-        }
-    }
-
-    // ---- Visual Preset Thumbnail Tile ----
-
-    private class PresetTileComponent extends BaseComponent {
-        private final int[][] mini;
-        private final int[] colors;
-        private final boolean selected;
-        private final Runnable onPick;
-
-        PresetTileComponent(int[][] mini, int[] colors, boolean selected, int size, Component name, Runnable onPick) {
-            this.mini = mini;
-            this.colors = colors;
-            this.selected = selected;
-            this.onPick = onPick;
-            sizing(Sizing.fixed(size), Sizing.fixed(size));
-            tooltip(name);
-        }
-
-        @Override
-        public void draw(OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
-            boolean hover = isInBoundingBox(mouseX, mouseY);
-            KitUi.cutout(ctx, x, y, width, height);
-            int pad = 2;
-            int gh = mini.length, gw = mini[0].length;
-            int inner = Math.min(width, height) - pad * 2;
-            int px = Math.max(1, inner / Math.max(gw, gh));
-            int ox = x + (width - px * gw) / 2;
-            int oy = y + (height - px * gh) / 2;
-            for (int r = 0; r < gh; r++) {
-                for (int c = 0; c < gw; c++) {
-                    int idx = mini[r][c];
-                    if (idx < 0 || idx >= colors.length) continue;
-                    ctx.fill(ox + c * px, oy + r * px, ox + (c + 1) * px, oy + (r + 1) * px, colors[idx]);
+    private void paintCell(int x, int y, int value) {
+        int h = layout.height(), w = layout.width();
+        if (x < 0 || y < 0 || x >= w || y >= h) return;
+        if (recipe.surface == Surface.FLOOR && layout.grid()[y][x] == FloorDesigner.EMPTY) return;
+        recipe.paint(layout, x, y, value);
+        if (paintMirror) {
+            int mx = w - 1 - x, my = h - 1 - y;
+            recipe.paint(layout, mx, y, value);
+            if (recipe.surface != Surface.WALL) {
+                recipe.paint(layout, x, my, value);
+                recipe.paint(layout, mx, my, value);
+                if (w == h) {
+                    recipe.paint(layout, y, x, value);
+                    recipe.paint(layout, my, x, value);
+                    recipe.paint(layout, y, mx, value);
+                    recipe.paint(layout, my, mx, value);
                 }
             }
-            // The picked style and the hovered one are ringed in AE2's selection blue, like every other tile
-            KitUi.tileRing(ctx, x, y, width, height, selected, hover);
+        }
+        revision++;
+        updateInfo();
+    }
+
+    private void floodFill(int sx, int sy, int replacement) {
+        int h = layout.height(), w = layout.width();
+        if (sx < 0 || sy < 0 || sx >= w || sy >= h) return;
+        int target = recipe.cellAt(layout, sx, sy);
+        if (target == replacement) return;
+        if (recipe.surface == Surface.FLOOR && target == FloorDesigner.EMPTY) return;
+
+        pushUndo(null, recipe.copy());
+        Deque<int[]> q = new ArrayDeque<>();
+        boolean[][] seen = new boolean[h][w];
+        q.add(new int[]{sx, sy});
+        seen[sy][sx] = true;
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        while (!q.isEmpty()) {
+            int[] p = q.poll();
+            for (int[] d : dirs) {
+                int nx = p[0] + d[0], ny = p[1] + d[1];
+                if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[ny][nx] || recipe.cellAt(layout, nx, ny) != target) continue;
+                seen[ny][nx] = true;
+                q.add(new int[]{nx, ny});
+            }
+            recipe.paint(layout, p[0], p[1], replacement);
+        }
+        revision++;
+        updateInfo();
+    }
+
+    // ---- the alternatives ----
+
+    /**
+     * The four alternatives, each drawn at the design's real size with its blocks. A click takes one over; the star keeps it as
+     * it is while the others are rerolled.
+     */
+    private class GalleryComponent extends BaseComponent {
+        private static final int CAPTION = 12, GAP = 4;
+        private int tipFor = -1;
+
+        /** x, y, width, height of a tile: under each other in a tall space, side by side in a wide one. */
+        private int[] tile(int i) {
+            int n = Variant.values().length;
+            if (height >= width) {
+                int h = (height - GAP * (n - 1)) / n;
+                return new int[]{x, y + i * (h + GAP), width, h};
+            }
+            int tw = (width - GAP * (n - 1)) / n;
+            return new int[]{x + i * (tw + GAP), y, tw, height};
+        }
+
+        private boolean onStar(int[] t, double mx, double my) {
+            return mx >= t[0] + t[2] - 14 && mx < t[0] + t[2] && my >= t[1] + t[3] - CAPTION && my < t[1] + t[3];
+        }
+
+        private int tileAt(double mx, double my) {
+            for (int i = 0; i < Variant.values().length; i++) {
+                int[] t = tile(i);
+                if (mx >= t[0] && mx < t[0] + t[2] && my >= t[1] && my < t[1] + t[3]) return i;
+            }
+            return -1;
+        }
+
+        @Override
+        public void draw(OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
+            int hovered = isInBoundingBox(mouseX, mouseY) ? tileAt(mouseX, mouseY) : -1;
+            boolean starHover = hovered >= 0 && onStar(tile(hovered), mouseX, mouseY);
+            int tip = hovered < 0 ? -1 : hovered * 2 + (starHover ? 1 : 0);
+            if (tip != tipFor) {
+                tipFor = tip;
+                if (hovered < 0) tooltip((List<ClientTooltipComponent>) null);
+                else if (starHover) tooltip(Component.translatable("shapewright.surface_designer.pin.description"));
+                else {
+                    Variant v = Variant.values()[hovered];
+                    tooltip(Component.translatable(v.getNameKey()).append("\n")
+                            .append(Component.translatable(v.getNameKey() + ".description").withStyle(ChatFormatting.GRAY)));
+                }
+            }
+            GuiKitTheme theme = KitTheme.get();
+            double gs = minecraft != null ? minecraft.getWindow().getGuiScale() : 1;
+            for (Variant v : Variant.values()) {
+                int i = v.ordinal();
+                int[] t = tile(i);
+                int picH = t[3] - CAPTION;
+                KitUi.cutout(ctx, t[0], t[1], t[2], picH);
+                SurfaceRecipe.Layout l = altLayouts[i];
+                float cell = Math.min(Math.min((t[2] - 6f) / l.width(), (picH - 6f) / l.height()), 12);
+                // Whole screen pixels per block where there is room for it, so every block is the same size
+                if (cell * gs >= 2) cell = (float) (Math.floor(cell * gs) / gs);
+                float ox = t[0] + (t[2] - cell * l.width()) / 2, oy = t[1] + (picH - cell * l.height()) / 2;
+                SurfaceTiles.draw(ctx, altRecipes[i], l, skin(), ox, oy, cell, false, 0, new int[]{t[0], t[1], t[0] + t[2], t[1] + picH});
+                KitUi.tileRing(ctx, t[0], t[1], t[2], picH, v == shownVariant, i == hovered && !starHover);
+                boolean pinned = recipe.pinned(v);
+                int ty = t[1] + picH + 2;
+                String name = clip(I18n.get(v.getNameKey()), t[2] - 16);
+                ctx.drawString(font, name, t[0] + 2, ty, KitUi.color(v == shownVariant ? Role.TEXT : Role.MUTED), false);
+                KitSprites.drawIcon(ctx, theme, pinned ? KitSprites.Icon.STAR : KitSprites.Icon.STAR_OUTLINE, t[0] + t[2] - 13, ty - 2, 0.75f,
+                        KitUi.color(pinned || (starHover && i == hovered) ? Role.TEXT : Role.MUTED));
+            }
         }
 
         @Override
         public boolean onMouseDown(double mouseX, double mouseY, int button) {
-            if (button == 0) {
-                onPick.run();
-                return true;
-            }
-            return false;
+            int i = button == 0 || button == 1 ? tileAt(x + mouseX, y + mouseY) : -1;
+            if (i < 0) return false;
+            UiParts.click();
+            Variant v = Variant.values()[i];
+            if (button == 1 || onStar(tile(i), x + mouseX, y + mouseY)) edit(null, r -> r.togglePin(v));
+            else edit(null, r -> r.choose(v));
+            return true;
         }
     }
 
-    // ---- Live 2D Relief-Shaded Canvas ----
+    /** One line of feedback in the footer, cut to the room there is. */
+    private class StatusText extends BaseComponent {
+        private String tipFor = "";
 
-    /** The block's own texture (its particle sprite, the face a floor shows) or null when the block has none to draw. */
-    private static TextureAtlasSprite[] resolveSprites(String[] blocks) {
-        TextureAtlasSprite[] out = new TextureAtlasSprite[blocks.length];
-        var shaper = Minecraft.getInstance().getBlockRenderer().getBlockModelShaper();
-        for (int i = 0; i < blocks.length; i++) {
-            if (!(itemOf(blocks[i]) instanceof BlockItem bi)) continue;
-            try {
-                TextureAtlasSprite sprite = shaper.getParticleIcon(bi.getBlock().defaultBlockState());
-                if (sprite != null && !sprite.contents().name().equals(MissingTextureAtlasSprite.getLocation())) out[i] = sprite;
-            } catch (RuntimeException ignored) {
-                // A modded model that cannot be read: the slot keeps its flat colour
+        @Override
+        public void draw(OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
+            if (!status.equals(tipFor)) {
+                tipFor = status;
+                if (status.isEmpty()) tooltip((List<ClientTooltipComponent>) null);
+                else tooltip(Component.literal(status));
+            }
+            if (!status.isEmpty() && width > 24) {
+                ctx.drawString(font, clip(status, width - 4), x + 2, y + 1, KitUi.color(statusBad ? Role.ERROR : Role.OK), false);
             }
         }
-        return out;
     }
 
+    // ---- the canvas ----
+
+    /**
+     * The design: flat, centred and as big as fits, with its size along the edges; or in 3D, where a drag turns it. In Paint mode
+     * the tools draw on it.
+     */
     private class CanvasComponent extends BaseComponent {
-        private int drawX, drawY, cellPx;
+        /** Room for the size along the top and the left edge. */
+        private static final int RULER_TOP = 12, RULER_LEFT = 18;
+        private float drawX, drawY, cell;
 
-        /** Cell size that fits the whole grid in the canvas at zoom 1. */
-        private int fitCell(int gw, int gh) {
-            int availW = Math.max(16, width - 16);
-            int availH = Math.max(16, height - 14 - STATUS_H);
-            return Math.max(2, Math.min(availW / gw, availH / gh));
+        private boolean in3d() {
+            return show3d && mode == Mode.DESIGN;
         }
 
-        private int cellFor(float zoom, int gw, int gh) {
-            return Math.max(2, Math.round(fitCell(gw, gh) * zoom));
+        private int statusH() {
+            return STATUS_H + (recipe.cropped(layout) > 0 ? 10 : 0);
+        }
+
+        private double pixel() {
+            return minecraft != null ? minecraft.getWindow().getGuiScale() : 1;
+        }
+
+        /** GUI pixels per block at a zoom; a whole number of screen pixels, so every block looks the same. */
+        private float cellFor(float zoom) {
+            float availW = Math.max(16, width - RULER_LEFT - 6), availH = Math.max(16, height - statusH() - RULER_TOP - 4);
+            float fit = Math.min(MAX_FIT_CELL, Math.min(availW / layout.width(), availH / layout.height()));
+            return (float) (Math.max(1, Math.floor(fit * zoom * pixel())) / pixel());
         }
 
         /** Works out where the grid sits for the current zoom and pan; keeps the pan inside what can be seen. */
-        private void layout() {
-            int gh = grid.length, gw = grid[0].length;
-            cellPx = cellFor(canvasZoom, gw, gh);
-            int totalW = cellPx * gw, totalH = cellPx * gh;
-            int viewH = height - STATUS_H;
-            int limitX = Math.max(0, (totalW - (width - 8)) / 2);
-            int limitY = Math.max(0, (totalH - (viewH - 8)) / 2);
+        private void place() {
+            cell = cellFor(canvasZoom);
+            float totalW = cell * layout.width(), totalH = cell * layout.height();
+            float viewW = width - RULER_LEFT, viewH = height - statusH() - RULER_TOP;
+            float limitX = Math.max(0, (totalW - viewW + 12) / 2), limitY = Math.max(0, (totalH - viewH + 12) / 2);
             panX = Math.max(-limitX, Math.min(limitX, panX));
             panY = Math.max(-limitY, Math.min(limitY, panY));
-            drawX = x + (width - totalW) / 2 + panX;
-            drawY = y + (viewH - totalH) / 2 + panY;
+            drawX = snap(x + RULER_LEFT + (viewW - totalW) / 2 + panX);
+            drawY = snap(y + RULER_TOP + (viewH - totalH) / 2 + panY);
+        }
+
+        private float snap(float v) {
+            return (float) (Math.round(v * pixel()) / pixel());
         }
 
         @Override
         public void draw(OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
             KitUi.cutout(ctx, x, y, width, height);
-            if (grid == null || grid.length == 0) return;
-            int gh = grid.length, gw = grid[0].length;
-            layout();
-            int totalW = cellPx * gw;
-            int totalH = cellPx * gh;
-            int viewBottom = y + height - STATUS_H;
+            if (layout == null) return;
+            int viewBottom = y + height - statusH();
+            boolean over = isInBoundingBox(mouseX, mouseY) && mouseY < viewBottom;
+            String line = in3d() ? draw3d(ctx, mouseX, mouseY, viewBottom, over) : drawFlat(ctx, mouseX, mouseY, viewBottom, over);
 
-            int[] colors = resolveSlotColors();
-            TextureAtlasSprite[] sprites = cellPx >= TEXTURE_CELL_PX ? resolveSprites(slotBlocks) : null;
-
-            // Zoomed in, the grid is bigger than the canvas: only the cells in view are drawn, clipped to it
-            ctx.enableScissor(x + 1, y + 1, x + width - 1, viewBottom);
-            ctx.fill(drawX, drawY, drawX + totalW, drawY + totalH, CANVAS_BG);
-            int c0 = Math.max(0, Math.floorDiv(x - drawX, cellPx)), c1 = Math.min(gw - 1, Math.floorDiv(x + width - drawX, cellPx));
-            int r0 = Math.max(0, Math.floorDiv(y - drawY, cellPx)), r1 = Math.min(gh - 1, Math.floorDiv(viewBottom - drawY, cellPx));
-            for (int r = r0; r <= r1; r++) {
-                for (int c = c0; c <= c1; c++) {
-                    int idx = cellAt(c, r);
-                    int px = drawX + c * cellPx, py = drawY + r * cellPx;
-                    if (idx < 0 || idx >= colors.length) {
-                        if (((c + r) & 1) == 0) ctx.fill(px, py, px + cellPx, py + cellPx, CANVAS_CHECK);
-                        continue;
-                    }
-                    TextureAtlasSprite sprite = sprites != null && idx < sprites.length ? sprites[idx] : null;
-                    if (sprite != null) ctx.blit(px, py, 0, cellPx, cellPx, sprite);
-                    else ctx.fill(px, py, px + cellPx, py + cellPx, colors[idx]);
-                    int rel = relief != null ? relief[r][c] : 0;
-                    if (rel > 0 && cellPx >= 4) {
-                        ctx.fill(px, py, px + cellPx, py + 1, 0x45FFFFFF);
-                        ctx.fill(px, py, px + 1, py + cellPx, 0x35FFFFFF);
-                        ctx.fill(px, py + cellPx - 1, px + cellPx, py + cellPx, 0x45000000);
-                    } else if (rel < 0 && cellPx >= 4) {
-                        ctx.fill(px, py, px + cellPx, py + cellPx, 0x30000000);
-                    }
-                    if (showGrid && cellPx >= 5) {
-                        ctx.fill(px + cellPx - 1, py, px + cellPx, py + cellPx, 0x22000000);
-                        ctx.fill(px, py + cellPx - 1, px + cellPx, py + cellPx, 0x22000000);
-                    }
-                }
-            }
-            ctx.renderOutline(drawX - 1, drawY - 1, totalW + 2, totalH + 2, CANVAS_RIM);
-
-            int hx = (int) Math.floor((mouseX - drawX) / (double) cellPx);
-            int hy = (int) Math.floor((mouseY - drawY) / (double) cellPx);
-            boolean overCanvas = isInBoundingBox(mouseX, mouseY) && mouseY < viewBottom;
-            String status;
-            if (overCanvas && hx >= 0 && hy >= 0 && hx < gw && hy < gh) {
-                ctx.renderOutline(drawX + hx * cellPx, drawY + hy * cellPx, cellPx, cellPx, CANVAS_HOVER);
-                int idx = cellAt(hx, hy);
-                String slotName = (idx >= 0 && idx < SLOT_KEYS.length)
-                        ? I18n.get("shapewright.floor_designer.slot." + SLOT_KEYS[idx])
-                        : I18n.get("shapewright.surface_designer.empty");
-                int rel = relief != null ? relief[hy][hx] : 0;
-                String relStr = rel != 0 ? ("  ·  " + I18n.get("shapewright.surface_designer.depth") + " " + (rel > 0 ? "+" + rel : rel)) : "";
-                status = "(" + hx + ", " + hy + ")  ·  " + slotName + relStr;
-            } else {
-                status = "Drag: paint · R-drag: erase · Scroll: zoom · 0: reset";
-            }
-            ctx.disableScissor();
-            if (canvasZoom > MIN_ZOOM + 0.01f) {
-                String zoomText = Math.round(canvasZoom * 100) + "%";
+            float zoom = in3d() ? view3d.zoom : canvasZoom;
+            int room = width - 12;
+            if (Math.abs(zoom - 1) > 0.01f) {
+                String zoomText = Math.round(zoom * 100) + "%";
+                room -= font.width(zoomText) + 8;
                 ctx.drawString(font, zoomText, x + width - 6 - font.width(zoomText), y + height - STATUS_H + 3, CUTOUT_TEXT, false);
             }
-            ctx.drawString(font, font.plainSubstrByWidth(status, width - 56), x + 6, y + height - STATUS_H + 3, CUTOUT_TEXT, false);
+            ctx.drawString(font, clip(line, room), x + 6, y + height - STATUS_H + 3, CUTOUT_TEXT, false);
+            int cropped = recipe.cropped(layout);
+            if (cropped > 0) {
+                String warn = I18n.get("shapewright.surface_designer.cropped", cropped);
+                ctx.drawString(font, clip(warn, width - 12), x + 6, y + height - STATUS_H - 8, CUTOUT_WARN, false);
+            }
+        }
+
+        private String draw3d(OwoUIDrawContext ctx, int mouseX, int mouseY, int viewBottom, boolean over) {
+            SurfaceTiles.Skin look = skin();
+            Object key = revision + "|" + skinKey;
+            if (!key.equals(blocks3dKey)) {
+                blocks3dKey = key;
+                blocks3d = blocks(look);
+            }
+            view3d.setBlocks(key, blocks3d, blockFaces, st -> BlockColorCache.colorOf(st.getBlock().asItem()));
+            view3d.render(ctx, x + 1, y + 1, width - 2, viewBottom - y - 1);
+            Cell hit = over ? view3d.pick(mouseX, mouseY) : null;
+            if (hit != null) {
+                int col = hit.x() + layout.width() / 2;
+                int row = recipe.surface == Surface.WALL ? layout.height() - 1 - hit.y() : hit.z() + layout.height() / 2;
+                return "(" + col + ", " + row + ")  ·  " + blocks3d.get(hit).getBlock().getName().getString();
+            }
+            return dimensions() + "  ·  " + I18n.get("shapewright.surface_designer.hint.3d");
+        }
+
+        private String drawFlat(OwoUIDrawContext ctx, int mouseX, int mouseY, int viewBottom, boolean over) {
+            place();
+            int gw = layout.width(), gh = layout.height();
+            float totalW = cell * gw, totalH = cell * gh;
+            int left = x + 1, right = x + width - 1, top = y + 1;
+
+            // Zoomed in, the grid is bigger than the canvas: only the cells in view are drawn, clipped to it
+            ctx.enableScissor(left, top, right, viewBottom);
+            int rx0 = (int) Math.floor(drawX) - 1, ry0 = (int) Math.floor(drawY) - 1;
+            int rx1 = (int) Math.ceil(drawX + totalW) + 1, ry1 = (int) Math.ceil(drawY + totalH) + 1;
+            ctx.renderOutline(rx0, ry0, rx1 - rx0, ry1 - ry0, CANVAS_RIM);
+            ctx.fill(rx0 + 1, ry0 + 1, rx1 - 1, ry1 - 1, CANVAS_BG);
+            SurfaceTiles.draw(ctx, recipe, layout, skin(), drawX, drawY, cell, showGrid, CANVAS_CHECK, new int[]{left, top, right, viewBottom});
+            drawRulers(ctx, totalW, totalH, viewBottom);
+
+            int hx = (int) Math.floor((mouseX - drawX) / cell), hy = (int) Math.floor((mouseY - drawY) / cell);
+            String line;
+            if (over && hx >= 0 && hy >= 0 && hx < gw && hy < gh) {
+                int px0 = Math.round(drawX + hx * cell), py0 = Math.round(drawY + hy * cell);
+                int size = Math.max(2, Math.round(cell));
+                ctx.renderOutline(px0, py0, size, size, CANVAS_HOVER);
+                int slot = recipe.cellAt(layout, hx, hy);
+                int rel = layout.relief()[hy][hx];
+                line = "(" + hx + ", " + hy + ")  ·  " + (slot < 0 ? I18n.get("shapewright.surface_designer.empty")
+                        : slotName(slot).getString() + "  ·  " + blockName(shownSlots()[slot]).getString());
+                if (rel != 0) line += "  ·  " + I18n.get("shapewright.surface_designer.depth_layers") + " " + (rel > 0 ? "+" + rel : rel);
+            } else {
+                line = I18n.get(mode == Mode.PAINT ? "shapewright.surface_designer.hint.paint" : "shapewright.surface_designer.hint.design");
+            }
+            ctx.disableScissor();
+            return line;
+        }
+
+        /** The width over the grid and the depth (a wall's height) beside it, each between two end marks. */
+        private void drawRulers(OwoUIDrawContext ctx, float totalW, float totalH, int viewBottom) {
+            int x0 = Math.max(x + 4, Math.round(drawX)), x1 = Math.min(x + width - 4, Math.round(drawX + totalW));
+            int y0 = Math.max(y + 4, Math.round(drawY)), y1 = Math.min(viewBottom - 2, Math.round(drawY + totalH));
+            String wide = Integer.toString(layout.width()), deep = Integer.toString(layout.height());
+            boolean zoomed = canvasZoom > MIN_ZOOM;
+            int ly = zoomed ? y + 2 : Math.max(y + 2, Math.round(drawY) - 11);
+            int lx = zoomed ? x + 3 : Math.max(x + 3, Math.round(drawX) - 4 - font.width(deep));
+            int mx = (x0 + x1 - font.width(wide)) / 2, my = (y0 + y1 - 8) / 2;
+            if (zoomed) {
+                // Over the blocks: on a plate, so the numbers stay readable
+                ctx.fill(mx - 2, ly - 1, mx + font.width(wide) + 2, ly + 9, 0xC0151822);
+                ctx.fill(lx - 1, my - 1, lx + font.width(deep) + 1, my + 9, 0xC0151822);
+            } else {
+                int barY = ly + 4, barX = lx + font.width(deep) / 2;
+                if (mx - 3 > x0) {
+                    ctx.fill(x0, barY, mx - 3, barY + 1, 0x60A8ADBB);
+                    ctx.fill(mx + font.width(wide) + 3, barY, x1, barY + 1, 0x60A8ADBB);
+                }
+                if (my - 3 > y0) {
+                    ctx.fill(barX, y0, barX + 1, my - 3, 0x60A8ADBB);
+                    ctx.fill(barX, my + 11, barX + 1, y1, 0x60A8ADBB);
+                }
+            }
+            ctx.drawString(font, wide, mx, ly, CUTOUT_TEXT, false);
+            ctx.drawString(font, deep, lx, my, CUTOUT_TEXT, false);
         }
 
         private boolean applyToolAt(double mouseX, double mouseY, int button, boolean isClick) {
-            if (cellPx <= 0 || grid == null) return false;
-            int gh = grid.length, gw = grid[0].length;
-            int gx = (int) Math.floor((mouseX - drawX) / cellPx);
-            int gy = (int) Math.floor((mouseY - drawY) / cellPx);
-            if (gx < 0 || gy < 0 || gx >= gw || gy >= gh) return false;
+            if (cell <= 0) return false;
+            int gx = (int) Math.floor((mouseX - drawX) / cell), gy = (int) Math.floor((mouseY - drawY) / cell);
+            if (gx < 0 || gy < 0 || gx >= layout.width() || gy >= layout.height()) return false;
 
             if (activeTool == Tool.PICK) {
-                int picked = cellAt(gx, gy);
-                if (picked >= 0 && picked < SLOT_KEYS.length) {
-                    activeBrush = picked;
-                    activeTool = Tool.BRUSH;
-                    rebuildScreen();
-                }
+                int picked = recipe.cellAt(layout, gx, gy);
+                pressSpent = true;
+                if (picked >= 0) pickBrush(picked == FloorDesigner.WEAR ? FloorDesigner.BASE : picked);
                 return true;
             }
-
-            int val = (button == 1 || activeTool == Tool.ERASER)
-                    ? (tab == Tab.FLOOR ? FloorDesigner.BASE : FloorDesigner.EMPTY)
+            int val = button == 1 || activeTool == Tool.ERASER
+                    ? (recipe.surface == Surface.FLOOR ? FloorDesigner.BASE : FloorDesigner.EMPTY)
                     : activeBrush;
-
-            if (activeTool == Tool.FILL && isClick) {
-                floodFill(gx, gy, val);
+            if (activeTool == Tool.FILL) {
+                if (isClick) floodFill(gx, gy, val);
                 return true;
             }
-
             if (!strokeSnapshotTaken) {
-                pushUndo();
+                pushUndo(null, recipe.copy());
                 strokeSnapshotTaken = true;
             }
             paintCell(gx, gy, val);
@@ -1519,19 +1876,26 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
 
         @Override
         public boolean onMouseDown(double mouseX, double mouseY, int button) {
-            if (button == 2) return true; // a middle drag pans
             strokeSnapshotTaken = false;
+            pressSpent = false;
+            if (mode == Mode.DESIGN || button == 2) return true; // a drag turns or pans
+            place();
             return applyToolAt(x + mouseX, y + mouseY, button, true);
         }
 
         @Override
         public boolean onMouseDrag(double mouseX, double mouseY, double deltaX, double deltaY, int button) {
-            if (button == 2) {
-                panX += (int) Math.round(deltaX);
-                panY += (int) Math.round(deltaY);
+            if (in3d()) {
+                view3d.yaw += (float) deltaX * 0.9f;
+                view3d.pitch = Math.max(-89, Math.min(89, view3d.pitch + (float) deltaY * 0.9f));
                 return true;
             }
-            if (activeTool == Tool.FILL || activeTool == Tool.PICK) return false;
+            if (mode == Mode.DESIGN || button == 2) {
+                panX += (float) deltaX;
+                panY += (float) deltaY;
+                return true;
+            }
+            if (pressSpent || activeTool == Tool.FILL || activeTool == Tool.PICK) return false;
             return applyToolAt(x + mouseX, y + mouseY, button, false);
         }
 
@@ -1541,34 +1905,27 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
             return super.onMouseUp(mouseX, mouseY, button);
         }
 
-        /** The wheel zooms (1x to 4x) around the cursor, so a big floor can be inspected and painted cell by cell. */
+        /** The wheel zooms around the cursor, so a big floor can be inspected and painted block by block. */
         @Override
         public boolean onMouseScroll(double mouseX, double mouseY, double amount) {
-            if (grid == null || grid.length == 0 || amount == 0) return false;
-            int gh = grid.length, gw = grid[0].length;
-            layout();
+            if (layout == null || amount == 0) return false;
+            if (in3d()) {
+                view3d.zoom(amount);
+                return true;
+            }
+            place();
             double mx = x + mouseX, my = y + mouseY;
             // The grid cell under the cursor stays under it as the zoom changes
-            double gxf = (mx - drawX) / cellPx, gyf = (my - drawY) / cellPx;
+            double gxf = (mx - drawX) / cell, gyf = (my - drawY) / cell;
             float next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, canvasZoom * (amount > 0 ? 1.25f : 0.8f)));
             if (next < MIN_ZOOM + 0.05f) next = MIN_ZOOM;
             if (next == canvasZoom) return true;
             canvasZoom = next;
-            int newCell = cellFor(next, gw, gh);
-            int viewH = height - STATUS_H;
-            panX = (int) Math.round(mx - gxf * newCell - (x + (width - newCell * gw) / 2.0));
-            panY = (int) Math.round(my - gyf * newCell - (y + (viewH - newCell * gh) / 2.0));
+            float newCell = cellFor(next);
+            float viewW = width - RULER_LEFT, viewH = height - statusH() - RULER_TOP;
+            panX = (float) (mx - gxf * newCell - (x + RULER_LEFT + (viewW - newCell * layout.width()) / 2));
+            panY = (float) (my - gyf * newCell - (y + RULER_TOP + (viewH - newCell * layout.height()) / 2));
             return true;
         }
-    }
-
-    @Override
-    public void onClose() {
-        if (minecraft != null) minecraft.setScreen(parent);
-    }
-
-    @Override
-    public boolean isPauseScreen() {
-        return false;
     }
 }

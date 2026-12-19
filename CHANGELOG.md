@@ -1,3 +1,14 @@
+## 5.19.47
+
+Only the client needs updating.
+
+- **Surface Designer, rebuilt:** four live designs for your size and blocks (Quiet, Framed, Patterned, Ornate), a Simple to Detailed slider, pins that survive a shuffle, separate Design and Paint modes, and a 3D view for walls and ceilings. Every block shows how many it needs, with swaps one click away. Designs can be saved, reopened and changed, and one you closed without saving is kept under Open.
+- **Any room size:** floors are made at exactly the size you ask for, from 5 x 5, even or odd. Patterns, frames and lights are centered either way.
+- **Weathering looks like wear:** weathered floors get patches of a block close to the base (cracked, cobbled or mossy where there is one) instead of scattered blocks of a contrasting color. The Worn base row under Materials lets you pick another.
+- **Palette generator:** pick a building style (Castle, Modern, Medieval, Industrial, Fantasy, Natural) and choose from six palettes drawn as small rooms. Lock blocks, swap one for something similar, keep to what you own, star favorites, or send a palette to the Surface Designer. The old tools are under Advanced.
+- **Shape Generator:** a compact shape list with previews on hover, an optional grid, and a library that folds away (Ctrl+F brings it back). Starter designs, favorites, recent shapes and saved presets, Basic and Advanced settings, and handles in the preview to drag a shape bigger or smaller.
+- **Fox UI 1.2.0:** readable text in the Dark theme, and Frosted Glass now blurs the world behind menus and hides the HUD.
+
 ## 5.19.46
 
 Only the client needs updating.

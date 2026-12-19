@@ -12,11 +12,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.core.Direction;
-import net.minecraft.util.RandomSource;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -79,6 +76,13 @@ public final class ShapePreview {
      */
     public boolean cropEdit;
     public int cropHover = -1, cropActive = -1;
+    /**
+     * Resize handles: a cube in the middle of the shape's bounding box faces (3D view only) that the screen turns into new
+     * lengths when dragged. The list is set every frame; {@code id} is the handle's index in it.
+     */
+    public record ResizeHandle(int id, int axis, boolean high) {}
+    public List<ResizeHandle> resizeHandles = List.of();
+    public int resizeHover = -1, resizeActive = -1;
     /** The crop box as {x0, y0, z0, x1, y1, z1} (blocks, inclusive) in the last drawn picture, or null; and the shape's own bounds. */
     private int[] box;
     private int[] fullMin = new int[3], fullMax = new int[3];
@@ -558,7 +562,8 @@ public final class ShapePreview {
     /** Solid cubes with a light per face direction, depth-tested, rotatable by dragging. */
     private void render3D(GuiGraphics g, int x, int y, int w, int h, Model m) {
         updateFaces(m);
-        float scale = zoom * 0.46f * Math.min(w, h) / facesRadius;
+        int fitHeight = resizeHandles.isEmpty() ? h : Math.max(h / 2, h - 64);
+        float scale = zoom * 0.46f * Math.min(w, fitHeight) / facesRadius;
         lastScale = scale;
         lastCx = x + w / 2f;
         lastCy = y + h / 2f;
@@ -579,12 +584,14 @@ public final class ShapePreview {
         draw(flatMesh, RenderType.debugQuads(), modelView);
         draw(texturedMesh, RenderType.text(TextureAtlas.LOCATION_BLOCKS), modelView);
         boolean showGizmo = gizmo && io.github.watdafawx.shapewright.config.ClientConfig.INSTANCE.shouldShowGizmo();
-        if (showGizmo || box != null) {
+        boolean showHandles = !resizeHandles.isEmpty() && m.tooBig() == 0;
+        if (showGizmo || box != null || showHandles) {
             // Always on top, like Blender's gizmo: clear depth so the shape cannot hide it
             RenderSystem.clear(256, Minecraft.ON_OSX);
             VertexConsumer overlay = g.bufferSource().getBuffer(RenderType.debugQuads());
             if (showGizmo) drawGizmo(overlay, matrix);
             if (box != null) drawCropBox(overlay, matrix);
+            if (showHandles) drawResizeHandles(overlay, matrix, m);
             g.flush();
         }
         pose.popPose();
@@ -630,7 +637,7 @@ public final class ShapePreview {
     }
 
     /** Replaces {@code old} with a buffer holding what {@code fill} adds, or null when it adds nothing. */
-    private static @Nullable VertexBuffer upload(@Nullable VertexBuffer old, RenderType type, Consumer<VertexConsumer> fill) {
+    static @Nullable VertexBuffer upload(@Nullable VertexBuffer old, RenderType type, Consumer<VertexConsumer> fill) {
         if (old != null) old.close();
         try (ByteBufferBuilder bytes = new ByteBufferBuilder(1 << 16)) {
             BufferBuilder builder = new BufferBuilder(bytes, type.mode(), type.format());
@@ -645,7 +652,7 @@ public final class ShapePreview {
         }
     }
 
-    private static void draw(@Nullable VertexBuffer buffer, RenderType type, Matrix4f modelView) {
+    static void draw(@Nullable VertexBuffer buffer, RenderType type, Matrix4f modelView) {
         if (buffer == null) return;
         type.setupRenderState();
         buffer.bind();
@@ -738,6 +745,72 @@ public final class ShapePreview {
             int color = withAlpha(lit ? brighten(colors[handle / 2]) : colors[handle / 2], lit ? 0xF0 : 0xD0);
             box(b, m, new float[]{c[0] - s * k, c[1] - s * k, c[2] - s * k}, new float[]{c[0] + s * k, c[1] + s * k, c[2] + s * k}, color);
         }
+    }
+
+    /** The middle of a face of the shape's bounding box, in cell coordinates. */
+    private static float[] boundsFace(int[] lo, int[] hi, int axis, boolean high) {
+        float[] c = new float[3];
+        for (int a = 0; a < 3; a++) c[a] = (lo[a] + hi[a] + 1) / 2f;
+        c[axis] = high ? hi[axis] + 1 : lo[axis];
+        return c;
+    }
+
+    /**
+     * The resize handles: the shape's bounding box as thin pale edges, and on the middle of each handle's face a cube in the axis
+     * colour with a smaller one beyond it, pointing outwards. The one under the mouse (or being dragged) is bigger and brighter.
+     */
+    private void drawResizeHandles(VertexConsumer b, Matrix4f m, Model model) {
+        int[] lo = model.min(), hi = model.max();
+        float[] bl = {lo[0], lo[1], lo[2]}, bh = {hi[0] + 1, hi[1] + 1, hi[2] + 1};
+        float t = Math.max(0.05f, facesRadius * 0.003f);
+        int edge = withAlpha(0xFFFFFF, 0x60);
+        for (int a = 0; a < 3; a++) {
+            int u = (a + 1) % 3, v = (a + 2) % 3;
+            for (int i = 0; i < 2; i++) {
+                for (int j = 0; j < 2; j++) {
+                    float[] l = new float[3], h = new float[3];
+                    l[a] = bl[a] - t;
+                    h[a] = bh[a] + t;
+                    l[u] = (i == 0 ? bl[u] : bh[u]) - t;
+                    h[u] = l[u] + 2 * t;
+                    l[v] = (j == 0 ? bl[v] : bh[v]) - t;
+                    h[v] = l[v] + 2 * t;
+                    box(b, m, l, h, edge);
+                }
+            }
+        }
+        int[] colors = {X_COLOR, Y_COLOR, Z_COLOR};
+        float s = Math.max(0.6f, facesRadius * 0.022f);
+        for (ResizeHandle handle : resizeHandles) {
+            boolean lit = resizeHover == handle.id() || resizeActive == handle.id();
+            float k = lit ? 1.5f : 1f;
+            float[] c = boundsFace(lo, hi, handle.axis(), handle.high());
+            int color = withAlpha(lit ? brighten(colors[handle.axis()]) : colors[handle.axis()], lit ? 0xF0 : 0xD8);
+            box(b, m, new float[]{c[0] - s * k, c[1] - s * k, c[2] - s * k}, new float[]{c[0] + s * k, c[1] + s * k, c[2] + s * k}, color);
+            // A smaller cube further out, so the handle reads as something to pull
+            float[] tip = c.clone();
+            tip[handle.axis()] += (handle.high() ? 1 : -1) * s * (k + 1.1f);
+            float ts = s * 0.55f * k;
+            box(b, m, new float[]{tip[0] - ts, tip[1] - ts, tip[2] - ts}, new float[]{tip[0] + ts, tip[1] + ts, tip[2] + ts}, color);
+        }
+    }
+
+    /** Which resize handle the mouse is over (screen position): its id, or -1. Only in 3D. */
+    public int pickResize(double mx, double my) {
+        if (view != View.THREE_D || resizeHandles.isEmpty() || facesModel == null || facesModel.tooBig() > 0) return -1;
+        int[] lo = facesModel.min(), hi = facesModel.max();
+        int best = -1;
+        double bestDist = 11; // pixels
+        for (ResizeHandle handle : resizeHandles) {
+            float[] c = boundsFace(lo, hi, handle.axis(), handle.high());
+            float[] at = project(c[0], c[1], c[2]);
+            double d = Math.hypot(mx - at[0], my - at[1]);
+            if (d < bestDist) {
+                bestDist = d;
+                best = handle.id();
+            }
+        }
+        return best;
     }
 
     /** The middle of one face of the crop box, in cell coordinates. */
@@ -929,7 +1002,7 @@ public final class ShapePreview {
         for (var entry : shown.entrySet()) {
             Cell at = entry.getKey(), c = entry.getValue(); // where the cube is, and the block it takes after
             BlockState state = cellState(m, c, minY, maxY);
-            FaceTex[] tex = state != null ? texturesFor(state) : null;
+            BlockFaces.FaceTex[] tex = state != null ? blockFaces.of(state) : null;
             boolean topLayer = layer >= 0 && c.y() * m.unit() - minY > layer - size;
             float cut = inBox(at.x() * size + size / 2, at.y() * size + size / 2, at.z() * size + size / 2) ? 1f : CUT; // what a crop removes
             float checker = ((at.x() + at.y() + at.z()) & 1) == 1 ? 0.88f : 1f; // alternating shades make blocks countable
@@ -945,7 +1018,7 @@ public final class ShapePreview {
                     f[14 + v * 2] = d < 2 ? k[2] : 1 - k[1];
                 }
                 float dim = (layer >= 0 && !topLayer ? 0.6f : 1f) * cut; // layers below the chosen one are dimmed
-                FaceTex ft = tex != null ? tex[d] : null;
+                BlockFaces.FaceTex ft = tex != null ? tex[d] : null;
                 if (ft != null && ft.sprite() != null) {
                     // Real texture: tint (grass, leaves) and the edited-part highlight multiply it, no checker shading
                     int base = ft.tint();
@@ -1085,10 +1158,7 @@ public final class ShapePreview {
         return Math.max(1, (size + per - 1) / per);
     }
 
-    /** A block face texture and the tint colour (white when untinted) to draw it with. */
-    private record FaceTex(@Nullable TextureAtlasSprite sprite, int tint) {}
-
-    private final Map<BlockState, FaceTex[]> textureCache = new HashMap<>();
+    private final BlockFaces blockFaces = new BlockFaces();
 
     /** The block each cell would become: its own block, else the held block; null when nothing is chosen (flat color). */
     private @Nullable BlockState cellState(Model m, Cell c, int minY, int maxY) {
@@ -1097,43 +1167,6 @@ public final class ShapePreview {
         Item item = cellItem(m, c, minY, maxY);
         if (item == null) item = heldBlock();
         return item instanceof BlockItem b ? b.getBlock().defaultBlockState() : null;
-    }
-
-    /** The six face textures (up, down, east, west, south, north) of a block's model; its particle texture where the model has none. */
-    private FaceTex[] texturesFor(BlockState state) {
-        return textureCache.computeIfAbsent(state, st -> {
-            FaceTex[] out = new FaceTex[6];
-            if (ShapeMaterials.isMissing(st)) {
-                TextureAtlasSprite missing = Minecraft.getInstance().getTextureAtlas(TextureAtlas.LOCATION_BLOCKS)
-                        .apply(MissingTextureAtlasSprite.getLocation());
-                Arrays.fill(out, new FaceTex(missing, 0xFFFFFF));
-                return out;
-            }
-            Direction[] order = {Direction.UP, Direction.DOWN, Direction.EAST, Direction.WEST, Direction.SOUTH, Direction.NORTH};
-            try {
-                Minecraft mc = Minecraft.getInstance();
-                var model = mc.getBlockRenderer().getBlockModel(st);
-                for (int d = 0; d < 6; d++) {
-                    final Direction dir = order[d];
-                    var quads = model.getQuads(st, dir, RandomSource.create(42));
-                    if (quads.isEmpty()) quads = model.getQuads(st, null, RandomSource.create(42)).stream()
-                            .filter(q -> q.getDirection() == dir).toList();
-                    if (quads.isEmpty()) { out[d] = new FaceTex(model.getParticleIcon(), 0xFFFFFF); continue; }
-                    var quad = quads.get(0);
-                    int tint = 0xFFFFFF;
-                    if (quad.isTinted()) {
-                        try {
-                            int color = mc.getBlockColors().getColor(st, null, null, quad.getTintIndex());
-                            if (color != -1) tint = color & 0xFFFFFF;
-                        } catch (RuntimeException ignored) { /* a colour provider that needs a level: keep it untinted */ }
-                    }
-                    out[d] = new FaceTex(quad.getSprite(), tint);
-                }
-            } catch (RuntimeException e) {
-                Arrays.fill(out, new FaceTex(null, 0xFFFFFF));
-            }
-            return out;
-        });
     }
 
     /** The block color a cell gets: from its own block when it has one, else the plain preview color. */

@@ -41,11 +41,12 @@ describe('designer 3D placement matches Java screen', () => {
   });
   it('supports generated designer sizes and themes', () => {
     const floor = generateFloor({ style: 'MANDALA', outline: 'SQUARE', width: 16, depth: 12, symmetry: 8, complexity: 3, seed: 1, border: true });
-    expect(designedToGrid(floor, themes[0].blocks).size).toEqual([17, 1, 13]);
+    // Java keeps even sizes (the center is then between two blocks)
+    expect(designedToGrid(floor, themes[0].blocks).size).toEqual([16, 1, 12]);
     const wall = generateWall({ style: 'CLASSICAL', width: 12, height: 16, openWindow: false, battlements: false, seed: 1, bays: 2, doorway: false, depthLayers: 3 });
-    expect(designedToGrid(wall, blocks).size).toEqual([25, 16, 3]);
+    expect(designedToGrid(wall, blocks).size).toEqual([23, 16, 3]);
     const ceiling = generateCeiling({ style: 'CHANDELIER', width: 16, depth: 12, complexity: 3, depthLayers: 3, seed: 1, border: true });
-    expect(designedToGrid(ceiling, blocks).size).toEqual([17, 4, 13]);
+    expect(designedToGrid(ceiling, blocks).size).toEqual([16, 4, 12]);
     expect(baseThemes).toHaveLength(10);
     expect(themes.slice(0, 10)).toEqual(baseThemes);
   });

@@ -15,11 +15,15 @@ describe('designer controls', () => {
     }
   });
 
-  it('coerces sizes to odd numbers inside the allowed range', () => {
-    const v = coerceValue('floor', 'width', 12) as number;
-    expect(v % 2).toBe(1);
-    expect(coerceValue('floor', 'width', 100000)).toBeLessThan(300);
-    expect(coerceValue('floor', 'width', -5)).toBeGreaterThan(0);
+  it('keeps classic sizes inside the Java limits, even or odd', () => {
+    expect(coerceValue('floor', 'width', 12)).toBe(12);
+    expect(coerceValue('floor', 'width', 100000)).toBe(81);
+    expect(coerceValue('floor', 'width', -5)).toBe(5);
+    expect(coerceValue('ceiling', 'depth', 82)).toBe(81);
+    expect(coerceValue('wall', 'width', 4)).toBe(5);
+    expect(coerceValue('wall', 'width', 36)).toBe(35);
+    expect(coerceValue('wall', 'height', 6)).toBe(7);
+    expect(coerceValue('floor', 'width', 100000, 'CHEVRON')).toBe(129);
   });
 
   it('maps mirror modes to paint symmetry', () => {

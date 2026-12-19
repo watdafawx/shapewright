@@ -1,5 +1,6 @@
 // Default configs per kind and style ("room ready" sizes) and kind detection for configs.
 import { generateCeiling, generateFloor, generateWall } from './core';
+import { defaultComposer } from './floorComposed';
 import { ceilingStyles, extraCeilingStyles, extraFloorStyles, extraWallStyles, floorStyles, wallStyles } from './types';
 import type { CeilingConfig, CeilingStyle, Designed, DesignerConfig, FloorConfig, FloorOutline, FloorStyle, WallConfig, WallStyle } from './types';
 
@@ -45,6 +46,7 @@ const floorDefs: Partial<Record<FloorStyle, FloorDef>> = {
   PARQUET: { w: 31, d: 31, outline: 'SQUARE' }, RUG_RUNNER: { w: 13, d: 41, outline: 'SQUARE' },
   CHECKER_MARBLE: { w: 31, d: 31, outline: 'SQUARE' }, GREEK_KEY: { w: 33, d: 33, outline: 'SQUARE' }, CHEVRON: { w: 25, d: 25, outline: 'SQUARE' },
   BASKETWEAVE: { w: 24, d: 24, outline: 'SQUARE' }, STARBURST_TILE: { w: 33, d: 33, outline: 'SQUARE' }, COMPASS_INLAY: { w: 31, d: 31, outline: 'CIRCLE' },
+  COMPOSED: { w: 25, d: 25, outline: 'SQUARE' },
 };
 const wallDefs: Partial<Record<WallStyle, WallDef>> = {
   RANDOM: { w: 17, h: 17 }, MEDIEVAL_BAY: { w: 17, h: 17 }, GOTHIC_ARCH: { w: 15, h: 23 }, CASTLE_WALL: { w: 17, h: 15 },
@@ -69,7 +71,9 @@ export function defaultConfig(kind: DesignKind, style?: string): DesignerConfig 
     const s = (style ?? defaultStyle.floor) as FloorStyle;
     if (!(floorStyles as readonly string[]).includes(s)) throw new RangeError(`Unknown floor style: ${s}`);
     const f = floorDefs[s] ?? { w: 31, d: 31, outline: 'CIRCLE' as FloorOutline };
-    return { style: s, outline: f.outline, width: f.w, depth: f.d, symmetry: f.sym ?? 8, complexity: f.c ?? 3, seed: 1, border: true, relief: false };
+    return { style: s, outline: f.outline, width: f.w, depth: f.d, symmetry: f.sym ?? 8, complexity: f.c ?? 3, seed: 1, border: true, relief: false,
+      // a composed room starts with the Java defaults (weathered field, inset border, medallion, hidden lights)
+      ...(s === 'COMPOSED' ? { composer: defaultComposer() } : {}) };
   }
   if (kind === 'wall') {
     const s = (style ?? defaultStyle.wall) as WallStyle;

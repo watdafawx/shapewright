@@ -230,6 +230,85 @@ final class KitScreensTest {
                 .run(() -> KitTheme.setMode(KitThemeMode.DARK)).waitTicks(6)
                 .check(e.name() + "-dark-glass", () -> glassProblems(e.name()))
                 .run(() -> KitTheme.setGlass(false)).waitTicks(4);
+        if (System.getenv("KIT_VARIANTS") != null) {
+            List<String> examples = switch (e.name()) {
+                case "palette" -> List.of("basic", "advanced", "locked", "similar", "survival", "favorites");
+                case "shape-generator" -> List.of("basic", "advanced", "starters", "resize", "favorites", "parts");
+                case "floor-designer" -> List.of("room", "corridor", "even", "wall", "ceiling", "wall3d", "ceiling3d", "paint", "pinned", "advanced");
+                default -> List.of();
+            };
+            if (e.name().equals("palette")) seq.onServerRun(p -> {
+                for (var item : List.of(net.minecraft.world.item.Items.STONE_BRICKS, net.minecraft.world.item.Items.IRON_BLOCK,
+                        net.minecraft.world.item.Items.SMOOTH_STONE, net.minecraft.world.item.Items.POLISHED_ANDESITE,
+                        net.minecraft.world.item.Items.DEEPSLATE_BRICKS, net.minecraft.world.item.Items.SEA_LANTERN))
+                    p.getInventory().add(new net.minecraft.world.item.ItemStack(item, 64));
+            }).waitTicks(8).run(() -> {
+                mc().getToasts().clear();
+                org.lwjgl.glfw.GLFW.glfwSetCursorPos(mc().getWindow().getWindow(), 4, 4);
+            });
+            for (String example : examples) {
+                seq.run(() -> {
+                    switch (mc().screen) {
+                        case PaletteScreen s -> s.devShowcasePalette(example);
+                        case ShapeGeneratorScreen s -> s.devShowcaseGenerator(example);
+                        case FloorDesignerScreen s -> s.devShowcaseSurface(example);
+                        default -> throw new IllegalStateException("Expected " + e.name());
+                    }
+                }).waitTicks(10).check(e.name() + "-example-" + example, () -> fitProblems(e.name()));
+                if (example.equals("resize")) ShapeUiShots.checkResize(seq);
+            }
+            if (e.name().equals("shape-generator")) {
+                for (int scale : new int[]{3, 2}) {
+                    seq.run(() -> {
+                        mc().options.guiScale().set(scale);
+                        mc().resizeDisplay();
+                    }).waitTicks(5).run(() -> ((ShapeGeneratorScreen) mc().screen).devShowcaseGenerator("basic"))
+                            .waitTicks(6);
+                    for (String layout : List.of("grid", "list", "collapsed")) {
+                        seq.run(() -> ShapeUiShots.libraryControl(layout.equals("collapsed") ? "library-toggle" : "library-view", true))
+                                .waitTicks(8).check("library-" + layout + "-" + scale, () -> fitProblems(e.name()));
+                    }
+                    seq.run(() -> mc().screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_F, 0, org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL))
+                            .waitTicks(4).check("library-search-" + scale, ShapeUiShots::librarySearchProblems)
+                            .run(() -> ShapeUiShots.libraryControl("type:PYRAMID", false))
+                            .waitTicks(15).check("library-hover-" + scale, () -> fitProblems(e.name()))
+                            .run(() -> org.lwjgl.glfw.GLFW.glfwSetCursorPos(mc().getWindow().getWindow(), 4, 4));
+                }
+            }
+            if (e.name().equals("palette")) {
+                String[][] expected = new String[1][];
+                seq.run(() -> {
+                    mc().getWindow().setWindowed(1200, 720);
+                    mc().options.guiScale().set(2);
+                    mc().resizeDisplay();
+                }).waitTicks(10).check("palette-compact", () -> fitProblems("palette"))
+                        .run(() -> { to1080p(); mc().resizeDisplay(); }).waitTicks(10)
+                        .run(() -> expected[0] = ((PaletteScreen) mc().screen).devSendToDesigner())
+                        .waitTicks(10).check("palette-to-designer", () ->
+                                mc().screen instanceof FloorDesignerScreen f && java.util.Arrays.equals(expected[0], f.currentSlotBlocks())
+                                        ? fitProblems("floor-designer") : List.of("Designer did not receive the five mapped blocks"))
+                        .run(() -> ShapeUiShots.clickById("surface-use"))
+                        .waitTicks(10).check("palette-designer-use", () -> {
+                            var active = io.github.watdafawx.shapewright.shape.ShapeClientState.getActive();
+                            List<String> bad = new ArrayList<>();
+                            if (mc().screen != null) bad.add("Still on " + mc().screen);
+                            if (active.type() != io.github.watdafawx.shapewright.shape.ShapeType.SCHEMATIC) bad.add("Active shape is " + active.type());
+                            else {
+                                var folder = io.github.watdafawx.shapewright.shape.SurfaceDesigns.folder();
+                                if (SchematicLibrary.cells(active.schematic()).isEmpty()) bad.add("No blocks in " + active.schematic());
+                                try {
+                                    java.nio.file.Files.deleteIfExists(folder.resolve(active.schematic() + ".schem"));
+                                    java.nio.file.Files.deleteIfExists(folder.resolve(active.schematic() + ".surface.json"));
+                                } catch (java.io.IOException ex) {
+                                    bad.add("Cannot clean up: " + ex);
+                                }
+                            }
+                            if (io.github.watdafawx.shapewright.buildmode.BuildModes.CLIENT.getBuildMode()
+                                    != io.github.watdafawx.shapewright.buildmode.BuildModeEnum.SHAPE) bad.add("Not in Shape mode");
+                            return bad;
+                        });
+            }
+        }
         if (e.name().equals("floor-designer")) {
             var FD = io.github.watdafawx.shapewright.shape.FloorDesigner.ComposerConfig.defaults();
             seq.run(() -> {

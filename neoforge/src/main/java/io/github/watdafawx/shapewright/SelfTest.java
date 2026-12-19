@@ -1,5 +1,10 @@
 package io.github.watdafawx.shapewright;
 
+import net.minecraft.world.level.block.state.BlockState;
+import io.github.watdafawx.shapewright.screen.FloorDesignerScreen;
+import io.github.watdafawx.shapewright.shape.SchematicWriter;
+import io.github.watdafawx.shapewright.shape.SchematicLibrary;
+import io.github.watdafawx.shapewright.shape.ShapeGenerator;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -140,6 +145,7 @@ public final class SelfTest {
         out.add(ShapeUiShots.scenario());
         out.add(ShapeUiShots.gizmoScenario());
         out.add(surfaceDesignerScenario());
+        out.add(surfaceBuildScenario());
         out.add(schematicLibraryScenario());
         out.add(equationStudioScenario());
         out.add(shardRingScenario());
@@ -705,6 +711,59 @@ public final class SelfTest {
                         ? List.of() : List.of("ceiling tab not active"))
           .run(() -> Minecraft.getInstance().setScreen(null));
         return seq;
+    }
+
+    /** Check the exported even-sized design, locked preview and placed blocks against the same cells. */
+    private static Seq surfaceBuildScenario() {
+        var mc = Minecraft.getInstance();
+        var folder = mc.gameDirectory.toPath().resolve("eb-surface-build");
+        Map<ShapeGenerator.Cell, BlockState> design = new java.util.HashMap<>();
+        Map<BlockPos, BlockState> expected = new java.util.HashMap<>();
+        return new Seq("surface-build").onServerRun(p -> {
+            clearPlayer(p);
+            p.setGameMode(GameType.CREATIVE);
+            p.getInventory().setItem(0, new ItemStack(Items.STONE, 64));
+            p.teleportTo(p.serverLevel(), 340.5, -60, 340.5, 0, 9);
+        }).waitTicks(20).run(() -> {
+            var screen = new FloorDesignerScreen(null, name -> {});
+            mc.setScreen(screen);
+            screen.devShowcaseSurface("even");
+            design.putAll(screen.designBlocks());
+        }).waitTicks(8).check("surface-design-cells", () -> design.size() == 192 ? List.of() : List.of("Expected 192 cells, got " + design.size()))
+        .run(() -> {
+            mc.setScreen(null);
+            try {
+                SchematicWriter.write(folder.resolve("EbSurface.schem"), design);
+            } catch (java.io.IOException e) {
+                fail("surface-build", "Cannot export test design: " + e);
+            }
+            SchematicLibrary.setExtraFolders(List.of(folder));
+            SchematicLibrary.refresh();
+            mc.player.setYRot(0);
+            mc.player.setXRot(9);
+            holdStone();
+            BuildModes.CLIENT.setBuildMode(BuildModeEnum.SHAPE);
+            ShapeClientState.setActive(ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic("EbSurface"));
+        }).waitTicks(40).run(BuildPipelineClient::togglePreviewLock).waitTicks(10)
+        .check("surface-export-preview", () -> {
+            var preview = BuildPipelineClient.getAnchorBlocks();
+            if (preview == null || preview.validCount() != design.size()) return List.of("Missing or incomplete preview");
+            int[] b = bounds(preview);
+            design.forEach((cell, state) -> expected.put(new BlockPos(b[0] + cell.x() + 6, b[1] + cell.y(), b[2] + cell.z() + 8), state));
+            for (var entry : preview.validEntries())
+                if (expected.get(entry.getKey()) != entry.getValue().blockState) return List.of("Preview differs at " + entry.getKey());
+            return List.of();
+        }).run(BuildPipelineClient::buildAnchor).waitTicks(80)
+        .check("surface-build-world", () -> onServer(p -> {
+            if (expected.isEmpty()) return List.of("No expected blocks");
+            for (var entry : expected.entrySet())
+                if (p.serverLevel().getBlockState(entry.getKey()) != entry.getValue()) return List.of("World differs at " + entry.getKey());
+            return List.of();
+        })).run(() -> {
+            BuildPipelineClient.clearAnchor();
+            SchematicLibrary.setExtraFolders(List.of());
+            ShapeClientState.setActive(ShapeParams.defaults(ShapeType.FLOOR).withSize(2).with("length", 2));
+        });
     }
 
     // ---- ROOF and FRUSTUM in the world ----------------------------------------------------------------

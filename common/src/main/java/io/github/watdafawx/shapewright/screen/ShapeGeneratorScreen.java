@@ -17,6 +17,7 @@ import io.wispforest.owo.ui.component.TextBoxComponent;
 import io.wispforest.owo.ui.container.Containers;
 import io.wispforest.owo.ui.container.FlowLayout;
 import io.wispforest.owo.ui.core.CursorStyle;
+import io.wispforest.owo.ui.core.HorizontalAlignment;
 import io.wispforest.owo.ui.core.Insets;
 import io.wispforest.owo.ui.core.OwoUIAdapter;
 import io.wispforest.owo.ui.core.OwoUIDrawContext;
@@ -43,6 +44,8 @@ import io.github.watdafawx.shapewright.compat.create.CreateGlue;
 import io.github.watdafawx.shapewright.network.BuildModeHintC2SPacket;
 import io.github.watdafawx.shapewright.network.PacketHandler;
 import io.github.watdafawx.shapewright.palette.BlockColorCache;
+import io.github.watdafawx.shapewright.palette.BlockPalette;
+import io.github.watdafawx.shapewright.palette.PaletteClientState;
 import io.github.watdafawx.shapewright.config.ClientConfig;
 import io.github.watdafawx.shapewright.shape.*;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
@@ -78,7 +81,11 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
     /** Auto keeps room for the library, two columns of settings and a useful preview. */
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("shape-generator", 900, 500);
 
-    private static final int SIDEBAR_W = 150;
+    private static final int SIDEBAR_W = 146, GRID_W = 196;
+    private boolean gridLibrary, libraryHidden;
+    private double libraryOffset;
+    /** A library card's picture, the least a card is wide, and the gap between cards. */
+    private static final int CARD_THUMB = 38, CARD_MIN_W = 84, CARD_GAP = 3;
     private static final int ROW_H = 18;
     /** Height of buttons and fields in the panels (vanilla's 20 leaves little room). */
     private static final int CONTROL_H = 16;
@@ -94,25 +101,29 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
     private static final int TWO_COLUMN_PREVIEW_W = 280;
     /** Below this screen width (scaled pixels) the library and settings share a tabbed panel. */
     private static final int COMPACT_W = 530;
-    private static final int MIN_LABEL_W = 48, MAX_LABEL_W = 110, MIN_FIELD_W = 84, MAX_FIELD_W = 150;
+    private static final int MIN_LABEL_W = 48, NAMED_LABEL_W = 62, MAX_LABEL_W = 110, MIN_FIELD_W = 84, MAX_FIELD_W = 150;
     private static final int THUMB = 16;
     private static final int TOOLTIP_W = 220;
     /** What a dropdown button is wider than its text: the label's padding and the chevron at the right edge. */
     private static final int DROP_EXTRA = 24;
 
     /** The display cog and the small icon buttons on list rows. */
-    private static final int COG = 16, ROW_ICON = 13;
+    private static final int COG = 16, ROW_ICON = 15;
     /** The space between the window's edge and the screen's content: the panel's border is in it. */
     private static final int EDGE = 8;
 
     /** Settings are grouped under these headings; the closed ones fold away until clicked. */
     private enum Section {
-        PART(true), DESIGN(true), SHAPE(true), HEIGHTS(false), ROTATION(false), MODIFIERS(false), CROP(false), BUILD(true);
+        PART(true, false), DESIGN(true, false), SHAPE(true, false), MATERIALS(true, false), HEIGHTS(false, true),
+        ROTATION(false, true), MODIFIERS(false, true), CROP(false, false), BUILD(true, true);
 
         final boolean openByDefault;
+        /** Basic mode leaves the whole section out. */
+        final boolean advancedOnly;
 
-        Section(boolean openByDefault) {
+        Section(boolean openByDefault, boolean advancedOnly) {
             this.openByDefault = openByDefault;
+            this.advancedOnly = advancedOnly;
         }
     }
 
@@ -121,9 +132,18 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
     /** Top-down thumbnails of designs (made once, reused while the game runs). */
     private static final Map<ShapeParams, int[]> THUMBNAILS = new HashMap<>();
 
-    /** One settings row: its label, optional hover text, whether it differs from the default, and its control. */
+    /**
+     * One settings row: its label, optional hover text, whether it differs from the default, and its control.
+     * {@code advanced} rows are left out in Basic mode; {@code exampleKey} names the setting whose effect the hover help shows in
+     * small pictures (see {@link ShapeLibrary#examples}).
+     */
     private record Row(Section section, String label, @Nullable String tooltipKey, boolean changed, boolean fullWidth,
-                       Supplier<io.wispforest.owo.ui.core.Component> control) {
+                       Supplier<io.wispforest.owo.ui.core.Component> control, boolean advanced, @Nullable String exampleKey) {
+        Row(Section section, String label, @Nullable String tooltipKey, boolean changed, boolean fullWidth,
+            Supplier<io.wispforest.owo.ui.core.Component> control) {
+            this(section, label, tooltipKey, changed, fullWidth, control, false, null);
+        }
+
         Row(Section section, String label, @Nullable String tooltipKey, boolean changed,
             Supplier<io.wispforest.owo.ui.core.Component> control) {
             this(section, label, tooltipKey, changed, false, control);
@@ -135,6 +155,16 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
 
         static Row full(Section section, Supplier<io.wispforest.owo.ui.core.Component> control) {
             return new Row(section, "", null, false, true, control);
+        }
+
+        /** The same row, shown only in Advanced mode. */
+        Row inAdvanced() {
+            return new Row(section, label, tooltipKey, changed, fullWidth, control, true, exampleKey);
+        }
+
+        /** The same row, with hover help that shows what the setting does. */
+        Row withExample(@Nullable String key) {
+            return new Row(section, label, tooltipKey, changed, fullWidth, control, advanced, key);
         }
     }
 
@@ -164,7 +194,6 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
     private FlowLayout root;
     private @Nullable FlowLayout sidebarList, settings, viewTabs, gizmoTab, librarySections;
     private LibrarySection librarySection = LibrarySection.SHAPES;
-    private int libraryW = 150;
     /** Pixels the library list moves per wheel notch (owo's default is about one pixel row). */
     private static final int SIDEBAR_SCROLL_STEP = 48;
     private @Nullable KeepScroll sidebarScroll, settingsScroll;
@@ -176,12 +205,27 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
     private String shownLayer = "", hint = "";
     private @Nullable KitDisplayMenu display;
 
+    // ---- basic / advanced, variations, resize handles ----
+    /** Advanced mode shows every setting; Basic keeps to dimensions, shape choices and blocks. Remembered between sessions. */
+    private boolean advanced = ShapeUserState.advanced();
+    /** Seed of the variations offered; Reroll changes it. */
+    private int variationSeed = 1;
+    /** What the screen is asked to show before it has been built (see {@link #devShowcaseGenerator}). */
+    private @Nullable String showcasePending;
+    /** A resize handle shown as if the mouse were on it (the showcase), or -1. */
+    private int showcaseHandle = -1;
+    /** The design the resize handles below were worked out for. */
+    private @Nullable ShapeParams handleParams;
+    private List<ShapeLibrary.Handle> handleList = List.of();
+    private List<ShapePreview.ResizeHandle> handleViews = List.of();
+
     // ---- undo: earlier designs; quick successive edits (typing, dragging) count as one step ----
     private record Snapshot(ShapeParams params, int editing) {}
     private final java.util.ArrayDeque<Snapshot> undo = new java.util.ArrayDeque<>(), redo = new java.util.ArrayDeque<>();
     private ShapeParams lastSeen;
     private int lastSeenEditing;
     private long lastEditTime;
+    private boolean resizing;
     private static final long EDIT_MERGE_MS = 800;
     private static final int UNDO_LIMIT = 100;
 
@@ -203,6 +247,8 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
         ShapePresets.reload();
         ShapeParams anchored = BuildPipelineClient.getAnchorShape();
         params = anchored != null ? anchored : ShapeClientState.getActive();
+        // Nothing designed yet: open on a starter that already looks like something, not on the plain default gear
+        if (anchored == null && ShapeLibrary.isFactoryDefault(params)) params = ShapeLibrary.initialDesign();
     }
 
     /** Edits part {@code index} (-1: the main shape), as picking it in the parts list does. */
@@ -271,11 +317,11 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
 
     private void rebuild() {
         // Resizing or switching tabs rebuilds the panels: put their scroll positions back
-        double sidebarAt = sidebarScroll != null ? sidebarScroll.offset() : 0;
+        if (sidebarScroll != null) libraryOffset = sidebarScroll.offset();
         double settingsAt = settingsScroll != null ? settingsScroll.offset() : 0;
         root.clearChildren();
         build(root);
-        if (sidebarScroll != null) sidebarScroll.restore(sidebarAt);
+        if (sidebarScroll != null) sidebarScroll.restore(libraryOffset);
         if (settingsScroll != null) settingsScroll.restore(settingsAt);
     }
 
@@ -314,8 +360,9 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
             leftW = Math.max(160, Math.min(inner / 2, inner - MIN_PREVIEW_W - GAP));
             settingsMaxW = leftW - SETTINGS_CHROME;
         } else {
-            leftW = SIDEBAR_W;
-            settingsMaxW = inner - SIDEBAR_W - 2 * GAP - MIN_PREVIEW_W - SETTINGS_CHROME;
+            leftW = libraryHidden ? 0 : gridLibrary ? GRID_W : SIDEBAR_W;
+            int available = inner - leftW - (libraryHidden ? GAP : 2 * GAP);
+            settingsMaxW = Math.min(available - MIN_PREVIEW_W, Math.max(168, available - inner / 2)) - SETTINGS_CHROME;
         }
 
         root.child(headerBar(inner));
@@ -329,13 +376,19 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
                             Component.translatable("shapewright.screen.settings")), libraryTab ? 0 : 1,
                     i -> { libraryTab = i == 0; rebuild(); }).horizontalSizing(Sizing.fill(100)));
             if (libraryTab) fillLibrary(shared, leftW - 12);
-            else shared.child(buildSettingsScroll());
+            else {
+                shared.child(modeBar());
+                shared.child(buildSettingsScroll());
+            }
             body.child(shared);
         } else {
-            FlowLayout sidebar = Ui.panel(Containers.verticalFlow(Sizing.fixed(SIDEBAR_W), Sizing.fill(100)));
-            fillLibrary(sidebar, SIDEBAR_W - 12);
-            body.child(sidebar);
+            if (!libraryHidden) {
+                FlowLayout sidebar = Ui.panel(Containers.verticalFlow(Sizing.fixed(leftW), Sizing.fill(100)));
+                fillLibrary(sidebar, leftW - 12);
+                body.child(sidebar);
+            }
             FlowLayout settingsPanel = Ui.panel(Containers.verticalFlow(Sizing.content(), Sizing.fill(100)));
+            settingsPanel.child(modeBar());
             settingsPanel.child(buildSettingsScroll());
             body.child(settingsPanel);
         }
@@ -343,6 +396,35 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
         root.child(body);
         root.child(bottomBar(inner));
         refresh();
+        if (showcasePending != null) {
+            String example = showcasePending;
+            showcasePending = null;
+            runShowcase(example);
+        }
+    }
+
+    /** Basic / Advanced: Basic keeps to dimensions, shape choices and blocks; Advanced adds mirror, modifiers, rotation and build options. */
+    private io.wispforest.owo.ui.core.Component modeBar() {
+        FlowLayout bar = Containers.horizontalFlow(Sizing.content(), Sizing.content());
+        bar.gap(4).verticalAlignment(VerticalAlignment.CENTER);
+        bar.margins(Insets.bottom(4));
+        bar.child(tipped(Ui.segmented(List.of(Component.translatable("shapewright.screen.mode.basic"),
+                        Component.translatable("shapewright.screen.mode.advanced")), advanced ? 1 : 0, i -> setAdvanced(i == 1)),
+                I18n.get("shapewright.screen.mode.description")));
+        bar.child(addPartButton());
+        return bar;
+    }
+
+    /** Switches between Basic and Advanced settings. */
+    private void setAdvanced(boolean on) {
+        advanced = on;
+        ShapeUserState.setAdvanced(on);
+        if (root != null) rebuild();
+    }
+
+    private void toggleLibrary() {
+        libraryHidden = !libraryHidden;
+        rebuild();
     }
 
     /** Title, what is being edited, undo/redo, share codes and the display cog. */
@@ -364,6 +446,11 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
         int fixed = 2 * CONTROL_H
                 + 8 + buttonW("shapewright.screen.copy_code") + buttonW("shapewright.screen.paste_code") + COG + 6 * 4
                 + (canDock ? buttonW("shapewright.screen.dock_side") + 4 : 0);
+        if (!compact) {
+            top.child(w(iconButton(libraryHidden ? KitSprites.Icon.ARROW_RIGHT : KitSprites.Icon.ARROW_LEFT,
+                    libraryHidden ? "shapewright.library.show" : "shapewright.library.hide", this::toggleLibrary)).id("library-toggle"));
+            fixed += CONTROL_H + 4;
+        }
         // On a narrow screen the name of the design is worth more than the name of the screen
         int titleW = font.width(titleText) + 4 + 4;
         if (inner - fixed - titleW >= MIN_HEADER_W) {
@@ -416,6 +503,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
         top.child(cog(6 + dockW - 5 - COG, 6 + 5));
         panel.child(top);
 
+        panel.child(modeBar());
         panel.child(buildSettingsScroll());
 
         // Quick nudge + rotate row right in the docked panel (Shift = 5 blocks)
@@ -501,7 +589,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
         settings = Containers.verticalFlow(Sizing.content(), Sizing.content());
         settings.gap(2);
         settings.padding(Insets.right(SCROLLBAR_ROOM));
-        settingsScroll = new KeepScroll(Sizing.content(), compact ? Sizing.expand() : Sizing.fill(100), settings);
+        settingsScroll = new KeepScroll(Sizing.content(), Sizing.expand(), settings);
         return settingsScroll;
     }
 
@@ -587,7 +675,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
     /** Rebuilds everything that depends on the design: list selection, settings, header, hints, views. */
     private void refresh() {
         if (editing >= params.parts().size()) editing = -1;
-        String headerText = templateName != null ? templateName : I18n.get(params.type().getNameKey());
+        String headerText = nameDraft != null && !nameDraft.isBlank() ? nameDraft : I18n.get(params.type().getNameKey());
         if (!params.parts().isEmpty()) headerText += "  ·  " + I18n.get(params.parts().size() == 1 ? "shapewright.screen.part_count.one" : "shapewright.screen.part_count", params.parts().size());
         header.text(Component.literal(fit(headerText, header.horizontalSizing().get().value)));
         if (sidebarList != null) fillSidebar();
@@ -598,7 +686,9 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
                 : preview.cropEdit ? I18n.get(preview.view == ShapePreview.View.THREE_D ? "shapewright.screen.crop_hint_3d" : "shapewright.screen.crop_hint_slice")
                 : editing >= 0 ? I18n.get(preview.view == ShapePreview.View.THREE_D
                         ? "shapewright.screen.drag_part_3d" : "shapewright.screen.drag_part_slice")
-                : preview.view == ShapePreview.View.THREE_D ? I18n.get("shapewright.screen.drag_to_rotate") : "";
+                : preview.view == ShapePreview.View.THREE_D
+                ? I18n.get(ShapeLibrary.canResizeByHandles(params) ? "shapewright.screen.drag_resize_hint" : "shapewright.screen.drag_to_rotate")
+                : "";
         fillViewTabs();
     }
 
@@ -621,15 +711,15 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
             preview.layer = -1;
             refresh();
         }), I18n.get("shapewright.screen.view.description")));
+        gizmoTab.clearChildren();
         if (params.type() != ShapeType.SCHEMATIC || editing >= 0) preview.cropEdit = false;
         else {
             // Crop box: drag its faces to cut a schematic down to the part that is wanted
-            viewTabs.child(pill(I18n.get("shapewright.screen.crop"), preview.cropEdit, "shapewright.screen.crop.description",
-                    this::toggleCrop).margins(Insets.left(4)));
+            gizmoTab.child(pill(I18n.get("shapewright.screen.crop"), preview.cropEdit, "shapewright.screen.crop.description",
+                    this::toggleCrop).margins(Insets.right(4)));
         }
         // The axis gizmo at the anchor, in this preview and in the world
         boolean gizmo = ClientConfig.INSTANCE.shouldShowGizmo();
-        gizmoTab.clearChildren();
         gizmoTab.child(pill(I18n.get("shapewright.screen.gizmo"), gizmo, "shapewright.screen.gizmo.description", () -> {
             ClientConfig.INSTANCE.setShowGizmo(!gizmo);
             ClientConfig.INSTANCE.save();
@@ -642,7 +732,6 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
     // =========================================================================
 
     private void fillLibrary(FlowLayout panel, int listW) {
-        libraryW = listW;
         search = new WellParts.Field(Sizing.fill(100));
         w(search).verticalSizing(Sizing.fixed(CONTROL_H)).margins(Insets.bottom(4));
         search.setHint(Component.translatable("shapewright.screen.search"));
@@ -653,47 +742,187 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
             fillSidebar();
         });
         panel.child(w(search));
-        librarySections = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+        // Keep the tabs and view toggle on a single line.
+        librarySections = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
+        librarySections.gap(2);
         librarySections.margins(Insets.bottom(4));
         panel.child(librarySections);
         sidebarList = Containers.verticalFlow(Sizing.fixed(listW - SCROLLBAR_ROOM), Sizing.content());
-        sidebarList.gap(1);
+        sidebarList.gap(gridLibrary ? CARD_GAP : 1);
         sidebarScroll = new KeepScroll(Sizing.fill(100), Sizing.expand(), sidebarList);
         sidebarScroll.wheelPixels(SIDEBAR_SCROLL_STEP);
         panel.child(sidebarScroll);
     }
 
-    /** One entry per tab above the library list; designs are hidden while a part's shape is being picked. */
+    /** One tab above the library list; starters are hidden while a part's shape is being picked. */
     private void fillLibrarySections() {
         if (librarySections == null) return;
         librarySections.clearChildren();
-        if (editing >= 0) librarySection = LibrarySection.SHAPES;
+        if (editing >= 0 && librarySection == LibrarySection.STARTERS) librarySection = LibrarySection.SHAPES;
         // While searching, every group shows with its own heading, so the tabs would only repeat them
         boolean hidden = !filter.trim().isEmpty();
         librarySections.margins(Insets.bottom(hidden ? 0 : 4));
         if (hidden) return;
-        List<LibrarySection> shown = new ArrayList<>();
         for (LibrarySection tab : LibrarySection.values()) {
-            if (!(tab == LibrarySection.DESIGNS && editing >= 0)) shown.add(tab);
+            if (tab == LibrarySection.STARTERS && editing >= 0) continue;
+            librarySections.child(WellParts.maskIcon(tab.mask, 18, I18n.get(tab.titleKey) + "\n" + I18n.get(tab.titleKey + ".description"),
+                    () -> chooseLibraryTab(tab), tab == librarySection));
         }
-        // One connected strip across the list's width; the segments share it equally
-        List<Component> names = new ArrayList<>();
-        for (LibrarySection tab : shown) names.add(Component.translatable(tab.titleKey));
-        librarySections.child(Ui.segmented(names, Math.max(0, shown.indexOf(librarySection)), i -> {
-            librarySection = shown.get(i);
-            fillSidebar();
-            if (sidebarScroll != null) sidebarScroll.restore(0);
-        }).horizontalSizing(Sizing.fill(100)));
+        librarySections.child(WellParts.maskIcon(gridLibrary ? LIST_ICON : GRID_ICON, 18,
+                I18n.get(gridLibrary ? "shapewright.library.list" : "shapewright.library.grid"),
+                () -> { gridLibrary = !gridLibrary; rebuild(); }).id("library-view"));
+    }
+
+    private static final String[] GRID_ICON = {"###.###","###.###","###.###",".......","###.###","###.###","###.###"};
+    private static final String[] LIST_ICON = {"#.#####",".......","#.#####",".......","#.#####"};
+
+    /** Opens a tab of the library (the cards of shapes, starters, saved designs, favorites or recent picks). */
+    private void chooseLibraryTab(LibrarySection tab) {
+        librarySection = tab;
+        fillSidebar();
+        if (sidebarScroll != null) sidebarScroll.restore(0);
     }
 
     private enum LibrarySection {
-        SHAPES("shapewright.screen.shapes"), DESIGNS("shapewright.screen.designs"), TEMPLATES("shapewright.screen.tab.templates");
+        SHAPES("shapewright.library.tab.shapes", "...#...", ".##.##.", "#.....#", "##...##", "#.###.#", "#..#..#", ".#.#.#.", "..###.."),
+        STARTERS("shapewright.library.tab.starters", "#..#..#", "#..#..#", "#######", ".#####.", ".##.##.", ".##.##.", ".##.##."),
+        SAVED("shapewright.library.tab.saved", "######.", "#...#.#", "#####.#", "#.....#", "#.###.#", "#.#.#.#", "#######"),
+        FAVOURITES("shapewright.library.tab.favorites", "...#...", "..###..", "#######", ".#####.", "..###..", ".##.##.", ".#...#."),
+        RECENT("shapewright.library.tab.recent", "..###..", ".#...#.", "#..#..#", "#..##.#", "#.....#", ".#...#.", "..###..");
 
         final String titleKey;
+        final String[] mask;
 
-        LibrarySection(String titleKey) {
+        LibrarySection(String titleKey, String... mask) {
+            this.mask = mask;
             this.titleKey = titleKey;
         }
+    }
+
+    /**
+     * One card of the library: a shape, a starter, a ready-made design, a saved template or preset, or a tool.
+     *
+     * @param key    names the entry for favorites and recents, or null when it cannot be starred
+     * @param delete what the small cross on the card does, or null for no cross
+     */
+    private record Entry(@Nullable String key, String label, ShapeParams shape, boolean selected, Runnable select,
+                         @Nullable Runnable delete, IntSupplier color, List<ClientTooltipComponent> help) {}
+
+    /** A shape type's picture in the library: its default shape (a floor with a pattern, so it shows as a floor). */
+    private static ShapeParams cardShape(ShapeType type) {
+        ShapeParams base = ShapeParams.defaults(type);
+        return type == ShapeType.FLOOR ? base.withSize(7).with("length", 7).with("outline", 1).with("pattern", 8) : base;
+    }
+
+    private static String keywords(ShapeType type) {
+        String key = "shapewright.shape.keywords." + type.name().toLowerCase(Locale.ROOT);
+        return I18n.exists(key) ? I18n.get(key) : "";
+    }
+
+    /** Hover help for a library card: the name, what it is, and small pictures of it (and a take or two on it). */
+    private List<ClientTooltipComponent> help(String title, @Nullable String text, ShapeParams shape, int variations) {
+        List<ClientTooltipComponent> lines = wrapped(text == null || text.isEmpty() ? title : title + "\n" + text);
+        List<ShapeThumbs.ExampleStrip.Item> items = new ArrayList<>();
+        items.add(new ShapeThumbs.ExampleStrip.Item(I18n.get("shapewright.example.default"), shape));
+        int number = 0;
+        if (variations > 0) {
+            for (ShapeParams variation : ShapeLibrary.variations(shape, variations, shape.type().ordinal() + 11)) {
+                items.add(new ShapeThumbs.ExampleStrip.Item(I18n.get("shapewright.example.variation", ++number), variation));
+            }
+        }
+        lines.add(new ShapeThumbs.ExampleStrip(items, 68, true));
+        return lines;
+    }
+
+    private Entry typeEntry(ShapeType type) {
+        boolean selected = (editing >= 0 || templateName == null) && current().type() == type;
+        String helpKey = "shapewright.library.help." + type.name().toLowerCase(Locale.ROOT);
+        return new Entry(ShapeUserState.typeKey(type), I18n.get(type.getNameKey()), cardShape(type), selected, () -> selectType(type),
+                null, WellParts.TEXT, help(I18n.get(type.getNameKey()), I18n.exists(helpKey) ? I18n.get(helpKey) : "", cardShape(type), 2));
+    }
+
+    private Entry starterEntry(ShapeLibrary.Starter starter) {
+        String name = I18n.get(starter.nameKey());
+        return new Entry(ShapeUserState.starterKey(starter.id()), name, starter.params(), editing < 0 && name.equals(nameDraft), () -> selectStarter(starter), null,
+                WellParts.GREEN, help(name, I18n.get(starter.descriptionKey()), starter.params(), 2));
+    }
+
+    private Entry designEntry(ShapePresets.Preset design) {
+        String name = presetLabel(design);
+        return new Entry(ShapeUserState.designKey(design.id()), name, design.params(), false, () -> selectPreset(design), null,
+                WellParts.BLUE, help(name, I18n.get("shapewright.library.design.description"), design.params(), 0));
+    }
+
+    private Entry templateEntry(ShapeClientState.Template template) {
+        boolean selected = template.name().equals(templateName) && editing < 0;
+        return new Entry(ShapeUserState.templateKey(template.name()), template.name(), template.params(), selected,
+                () -> selectTemplate(template), () -> {
+            ShapeClientState.deleteTemplate(template.name());
+            if (template.name().equals(templateName)) templateName = null;
+            ShapeTemplateStorage.save();
+            refresh();
+        }, WellParts.ACCENT, help(template.name(), I18n.get("shapewright.library.template.description"), template.params(), 0));
+    }
+
+    private Entry presetEntry(ShapeUserState.Preset preset) {
+        return new Entry(null, preset.name(), preset.shape(), false, () -> applyPreset(preset), () -> {
+            ShapeUserState.deletePreset(preset.name(), preset.shape().type());
+            refresh();
+        }, WellParts.VIOLET, help(preset.name(), I18n.get("shapewright.library.preset.description"), preset.shape(), 0));
+    }
+
+    /** A card that opens the Surface Designer on its Floor or Wall tab. */
+    private Entry surfaceEntry(boolean wall) {
+        String name = I18n.get(wall ? "shapewright.library.wall_designer" : "shapewright.library.floor_designer");
+        ShapeParams shape = wall ? ShapeParams.defaults(ShapeType.BOX).withSize(5).with("length", 0).with("height", 5)
+                : cardShape(ShapeType.FLOOR);
+        return new Entry(null, name, shape, false, () -> openSurfaceDesigner(wall), null, WellParts.BLUE,
+                help(name, I18n.get(wall ? "shapewright.library.wall_designer.description" : "shapewright.library.floor_designer.description"),
+                        shape, 0));
+    }
+
+    /** Goes straight to the Surface Designer; the design it makes comes back here as a schematic. */
+    private void openSurfaceDesigner(boolean wall) {
+        if (minecraft == null) return;
+        minecraft.setScreen(wall ? new FloorDesignerScreen(this, FloorDesignerScreen.Tab.WALL, this::adoptDesignedSchematic)
+                : new FloorDesignerScreen(this, this::adoptDesignedSchematic));
+    }
+
+    /** What the Surface Designer hands back: the schematic it saved becomes the design. */
+    void adoptDesignedSchematic(String name) {
+        params = ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic(name);
+        templateName = null;
+        setName(name);
+        preview.layer = -1;
+    }
+
+    /** The entry a favorite or recent key names, or null when it is gone (a deleted template). */
+    private @Nullable Entry entryFor(String key) {
+        int colon = key.indexOf(':');
+        if (colon < 0) return null;
+        String kind = key.substring(0, colon), id = key.substring(colon + 1);
+        if (kind.equals("type")) {
+            try {
+                ShapeType type = ShapeType.valueOf(id);
+                return type.pickable() ? typeEntry(type) : null;
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
+        if (kind.equals("starter")) {
+            for (ShapeLibrary.Starter s : ShapeLibrary.starters()) if (s.id().equals(id)) return starterEntry(s);
+        } else if (kind.equals("design")) {
+            for (ShapePresets.Preset d : ShapePresets.get()) if (d.id().equals(id)) return designEntry(d);
+        } else if (kind.equals("template")) {
+            for (ShapeClientState.Template t : ShapeClientState.getTemplates()) if (t.name().equals(id)) return templateEntry(t);
+        }
+        return null;
+    }
+
+    /** Stars or un-stars a library entry. */
+    private void toggleFavourite(String key) {
+        ShapeUserState.toggleFavourite(key);
+        fillSidebar();
     }
 
     private void fillSidebar() {
@@ -704,55 +933,217 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
         String query = filter.trim().toLowerCase(Locale.ROOT);
         boolean searching = !query.isEmpty();
         fillLibrarySections();
-        // Searching looks through every tab (with headings); otherwise only the chosen tab shows
-        boolean allTabs = searching;
-
-        List<ShapeType> types = Arrays.stream(ShapeType.values()).filter(ShapeType::pickable).filter(t -> matches(I18n.get(t.getNameKey()), query)).toList();
-        if ((allTabs || librarySection == LibrarySection.SHAPES)
-                && libraryOpen(sidebarList, "library.shapes", "shapewright.screen.shapes", types.size(), allTabs)) {
-            if (editing >= 0) {
-                // While a part is being edited, the list sets that part's shape
-                sidebarList.child(Ui.label(Component.translatable("shapewright.screen.shapes_for_part", editing + 1), WellParts.MUTED)
-                        .maxWidth(listW).margins(Insets.of(0, 3, 3, 0)));
-            }
-            for (ShapeType type : types) {
-                boolean selected = (editing >= 0 || templateName == null) && current().type() == type;
-                sidebarList.child(listRow(I18n.get(type.getNameKey()), WellParts.TEXT, selected, () -> selectType(type), null,
-                        typeIcon(type), listW));
-            }
+        // Searching looks through the shapes, starters and saved designs, each under its own heading; otherwise only the chosen tab shows
+        int shown = 0;
+        if (searching || librarySection == LibrarySection.SHAPES) shown += fillShapeCards(listW, query, searching);
+        if ((searching || librarySection == LibrarySection.STARTERS) && editing < 0) shown += fillStarterCards(listW, query, searching);
+        if (searching || librarySection == LibrarySection.SAVED) shown += fillSavedCards(listW, query, searching);
+        if (!searching && librarySection == LibrarySection.FAVOURITES) {
+            shown += fillKeyCards(listW, ShapeUserState.favourites(), "shapewright.library.no_favorites");
         }
-        if (editing < 0) {
-            List<ShapePresets.Preset> designs = ShapePresets.get().stream().filter(d -> matches(presetLabel(d), query)).toList();
-            if ((allTabs || librarySection == LibrarySection.DESIGNS) && !designs.isEmpty()
-                    && libraryOpen(sidebarList, "library.designs", "shapewright.screen.designs", designs.size(), allTabs)) {
-                for (ShapePresets.Preset design : designs) {
-                    sidebarList.child(listRow(presetLabel(design), WellParts.BLUE, false, () -> selectPreset(design), null, design.params(), listW));
-                }
-            }
+        if (!searching && librarySection == LibrarySection.RECENT) {
+            shown += fillKeyCards(listW, ShapeUserState.recents(), "shapewright.library.no_recent");
+            fillHistory(listW);
         }
-        List<ShapeClientState.Template> templates = ShapeClientState.getTemplates().stream().filter(t -> matches(t.name(), query)).toList();
-        if ((allTabs || librarySection == LibrarySection.TEMPLATES)
-                && libraryOpen(sidebarList, "library.templates", "shapewright.screen.templates", templates.size(), allTabs)) {
-            if (templates.isEmpty()) {
-                sidebarList.child(Ui.label(Component.translatable(searching ? "shapewright.screen.no_matches"
-                        : "shapewright.screen.no_templates"), WellParts.MUTED).maxWidth(listW).margins(Insets.left(3)));
-            }
-            for (ShapeClientState.Template template : templates) {
-                boolean selected = template.name().equals(templateName) && editing < 0;
-                sidebarList.child(listRow(template.name(), WellParts.ACCENT, selected, () -> selectTemplate(template), () -> {
-                    ShapeClientState.deleteTemplate(template.name());
-                    if (template.name().equals(templateName)) templateName = null;
-                    ShapeTemplateStorage.save();
-                    refresh();
-                }, template.params(), listW));
-            }
+        if (searching && shown == 0) {
+            sidebarList.child(Ui.label(Component.translatable("shapewright.screen.no_matches"), WellParts.MUTED)
+                    .maxWidth(listW).margins(Insets.left(3)));
         }
         if (sidebarScroll != null) sidebarScroll.restore(keepScroll);
     }
 
-    /** A library group: with a heading while searching across tabs, plain (always open) when a tab already names it. */
-    private boolean libraryOpen(FlowLayout list, String id, String titleKey, int count, boolean withHeading) {
-        return !withHeading || groupHeading(list, id, I18n.get(titleKey), count, true, true, this::fillSidebar);
+    /** The shapes by group, as cards; returns how many cards. */
+    private int fillShapeCards(int listW, String query, boolean searching) {
+        int shown = 0;
+        if (editing >= 0) {
+            // While a part is being edited, the list sets that part's shape
+            sidebarList.child(Ui.label(Component.translatable("shapewright.screen.shapes_for_part", editing + 1), WellParts.MUTED)
+                    .maxWidth(listW).margins(Insets.of(0, 3, 3, 0)));
+        }
+        for (ShapeLibrary.Category category : ShapeLibrary.Category.values()) {
+            String categoryName = I18n.get(category.titleKey());
+            List<Entry> entries = new ArrayList<>();
+            for (ShapeType type : ShapeLibrary.inCategory(category)) {
+                if (ShapeLibrary.matches(query, I18n.get(type.getNameKey()), categoryName, keywords(type))) entries.add(typeEntry(type));
+            }
+            if (category == ShapeLibrary.Category.SURFACES && editing < 0) {
+                // The Surface Designer, one click away
+                for (boolean wall : new boolean[]{false, true}) {
+                    Entry tool = surfaceEntry(wall);
+                    if (ShapeLibrary.matches(query, tool.label(), categoryName, "surface designer")) entries.add(tool);
+                }
+            }
+            if (entries.isEmpty()) continue;
+            shown += entries.size();
+            if (groupHeading(sidebarList, "library.cat." + category.name(), categoryName, entries.size(), true, searching,
+                    this::fillSidebar)) {
+                cardGrid(sidebarList, entries, listW);
+            }
+        }
+        return shown;
+    }
+
+    private int fillStarterCards(int listW, String query, boolean searching) {
+        int shown = 0;
+        List<Entry> starters = new ArrayList<>();
+        for (ShapeLibrary.Starter s : ShapeLibrary.starters()) {
+            if (ShapeLibrary.matches(query, I18n.get(s.nameKey()))) starters.add(starterEntry(s));
+        }
+        if (!starters.isEmpty()) {
+            shown += starters.size();
+            if (groupHeading(sidebarList, "library.starters", I18n.get("shapewright.library.group.starters"), starters.size(), true,
+                    searching, this::fillSidebar)) {
+                cardGrid(sidebarList, starters, listW);
+            }
+        }
+        List<Entry> designs = new ArrayList<>();
+        for (ShapePresets.Preset d : ShapePresets.get()) if (matches(presetLabel(d), query)) designs.add(designEntry(d));
+        if (!designs.isEmpty()) {
+            shown += designs.size();
+            if (groupHeading(sidebarList, "library.designs", I18n.get("shapewright.library.group.designs"), designs.size(), true,
+                    searching, this::fillSidebar)) {
+                cardGrid(sidebarList, designs, listW);
+            }
+        }
+        return shown;
+    }
+
+    private int fillSavedCards(int listW, String query, boolean searching) {
+        int shown = 0;
+        List<Entry> templates = new ArrayList<>();
+        for (ShapeClientState.Template t : ShapeClientState.getTemplates()) if (matches(t.name(), query)) templates.add(templateEntry(t));
+        shown += templates.size();
+        if (groupHeading(sidebarList, "library.templates", I18n.get("shapewright.screen.templates"), templates.size(), true, searching,
+                this::fillSidebar)) {
+            if (templates.isEmpty()) {
+                sidebarList.child(Ui.label(Component.translatable(searching ? "shapewright.screen.no_matches"
+                        : "shapewright.screen.no_templates"), WellParts.MUTED).maxWidth(listW).margins(Insets.left(3)));
+            } else {
+                cardGrid(sidebarList, templates, listW);
+            }
+        }
+        // Presets saved for the shape being edited
+        List<Entry> presets = new ArrayList<>();
+        for (ShapeUserState.Preset p : ShapeUserState.presets(current().type())) if (matches(p.name(), query)) presets.add(presetEntry(p));
+        if (!presets.isEmpty()) {
+            shown += presets.size();
+            if (groupHeading(sidebarList, "library.presets", I18n.get("shapewright.library.group.presets",
+                    I18n.get(current().type().getNameKey())), presets.size(), true, searching, this::fillSidebar)) {
+                cardGrid(sidebarList, presets, listW);
+            }
+        }
+        return shown;
+    }
+
+    /** Cards for favorites or recent picks; says so when there are none. */
+    private int fillKeyCards(int listW, List<String> keys, String emptyKey) {
+        List<Entry> entries = new ArrayList<>();
+        for (String key : keys) {
+            Entry entry = entryFor(key);
+            if (entry != null) entries.add(entry);
+        }
+        if (entries.isEmpty()) {
+            sidebarList.child(Ui.label(Component.translatable(emptyKey), WellParts.MUTED).maxWidth(listW).margins(Insets.left(3)));
+            return 0;
+        }
+        cardGrid(sidebarList, entries, listW);
+        return entries.size();
+    }
+
+    /** The steps of this session's design: click one to go there (Ctrl+Z / Ctrl+Y walk the same list). */
+    private void fillHistory(int listW) {
+        trackChanges();
+        List<Snapshot> past = new ArrayList<>(undo), future = new ArrayList<>(redo);
+        if (past.isEmpty() && future.isEmpty()) return;
+        if (!groupHeading(sidebarList, "library.history", I18n.get("shapewright.library.group.history"), past.size() + future.size(),
+                true, false, this::fillSidebar)) return;
+        FlowLayout rows = Containers.verticalFlow(Sizing.fixed(listW), Sizing.content());
+        rows.gap(1);
+        int shownFuture = Math.min(future.size(), 8);
+        for (int j = shownFuture - 1; j >= 0; j--) {
+            int steps = j + 1;
+            Snapshot s = future.get(j);
+            rows.child(listRow(historyText(s.params()), WellParts.MUTED, false, () -> {
+                for (int k = 0; k < steps; k++) redo();
+            }, null, s.params(), listW));
+        }
+        rows.child(listRow(I18n.get("shapewright.library.history_now"), WellParts.ACCENT, true, () -> {}, null, params, listW));
+        for (int i = 0; i < Math.min(past.size(), 12); i++) {
+            int steps = i + 1;
+            Snapshot s = past.get(i);
+            rows.child(listRow(historyText(s.params()), WellParts.TEXT, false, () -> {
+                for (int k = 0; k < steps; k++) undo();
+            }, null, s.params(), listW));
+        }
+        sidebarList.child(rows);
+    }
+
+    private String historyText(ShapeParams shape) {
+        return ShapeLibrary.summary(shape, I18n.get(shape.type().getNameKey()), partsText(shape));
+    }
+
+    private static String partsText(ShapeParams shape) {
+        int n = shape.parts().size();
+        return n == 0 ? "" : I18n.get(n == 1 ? "shapewright.screen.part_count.one" : "shapewright.screen.part_count", n);
+    }
+
+    /** Lays cards out in rows as wide as the list: two columns when there is room, else one wide card per row. */
+    private void cardGrid(FlowLayout parent, List<Entry> entries, int listW) {
+        if (!gridLibrary) {
+            for (Entry entry : entries) parent.child(card(entry, listW));
+            return;
+        }
+        int cols = Math.max(1, (listW + CARD_GAP) / (CARD_MIN_W + CARD_GAP));
+        int cardW = (listW - (cols - 1) * CARD_GAP) / cols;
+        for (int i = 0; i < entries.size(); i += cols) {
+            FlowLayout row = Containers.horizontalFlow(Sizing.fixed(listW), Sizing.content());
+            row.gap(CARD_GAP);
+            for (int k = i; k < Math.min(entries.size(), i + cols); k++) row.child(card(entries.get(k), cardW));
+            parent.child(row);
+        }
+    }
+
+    /** A library card: a picture, the name, a star for favorites (and a cross for what can be deleted). Click to use it, hover for help. */
+    private FlowLayout card(Entry entry, int w) {
+        boolean wide = !gridLibrary || w >= 120;
+        int thumb = gridLibrary ? CARD_THUMB : THUMB;
+        FlowLayout card = wide ? Containers.horizontalFlow(Sizing.fixed(w), Sizing.fixed(thumb + (gridLibrary ? 8 : 2)))
+                : Containers.verticalFlow(Sizing.fixed(w), Sizing.fixed(CARD_THUMB + 9 + ROW_ICON));
+        card.padding(gridLibrary ? Insets.of(3) : Insets.of(1, 1, 2, 2));
+        card.gap(2);
+        WellParts.row(card, entry.selected(), entry.select());
+        card.tooltip(entry.help());
+        if (entry.key() != null) card.id(entry.key());
+
+        FlowLayout tools = Containers.horizontalFlow(Sizing.content(), Sizing.content());
+        tools.gap(1).verticalAlignment(VerticalAlignment.CENTER);
+        if (entry.key() != null) {
+            String key = entry.key();
+            boolean on = ShapeUserState.isFavourite(key);
+            tools.child(ShapeThumbs.star(on, ROW_ICON, I18n.get(on ? "shapewright.library.favorite_remove" : "shapewright.library.favorite_add"),
+                    () -> toggleFavourite(key)));
+        }
+        if (entry.delete() != null) {
+            tools.child(WellParts.icon(KitSprites.Icon.CLEAR, ROW_ICON, I18n.get("shapewright.screen.delete_template"), entry.delete()));
+        }
+        int toolsW = (entry.key() != null ? ROW_ICON + 1 : 0) + (entry.delete() != null ? ROW_ICON + 1 : 0);
+        if (wide) {
+            card.verticalAlignment(VerticalAlignment.CENTER);
+            card.child(new ShapeThumbs.Thumb(entry.shape(), thumb));
+            card.child(fittedLabel(entry.label(), WellParts.onRow(entry.selected(), entry.color()), w - 6 - thumb - 6 - toolsW));
+            card.child(Ui.hspace());
+            card.child(tools);
+        } else {
+            card.horizontalAlignment(HorizontalAlignment.CENTER);
+            card.child(new ShapeThumbs.Thumb(entry.shape(), thumb));
+            FlowLayout line = Containers.horizontalFlow(Sizing.fixed(w - 6), Sizing.fixed(ROW_ICON));
+            line.verticalAlignment(VerticalAlignment.CENTER);
+            line.child(fittedLabel(entry.label(), WellParts.onRow(entry.selected(), entry.color()), w - 6 - toolsW - 2));
+            line.child(Ui.hspace());
+            line.child(tools);
+            card.child(line);
+        }
+        return card;
     }
 
     private static boolean matches(String name, String query) {
@@ -894,12 +1285,21 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
 
     private void fillSettings() {
         if (settings == null) return;
-        List<Row> rows = rows();
+        // Basic mode leaves out the advanced rows (and the sections that only hold such rows)
+        List<Row> rows = rows().stream().filter(r -> advanced || (!r.advanced() && !r.section().advancedOnly)).toList();
         measure(rows);
         int contentW = cols * (labelW + fieldW) + (cols - 1) * COL_GAP;
         double keepScroll = settingsScroll != null ? settingsScroll.offset() : 0;
         settings.clearChildren();
-        settings.child(partsList(contentW));
+        if (!params.parts().isEmpty()) settings.child(partsList(contentW));
+        fillSections(rows, contentW);
+        FlowLayout variations = variationsBlock(contentW);
+        if (variations != null) settings.child(variations);
+        if (settingsScroll != null) settingsScroll.restore(keepScroll);
+    }
+
+    /** The collapsible groups of settings. */
+    private void fillSections(List<Row> rows, int contentW) {
         for (Section section : Section.values()) {
             List<Row> inSection = rows.stream().filter(r -> r.section() == section).toList();
             if (inSection.isEmpty()) continue;
@@ -925,26 +1325,130 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
             }
             settings.child(columns);
         }
-        if (settingsScroll != null) settingsScroll.restore(keepScroll);
     }
 
-    /** The main shape and its parts; click one to edit it. Each part shows how it combines. */
-    private FlowLayout partsList(int width) {
-        FlowLayout list = Containers.verticalFlow(Sizing.fixed(width), Sizing.content());
-        list.gap(1);
-        FlowLayout heading = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(CONTROL_H));
-        heading.verticalAlignment(VerticalAlignment.CENTER).margins(Insets.bottom(2));
-        heading.child(WellParts.heading(I18n.get("shapewright.screen.section.parts"))
-                .tooltip(wrapped(I18n.get("shapewright.screen.editing.description"))));
-        heading.child(Ui.hspace());
-        String addText = I18n.get("shapewright.screen.add_part_button");
+    private io.wispforest.owo.ui.core.Component addPartButton() {
+        String addText = settingsMaxW >= 195 ? I18n.get("shapewright.screen.add_part_button") : "+";
         ButtonComponent add = Ui.flatBtn(Component.literal(addText),
                 b -> Ui.openMenu(this, root, b, "", Arrays.stream(ShapeType.values()).filter(ShapeType::pickable).toList(), t -> I18n.get(t.getNameKey()), this::addPart, () -> {}));
         add.active(params.parts().size() < ShapeParams.MAX_PARTS);
-        heading.child(tipped(w(add).sizing(Sizing.fixed(font.width(addText) + 12), Sizing.fixed(CONTROL_H)), I18n.get("shapewright.screen.add_part")));
-        list.child(heading);
+        io.wispforest.owo.ui.core.Component addButton = tipped(w(add).sizing(Sizing.fixed(font.width(addText) + 12), Sizing.fixed(CONTROL_H)),
+                I18n.get("shapewright.screen.add_part"));
+        addButton.id("shape-add-part");
+        return addButton;
+    }
+
+    private FlowLayout partsList(int width) {
+        FlowLayout list = Containers.verticalFlow(Sizing.fixed(width), Sizing.content());
+        list.gap(1);
+        String title = I18n.get("shapewright.screen.section.parts") + "  " + params.parts().size();
+        if (!groupHeading(list, "settings.PARTS", title, 0, true, false, this::fillSettings)) return list;
         for (int i = -1; i < params.parts().size(); i++) list.child(partRow(i, width));
         return list;
+    }
+
+    /**
+     * Takes on the design with other sizes and settings, as pictures to click (Ctrl+Z undoes the pick). Folded away by default in
+     * Advanced mode; null for shapes that cannot be reshaped by numbers, and while a part is being edited.
+     */
+    private @Nullable FlowLayout variationsBlock(int contentW) {
+        if (editing >= 0) return null;
+        List<ShapeParams> variations = ShapeLibrary.variations(params, 4, variationSeed);
+        if (variations.isEmpty()) return null;
+        FlowLayout box = Containers.verticalFlow(Sizing.fixed(contentW), Sizing.content());
+        box.gap(2);
+        box.margins(Insets.top(4));
+        if (!groupHeading(box, "settings.VARIATIONS", I18n.get("shapewright.screen.variations"), 0, !advanced, false, this::fillSettings)) {
+            return box;
+        }
+        int n = Math.max(16, Math.min(CARD_THUMB + 8, (contentW - 3 * 4 - 4 * 8) / 4));
+        FlowLayout strip = Containers.horizontalFlow(Sizing.fixed(contentW), Sizing.content());
+        strip.gap(4).verticalAlignment(VerticalAlignment.CENTER);
+        for (ShapeParams variation : variations) {
+            FlowLayout cell = Containers.verticalFlow(Sizing.fixed(n + 8), Sizing.fixed(n + 8));
+            cell.padding(Insets.of(4));
+            WellParts.row(cell, false, () -> {
+                params = variation.withSizing(params.sizing());
+                preview.layer = -1;
+                refresh();
+            });
+            cell.tooltip(wrapped(I18n.get("shapewright.screen.variations.apply")));
+            cell.child(new ShapeThumbs.Thumb(variation, n));
+            strip.child(cell);
+        }
+        box.child(strip);
+        // On a row of its own: the four pictures take the whole width of a narrow column
+        ButtonComponent reroll = Ui.flatBtn(Component.literal(I18n.get("shapewright.screen.reroll")), b -> {
+            variationSeed++;
+            fillSettings();
+        });
+        box.child(tipped(w(reroll).sizing(Sizing.fixed(font.width(I18n.get("shapewright.screen.reroll")) + 12), Sizing.fixed(CONTROL_H)),
+                I18n.get("shapewright.screen.reroll.description")));
+        return box;
+    }
+
+    /** Uses a saved preset on the shape being edited (the main shape keeps its parts and how it is sized). */
+    private void applyPreset(ShapeUserState.Preset preset) {
+        ShapeParams shape = editing < 0 ? preset.shape().withSizing(params.sizing()) : preset.shape();
+        setCurrent(shape);
+        preview.layer = -1;
+        refresh();
+    }
+
+    /** The presets row: pick one saved for this shape, save the shape's settings as a new one, or delete one. */
+    private io.wispforest.owo.ui.core.Component presetControl() {
+        ShapeType type = current().type();
+        List<ShapeUserState.Preset> saved = ShapeUserState.presets(type);
+        String save = "+ " + I18n.get("shapewright.screen.preset_save");
+        List<Runnable> actions = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        names.add(save);
+        actions.add(() -> {
+            ShapeUserState.savePreset(chosenName(), current());
+            refresh();
+        });
+        for (ShapeUserState.Preset p : saved) {
+            names.add(p.name());
+            actions.add(() -> applyPreset(p));
+        }
+        for (ShapeUserState.Preset p : saved) {
+            names.add("− " + I18n.get("shapewright.screen.preset_delete", p.name()));
+            actions.add(() -> {
+                ShapeUserState.deletePreset(p.name(), type);
+                refresh();
+            });
+        }
+        String shown = fit(I18n.get("shapewright.screen.presets_button", saved.size()), fieldW - DROP_EXTRA);
+        ButtonComponent button = Ui.dropBtn(Component.literal(shown), b -> Ui.openMenu(this, root, b, "", names, n -> n,
+                n -> actions.get(names.indexOf(n)).run(), () -> {}));
+        return w(button).sizing(Sizing.fixed(fieldW), Sizing.fixed(CONTROL_H));
+    }
+
+    /** The blocks row: what the shape is built with, and a button that picks a palette for it. */
+    private io.wispforest.owo.ui.core.Component blocksControl() {
+        FlowLayout flow = Containers.horizontalFlow(Sizing.fixed(fieldW), Sizing.fixed(ROW_H));
+        flow.gap(2).verticalAlignment(VerticalAlignment.CENTER);
+        BlockPalette active = PaletteClientState.getActive();
+        List<Item> blocks = active != null && minecraft != null && minecraft.player != null ? active.resolve(minecraft.player) : List.of();
+        int swatches = Math.min(2, blocks.size());
+        for (int i = 0; i < swatches; i++) {
+            FlowLayout slot = Containers.verticalFlow(Sizing.fixed(18), Sizing.fixed(18));
+            slot.surface(WellParts.slot()).padding(Insets.of(1));
+            slot.child(Components.item(new ItemStack(blocks.get(i))).sizing(Sizing.fixed(16), Sizing.fixed(16)));
+            flow.child(slot);
+        }
+        String text = I18n.get(active != null ? "shapewright.screen.blocks_palette" : "shapewright.screen.blocks_held");
+        flow.child(fixedButton(text, fieldW - swatches * 20, this::choosePalette));
+        return flow;
+    }
+
+    /** Opens the Block Palette screen to pick the blocks this shape is built with; what is picked is used (and switched on) at once. */
+    private void choosePalette() {
+        if (minecraft == null) return;
+        minecraft.setScreen(new PaletteScreen(this, PaletteClientState.getPalette(), picked -> {
+            PaletteClientState.setPalette(picked);
+            PaletteClientState.setEnabled(true);
+        }));
     }
 
     private FlowLayout partRow(int index, int width) {
@@ -1012,10 +1516,35 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
         // Hover: the full name when it is cut short, and what the setting does
         String tip = row.tooltipKey() != null && I18n.exists(row.tooltipKey()) ? I18n.get(row.tooltipKey()) : "";
         if (!shown.equals(row.label())) tip = tip.isEmpty() ? row.label() : row.label() + "\n" + tip;
-        if (!tip.isEmpty()) label.tooltip(wrapped(tip));
+        List<ClientTooltipComponent> help = tip.isEmpty() ? new ArrayList<>() : wrapped(tip);
+        // Small pictures of the shape with the setting at a few values
+        if (row.exampleKey() != null) {
+            List<ShapeThumbs.ExampleStrip.Item> items = exampleItems(row.exampleKey());
+            if (items.size() >= 2) help.add(new ShapeThumbs.ExampleStrip(items, 44));
+        }
+        if (!help.isEmpty()) label.tooltip(help);
         line.child(label);
         line.child(row.control().get());
         return line;
+    }
+
+    /** The labelled pictures for a setting's hover help: the shape being edited with the setting at a few values. */
+    private List<ShapeThumbs.ExampleStrip.Item> exampleItems(String key) {
+        List<ShapeThumbs.ExampleStrip.Item> items = new ArrayList<>();
+        ShapeType.ParamSpec spec = null;
+        for (ShapeType.ParamSpec s : current().type().params) if (s.key().equals(key)) spec = s;
+        for (ShapeLibrary.Example example : ShapeLibrary.examples(current(), key)) {
+            String tag = example.tag();
+            String text = tag;
+            if (tag.startsWith("option:")) {
+                int option = Integer.parseInt(tag.substring("option:".length()));
+                text = key.equals("hollow") ? I18n.get(option == 1 ? "options.on" : "options.off")
+                        : key.equals("orientation") ? I18n.get(ShapeParams.Orientation.values()[option].getNameKey())
+                        : spec != null ? I18n.get(spec.getOptionKey(option)) : tag;
+            }
+            items.add(new ShapeThumbs.ExampleStrip.Item(text, example.shape()));
+        }
+        return items;
     }
 
     /**
@@ -1039,7 +1568,9 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
         cols = !compact && settingsMaxW - twoColumns >= TWO_COLUMN_PREVIEW_W - MIN_PREVIEW_W ? 2 : 1;
         int over = labelW + fieldW - settingsMaxW;
         if (cols == 1 && over > 0) {
-            labelW = Math.max(MIN_LABEL_W, labelW - (over + 1) / 2);
+            // Names first: a control stays usable at its smallest width, a cut name does not read
+            int named = Math.min(labelW, Math.min(NAMED_LABEL_W, settingsMaxW - MIN_FIELD_W));
+            labelW = Math.max(Math.max(MIN_LABEL_W, named), labelW - (over + 1) / 2);
             fieldW = Math.max(MIN_FIELD_W, settingsMaxW - labelW);
         }
     }
@@ -1159,29 +1690,11 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
             }
             if (type == ShapeType.FLOOR && editing < 0) {
                 list.add(new Row(Section.DESIGN, I18n.get("shapewright.floor_designer.row"), "shapewright.floor_designer.row.description",
-                        () -> fixedButton(I18n.get("shapewright.floor_designer.open"), fieldW, () -> {
-                            if (minecraft != null) {
-                                minecraft.setScreen(new FloorDesignerScreen(this, name -> {
-                                    params = ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic(name);
-                                    templateName = null;
-                                    setName(name);
-                                    preview.layer = -1;
-                                }));
-                            }
-                        })));
+                        () -> fixedButton(I18n.get("shapewright.floor_designer.open"), fieldW, () -> openSurfaceDesigner(false))));
             }
             if (type == ShapeType.BOX && editing < 0) {
                 list.add(new Row(Section.DESIGN, I18n.get("shapewright.wall_designer.row"), "shapewright.wall_designer.row.description",
-                        () -> fixedButton(I18n.get("shapewright.wall_designer.open"), fieldW, () -> {
-                            if (minecraft != null) {
-                                minecraft.setScreen(new FloorDesignerScreen(this, FloorDesignerScreen.Tab.WALL, name -> {
-                                    params = ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic(name);
-                                    templateName = null;
-                                    setName(name);
-                                    preview.layer = -1;
-                                }));
-                            }
-                        })));
+                        () -> fixedButton(I18n.get("shapewright.wall_designer.open"), fieldW, () -> openSurfaceDesigner(true))));
             }
         }
         if (editing < 0) {
@@ -1203,6 +1716,17 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
             }
         }
 
+        // What the shape is built with: a palette, unless a schematic brings its own blocks
+        if (editing < 0 && !(type == ShapeType.SCHEMATIC && params.getInt(ShapeMaterials.USE_SAVED_BLOCKS) == 1)) {
+            list.add(new Row(Section.MATERIALS, I18n.get("shapewright.screen.blocks_row"), "shapewright.screen.blocks_row.description",
+                    this::blocksControl));
+        }
+        // Settings saved for this kind of shape
+        if (type != ShapeType.SCHEMATIC) {
+            list.add(new Row(Section.DESIGN, I18n.get("shapewright.screen.presets_row"), "shapewright.screen.presets_row.description",
+                    this::presetControl));
+        }
+
         for (ShapeType.ParamSpec spec : type.params) {
             if (hidden(spec)) continue;
             String tooltip = spec.getNameKey() + ".description";
@@ -1222,9 +1746,39 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
                 double step = spec.integer() ? 1 : spec.step();
                 control = () -> number(current().get(spec.key()), step, spec.integer(), v -> setCurrent(current().with(spec.key(), v)));
             }
-            list.add(new Row(sectionOf(spec.key()), I18n.get(spec.getNameKey()), tooltip, changed, control));
+            Row specRow = new Row(sectionOf(spec.key()), I18n.get(spec.getNameKey()), tooltip, changed, control).withExample(spec.key());
+            list.add(ShapeLibrary.isBasicParam(type, spec.key()) ? specRow : specRow.inAdvanced());
         }
-        return list;
+        return decorate(list, type);
+    }
+
+    /**
+     * Marks which rows only Advanced mode shows and which get pictures in their hover help. Rows are told apart by their labels:
+     * mirror, sizing, the middle block, presets, and the schematic extras are for Advanced; size, orientation and hollow show
+     * what they do.
+     */
+    private List<Row> decorate(List<Row> rows, ShapeType type) {
+        java.util.Set<String> advancedLabels = new java.util.HashSet<>();
+        for (String key : List.of("shapewright.screen.mirror", "shapewright.screen.mirror_plane_x", "shapewright.screen.mirror_plane_y",
+                "shapewright.screen.mirror_plane_z", "shapewright.shape.param.sizing", "shapewright.shape.param.center_block",
+                "shapewright.screen.presets_row", "shapewright.screen.reload_schematics_row", "shapewright.screen.ghost_row")) {
+            advancedLabels.add(I18n.get(key));
+        }
+        if (!ShapeLibrary.orientationMatters(type)) advancedLabels.add(I18n.get("shapewright.shape.param.orientation"));
+        String sizeLabel = I18n.get(sizeLabelKey(type)), orientationLabel = I18n.get("shapewright.shape.param.orientation"),
+                hollowLabel = I18n.get("shapewright.shape.param.hollow");
+        List<Row> out = new ArrayList<>(rows.size());
+        for (Row row : rows) {
+            Row r = row;
+            if (r.section() == Section.DESIGN && advancedLabels.contains(r.label())) r = r.inAdvanced();
+            if (r.section() == Section.DESIGN && r.exampleKey() == null && !r.fullWidth()) {
+                if (r.label().equals(sizeLabel) && type.resizable()) r = r.withExample("size");
+                else if (r.label().equals(orientationLabel)) r = r.withExample("orientation");
+                else if (r.label().equals(hollowLabel)) r = r.withExample("hollow");
+            }
+            out.add(r);
+        }
+        return out;
     }
 
     /** The mirror row's control: an X, a Y and a Z pill, each lit while that axis is mirrored. */
@@ -1655,6 +2209,12 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
     /** Makes this the active shape, switches to SHAPE mode and closes. */
     private void useShape() {
         if (refuseTooBig()) return;
+        place(params);
+        onClose();
+    }
+
+    /** Makes a shape the one to place and switches to the Shape build mode. */
+    static void place(ShapeParams params) {
         ShapeClientState.setActive(params);
         ShapeTemplateStorage.save();
         if (BuildModes.CLIENT.getBuildMode() != BuildModeEnum.SHAPE) {
@@ -1664,10 +2224,8 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
         } else {
             BuildPipelineClient.updateAnchorShape(params);
         }
-        if (minecraft != null && minecraft.player != null) {
-            minecraft.player.displayClientMessage(Component.translatable(BuildModeEnum.SHAPE.getNameKey()), true);
-        }
-        onClose();
+        var player = net.minecraft.client.Minecraft.getInstance().player;
+        if (player != null) player.displayClientMessage(Component.translatable(BuildModeEnum.SHAPE.getNameKey()), true);
     }
 
     /** Picking a shape type changes what is being edited: a fresh main shape or a part's shape. */
@@ -1677,6 +2235,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
             params = ShapeParams.defaults(type).withSizing(params.sizing());
             templateName = null;
             setName(null);
+            ShapeUserState.noteRecent(ShapeUserState.typeKey(type));
         } else {
             setCurrent(ShapeParams.defaults(type));
         }
@@ -1690,6 +2249,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
         editing = -1;
         setName(template.name());
         preview.layer = -1;
+        ShapeUserState.noteRecent(ShapeUserState.templateKey(template.name()));
         refresh();
     }
 
@@ -1700,6 +2260,18 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
         editing = -1;
         setName(presetLabel(design));
         preview.layer = -1;
+        ShapeUserState.noteRecent(ShapeUserState.designKey(design.id()));
+        refresh();
+    }
+
+    /** Loads a starter design (tower, arch, dome, bridge, roof) for editing, as picking a design does. */
+    private void selectStarter(ShapeLibrary.Starter starter) {
+        params = starter.params();
+        templateName = null;
+        editing = -1;
+        setName(I18n.get(starter.nameKey()));
+        preview.layer = -1;
+        ShapeUserState.noteRecent(ShapeUserState.starterKey(starter.id()));
         refresh();
     }
 
@@ -1803,6 +2375,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
 
     /** Notices a design change since the last frame and keeps the design before it for undo. */
     private void trackChanges() {
+        if (resizing) return;
         if (lastSeen == null) {
             lastSeen = params;
             lastSeenEditing = editing;
@@ -1885,7 +2458,8 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
             return true;
         }
         if (control && keyCode == GLFW.GLFW_KEY_F) {
-            if (compact && !libraryTab) {
+            if ((!compact && libraryHidden) || (compact && !libraryTab)) {
+                libraryHidden = false;
                 libraryTab = true;
                 rebuild();
             }
@@ -1939,9 +2513,136 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
         refresh(); // the offset fields show the new position
     }
 
+    // =========================================================================
+    // Resize handles on the 3D preview
+    // =========================================================================
+
+    /** Works out the resize handles of the design shown: only in 3D, for one plain shape that is not being cropped or taken apart. */
+    private void updateHandles() {
+        boolean wanted = editing < 0 && preview.view == ShapePreview.View.THREE_D && !preview.cropEdit && !docked;
+        if (!wanted) {
+            handleParams = null;
+            handleList = List.of();
+            handleViews = List.of();
+        } else if (handleParams != params) {
+            handleParams = params;
+            handleList = ShapeLibrary.handles(params);
+            List<ShapePreview.ResizeHandle> views = new ArrayList<>();
+            for (int i = 0; i < handleList.size(); i++) {
+                ShapeLibrary.Handle h = handleList.get(i);
+                views.add(new ShapePreview.ResizeHandle(i, h.axis(), h.high()));
+            }
+            handleViews = views;
+        }
+        preview.resizeHandles = handleViews;
+    }
+
+    /** "Height: 14": the length a handle resizes and what it is now. */
+    private String handleReadout(ShapeLibrary.Handle handle) {
+        boolean size = handle.key().equals("size");
+        String name = I18n.get(size ? sizeLabelKey(params.type()) : params.type().param(handle.key()).getNameKey());
+        boolean integer = size || params.type().param(handle.key()).integer();
+        double value = ShapeLibrary.valueOf(params, handle);
+        return I18n.get("shapewright.screen.resize_readout", name, format(integer ? value : Math.round(value * 100) / 100.0, integer));
+    }
+
+    /** Sets the length a handle resizes (dragging a handle in the preview does this; so does the showcase). */
+    private void resizeTo(ShapeLibrary.Handle handle, double value) {
+        ShapeParams next = ShapeLibrary.resized(params, handle, value);
+        if (next.equals(params)) return;
+        params = next;
+        refresh(); // the number fields show the new length
+    }
+
+    // =========================================================================
+    // Showcase for the parent's rig captures
+    // =========================================================================
+
+    private static ShapeLibrary.Starter starter(String id) {
+        for (ShapeLibrary.Starter s : ShapeLibrary.starters()) if (s.id().equals(id)) return s;
+        return ShapeLibrary.starters().getFirst();
+    }
+
+    /**
+     * Sets the screen up as one of the captures, by using the same controls a player does: {@code basic} (a tower in Basic mode),
+     * {@code advanced} (modifiers and rotation open), {@code starters} (the Starters tab with the dome picked), {@code resize}
+     * (a tower made taller by its height handle, which stays lit), {@code favorites} (some entries starred, the Favorites tab) and
+     * {@code parts} (the bridge, with its parts list open and its deck being edited). Nothing is written to the player's files.
+     * May be called before the screen is built; it then runs as soon as it is.
+     */
+    public void devShowcaseGenerator(String example) {
+        String name = example == null ? "" : example;
+        if (root == null) {
+            showcasePending = name;
+            return;
+        }
+        runShowcase(name);
+    }
+
+    private void runShowcase(String example) {
+        ShapeUserState.setPersist(false);
+        showcaseHandle = -1;
+        preview.view = ShapePreview.View.THREE_D;
+        switch (example.toLowerCase(Locale.ROOT)) {
+            case "basic" -> {
+                libraryHidden = gridLibrary = false;
+                setAdvanced(false);
+                chooseLibraryTab(LibrarySection.SHAPES);
+                selectStarter(starter("tower"));
+            }
+            case "advanced" -> {
+                setAdvanced(true);
+                OPEN.put("settings." + Section.MODIFIERS.name(), true);
+                OPEN.put("settings." + Section.ROTATION.name(), true);
+                chooseLibraryTab(LibrarySection.SHAPES);
+                selectStarter(starter("tower"));
+                setCurrent(current().with(ShapeModifiers.TWIST, 90).with(ShapeModifiers.TAPER, 0.25));
+                refresh();
+            }
+            case "starters" -> {
+                setAdvanced(false);
+                chooseLibraryTab(LibrarySection.STARTERS);
+                selectStarter(starter("dome"));
+            }
+            case "resize" -> {
+                setAdvanced(false);
+                chooseLibraryTab(LibrarySection.SHAPES);
+                selectStarter(starter("tower"));
+                updateHandles();
+                for (int i = 0; i < handleList.size(); i++) {
+                    ShapeLibrary.Handle h = handleList.get(i);
+                    if (h.key().equals("height") && h.high()) {
+                        // As if dragged six blocks up: the same path the mouse takes
+                        resizeTo(h, ShapeLibrary.valueOf(params, h) + 6 * h.perBlock());
+                        showcaseHandle = i;
+                    }
+                }
+            }
+            case "favorites" -> {
+                setAdvanced(false);
+                selectStarter(starter("bridge"));
+                for (String key : List.of(ShapeUserState.typeKey(ShapeType.ARCH), ShapeUserState.starterKey("dome"),
+                        ShapeUserState.typeKey(ShapeType.TOWER), ShapeUserState.starterKey("bridge"),
+                        ShapeUserState.typeKey(ShapeType.GEAR))) {
+                    if (!ShapeUserState.isFavourite(key)) toggleFavourite(key);
+                }
+                chooseLibraryTab(LibrarySection.FAVOURITES);
+            }
+            case "parts" -> {
+                setAdvanced(false);
+                chooseLibraryTab(LibrarySection.SHAPES);
+                OPEN.put("settings.PARTS", true);
+                selectStarter(starter("bridge"));
+                editPart(0);
+            }
+            default -> { }
+        }
+    }
+
     @Override
     public void render(net.minecraft.client.gui.GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         thumbnailBudget = 3;
+        ShapeThumbs.startFrame();
         trackChanges();
         showName();
         preview.highlight =editing >= 0 ? editing : Integer.MIN_VALUE;
@@ -2047,6 +2748,9 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
             preview.gizmoHover = editing >= 0 ? preview.pickGizmo(mouseX, mouseY) : -1;
             preview.cropHover = cropDrag >= 0 ? cropDrag : preview.cropEdit ? preview.pickCrop(mouseX, mouseY) : -1;
             preview.cropActive = cropDrag;
+            updateHandles();
+            preview.resizeHover = resizeDrag >= 0 ? resizeDrag : showcaseHandle >= 0 ? showcaseHandle : preview.pickResize(mouseX, mouseY);
+            preview.resizeActive = resizeDrag;
             // One pixel in: the cutout's frame goes around the preview
             preview.render(context, font, x + 1, y + 1, width - 2, height - 2, params);
             // Block count and size in the top left corner, one fact per line
@@ -2056,6 +2760,12 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
             for (String line : size.equals(I18n.get("shapewright.screen.nothing_to_build")) ? new String[0] : size.split(" {2}· {2}")) {
                 WellParts.overPreview(context, font, Component.literal(fit(line, width - 12)).getVisualOrderText(), x + 5, lineY, WellParts.CUTOUT_TEXT);
                 lineY += 11;
+            }
+            // The length a resize handle under the mouse (or being dragged) changes, and what it is now
+            int handle = preview.resizeHover;
+            if (handle >= 0 && handle < handleList.size()) {
+                WellParts.overPreview(context, font, Component.literal(fit(handleReadout(handleList.get(handle)), width - 12))
+                        .getVisualOrderText(), x + 5, lineY + 2, WellParts.CUTOUT_TEXT);
             }
             // How to use the preview along the bottom, wrapped
             List<FormattedCharSequence> lines = hint.isEmpty() ? List.of() : font.split(Component.literal(hint), width - 12);
@@ -2076,6 +2786,9 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
         /** Crop box handle being dragged (see {@link ShapePreview#pickCrop}), or -1; and the part of a block dragged so far. */
         private int cropDrag = -1;
         private double cropRest;
+        /** Resize handle being dragged (its index in {@link #handleList}), or -1; the value it had and the blocks dragged so far. */
+        private int resizeDrag = -1;
+        private double resizeStart, resizeTotal;
 
         @Override
         public boolean onMouseDown(double mouseX, double mouseY, int button) {
@@ -2084,6 +2797,17 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
             cropRest = 0;
             cropDrag = preview.cropEdit && button == 0 ? preview.pickCrop(x + mouseX, y + mouseY) : -1;
             if (cropDrag >= 0) return true;
+            resizeDrag = button == 0 ? preview.pickResize(x + mouseX, y + mouseY) : -1;
+            if (resizeDrag >= 0 && resizeDrag < handleList.size()) {
+                showcaseHandle = -1;
+                trackChanges();
+                lastEditTime = 0;
+                resizing = true;
+                resizeStart = ShapeLibrary.valueOf(params, handleList.get(resizeDrag));
+                resizeTotal = 0;
+                return true;
+            }
+            resizeDrag = -1;
             // owo hands mouse positions over relative to this component; the picking works in screen positions
             gizmoDrag = editing >= 0 ? preview.pickGizmo(x + mouseX, y + mouseY) : -1;
             // 3D turns; slice views drag the part being edited
@@ -2096,11 +2820,26 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
             preview.gizmoActive = -1;
             cropDrag = -1;
             preview.cropActive = -1;
+            if (resizeDrag >= 0) {
+                resizing = false;
+                trackChanges();
+                lastEditTime = 0;
+            }
+            resizeDrag = -1;
+            preview.resizeActive = -1;
             return super.onMouseUp(mouseX, mouseY, button);
         }
 
         @Override
         public boolean onMouseDrag(double mouseX, double mouseY, double deltaX, double deltaY, int button) {
+            if (resizeDrag >= 0 && resizeDrag < handleList.size()) {
+                // The handle follows the mouse along its axis: the length changes by the blocks it moved
+                ShapeLibrary.Handle h = handleList.get(resizeDrag);
+                double along = preview.dragAlongAxis(h.axis(), deltaX, deltaY);
+                resizeTotal += h.high() ? along : -along;
+                resizeTo(h, resizeStart + resizeTotal * h.perBlock());
+                return true;
+            }
             if (cropDrag >= 0) {
                 cropRest += preview.cropDragBlocks(cropDrag, deltaX, deltaY);
                 int step = (int) cropRest;

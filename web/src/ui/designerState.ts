@@ -3,9 +3,9 @@
 
 import type { BlockGrid, ParamSpec } from '../gen/types';
 import {
-  ACCENT, EMPTY, ceilingStyles, defaultConfig, designedToGrid, extraStylesOf, floorOutlines, floorStyles, generateCeiling, generateFloor, generateWall, paint,
-  suggestSlotBlocks, themes, wallStyles,
-  type CeilingConfig, type Designed, type FloorConfig, type PaintSymmetry, type SuggestMode, type SuggestSource, type WallConfig,
+  ACCENT, EMPTY, WEAR, ceilingStyles, composerOf, defaultConfig, designedToGrid, extraStylesOf, fieldStyles, floorOutlines, floorStyles, focalStyles, frameStyles,
+  generateCeiling, generateFloor, generateWall, paint, suggestSlotBlocks, themes, wallStyles,
+  type CeilingConfig, type ComposerConfig, type Designed, type FloorConfig, type PaintSymmetry, type SuggestMode, type SuggestSource, type WallConfig,
 } from '../designers';
 import { blocks } from '../palette';
 import type { DesignerConfigs, DesignerKind } from '../worker/docProtocol';
@@ -13,6 +13,10 @@ import type { DesignerConfigs, DesignerKind } from '../worker/docProtocol';
 export type DesignerTab = DesignerKind;
 export const TABS: { id: DesignerTab; label: string }[] = [{ id: 'floor', label: 'Floor' }, { id: 'wall', label: 'Wall' }, { id: 'ceiling', label: 'Ceiling' }];
 export const SLOT_NAMES = ['Base', 'Primary', 'Secondary', 'Trim', 'Accent'] as const;
+/** Grid value 5: the worn base of a composed floor. It is not a palette slot: its block is a look-alike of the Base block. */
+export const WEAR_NAME = 'Worn base';
+/** Name of any grid value (-1 empty, 0..4 the slots, 5 worn base). */
+export const slotName = (v: number): string => v === EMPTY ? 'Empty' : v === WEAR ? WEAR_NAME : SLOT_NAMES[v] ?? `Slot ${v}`;
 export type PaintTool = 'brush' | 'fill' | 'eraser' | 'eyedropper';
 export type MirrorMode = 'none' | 'x' | 'quad' | 'full';
 export const MIRRORS: { id: MirrorMode; label: string; title: string }[] = [
@@ -38,13 +42,14 @@ export interface ControlSpec {
 }
 
 /** Slider range wide enough for every style; the style decides what is really allowed (see sizeLimits). */
-const size = (key: string, def: number, hint = 'Classic styles: odd sizes only. New styles: any size 5 to 129'): ControlSpec => ({ key, kind: 'range', min: 5, max: 129, step: 1, default: def, hint });
+const size = (key: string, def: number, hint = 'Classic styles: 5 to 81 (wall bays 5 to 35), any size, even or odd. New styles: 5 to 129'): ControlSpec => ({ key, kind: 'range', min: 5, max: 129, step: 1, default: def, hint });
 
 export interface SizeLimit { min: number; max: number; odd: boolean }
 const CLASSIC_LIMITS: Record<DesignerTab, Record<string, SizeLimit>> = {
-  floor: { width: { min: 11, max: 81, odd: true }, depth: { min: 11, max: 81, odd: true } },
-  wall: { width: { min: 7, max: 35, odd: true }, height: { min: 7, max: 35, odd: false } },
-  ceiling: { width: { min: 11, max: 61, odd: true }, depth: { min: 11, max: 61, odd: true } },
+  // The Java Config limits: any parity (an even side has its center between two blocks)
+  floor: { width: { min: 5, max: 81, odd: false }, depth: { min: 5, max: 81, odd: false } },
+  wall: { width: { min: 5, max: 35, odd: false }, height: { min: 7, max: 35, odd: false } },
+  ceiling: { width: { min: 5, max: 81, odd: false }, depth: { min: 5, max: 81, odd: false } },
 };
 /** The size limit of a control for a style (classic = Java ports, new = web styles), or null for non-size controls. */
 export function sizeLimits(tab: DesignerTab, key: string, style?: string): SizeLimit | null {
@@ -53,6 +58,13 @@ export function sizeLimits(tab: DesignerTab, key: string, style?: string): SizeL
   return style && isNewStyle(tab, style) ? { min: 5, max: 129, odd: false } : classic;
 }
 export function isNewStyle(tab: DesignerTab, style: string): boolean { return (extraStylesOf(tab) as readonly string[]).includes(style); }
+
+/** The controls of a COMPOSED floor's layers (FloorConfig.composer): not in CONTROLS, they edit a nested object. */
+export const COMPOSER_CONTROLS = {
+  field: fieldStyles, frame: frameStyles, focal: focalStyles,
+} as const;
+/** True when a floor style ignores the outline and symmetry controls (a composed floor is the full room rectangle). */
+export const hasNoOutline = (style: string): boolean => style === 'COMPOSED';
 
 export const CONTROLS: Record<DesignerTab, ControlSpec[]> = {
   floor: [
@@ -100,7 +112,7 @@ export function defaultConfigs(): DesignerConfigs {
   return { floor: build<FloorConfig>('floor'), wall: build<WallConfig>('wall'), ceiling: build<CeilingConfig>('ceiling') };
 }
 
-/** Clamp a control value to its range (sizes stay odd). */
+/** Clamp a control value to its range (sizes follow the style's limits). */
 export function coerceValue(tab: DesignerTab, key: string, v: number | string | boolean, style?: string): number | string | boolean {
   const c = CONTROLS[tab].find((x) => x.key === key);
   if (!c) return v;
@@ -120,6 +132,17 @@ export function generateDesign(tab: DesignerTab, cfgs: DesignerConfigs): Designe
 }
 
 export function randomSeed(): number { return Math.floor(Math.random() * 100000); }
+
+/** A saved composer object checked field by field (anything unknown falls back like Java's constructor); null when absent or not an object. */
+export function loadComposer(raw: unknown): ComposerConfig | null {
+  const o = raw as Partial<Record<keyof ComposerConfig, unknown>> | null | undefined;
+  if (!o || typeof o !== 'object') return null;
+  return composerOf({ seed: 0, composer: {
+    field: fieldStyles.find((v) => v === o.field) ?? 'PLAIN', frame: frameStyles.find((v) => v === o.frame) ?? 'NONE',
+    focal: focalStyles.find((v) => v === o.focal) ?? 'NONE', hiddenLighting: o.hiddenLighting !== false,
+    lightSpacing: typeof o.lightSpacing === 'number' && Number.isFinite(o.lightSpacing) ? o.lightSpacing : 0,
+  } });
+}
 
 // ------------------------------------------------------------------------------------------------ fill
 
@@ -143,6 +166,9 @@ export function floodSlots(d: Designed, x: number, y: number): number[] {
 
 // ------------------------------------------------------------------------------------------------ model
 
+/** What a new designer opens with, as in the mod. Looked up by id: the theme list itself is never reordered. */
+const START_THEME = themes.find((t) => t.id === 'gothic_cathedral') ?? themes[0];
+
 export interface SavedDesigner { v: 1; tab: DesignerTab; cfgs: DesignerConfigs; slotBlocks: string[]; theme: string | null; locked: boolean[] }
 
 interface DesignSnap { d: Designed; slots: Int8Array }
@@ -160,8 +186,8 @@ const COALESCE_MS = 700;
 export class DesignerModel {
   tab: DesignerTab = 'floor';
   cfgs: DesignerConfigs = defaultConfigs();
-  slotBlocks: string[] = [...themes[0].blocks];
-  theme: string | null = themes[0].id;
+  slotBlocks: string[] = [...START_THEME.blocks];
+  theme: string | null = START_THEME.id;
   /** slots the suggesters must keep (not part of undo) */
   locked: boolean[] = [false, false, false, false, false];
   designs: Partial<Record<DesignerTab, Designed>> = {};
@@ -199,6 +225,7 @@ export class DesignerModel {
         if (v === undefined || (typeof v !== 'number' && typeof v !== 'string' && typeof v !== 'boolean')) continue;
         cfg[c.key] = coerceValue(tab, c.key, v, style);
       }
+      if (tab === 'floor') { const c = loadComposer(src.composer); if (c) cfg.composer = c; else delete cfg.composer; }
     }
     if (Array.isArray(o.slotBlocks) && o.slotBlocks.length === 5 && o.slotBlocks.every((s) => typeof s === 'string' && /^[\w.-]+:[\w./-]+(\[[\w=,.-]+\])?$/.test(s))) this.slotBlocks = [...o.slotBlocks];
     this.theme = typeof o.theme === 'string' && themes.some((t) => t.id === o.theme) ? o.theme : o.theme === null ? null : this.theme;
@@ -289,12 +316,35 @@ export class DesignerModel {
     this.emit('edit');
   }
 
+  /**
+   * Change one or more layers of a COMPOSED floor and regenerate it (painting on it is lost; undo brings it back). Layers
+   * the floor has not got yet start from what the seed gives (what Java does without picked layers).
+   */
+  setComposer(patch: Partial<ComposerConfig>, key?: string): void {
+    const cfg = this.cfgs.floor;
+    const next = composerOf({ ...cfg, composer: { ...composerOf(cfg), ...patch } });
+    const prev = composerOf(cfg);
+    if (cfg.composer && (Object.keys(next) as (keyof ComposerConfig)[]).every((k) => next[k] === prev[k])) return;
+    this.record(key ?? `composer:${Object.keys(patch).join(',')}`);
+    cfg.composer = next;
+    if (this.tab === 'floor') this.designs.floor = generateDesign('floor', this.cfgs);
+    else delete this.designs.floor;
+    this.emit('edit');
+  }
+
   /** Switch the style and take that style's own starting size, outline and toggles (the seed stays). */
   setStyle(style: string): void {
-    const d = defaultConfig(this.tab, style) as unknown as Record<string, number | string | boolean>;
-    const { seed: _seed, ...patch } = d;
+    const d = defaultConfig(this.tab, style) as unknown as Record<string, number | string | boolean | ComposerConfig | null>;
+    const { seed: _seed, composer, ...patch } = d;
     void _seed;
-    this.setConfig(patch, 'style');
+    this.setConfig(patch as Record<string, number | string | boolean>, 'style');
+    // A composed floor starts with the Java defaults (other styles do not use the layers); the undo step above is from before
+    const cfg = this.cfgs.floor;
+    if (this.tab === 'floor' && composer && !cfg.composer) {
+      cfg.composer = { ...(composer as ComposerConfig) };
+      this.designs.floor = generateDesign('floor', this.cfgs);
+      this.emit('edit');
+    }
   }
 
   /** Replace the active design with a derived one (tiled, fitted, cropped...). One undo step. */
@@ -403,9 +453,9 @@ export class DesignerModel {
     return true;
   }
 
-  /** How many cells hold each slot (-1 = empty first). */
+  /** How many cells hold each value: [empty, Base, Primary, Secondary, Trim, Accent, worn base]. */
   slotCounts(): number[] {
-    const out = new Array<number>(6).fill(0);
+    const out = new Array<number>(7).fill(0);
     for (const v of this.design.slots) out[v === EMPTY ? 0 : v + 1]++;
     return out;
   }

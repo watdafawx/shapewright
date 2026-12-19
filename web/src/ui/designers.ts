@@ -1,14 +1,14 @@
 // Designers mode: Floor / Wall / Ceiling pattern generators with a 2D slot-grid editor, five slot blocks, a live
 // textured 3D view, export and "send to Tools".
 
-import { extractColors, themes, type SuggestMode } from '../designers';
+import { composerOf, extractColors, themes, wornBlockFor, type FloorConfig, type SuggestMode } from '../designers';
 import type { BlockGrid } from '../gen/types';
 import { getBlock, rgbOf } from '../palette';
 import { defaultBlockColor } from '../render/style';
 import { paramControl, segmentedControl, type ParamCtl } from './controls';
 import type { DocClient } from './docClient';
 import { DesignEditor } from './designEditor';
-import { CONTROLS, DesignerModel, SLOT_NAMES, TABS, isNewStyle, paramSpecOf, randomSeed, sizeLimits, type DesignerTab } from './designerState';
+import { COMPOSER_CONTROLS, CONTROLS, DesignerModel, SLOT_NAMES, TABS, hasNoOutline, isNewStyle, paramSpecOf, randomSeed, sizeLimits, type DesignerTab } from './designerState';
 import { VariantsGallery } from './designVariants';
 import { sizeSection } from './designTiling';
 import { sendToGameButton } from './game';
@@ -134,7 +134,7 @@ export class DesignersMode {
         this.themeSel.el,
         h('div', { class: 'slot-list' }, slots),
         suggestRow,
-        helpLine('Each cell of the pattern uses one of five slots. Base is the backing layer, Primary / Secondary / Trim / Accent are the pattern colours. Hover a slot to see where it is used; the lock keeps a slot when you press Suggest blocks.'),
+        helpLine('Each cell of the pattern uses one of five slots. Base is the backing layer, Primary / Secondary / Trim / Accent are the pattern colours. Worn patches of a Composed Room use a look-alike of Base (cracked or mossy when the block list has one). Hover a slot to see where it is used; the lock keeps a slot when you press Suggest blocks.'),
         h('h3', { class: 'sub' }, 'Export'),
         nameRow,
         h('div', { class: 'btn-grid' }, btn('Structure .nbt', 'download', () => this.exportAs('nbt'), true), btn('Litematic', 'download', () => this.exportAs('litematic'))),
@@ -157,8 +157,9 @@ export class DesignersMode {
 
   // ---------------------------------------------------------------------------------------------- slots + colours
 
+  /** Colour of a grid value; 5 is the worn base, a look-alike of the Base block. */
   slotColor(slot: number): number {
-    const id = this.model.slotBlocks[slot];
+    const id = slot >= SLOT_NAMES.length ? wornBlockFor(this.model.slotBlocks[0]) : this.model.slotBlocks[slot];
     const b = id ? getBlock(id) : undefined;
     return b ? rgbOf(b.color) : defaultBlockColor(id ?? 'minecraft:air');
   }
@@ -173,7 +174,7 @@ export class DesignersMode {
       // style: grouped dropdown (the classic Java ports first, then the new web styles)
       const styleCtl = CONTROLS[tab].find((c) => c.key === 'style')!;
       const all = styleCtl.options ?? [];
-      const group = (label: string, list: readonly string[]): HTMLOptGroupElement => h('optgroup', { label }, list.map((st) => h('option', { value: st }, humanize(st))));
+      const group = (label: string, list: readonly string[]): HTMLOptGroupElement => h('optgroup', { label }, list.map((st) => h('option', { value: st }, st === 'COMPOSED' ? 'Composed Room' : humanize(st))));
       const styleSel = h('select', { class: 'input', 'aria-label': 'Style' },
         group('Classic', all.filter((x) => !isNewStyle(tab, x))), group('New', all.filter((x) => isNewStyle(tab, x))));
       styleSel.addEventListener('change', () => { if (m.tab === tab) m.setStyle(styleSel.value); });
@@ -189,13 +190,19 @@ export class DesignersMode {
         ctls.push({ key: c.key, ctl, spec, opts: c.options, kind: c.kind });
         el.appendChild(ctl.el);
       }
+      // A composed floor: its layers (Field, Frame, Focal point, Lights) sit under the style, the outline controls it ignores are hidden
+      const composer = tab === 'floor' ? this.composerControls() : null;
+      // (the rows are direct children of the editor like every other control, so they get the same spacing)
+      if (composer) for (const row of composer.rows) el.insertBefore(row, ctls[0].ctl.el);
       this.controls.set(tab, {
         el,
         sync: () => {
           const cfg = m.cfgs[tab] as unknown as Record<string, unknown>;
           const style = String(cfg.style);
           if (styleSel.value !== style) styleSel.value = style;
+          composer?.sync(cfg as unknown as FloorConfig);
           for (const c of ctls) {
+            if (tab === 'floor' && (c.key === 'outline' || c.key === 'symmetry')) c.ctl.el.style.display = hasNoOutline(style) ? 'none' : '';
             const lim = c.kind === 'range' ? sizeLimits(tab, c.key, style) : null;
             if (lim) { c.spec.min = lim.min; c.spec.max = lim.max; c.spec.step = lim.odd ? 2 : 1; }
             const raw = cfg[c.key];
@@ -205,6 +212,29 @@ export class DesignersMode {
         },
       });
     }
+  }
+
+  /** Field / Frame / Focal point / Lights of a COMPOSED floor; shown only for that style. */
+  private composerControls(): { rows: HTMLElement[]; sync(cfg: FloorConfig): void } {
+    const m = this.model;
+    const picks = (['field', 'frame', 'focal'] as const).map((key) => {
+      const options = COMPOSER_CONTROLS[key] as readonly string[];
+      const spec = paramSpecOf({ key: key === 'focal' ? 'focal_point' : key, kind: 'select', options, default: options[0] });
+      const ctl = paramControl(spec, noDrag, (v) => m.setComposer({ [key]: options[Math.round(v)] }, `composer:${key}`));
+      return { key, options, ctl };
+    });
+    const lights = paramControl(paramSpecOf({ key: 'lights', kind: 'switch', default: true }), noDrag, (v) => m.setComposer({ hiddenLighting: v >= 0.5 }, 'composer:lights'));
+    lights.el.title = 'Hidden accent lights on a grid under the floor (mobs cannot spawn)';
+    const rows = [...picks.map((p) => p.ctl.el), lights.el];
+    return {
+      rows,
+      sync: (cfg) => {
+        for (const r of rows) r.style.display = cfg.style === 'COMPOSED' ? '' : 'none';
+        const c = composerOf(cfg);
+        for (const p of picks) p.ctl.sync(Math.max(0, p.options.indexOf(c[p.key])), 0);
+        lights.sync(c.hiddenLighting ? 1 : 0, 0);
+      },
+    };
   }
 
   private syncAll(): void {

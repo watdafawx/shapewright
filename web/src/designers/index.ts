@@ -1,7 +1,8 @@
 import type { BlockGrid } from '../gen/types';
 import { reliefFor } from './wall';
-import type { Designed } from './types';
-import { EMPTY, BASE, ACCENT } from './core';
+import { WEAR, type Designed } from './types';
+import { EMPTY, BASE } from './core';
+import { wornBlockFor } from './wear';
 export * from './types';
 export { themes, baseThemes, type ThemeDef } from './themes';
 export { extraThemes, themeTags, themeGroup, THEME_GROUPS } from './themes2';
@@ -9,6 +10,8 @@ export { communityThemes } from './themes3';
 export { sciFiThemes } from './themes4';
 export { reliefFor };
 export * from './core';
+export { wornFrom, wornBlockFor, familyBonus, materialTokens } from './wear';
+export { defaultComposer, composerFromSeed, composerOf } from './floorComposed';
 export * from './tiling';
 export * from './variants';
 export * from './suggest';
@@ -22,7 +25,7 @@ export type PaintSymmetry = boolean | 'NONE' | 'MIRROR' | 1 | 2 | 4 | 8;
 /** Mutates slots, leaving generated relief unchanged, like FloorDesignerScreen. */
 export function paint(d: Designed, x: number, y: number, slot: number, brushSize = 1, symmetry: PaintSymmetry = true): void {
   validate(d);
-  if (!Number.isInteger(slot) || slot < EMPTY || slot > ACCENT) throw new RangeError('Invalid palette slot');
+  if (!Number.isInteger(slot) || slot < EMPTY || slot > WEAR) throw new RangeError('Invalid palette slot');
   if (!Number.isInteger(brushSize) || brushSize < 1 || brushSize > 81) throw new RangeError('Invalid brush size');
   if (!Number.isInteger(x) || !Number.isInteger(y)) throw new RangeError('Invalid brush coordinates');
   let mask = floorMasks.get(d);
@@ -55,18 +58,25 @@ function validate(d: Designed): void {
   if (!['floor', 'wall', 'ceiling'].includes(d.kind) || !Number.isInteger(d.width) || !Number.isInteger(d.height)
     || d.width < 1 || d.height < 1 || d.width * d.height > MAX_CELLS
     || d.slots.length !== d.width * d.height || (d.relief && d.relief.length !== d.slots.length)) throw new RangeError('Invalid designed grid');
-  for (const slot of d.slots) if (slot < EMPTY || slot > ACCENT) throw new RangeError('Invalid palette slot');
+  for (const slot of d.slots) if (slot < EMPTY || slot > WEAR) throw new RangeError('Invalid palette slot');
 }
 
-/** Same placement and backing blocks as FloorDesignerScreen.saveAndUse(). */
-export function designedToGrid(d: Designed, slotBlocks: string[], opts: { floorRelief?: boolean } = {}): BlockGrid {
+/**
+ * Same placement and backing blocks as FloorDesignerScreen.saveAndUse(). A WEAR cell (worn base of a composed floor) is
+ * built from `opts.wearBlock`, by default the look-alike of the base block (`wornBlockFor`, the base itself when none).
+ */
+export function designedToGrid(d: Designed, slotBlocks: string[], opts: { floorRelief?: boolean; wearBlock?: string } = {}): BlockGrid {
   validate(d);
   if (slotBlocks.length !== 5 || slotBlocks.some(s => typeof s !== 'string' || !/^(?:[\w.-]+:)?[\w./-]+(?:\[[\w=,.-]+\])?$/.test(s))) throw new RangeError('Expected five blockstate strings');
-  const palette = ['minecraft:air'], mapping = new Uint16Array(5);
-  for (let s = 0; s < 5; s++) {
-    if (/^(minecraft:)?(air|cave_air|void_air)$/.test(slotBlocks[s])) continue;
-    let i = palette.indexOf(slotBlocks[s]);
-    if (i < 0) { i = palette.length; palette.push(slotBlocks[s]); }
+  const palette = ['minecraft:air'], mapping = new Uint16Array(WEAR + 1);
+  // Only a design that has worn cells needs the look-alike (and the catalog scan behind it)
+  const wearUsed = d.slots.includes(WEAR);
+  for (let s = 0; s <= WEAR; s++) {
+    if (s === WEAR && !wearUsed) continue;
+    const block = s < WEAR ? slotBlocks[s] : opts.wearBlock ?? wornBlockFor(slotBlocks[0]);
+    if (/^(minecraft:)?(air|cave_air|void_air)$/.test(block)) continue;
+    let i = palette.indexOf(block);
+    if (i < 0) { i = palette.length; palette.push(block); }
     mapping[s] = i;
   }
   const halfW = Math.floor(d.width / 2), halfH = Math.floor(d.height / 2);

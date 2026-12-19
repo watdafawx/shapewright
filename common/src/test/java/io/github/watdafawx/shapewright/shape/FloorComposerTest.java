@@ -171,8 +171,9 @@ class FloorComposerTest {
         for (FieldStyle field : FieldStyle.values()) {
             if (field == FieldStyle.TUMBLING_BLOCK || field == FieldStyle.OCTAGON_DOT) continue; // tile patterns, below
             int[][] g = composed(33, 33, new ComposerConfig(field, FrameStyle.NONE, FocalStyle.NONE, false), false);
-            assertEquals(33 * 33, count(g, BASE) + count(g, SECONDARY), field + " is only base and secondary");
-            double secondary = count(g, SECONDARY) / (33.0 * 33);
+            int second = field == FieldStyle.WEATHERED ? FloorDesigner.WEAR : SECONDARY;
+            assertEquals(33 * 33, count(g, BASE) + count(g, second), field + " is only base and its second block");
+            double secondary = count(g, second) / (33.0 * 33);
             if (field == FieldStyle.PLAIN) assertEquals(0, secondary);
             else assertTrue(secondary > 0.05 && secondary <= 0.55, field + " secondary share " + secondary);
             if (field == FieldStyle.WEATHERED) assertEquals(0.17, secondary, 0.05, "weathering is subtle");

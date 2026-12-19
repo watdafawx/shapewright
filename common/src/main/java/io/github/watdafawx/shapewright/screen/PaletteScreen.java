@@ -39,6 +39,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 import io.github.watdafawx.shapewright.palette.*;
 import io.github.watdafawx.shapewright.shape.ShapeClientState;
+import io.github.watdafawx.shapewright.shape.ShapeParams;
+import io.github.watdafawx.shapewright.shape.ShapeType;
 import io.github.watdafawx.shapewright.palette.PaletteSuggester.Mode;
 import io.github.watdafawx.shapewright.palette.PaletteSuggester.Swatch;
 import io.github.watdafawx.shapewright.utilities.ShareCode;
@@ -55,7 +57,12 @@ import static io.github.watdafawx.shapewright.screen.Ui.w;
 /**
  * Block palette: build with several blocks at once, mixed in a pattern.
  * <p>
- * Left: on/off, where the blocks come from (hotbar slots or a picked list), pattern, band width,
+ * Two views, switched at the top (the choice is remembered). <b>Basic</b> ({@link PaletteBasicView}): pick what you are
+ * building (Castle, Modern, Medieval, Industrial, Fantasy, Natural) and choose from six generated palettes drawn as
+ * miniature rooms, with locks, similar-block swaps, survival stock, undo, history, favorites, saved presets and
+ * Send to Designer. <b>Advanced</b> (everything below): the tools that were here before.
+ * <p>
+ * Advanced, left: on/off, where the blocks come from (hotbar slots or a picked list), pattern, band width,
  * save as favorite, and a rotatable 3D preview built from the real blocks.
  * Right: suggestions (eight color strategies, rerollable), then tabs for all blocks by color,
  * saved favorites and ready-made presets.
@@ -74,6 +81,9 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("palette", 600, 360);
 
     private enum Tab { ALL, FAVORITES, PRESETS }
+
+    /** Basic: pick what you are building and choose from six generated palettes. Advanced: every tool (blocks, suggestions, favorites, presets). */
+    private enum View { BASIC, ADVANCED }
 
     /** What the block grid and the suggestions may use: a {@link BlockPool.Source}, or every scanned block. */
     private enum PoolFilter {
@@ -135,6 +145,12 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         shapePreview.zoom = 1.6f;
     }
 
+    // ---- Basic / Advanced ----
+    private View view = PaletteGeneratorStore.get().advanced() ? View.ADVANCED : View.BASIC;
+    private int builtWidth, builtHeight;
+    private boolean showcasing;
+    private final PaletteBasicView basic = new PaletteBasicView(new HostImpl());
+
     // ---- containers refreshed on change ----
     private FlowLayout root, left, suggestionRow, tabs, content, copiesRow;
     private LabelComponent status;
@@ -181,6 +197,8 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     @Override
     protected void build(FlowLayout root) {
         this.root = root;
+        builtWidth = width;
+        builtHeight = height;
         BlockColorCache.ensureReady();
         grid.setFilter(poolRule(), List.of(pool, poolRevision));
         root.surface(Ui.backdrop());
@@ -195,6 +213,11 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         FlowLayout top = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
         top.gap(4).verticalAlignment(VerticalAlignment.CENTER);
         top.child(Ui.label(title, Role.TEXT));
+        top.child(Ui.segmented(List.of(Component.translatable("shapewright.palette.gen.mode.basic"),
+                Component.translatable("shapewright.palette.gen.mode.advanced")), view.ordinal(), i -> {
+            View picked = View.values()[i];
+            if (picked != view) setView(picked);
+        }).margins(Insets.left(8)).tooltip(Component.translatable("shapewright.palette.gen.mode.description")));
         top.child(Ui.hspace());
         top.child(w(btn(Component.translatable("shapewright.screen.copy_code"), b -> copyCode()))
                 .tooltip(Component.translatable("shapewright.screen.copy_palette_code.description")));
@@ -205,15 +228,22 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
 
         FlowLayout body = Containers.horizontalFlow(Sizing.fill(100), Sizing.expand());
         body.gap(6);
-        // The left column scrolls when the window is too short for all of it
-        left = Containers.verticalFlow(Sizing.fill(100), Sizing.content());
-        left.gap(4);
-        left.padding(Insets.right(io.github.watdafawx.foxui.KitScrollbar.SMALL_W + 2)); // the bar draws over the content
-        leftScroll = new KeepScroll(Sizing.fill(100), Sizing.fill(100), left);
-        FlowLayout leftPanel = Ui.panel(Containers.verticalFlow(Sizing.fixed(LEFT_W), Sizing.fill(100)));
-        leftPanel.child(leftScroll);
-        body.child(leftPanel);
-        body.child(buildRight());
+        if (view == View.BASIC) {
+            // The advanced controls are not built; the label that reads their state is gone too
+            status = null;
+            shownStatus = "";
+            basic.build(body);
+        } else {
+            // The left column scrolls when the window is too short for all of it
+            left = Containers.verticalFlow(Sizing.fill(100), Sizing.content());
+            left.gap(4);
+            left.padding(Insets.right(io.github.watdafawx.foxui.KitScrollbar.SMALL_W + 2)); // the bar draws over the content
+            leftScroll = new KeepScroll(Sizing.fill(100), Sizing.fill(100), left);
+            FlowLayout leftPanel = Ui.panel(Containers.verticalFlow(Sizing.fixed(LEFT_W), Sizing.fill(100)));
+            leftPanel.child(leftScroll);
+            body.child(leftPanel);
+            body.child(buildRight());
+        }
         win.child(body);
 
         FlowLayout bottom = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
@@ -234,7 +264,83 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         win.child(bottom);
         root.child(win);
 
-        refresh();
+        if (view == View.ADVANCED) refresh();
+    }
+
+    public void showAdvanced() {
+        if (view != View.ADVANCED) setView(View.ADVANCED);
+    }
+
+    /** Switches between the Basic generator and the Advanced tools, and remembers the choice. */
+    private void setView(View next) {
+        view = next;
+        PaletteGeneratorStore.get().setAdvanced(next == View.ADVANCED);
+        rebuildAll();
+    }
+
+    /** What the Basic view needs from the screen. */
+    private final class HostImpl implements PaletteBasicView.Host {
+        @Override public Screen screen() { return PaletteScreen.this; }
+        @Override public FlowLayout root() { return root; }
+        @Override public net.minecraft.client.Minecraft mc() { return minecraft; }
+        @Override public net.minecraft.client.gui.Font font() { return font; }
+        @Override public int screenWidth() { return width; }
+        @Override public int screenHeight() { return height; }
+        @Override public BlockPalette palette() { return palette; }
+        @Override public boolean picking() { return use != null; }
+
+        @Override
+        public void applyPalette(BlockPalette next) {
+            palette = next;
+            enabled = true;
+            apply();
+        }
+
+        @Override
+        public void open(Screen next) {
+            if (minecraft != null) minecraft.setScreen(next);
+        }
+
+        @Override
+        public void useDesign(String schematic) {
+            if (minecraft == null) return;
+            if (parent instanceof ShapeGeneratorScreen generator) {
+                generator.adoptDesignedSchematic(schematic);
+                minecraft.setScreen(generator);
+            } else if (parent == null) {
+                ShapeGeneratorScreen.place(ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic(schematic));
+                minecraft.setScreen(null);
+            } else {
+                // Opened from another tool (the World Editor): stay there, with the design ready for when they build
+                ShapeClientState.setActive(ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic(schematic));
+                basic.note(I18n.get("shapewright.palette.gen.note.design_ready", schematic));
+            }
+        }
+    }
+
+    /**
+     * For the parent's rig tests: plays a walk through the real controls so a screenshot shows the result.
+     * {@code basic}: the Basic view with a purpose chosen and its six cards. {@code advanced}: the Advanced tools with a
+     * block picked and a suggestion made. {@code locked}: blocks locked on several cards and rerolled twice (the locks stay).
+     * {@code similar}: blocks swapped for similar ones. {@code survival}: survival on, stock and affordability shown.
+     * {@code favorites}: cards starred, a preset saved and the shelf open. Anything else is {@code basic}.
+     */
+    public void devShowcasePalette(String example) {
+        showcasing = true;
+        if ("advanced".equals(example)) {
+            showAdvanced();
+            // Pick a block from the grid and ask for a suggestion, as a click on the grid and on a strategy button do
+            if (currentBlocks().isEmpty()) addCustom(net.minecraft.world.item.Items.STONE_BRICKS);
+            rerollSeed = 0;
+            suggest(Mode.ARCHITECTURAL);
+            return;
+        }
+        if (view != View.BASIC) setView(View.BASIC);
+        basic.devShowcase(example == null ? "basic" : example);
+    }
+
+    public String[] devSendToDesigner() {
+        return basic.sendToDesigner(0);
     }
 
     private FlowLayout buildRight() {
@@ -327,6 +433,10 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     private void refresh() {
         hoverPalette = null; // rows are rebuilt below and will not report the mouse leaving
         hoverSource = null;
+        if (view == View.BASIC) {
+            basic.refresh();
+            return;
+        }
         fillLeft();
         fillSuggestion();
         fillTabs();
@@ -542,7 +652,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     // =========================================================================
 
     private void apply() {
-        if (use != null) return;
+        if (use != null || showcasing) return;
         PaletteClientState.setPalette(palette);
         PaletteClientState.setEnabled(enabled);
     }
@@ -586,8 +696,10 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
 
     private void copyCode() {
         if (minecraft == null) return;
+        // Basic copies the selected card; Advanced the palette's blocks
+        List<Item> copied = view == View.BASIC ? basic.selectedBlocks() : currentBlocks();
         minecraft.keyboardHandler.setClipboard(ShareCode.encode(ShareCode.PALETTE,
-                PaletteClientState.toJson(palette.withSource(BlockPalette.Source.CUSTOM).withCustom(currentBlocks()))));
+                PaletteClientState.toJson(palette.withSource(BlockPalette.Source.CUSTOM).withCustom(copied))));
         if (minecraft.player != null) minecraft.player.displayClientMessage(Component.translatable("shapewright.message.code_copied"), true);
     }
 
@@ -597,6 +709,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         try {
             if (json == null) throw new IllegalArgumentException();
             load(PaletteClientState.fromJson(json));
+            if (view == View.BASIC) basic.note(I18n.get("shapewright.palette.gen.note.pasted"));
         } catch (RuntimeException e) {
             if (minecraft.player != null) minecraft.player.displayClientMessage(Component.translatable("shapewright.message.code_invalid"), true);
         }
@@ -705,6 +818,12 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     }
 
     /** Draws the screen again (a control's label changed). */
+    @Override
+    protected void init() {
+        super.init();
+        if (root != null && (builtWidth != width || builtHeight != height)) rebuildAll();
+    }
+
     private void rebuildAll() {
         hoverPalette = null;
         hoverSource = null;
@@ -742,6 +861,10 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     @Override
     public void tick() {
         super.tick();
+        if (view == View.BASIC) {
+            basic.tick();
+            return;
+        }
         grid.warm();
     }
 

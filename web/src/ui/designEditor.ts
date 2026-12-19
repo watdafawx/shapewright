@@ -3,7 +3,7 @@
 
 import { EMPTY } from '../designers';
 import { clamp, h, icon } from './dom';
-import { MIRRORS, SLOT_NAMES, type DesignerModel, type MirrorMode, type PaintTool } from './designerState';
+import { MIRRORS, SLOT_NAMES, slotName, type DesignerModel, type MirrorMode, type PaintTool } from './designerState';
 
 const TOOLS: { id: PaintTool; label: string; key: string; icon: string; title: string }[] = [
   { id: 'brush', label: 'Brush', key: 'B', icon: 'edit', title: 'Brush (B). Drag to paint with the active slot.' },
@@ -192,7 +192,7 @@ export class DesignEditor {
     const c = this.img.getContext('2d')!;
     const data = c.createImageData(d.width, d.height);
     const px = new Uint32Array(data.data.buffer);
-    const table = [0, 1, 2, 3, 4].map((s) => { const col = this.host.colorOf(s); return (0xff000000 | ((col & 0xff) << 16) | (col & 0xff00) | ((col >> 16) & 0xff)) >>> 0; });
+    const table = [0, 1, 2, 3, 4, 5].map((s) => { const col = this.host.colorOf(s); return (0xff000000 | ((col & 0xff) << 16) | (col & 0xff00) | ((col >> 16) & 0xff)) >>> 0; });
     for (let i = 0; i < d.slots.length; i++) { const s = d.slots[i]; px[i] = s === EMPTY ? 0 : table[s]; }
     c.putImageData(data, 0, 0);
     this.imgKey = key;
@@ -261,7 +261,7 @@ export class DesignEditor {
   private syncStatus(): void {
     const m = this.host.model, d = m.design;
     const where = this.hover && this.hover.x >= 0 && this.hover.y >= 0 && this.hover.x < d.width && this.hover.y < d.height
-      ? `Cell ${this.hover.x}, ${this.hover.y}: ${(() => { const v = d.slots[this.hover.y * d.width + this.hover.x]; return v === EMPTY ? 'empty' : SLOT_NAMES[v]; })()}`
+      ? `Cell ${this.hover.x}, ${this.hover.y}: ${(() => { const v = d.slots[this.hover.y * d.width + this.hover.x]; return v === EMPTY ? 'empty' : slotName(v); })()}`
       : 'Hover a cell';
     this.status.textContent = `${d.width} × ${d.height}   ·   ${where}   ·   zoom ${Math.round(this.scale * 100) / 100}×`;
   }

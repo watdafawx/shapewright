@@ -15,7 +15,7 @@ export function drawSlots(canvas: HTMLCanvasElement, width: number, height: numb
   const g = canvas.getContext('2d')!;
   const data = g.createImageData(width, height);
   const px = new Uint32Array(data.data.buffer);
-  const table = [0, 1, 2, 3, 4].map((s) => { const c = colorOf(s); return (0xff000000 | ((c & 0xff) << 16) | (c & 0xff00) | ((c >> 16) & 0xff)) >>> 0; });
+  const table = [0, 1, 2, 3, 4, 5].map((s) => { const c = colorOf(s); return (0xff000000 | ((c & 0xff) << 16) | (c & 0xff00) | ((c >> 16) & 0xff)) >>> 0; });
   for (let i = 0; i < slots.length; i++) { const s = slots[i]; px[i] = s < 0 ? 0 : table[s]; }
   g.putImageData(data, 0, 0);
 }

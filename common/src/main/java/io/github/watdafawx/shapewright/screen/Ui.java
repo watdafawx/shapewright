@@ -24,6 +24,11 @@ import java.util.function.IntSupplier;
  */
 public final class Ui {
 
+    /** Icon controls use their message for narration, not as a visible label. */
+    public static boolean iconOnly(net.minecraft.client.gui.components.AbstractButton button) {
+        return button instanceof UiParts.IconBtn || button instanceof io.github.watdafawx.foxui.KitIconButton;
+    }
+
     private Ui() {}
 
     // ---- surfaces ----

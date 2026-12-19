@@ -27,6 +27,7 @@ final class EditorGotoTest {
             p.setGameMode(GameType.SURVIVAL);
             p.removeAllEffects();
             p.setHealth(p.getMaxHealth());
+            p.setNoGravity(false); // earlier scenarios leave it off
             p.teleportTo(p.serverLevel(), START.x, START.y, START.z, 0, 30);
         }).waitTicks(SelfTest.SETTLE)
                 .run(() -> key(KeyBindings.openWorldEditor.getKey().getValue())).waitTicks(20)

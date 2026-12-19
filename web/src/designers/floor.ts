@@ -2,15 +2,28 @@
 import { Random, rows, floorDiv, floorMod } from './support';
 import { floorStyles } from './types';
 import type { FloorConfig, FloorOutline } from './types';
+import { composeFloor, composerOf } from './floorComposed';
 type Rows = Int32Array[];
 const EMPTY = -1, BASE = 0, PRIMARY = 1, SECONDARY = 2, TRIM = 3, ACCENT = 4;
+/** The style's ordinal in the Java enum, which seeds the Java RNG (web indexes differ for COMPOSED, appended last). */
+export function floorSeedOrdinal(style: FloorConfig['style']): number {
+  return style == 'COMPOSED' ? 14 : floorStyles.indexOf(style);
+}
+/** Ring index from the centre: the distance rounded up, so an odd side gives ..., -1, 0, 1, ... and an even one ..., -2, -1, 1, 2, ... */
+function ringIndex(fromCenter: number): number {
+  return Math.trunc(Math.sign(fromCenter) * Math.ceil(Math.abs(fromCenter)));
+}
 export function generateFloorRows(cfg: FloorConfig): Rows {
+  if (cfg.style == 'COMPOSED')
+    return composeFloor(cfg, composerOf(cfg));
   let w = cfg.width;
   let d = cfg.depth;
   let halfW = Math.trunc(w / 2);
   let halfD = Math.trunc(d / 2);
+  // The true centre: on a block for an odd side, between two blocks for an even one
+  let midX = (w - 1) / 2.0, midZ = (d - 1) / 2.0;
   let grid = rows(d, w);
-  let rng = new Random(BigInt(cfg.seed) * 0x9e3779b97f4a7c15n + BigInt(floorStyles.indexOf(cfg.style)) * 31n + BigInt(cfg.complexity));
+  let rng = new Random(BigInt(cfg.seed) * 0x9e3779b97f4a7c15n + BigInt(floorSeedOrdinal(cfg.style)) * 31n + BigInt(cfg.complexity));
   let freq1 = 1.0 + rng.nextDouble() * 1.5;
   let freq2 = 2.0 + rng.nextDouble() * 2.5;
   let phase = rng.nextDouble() * Math.PI * 2;
@@ -25,8 +38,8 @@ export function generateFloorRows(cfg: FloorConfig): Rows {
   }
   for (let z = 0; z < d; z++) {
     for (let x = 0; x < w; x++) {
-      let dx = (x - halfW) / (halfW + 0.5);
-      let dz = (z - halfD) / (halfD + 0.5);
+      let dx = (x - midX) / (midX + 0.5);
+      let dz = (z - midZ) / (midZ + 0.5);
       if (!inOutline(cfg.outline, dx, dz, cfg.symmetry)) {
         grid[z][x] = EMPTY;
         continue;
@@ -37,7 +50,7 @@ export function generateFloorRows(cfg: FloorConfig): Rows {
           break;
         }
         case 'FLORAL': {
-          grid[z][x] = floral(dx, dz, x - halfW, z - halfD, Math.min(halfW, halfD), cfg, freq1, phase, subVariant);
+          grid[z][x] = floral(dx, dz, ringIndex(x - midX), ringIndex(z - midZ), Math.min(halfW, halfD), cfg, freq1, phase, subVariant);
           break;
         }
         case 'SUNBURST': {
@@ -61,7 +74,7 @@ export function generateFloorRows(cfg: FloorConfig): Rows {
           break;
         }
         case 'LABYRINTH': {
-          grid[z][x] = labyrinth(dx, dz, x - halfW, z - halfD, Math.min(halfW, halfD), cfg);
+          grid[z][x] = labyrinth(dx, dz, ringIndex(x - midX), ringIndex(z - midZ), Math.min(halfW, halfD), cfg);
           break;
         }
         case 'ROSE_WINDOW': {
@@ -400,7 +413,7 @@ function rugRunner(dx: number, dz: number, x: number, z: number, w: number, d: n
   if (edge == 1)
     return TRIM;
   if (edge == 2)
-    return ((x + z) & 1) == 0 ? ACCENT : SECONDARY;
+    return ((Math.min(x, w - 1 - x) + Math.min(z, d - 1 - z)) & 1) == 0 ? ACCENT : SECONDARY;
   if (edge == 3)
     return TRIM;
   let r = Math.hypot(dx, dz);
@@ -417,8 +430,8 @@ function rugRunner(dx: number, dz: number, x: number, z: number, w: number, d: n
 function generateProcedural(grid: Rows, cfg: FloorConfig, rng: Random): void {
   let d = grid.length;
   let w = grid[0].length;
-  let halfW = Math.trunc(w / 2);
-  let halfD = Math.trunc(d / 2);
+  let halfW = (w - 1) / 2.0;
+  let halfD = (d - 1) / 2.0;
   let sym = cfg.symmetry;
   let fieldType = rng.nextInt(4);
   let fieldScale = 2 + rng.nextInt(3);

@@ -9,9 +9,12 @@ import java.util.Random;
 /**
  * Procedural multi-color floor pattern generator: produces an {@code int[size][size]} grid of
  * palette indices ({@code -1} = empty, {@code 0} = base, {@code 1} = primary, {@code 2} = secondary,
- * {@code 3} = trim/outline, {@code 4} = accent/light). Pure math, shared and unit-testable.
+ * {@code 3} = trim/outline, {@code 4} = accent/light, {@code 5} = worn base). Pure math, shared and unit-testable.
  */
 public final class FloorDesigner {
+
+    /** Smallest and largest floor side, in blocks. */
+    public static final int MIN_SIZE = 5, MAX_SIZE = 81;
 
     public static final int EMPTY = -1;
     public static final int BASE = 0;
@@ -19,6 +22,8 @@ public final class FloorDesigner {
     public static final int SECONDARY = 2;
     public static final int TRIM = 3;
     public static final int ACCENT = 4;
+    /** Worn base in a weathered field: built from a look-alike of the base block, not one of the five palette slots. */
+    public static final int WEAR = 5;
 
     public enum Style {
         PROCEDURAL("procedural"),
@@ -167,8 +172,9 @@ public final class FloorDesigner {
     public record Config(Style style, Outline outline, int width, int depth, int symmetry, int complexity, int seed, boolean border,
                          @Nullable ComposerConfig composer) {
         public Config {
-            width = Math.max(11, Math.min(81, width | 1));
-            depth = Math.max(11, Math.min(81, depth | 1));
+            // Any size from 5 to 81, even or odd: an even side has its center between two blocks
+            width = Math.max(MIN_SIZE, Math.min(MAX_SIZE, width));
+            depth = Math.max(MIN_SIZE, Math.min(MAX_SIZE, depth));
             symmetry = Math.max(4, Math.min(12, symmetry));
             complexity = Math.max(1, Math.min(5, complexity));
         }
@@ -212,6 +218,8 @@ public final class FloorDesigner {
         int d = cfg.depth();
         int halfW = w / 2;
         int halfD = d / 2;
+        // The true center: on a block for an odd side, between two blocks for an even one
+        double midX = (w - 1) / 2.0, midZ = (d - 1) / 2.0;
         int[][] grid = new int[d][w];
         Random rng = new Random(cfg.seed() * 0x9E3779B97F4A7C15L + cfg.style().ordinal() * 31L + cfg.complexity());
 
@@ -235,8 +243,8 @@ public final class FloorDesigner {
 
         for (int z = 0; z < d; z++) {
             for (int x = 0; x < w; x++) {
-                double dx = (x - halfW) / (halfW + 0.5);
-                double dz = (z - halfD) / (halfD + 0.5);
+                double dx = (x - midX) / (midX + 0.5);
+                double dz = (z - midZ) / (midZ + 0.5);
                 if (!inOutline(cfg.outline(), dx, dz, cfg.symmetry())) {
                     grid[z][x] = EMPTY;
                     continue;
@@ -244,13 +252,13 @@ public final class FloorDesigner {
                 grid[z][x] = switch (cfg.style()) {
                     case MANDALA -> mandala(dx, dz, cfg, freq1, freq2, phase, ringPos, petalSharp);
                     case PROCEDURAL, COMPOSED -> BASE;
-                    case FLORAL -> floral(dx, dz, x - halfW, z - halfD, Math.min(halfW, halfD), cfg, freq1, phase, subVariant);
+                    case FLORAL -> floral(dx, dz, ringIndex(x - midX), ringIndex(z - midZ), Math.min(halfW, halfD), cfg, freq1, phase, subVariant);
                     case SUNBURST -> sunburst(dx, dz, cfg, petalSharp, phase);
                     case CRESCENT -> crescent(dx, dz, cfg, subVariant);
                     case COMPASS -> compass(dx, dz, cfg);
                     case ORNATE_TILE -> ornateTile(x, z, cfg, subVariant);
                     case MEDALLION -> medallion(dx, dz, x, z, cfg);
-                    case LABYRINTH -> labyrinth(dx, dz, x - halfW, z - halfD, Math.min(halfW, halfD), cfg);
+                    case LABYRINTH -> labyrinth(dx, dz, ringIndex(x - midX), ringIndex(z - midZ), Math.min(halfW, halfD), cfg);
                     case ROSE_WINDOW -> roseWindow(dx, dz, cfg, freq1);
                     case GRADIENT -> gradient(dx, dz, x, z, cfg, subVariant);
                     case HERRINGBONE -> herringbone(x, z, cfg);
@@ -264,6 +272,14 @@ public final class FloorDesigner {
             applyBorder(grid);
         }
         return grid;
+    }
+
+    /**
+     * A signed block index from the center: the distance from the center rounded up, so an odd side gives
+     * ..., -1, 0, 1, ... and an even side (center between blocks) ..., -2, -1, 1, 2, ... and stays mirror symmetric.
+     */
+    private static int ringIndex(double fromCenter) {
+        return (int) (Math.signum(fromCenter) * Math.ceil(Math.abs(fromCenter)));
     }
 
     private static boolean inOutline(Outline outline, double dx, double dz, int symmetry) {
@@ -613,11 +629,12 @@ public final class FloorDesigner {
                 if (d != cfg.depth() || w != cfg.width()) break;
                 boolean[][] pattern = layered(cfg, cc).pattern();
                 int cx = w / 2, cz = d / 2;
+                boolean evenX = (w & 1) == 0, evenZ = (d & 1) == 0;
                 for (int z = 0; z < d; z++)
                     for (int x = 0; x < w; x++) {
                         int v = grid[z][x];
                         if (!pattern[z][x] || (v != BASE && v != SECONDARY)) continue;
-                        axes[z][x] = composedFieldAxis(cc.field(), x - cx, z - cz, cfg.complexity());
+                        axes[z][x] = composedFieldAxis(cc.field(), x - cx, z - cz, cfg.complexity(), evenX, evenZ);
                     }
             }
             default -> { }
@@ -626,18 +643,15 @@ public final class FloorDesigner {
     }
 
     /** The plank axis of a composed parquet or herringbone field cell at (lx, lz) from the room's center. */
-    private static int composedFieldAxis(FieldStyle field, int lx, int lz, int complexity) {
+    private static int composedFieldAxis(FieldStyle field, int lx, int lz, int complexity, boolean evenX, boolean evenZ) {
         if (field == FieldStyle.PARQUET) {
             int t = complexity <= 2 ? 2 : 3;
-            int ox = lx + t / 2, oz = lz + t / 2;
             // "across" squares stack their planks in rows (the plank index changes along z): they run along x
-            boolean across = ((Math.floorDiv(ox, t) + Math.floorDiv(oz, t)) & 1) == 0;
-            return across ? AXIS_X : AXIS_Z;
+            return parquetCell(lx, lz, t, evenX, evenZ)[0] == 1 ? AXIS_X : AXIS_Z;
         }
         int len = complexity <= 2 ? 2 : 3;
-        int zig = Math.abs(Math.floorMod(lz, 2 * len) - len);
         // Neighboring herringbone planks are square to each other: even planks run along x, odd along z
-        return (Math.floorDiv(Math.abs(lx) + zig, len) & 1) == 0 ? AXIS_X : AXIS_Z;
+        return (herringbonePlank(lx, lz, len, evenX, evenZ) & 1) == 0 ? AXIS_X : AXIS_Z;
     }
 
     /** 11. Parquet: alternating horizontal & vertical basketweave wood/stone squares. */
@@ -657,7 +671,7 @@ public final class FloorDesigner {
         int edge = Math.min(Math.min(x, w - 1 - x), Math.min(z, d - 1 - z));
         if (edge == 0) return BASE;
         if (edge == 1) return TRIM;
-        if (edge == 2) return ((x + z) & 1) == 0 ? ACCENT : SECONDARY;
+        if (edge == 2) return ((Math.min(x, w - 1 - x) + Math.min(z, d - 1 - z)) & 1) == 0 ? ACCENT : SECONDARY; // folded, so it mirrors
         if (edge == 3) return TRIM;
         double r = Math.hypot(dx, dz);
         if (r < 0.10) return ACCENT;
@@ -677,8 +691,8 @@ public final class FloorDesigner {
     private static void generateProcedural(int[][] grid, Config cfg, Random rng) {
         int d = grid.length;
         int w = grid[0].length;
-        int halfW = w / 2;
-        int halfD = d / 2;
+        double halfW = (w - 1) / 2.0;
+        double halfD = (d - 1) / 2.0;
         int sym = cfg.symmetry();
 
         // 1. Background field (0 = solid, 1 = subtle checker, 2 = diagonal checker, 3 = radial rays)
@@ -873,7 +887,7 @@ public final class FloorDesigner {
 
     /**
      * Shares of a floor's filled cells, by the 70/20/10 rule: {@code {field, framing, accent}} where field is
-     * BASE + SECONDARY, framing is PRIMARY + TRIM and accent is ACCENT. All 0 for an empty grid.
+     * BASE + SECONDARY + WEAR, framing is PRIMARY + TRIM and accent is ACCENT. All 0 for an empty grid.
      */
     public static double[] balance(int[][] grid) {
         return balance(grid, null);
@@ -885,7 +899,7 @@ public final class FloorDesigner {
         for (int z = 0; z < grid.length; z++) {
             for (int x = 0; x < grid[z].length; x++) {
                 switch (grid[z][x]) {
-                    case BASE, SECONDARY -> field++;
+                    case BASE, SECONDARY, WEAR -> field++;
                     case PRIMARY, TRIM -> {
                         if (pattern != null && pattern[z][x]) field++;
                         else framing++;
@@ -940,10 +954,13 @@ public final class FloorDesigner {
         boolean[][] pattern = new boolean[d][w];
 
         // 1. The field
+        // An even side has its center between two blocks: lx is 0 on the first block past it, and fx is the
+        // true offset (half a block off), which the fields that mirror use
+        boolean evenX = (w & 1) == 0, evenZ = (d & 1) == 0;
         int maxEdge = (shortSide - 1) / 2;
         for (int z = 0; z < d; z++)
             for (int x = 0; x < w; x++) {
-                grid[z][x] = field(cc.field(), x - cx, z - cz, edge(x, z, w, d), maxEdge, cfg);
+                grid[z][x] = field(cc.field(), x - cx, z - cz, x - (w - 1) / 2.0, evenX, evenZ, edge(x, z, w, d), maxEdge, cfg);
                 pattern[z][x] = true;
             }
 
@@ -954,9 +971,9 @@ public final class FloorDesigner {
         // 3. Focal point(s), one per square bay
         if (cc.focal() != FocalStyle.NONE) {
             int radius = focalRadius(shortSide, cfg.complexity(), level);
-            for (int[] c : focalCenters(w, d)) {
-                for (int z = Math.max(0, c[1] - radius - 1); z <= Math.min(d - 1, c[1] + radius + 1); z++) {
-                    for (int x = Math.max(0, c[0] - radius - 1); x <= Math.min(w - 1, c[0] + radius + 1); x++) {
+            for (double[] c : focalPoints(w, d)) {
+                for (int z = Math.max(0, (int) Math.floor(c[1] - radius - 1)); z <= Math.min(d - 1, (int) Math.ceil(c[1] + radius + 1)); z++) {
+                    for (int x = Math.max(0, (int) Math.floor(c[0] - radius - 1)); x <= Math.min(w - 1, (int) Math.ceil(c[0] + radius + 1)); x++) {
                         focalMask[z][x] = true;
                         int v = focal(cc.focal(), x - c[0], z - c[1], radius);
                         if (v != KEEP) {
@@ -977,9 +994,88 @@ public final class FloorDesigner {
         }
 
         // 5. Hidden lights on a symmetric grid (in the octagon centers of an octagon-and-dot field)
-        int spacing = cc.lightSpacing() == 0 && cc.field() == FieldStyle.OCTAGON_DOT ? OCTAGON_PERIOD : cc.lightSpacing();
-        if (cc.hiddenLighting()) placeLights(grid, focalMask, spacing);
+        boolean octagons = cc.field() == FieldStyle.OCTAGON_DOT;
+        int spacing = cc.lightSpacing() == 0 && octagons ? OCTAGON_PERIOD : cc.lightSpacing();
+        if (cc.hiddenLighting()) placeLights(grid, focalMask, spacing, octagons);
+
+        // 6. Wear: coherent patches of worn base, clear of every line, motif and light
+        if (cc.field() == FieldStyle.WEATHERED) weather(grid, pattern, cfg.seed());
         return new Layers(grid, pattern);
+    }
+
+    /** Share of the field clear of every other layer that the wear patches aim to cover (small patches are then dropped). */
+    private static final double WEAR_SHARE = 0.20;
+    /** Sides shorter than this get wear mirrored across their center line. */
+    private static final int WEAR_FOLD = 12;
+    /** The smallest wear patch kept, in blocks (a lone speckle reads as noise, not wear). */
+    private static final int WEAR_MIN_PATCH = 4;
+
+    /**
+     * Subtle seeded wear for a weathered field: BASE cells turn {@link #WEAR} where smooth two-scale noise is highest
+     * (about {@link #WEAR_SHARE} of the field), in connected patches of at least {@link #WEAR_MIN_PATCH} blocks, and
+     * never on or touching a trim line, primary band, accent or any other layer. The same seed always gives the same
+     * patches. They are not mirrored, except across a side under {@link #WEAR_FOLD} blocks: in a corridor a patch on
+     * one side only looks like a mistake.
+     */
+    private static void weather(int[][] g, boolean[][] pattern, int seed) {
+        int d = g.length, w = g[0].length;
+        double midX = (w - 1) / 2.0, midZ = (d - 1) / 2.0;
+        double[][] noise = new double[d][w];
+        boolean[][] clear = new boolean[d][w];
+        List<Double> values = new ArrayList<>();
+        for (int z = 0; z < d; z++)
+            for (int x = 0; x < w; x++) {
+                double fx = w < WEAR_FOLD ? Math.abs(x - midX) : x - midX, fz = d < WEAR_FOLD ? Math.abs(z - midZ) : z - midZ;
+                noise[z][x] = 0.7 * smoothNoise(fx / 5.5, fz / 5.5, seed) + 0.3 * smoothNoise(fx / 2.7 + 17.3, fz / 2.7 + 9.1, seed + 1013);
+                if (g[z][x] != BASE || !pattern[z][x]) continue;
+                // Clear: nothing but field in the 3 x 3 around it
+                boolean ok = true;
+                for (int zz = Math.max(0, z - 1); zz <= Math.min(d - 1, z + 1) && ok; zz++)
+                    for (int xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++)
+                        if (g[zz][xx] != BASE) { ok = false; break; }
+                clear[z][x] = ok;
+                if (ok) values.add(noise[z][x]);
+            }
+        if (values.isEmpty()) return;
+        values.sort(null);
+        double threshold = values.get(Math.min(values.size() - 1, (int) Math.floor(values.size() * (1 - WEAR_SHARE))));
+
+        boolean[][] wear = new boolean[d][w];
+        for (int z = 0; z < d; z++)
+            for (int x = 0; x < w; x++) wear[z][x] = clear[z][x] && noise[z][x] >= threshold;
+
+        // Drop patches too small to read as wear
+        boolean[][] seen = new boolean[d][w];
+        for (int z = 0; z < d; z++)
+            for (int x = 0; x < w; x++) {
+                if (!wear[z][x] || seen[z][x]) continue;
+                List<int[]> patch = new ArrayList<>();
+                List<int[]> open = new ArrayList<>();
+                open.add(new int[]{x, z});
+                seen[z][x] = true;
+                while (!open.isEmpty()) {
+                    int[] c = open.remove(open.size() - 1);
+                    patch.add(c);
+                    int[][] near = {{c[0] + 1, c[1]}, {c[0] - 1, c[1]}, {c[0], c[1] + 1}, {c[0], c[1] - 1}};
+                    for (int[] n : near)
+                        if (n[0] >= 0 && n[1] >= 0 && n[0] < w && n[1] < d && wear[n[1]][n[0]] && !seen[n[1]][n[0]]) {
+                            seen[n[1]][n[0]] = true;
+                            open.add(n);
+                        }
+                }
+                if (patch.size() >= WEAR_MIN_PATCH) for (int[] c : patch) g[c[1]][c[0]] = WEAR;
+            }
+    }
+
+    /** Smooth value noise in 0..1 (smoothstep between hashed lattice points). */
+    private static double smoothNoise(double x, double z, int seed) {
+        int x0 = (int) Math.floor(x), z0 = (int) Math.floor(z);
+        double tx = x - x0, tz = z - z0;
+        tx = tx * tx * (3 - 2 * tx);
+        tz = tz * tz * (3 - 2 * tz);
+        double a = hash01(x0, z0, seed), b = hash01(x0 + 1, z0, seed);
+        double c = hash01(x0, z0 + 1, seed), e = hash01(x0 + 1, z0 + 1, seed);
+        return (a + (b - a) * tx) * (1 - tz) + (c + (e - c) * tx) * tz;
     }
 
     /** Blocks from (x, z) to the nearest wall (0 on the outer ring). */
@@ -987,53 +1083,86 @@ public final class FloorDesigner {
         return Math.min(Math.min(x, w - 1 - x), Math.min(z, d - 1 - z));
     }
 
-    /** The field value at (lx, lz) from the room's center. */
-    private static int field(FieldStyle style, int lx, int lz, int edge, int maxEdge, Config cfg) {
+    /**
+     * The field value at (lx, lz) from the room's center. {@code fx} is the true x offset (half a block off on an
+     * even side), {@code evenX} / {@code evenZ} say which sides have their center between two blocks (their
+     * {@code lx} / {@code lz} then count from the first block past it, so a mirror is {@code -1 - l}).
+     */
+    private static int field(FieldStyle style, int lx, int lz, double fx, boolean evenX, boolean evenZ,
+                             int edge, int maxEdge, Config cfg) {
         return switch (style) {
-            case PLAIN -> BASE;
-            case WEATHERED -> hash01(lx, lz, cfg.seed()) < 0.17 ? SECONDARY : BASE;
+            case PLAIN, WEATHERED -> BASE; // wear is a pass over the finished floor, see weather
             case PARQUET -> {
                 int t = cfg.complexity() <= 2 ? 2 : 3;
-                int ox = lx + t / 2, oz = lz + t / 2; // 3x1: the middle tile sits on the center
-                boolean across = ((Math.floorDiv(ox, t) + Math.floorDiv(oz, t)) & 1) == 0;
-                int plank = across ? Math.floorMod(oz, t) : Math.floorMod(ox, t);
-                yield (plank & 1) == 1 ? SECONDARY : BASE;
+                int[] cell = parquetCell(lx, lz, t, evenX, evenZ);
+                yield (cell[1] & 1) == 1 ? SECONDARY : BASE;
             }
             case HERRINGBONE -> {
                 int len = cfg.complexity() <= 2 ? 2 : 3;
-                int zig = Math.abs(Math.floorMod(lz, 2 * len) - len);
-                yield (Math.floorDiv(Math.abs(lx) + zig, len) & 1) == 0 ? BASE : SECONDARY;
+                yield (herringbonePlank(lx, lz, len, evenX, evenZ) & 1) == 0 ? BASE : SECONDARY;
             }
             case DIAGONAL_TILE -> {
                 int t = cfg.complexity() <= 2 ? 2 : 3;
-                yield ((Math.floorDiv(lx + lz, t) + Math.floorDiv(lx - lz, t)) & 1) == 0 ? BASE : SECONDARY;
+                double fz = evenZ ? lz + 0.5 : lz;
+                yield ((int) (Math.floor((fx + fz) / t) + Math.floor((fx - fz) / t)) & 1) == 0 ? BASE : SECONDARY;
             }
             case GRADIENT -> {
                 double t = maxEdge <= 0 ? 1 : Math.min(1.0, (double) edge / maxEdge);
-                double threshold = (BAYER4[Math.floorMod(lz, 4)][Math.floorMod(lx, 4)] + 0.5) / 16.0;
+                // Dithered on the folded coordinates so the fade mirrors across both center lines
+                double threshold = (BAYER4[foldIndex(lz, evenZ) & 3][foldIndex(lx, evenX) & 3] + 0.5) / 16.0;
                 yield threshold < (1 - t) * 0.7 ? SECONDARY : BASE;
             }
-            case TUMBLING_BLOCK -> tumblingBlock(lx, lz, cfg.complexity() >= 4 ? 4 : 3);
-            case OCTAGON_DOT -> octagonDot(lx, lz);
+            case TUMBLING_BLOCK -> tumblingBlock(fx, lz, cfg.complexity() >= 4 ? 4 : 3);
+            case OCTAGON_DOT -> octagonDot(lx, lz, evenX, evenZ);
         };
+    }
+
+    /** Distance index from the center line: |l| on an odd side, the block count past it on an even side (0, 0, 1, 1...). */
+    private static int foldIndex(int l, boolean even) {
+        return even ? (l < 0 ? -l - 1 : l) : Math.abs(l);
+    }
+
+    /** Offset of the parquet tiling: a tile centered on the room, or a tile edge on the center line of an even side. */
+    private static int tileOffset(int t, boolean even) {
+        return even && (t & 1) == 1 ? 0 : t / 2;
+    }
+
+    /**
+     * Parquet cell: {@code {across (1/0), plank index}}. Squares of {@code t x t} alternate, and the tiling is centered:
+     * a tile sits on the center of an odd side, and an even side has a tile edge on its center line (or a tile
+     * straddling it when {@code t} is even).
+     */
+    private static int[] parquetCell(int lx, int lz, int t, boolean evenX, boolean evenZ) {
+        int ox = lx + tileOffset(t, evenX), oz = lz + tileOffset(t, evenZ);
+        boolean across = ((Math.floorDiv(ox, t) + Math.floorDiv(oz, t)) & 1) == 0;
+        int plank = across ? Math.floorMod(oz, t) : Math.floorMod(ox, t);
+        return new int[]{across ? 1 : 0, plank};
+    }
+
+    /** Which plank of a herringbone field a cell is on (its parity is the colour and the grain). Mirrors on both center lines. */
+    private static int herringbonePlank(int lx, int lz, int len, boolean evenX, boolean evenZ) {
+        int zig = Math.abs(Math.floorMod(foldIndex(lz, evenZ), 2 * len) - len);
+        return Math.floorDiv(foldIndex(lx, evenX) + zig, len);
     }
 
     /**
      * One cell of a tumbling-block field of cubes {@code 4s} wide, drawn with 2:1 isometric slopes. Each cube is a
      * hexagon around a lattice point, (4s, 0) and (2s, 3s) apart: its top face is the rhombus above the point, its
      * left and right faces the parallelograms below. Cells are sampled half a block down so the rhombus rows run
-     * 1, 5, 9, 9, 5, 1 (s = 3); cells on a face boundary go to a side face, which keeps the tops crisp.
+     * 1, 5, 9, 9, 5, 1 (s = 3); cells on a face boundary go to a side face, which keeps the tops crisp. {@code fx} is
+     * the cell's x offset from the room's center: a lattice point is on the center line, so on an even side (half a
+     * block off) the top faces are even wide and still mirror.
      */
-    private static int tumblingBlock(int lx, int lz, int s) {
+    private static int tumblingBlock(double fx, int lz, int s) {
         double zc = lz + 0.5;
         int j0 = (int) Math.floor(zc / (3.0 * s));
         int side = -1;
         for (int j = j0 - 2; j <= j0 + 2; j++) {
-            int x1 = lx - 2 * s * j;
+            double x1 = fx - 2.0 * s * j;
             double z = zc - 3.0 * s * j;
-            int i0 = Math.floorDiv(x1, 4 * s);
+            int i0 = (int) Math.floor(x1 / (4 * s));
             for (int i = i0 - 1; i <= i0 + 2; i++) {
-                int x = x1 - 4 * s * i;
+                double x = x1 - 4.0 * s * i;
                 if (Math.abs(x) / 2.0 + Math.abs(z + s) < s) return BASE;
                 if (side >= 0) continue;
                 if (x >= -2 * s && x < 0 && x / 2.0 <= z && z <= x / 2.0 + 2 * s) side = SECONDARY;
@@ -1043,20 +1172,24 @@ public final class FloorDesigner {
         return side < 0 ? BASE : side;
     }
 
-    /** One cell of an octagon-and-dot field with an octagon on the room's center. */
-    private static int octagonDot(int lx, int lz) {
-        int ax = Math.abs(octagonOffset(lx)), az = Math.abs(octagonOffset(lz));
-        int h = OCTAGON_PERIOD / 2;
-        if (ax == h && az == h) return PRIMARY;                                    // dot center
-        if ((ax == h && az == h - 1) || (ax == h - 1 && az == h)) return TRIM;      // dot arms
-        if (ax == h || az == h || (ax == h - 1 && az == h - 1)) return SECONDARY; // grout, cut corners
+    /**
+     * One cell of an octagon-and-dot field. Octagons repeat every {@link #OCTAGON_PERIOD} blocks with one on the room's
+     * center: 5 wide on an odd side with a 1 wide grout, 4 wide on an even side (center between blocks) with a 2 wide
+     * grout, so the field mirrors either way.
+     */
+    private static int octagonDot(int lx, int lz, boolean evenX, boolean evenZ) {
+        int ax = octagonLevel(lx, evenX), az = octagonLevel(lz, evenZ);
+        int gx = evenX ? 2 : 3, gz = evenZ ? 2 : 3; // grout level on each side
+        if (ax == gx && az == gz) return PRIMARY;                                          // dot center
+        if ((ax == gx && az == gz - 1) || (ax == gx - 1 && az == gz)) return TRIM;          // dot arms
+        if (ax == gx || az == gz || (ax == gx - 1 && az == gz - 1)) return SECONDARY;      // grout, cut corners
         return BASE;
     }
 
-    /** Offset from the nearest octagon center, -2..3. */
-    private static int octagonOffset(int l) {
+    /** Distance level from the nearest octagon center: 0 at the center, up to the grout level (3 odd, 2 even). */
+    private static int octagonLevel(int l, boolean even) {
         int m = Math.floorMod(l, OCTAGON_PERIOD);
-        return m > OCTAGON_PERIOD / 2 ? m - OCTAGON_PERIOD : m;
+        return even ? Math.min(m, OCTAGON_PERIOD - 1 - m) : Math.min(m, OCTAGON_PERIOD - m);
     }
 
     /** Deterministic 0..1 noise per cell and seed. */
@@ -1069,7 +1202,9 @@ public final class FloorDesigner {
 
     /**
      * Draws the frame layer: lines {@code inset} blocks from the walls (primary bands only at the top level), or
-     * the Greek key band, which is a pattern layer and marked so in {@code pattern}.
+     * the Greek key band, which is a pattern layer and marked so in {@code pattern}. A frame that cannot fit its
+     * room without touching the skirting or itself (a corridor 5 or 6 wide, a corner boss bigger than the floor
+     * allows) is left out, so narrow rooms never get lines on top of each other.
      */
     private static void frame(int[][] g, boolean[][] pattern, FrameStyle style, int inset, int level, boolean alongX) {
         if (style == FrameStyle.NONE) return;
@@ -1082,13 +1217,25 @@ public final class FloorDesigner {
             greekKey(g, pattern);
             return;
         }
-        int cx = w / 2, cz = d / 2;
+        double midX = (w - 1) / 2.0, midZ = (d - 1) / 2.0;
         boolean bands = level >= TOP_LEVEL && shortSide >= 19;
         int runnerHalf = Math.max(1, (int) Math.round(shortSide * 0.1));
         // Bosses sit far enough in to leave a field gap between them and the skirting
         int boss = bands ? 2 : 1;
         int bossLine = Math.max(inset, boss + 2);
-        int period = 2 * runnerHalf + 2;
+        boolean fits = switch (style) {
+            case INSET_BORDER, DOUBLE_PINSTRIPE -> shortSide >= 2 * inset + 3;
+            case CORNER_BOSSES -> shortSide >= 2 * (bossLine + boss) + 3; // a gap between the two bosses of a wall
+            case RUNNER -> shortSide >= 2 * (runnerHalf + 2) + 1;           // a gap each side between runner and skirting
+            default -> true;
+        };
+        if (!fits) return;
+        // The runner is centered: odd across a block, even across a block edge; whole lozenges are spread along it
+        boolean evenAcross = ((alongX ? d : w) & 1) == 0;
+        double runnerEdge = evenAcross ? runnerHalf + 0.5 : runnerHalf;
+        int span = (alongX ? w : d) - 2 * (inset + 1);
+        int lozenges = Math.max(1, span / (2 * runnerHalf + 2));
+        double pitch = (double) span / lozenges;
         for (int z = 0; z < d; z++) {
             for (int x = 0; x < w; x++) {
                 int e = edge(x, z, w, d);
@@ -1106,12 +1253,12 @@ public final class FloorDesigner {
                         if (e == bossLine) v = TRIM;
                     }
                     case RUNNER -> {
-                        int across = Math.abs(alongX ? z - cz : x - cx);
-                        int along = Math.abs(alongX ? x - cx : z - cz);
+                        double across = Math.abs(alongX ? z - midZ : x - midX);
+                        double along = alongX ? x - midX : z - midZ;
                         int toEnd = alongX ? Math.min(x, w - 1 - x) : Math.min(z, d - 1 - z);
-                        if (across > runnerHalf || toEnd < inset) break;
-                        if (across == runnerHalf || toEnd == inset) v = TRIM;
-                        else if (level >= TOP_LEVEL && across + Math.abs(Math.floorMod(along, period) - period / 2) <= runnerHalf - 1) v = PRIMARY;
+                        if (across > runnerEdge || toEnd < inset) break;
+                        if (across == runnerEdge || toEnd == inset) v = TRIM;
+                        else if (level >= TOP_LEVEL && lozenge(across, along, runnerHalf, lozenges, pitch)) v = PRIMARY;
                         else v = SECONDARY;
                     }
                     default -> { }
@@ -1140,11 +1287,29 @@ public final class FloorDesigner {
     }
 
     /**
+     * Whether a runner cell is inside one of its lozenges: {@code count} of them {@code pitch} apart along the runner,
+     * mirrored about the room's middle, each a diamond of radius {@code runnerHalf - 0.5} (so whole lozenges fit
+     * between the runner's ends whatever its length).
+     */
+    private static boolean lozenge(double across, double along, int runnerHalf, int count, double pitch) {
+        double dist = Double.MAX_VALUE;
+        for (int k = 0; k < count; k++) dist = Math.min(dist, Math.abs(along - (k - (count - 1) / 2.0) * pitch));
+        return across + dist <= runnerHalf - 0.5;
+    }
+
+    /** How far block {@code i} of a side {@code n} long is from its center line: |i - n/2| odd, 0, 0, 1, 1... even. */
+    private static int foldDistance(int i, int n) {
+        return (n & 1) == 1 ? Math.abs(i - n / 2) : (i < n / 2 ? n / 2 - 1 - i : i - n / 2);
+    }
+
+    /**
      * The Greek key band: a running meander along each wall from its middle out to the corners (mirrored at the
-     * middle), a square boss in each corner, and plain rails where a wall's run is too short for another key.
+     * middle, which is a block on an odd wall and the pair of blocks at the center of an even one), a square boss in
+     * each corner, and plain rails where a wall's run is too short for another key.
      */
     private static void greekKey(int[][] g, boolean[][] pattern) {
-        int d = g.length, w = g[0].length, cx = w / 2, cz = d / 2;
+        int d = g.length, w = g[0].length;
+        int runX = foldDistance(KEY_BAND, w), runZ = foldDistance(KEY_BAND, d);
         for (int z = 0; z < d; z++) {
             for (int x = 0; x < w; x++) {
                 int ex = Math.min(x, w - 1 - x), ez = Math.min(z, d - 1 - z);
@@ -1153,9 +1318,9 @@ public final class FloorDesigner {
                     int c = Math.max(Math.abs(ex - KEY_BAND / 2), Math.abs(ez - KEY_BAND / 2));
                     v = c == KEY_BAND / 2 ? TRIM : c == 0 ? PRIMARY : KEEP;
                 } else if (ez < KEY_BAND) {
-                    v = meander(Math.abs(x - cx), ez, cx - KEY_BAND) ? TRIM : KEEP;
+                    v = meander(foldDistance(x, w), ez, runX) ? TRIM : KEEP;
                 } else if (ex < KEY_BAND) {
-                    v = meander(Math.abs(z - cz), ex, cz - KEY_BAND) ? TRIM : KEEP;
+                    v = meander(foldDistance(z, d), ex, runZ) ? TRIM : KEEP;
                 } else {
                     continue;
                 }
@@ -1192,70 +1357,93 @@ public final class FloorDesigner {
                 || (e == 0 && c >= 2);
     }
 
-    /** Focal radius for a room's short side, by complexity, smaller at lower detail levels. */
+    /**
+     * Focal radius for a room's short side, by complexity, smaller at lower detail levels, and never so big that the
+     * motif touches the skirting (a 5 wide corridor gets a jewel, not a medallion).
+     */
     private static int focalRadius(int shortSide, int complexity, int level) {
         int r = (int) Math.max(2, Math.min(10, Math.round(shortSide * (0.12 + 0.01 * complexity))));
-        return switch (level) {
+        int atLevel = switch (level) {
             case TOP_LEVEL -> r;
             case 3 -> Math.max(2, (int) Math.round(r * 0.8));
             case 2 -> Math.max(2, (int) Math.round(r * 0.6));
             default -> 1;
         };
+        return Math.min(atLevel, Math.max(1, (shortSide - 1) / 2 - 2));
     }
 
-    /** Centers of the focal points: the room's center, or one per square bay along a long room (mirrored). */
-    static List<int[]> focalCenters(int w, int d) {
-        int cx = w / 2, cz = d / 2;
+    /**
+     * Centers of the focal points, in blocks (a center on an even side is half a block off a block). One in the
+     * middle of the room, or one per square bay along a long room; always mirrored, and a bay never overlaps the next.
+     */
+    static List<double[]> focalPoints(int w, int d) {
+        double midX = (w - 1) / 2.0, midZ = (d - 1) / 2.0;
         boolean alongX = w > d;
         int longSide = Math.max(w, d), shortSide = Math.min(w, d);
         int bays = Math.max(1, Math.min(4, longSide / shortSide));
-        List<int[]> out = new ArrayList<>();
+        List<double[]> out = new ArrayList<>();
         double step = (double) longSide / bays;
         for (int i = 0; i < bays; i++) {
             double off = (i - (bays - 1) / 2.0) * step;
-            int o = (int) Math.signum(off) * (int) Math.round(Math.abs(off));
-            out.add(alongX ? new int[]{cx + o, cz} : new int[]{cx, cz + o});
+            double o = Math.signum(off) * Math.round(Math.abs(off));
+            out.add(alongX ? new double[]{midX + o, midZ} : new double[]{midX, midZ + o});
         }
         return out;
     }
 
+    /** Centers of the focal points as the block each sits on (the lower one of the pair for a center between blocks). */
+    static List<int[]> focalCenters(int w, int d) {
+        List<int[]> out = new ArrayList<>();
+        for (double[] p : focalPoints(w, d)) out.add(new int[]{(int) Math.floor(p[0]), (int) Math.floor(p[1])});
+        return out;
+    }
+
+    /** 0.5 when {@code v} is half a block off a block, else 0. */
+    private static double halfBlock(double v) {
+        double f = Math.abs(v) - Math.floor(Math.abs(v));
+        return f > 0.25 && f < 0.75 ? 0.5 : 0;
+    }
+
     /** One focal shape of radius {@code r} at offset (dx, dz) from its center, or {@link #KEEP}. */
-    private static int focal(FocalStyle style, int dx, int dz, int r) {
+    private static int focal(FocalStyle style, double dx, double dz, int r) {
         double dist = Math.hypot(dx, dz);
-        int adx = Math.abs(dx), adz = Math.abs(dz);
-        int m = adx + adz, c = Math.max(adx, adz);
-        double core = 0.15 * r + 0.5;
+        double adx = Math.abs(dx), adz = Math.abs(dz);
+        double m = adx + adz, c = Math.max(adx, adz);
+        double hx = halfBlock(dx), hz = halfBlock(dz);
+        // The jewel always covers the block(s) nearest the center, even when the center is between blocks
+        double core = Math.max(0.15 * r + 0.5, Math.hypot(hx, hz) + 0.01);
+        double coreM = Math.max(0.15 * r + 0.5, hx + hz + 0.01);
         return switch (style) {
             case MEDALLION -> {
                 if (dist > r + 0.5) yield KEEP;
-                if (dist > r - 0.5) yield TRIM;
                 if (dist < core) yield ACCENT;
+                if (dist > r - 0.5) yield TRIM;
                 yield dist <= 0.55 * r ? PRIMARY : SECONDARY;
             }
             case OCTAGON -> {
                 int k = (int) Math.round(r * 1.45);
                 if (!inOctagon(dx, dz, r, k)) yield KEEP;
+                if (m < coreM) yield ACCENT;
                 if (!inOctagon(dx + 1, dz, r, k) || !inOctagon(dx - 1, dz, r, k)
                         || !inOctagon(dx, dz + 1, r, k) || !inOctagon(dx, dz - 1, r, k)) yield TRIM;
-                if (m < core) yield ACCENT;
                 yield m <= Math.max(1, r / 2) ? PRIMARY : SECONDARY;
             }
             case DIAMOND -> {
                 if (m > r) yield KEEP;
-                if (m == r) yield TRIM;
-                if (m < core) yield ACCENT;
+                if (m < coreM) yield ACCENT;
+                if (m > r - 1) yield TRIM;
                 int inner = r / 2;
-                if (r >= 4 && m == inner) yield TRIM;
+                if (r >= 4 && m > inner - 1 && m <= inner) yield TRIM;
                 yield m < inner ? PRIMARY : SECONDARY;
             }
             case COMPASS -> {
                 if (dist > r + 0.5) yield KEEP;
-                if (dist > r - 0.5) yield TRIM;
                 if (dist < core) yield ACCENT;
-                int b = Math.min(adx, adz);
+                if (dist > r - 0.5) yield TRIM;
+                double b = Math.min(adx, adz);
                 if (b <= (r - 1 - c) * 0.4) {
                     // Cardinal needle, one half light and one dark (turns with the needle)
-                    int side = adx >= adz ? Integer.signum(dx) * Integer.signum(dz) : -Integer.signum(dx) * Integer.signum(dz);
+                    int side = adx >= adz ? (int) (Math.signum(dx) * Math.signum(dz)) : (int) (-Math.signum(dx) * Math.signum(dz));
                     yield side >= 0 ? PRIMARY : TRIM;
                 }
                 double u = Math.abs(dx + dz) / Math.sqrt(2), v = Math.abs(dx - dz) / Math.sqrt(2);
@@ -1266,24 +1454,66 @@ public final class FloorDesigner {
         };
     }
 
-    private static boolean inOctagon(int dx, int dz, int r, int k) {
+    private static boolean inOctagon(double dx, double dz, int r, int k) {
         return Math.max(Math.abs(dx), Math.abs(dz)) <= r && Math.abs(dx) + Math.abs(dz) <= k;
     }
 
     /**
-     * Accent lights on a grid through the room's center, {@code spacing} apart (0: 5 or 6, whichever leaves
-     * the outer lights 2-4 blocks from the walls), never on the wall ring, a trim line, a focal point or next
-     * to another accent. Mobs need block light 0 to spawn, so the floor stays dark-proof.
+     * Accent lights on a symmetric grid through the room's center, {@code spacing} apart (0: 5 or 6, whichever leaves
+     * the outermost lights 2-4 blocks from the walls), never on the wall ring, a trim line, a focal point or next to
+     * another accent. The grid is a line of blocks on an odd side and mirrored pairs either side of the center line
+     * on an even one, so lights always sit at the same intersections on every side of the room. Each site is judged
+     * against the floor as it was before any light, so the result stays symmetric. Mobs need block light 0 to
+     * spawn, so the floor stays dark-proof.
      */
-    private static void placeLights(int[][] g, boolean[][] focalMask, int spacing) {
-        int d = g.length, w = g[0].length, cx = w / 2, cz = d / 2;
-        int s = spacing > 0 ? spacing : lightSpacing(cx, cz);
-        for (int z = cz - (cz - 1) / s * s; z <= d - 2; z += s) {
-            for (int x = cx - (cx - 1) / s * s; x <= w - 2; x += s) {
+    private static void placeLights(int[][] g, boolean[][] focalMask, int spacing, boolean octagons) {
+        int d = g.length, w = g[0].length;
+        int s = spacing > 0 ? spacing : lightSpacingFor(w, d);
+        List<int[]> sites = new ArrayList<>();
+        for (int z : lightLine(d, s, octagons)) {
+            for (int x : lightLine(w, s, octagons)) {
                 if (focalMask[z][x] || g[z][x] == TRIM || g[z][x] == ACCENT || accentNear(g, x, z, 2)) continue;
-                g[z][x] = ACCENT;
+                sites.add(new int[]{x, z});
             }
         }
+        for (int[] site : sites) g[site[1]][site[0]] = ACCENT;
+    }
+
+    /**
+     * The blocks along one side {@code n} long where a light grid of spacing {@code s} puts lights, ascending, inside
+     * the wall ring. Odd: the center block and every {@code s} from it. Even: pairs {@code b + k s} either side of
+     * the center line (b is half a block off a block), the first pair at {@code s / 2} or next to it; of the
+     * choices the one whose outermost lights come nearest 3 blocks from the walls wins. {@code octagons} keeps the
+     * first pair 2.5 blocks out, which is where an even octagon-and-dot field has its dots.
+     */
+    static int[] lightLine(int n, int s, boolean octagons) {
+        List<Integer> best = new ArrayList<>();
+        if ((n & 1) == 1) {
+            int c = n / 2;
+            for (int p = c - (c - 1) / s * s; p <= n - 2; p += s) best.add(p);
+        } else {
+            double mid = (n - 1) / 2.0;
+            double[] phases = s % 2 == 0
+                    ? (octagons ? new double[]{s / 2.0 - 0.5} : new double[]{s / 2.0 - 0.5, s / 2.0 + 0.5})
+                    : new double[]{s / 2.0};
+            int bestBad = Integer.MAX_VALUE;
+            for (double b : phases) {
+                java.util.TreeSet<Integer> line = new java.util.TreeSet<>();
+                for (double o = b; o <= mid; o += s) {
+                    int lo = (int) Math.round(mid - o), hi = (int) Math.round(mid + o);
+                    if (lo >= 1) line.add(lo);
+                    if (hi <= n - 2) line.add(hi);
+                }
+                int bad = line.isEmpty() ? 99 : Math.abs(line.first() - 3);
+                if (bad < bestBad) {
+                    bestBad = bad;
+                    best = new ArrayList<>(line);
+                }
+            }
+            // Too small for the grid: the pair at the center
+            if (best.isEmpty()) for (int p : new int[]{n / 2 - 1, n / 2}) if (p >= 1 && p <= n - 2) best.add(p);
+        }
+        return best.stream().mapToInt(Integer::intValue).toArray();
     }
 
     /** Hidden light spacing (5 or 6) that keeps the outermost lights 2-4 blocks from the walls. */
@@ -1291,6 +1521,20 @@ public final class FloorDesigner {
         int best = 6, bestBad = Integer.MAX_VALUE;
         for (int s : new int[]{6, 5}) {
             int bad = Math.abs((cx - 1) % s + 1 - 3) + Math.abs((cz - 1) % s + 1 - 3);
+            if (bad < bestBad) { best = s; bestBad = bad; }
+        }
+        return best;
+    }
+
+    /** {@link #lightSpacing} for a room of any size, even sides included. */
+    static int lightSpacingFor(int w, int d) {
+        int best = 6, bestBad = Integer.MAX_VALUE;
+        for (int s : new int[]{6, 5}) {
+            int bad = 0;
+            for (int n : new int[]{w, d}) {
+                int[] line = lightLine(n, s, false);
+                bad += line.length == 0 ? 9 : Math.abs(line[0] - 3);
+            }
             if (bad < bestBad) { best = s; bestBad = bad; }
         }
         return best;

@@ -166,12 +166,18 @@ final class WellParts {
 
     /** The same with a pixel mask of our own, for a picture the kit has no icon for. */
     static io.wispforest.owo.ui.core.Component maskIcon(String[] mask, int size, String tooltip, Runnable action) {
-        return sized(new KitIconButton(KitTheme::get, 0, 0, size, KitSprites.Icon.HELP, Component.literal(tooltip), b -> action.run()) {
+        return maskIcon(mask, size, tooltip, action, false);
+    }
+
+    static io.wispforest.owo.ui.core.Component maskIcon(String[] mask, int size, String tooltip, Runnable action, boolean selected) {
+        KitIconButton button = new KitIconButton(KitTheme::get, 0, 0, size, KitSprites.Icon.HELP, Component.literal(tooltip), b -> action.run()) {
             @Override
             protected void renderLabel(GuiGraphics gg, int color, int yOff) {
                 KitSprites.drawMask(gg, mask, getX() + (width - mask[0].length()) / 2, getY() + (height - mask.length) / 2 + yOff, color);
             }
-        }, size);
+        };
+        button.setSelected(selected);
+        return sized(button, size);
     }
 
     /** A "?" that explains something on hover. {@code lines} are already wrapped (the vanilla tooltip would wrap narrower). */

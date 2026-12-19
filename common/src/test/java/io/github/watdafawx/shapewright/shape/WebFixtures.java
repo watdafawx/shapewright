@@ -87,6 +87,24 @@ class WebFixtures {
         return result.append("]}").toString();
     }
 
+    /** Config values the designer fixtures take (raw, so the tests also verify the Java constructors' clamping). */
+    private static final int[] SYMMETRIES = {4, 7, 12}, COMPLEXITIES = {1, 5, 10}, SEEDS = {1, -987654321};
+
+    /**
+     * Floor sizes of the classic styles: odd, even, square and long, below the 5 minimum (clamped up) and above the 81
+     * maximum (clamped down). An even side has its center between two blocks.
+     */
+    private static final int[][] FLOOR_SIZES = {{11, 11}, {16, 12}, {23, 18}, {5, 5}, {6, 9}, {12, 12}, {9, 6}, {14, 31},
+            {40, 13}, {4, 4}, {82, 6}};
+
+    /**
+     * Composed floor sizes: narrow corridors (5 and 6 wide), small and big, odd and even, square and long (more than one
+     * bay), up to the 81 limit.
+     */
+    private static final int[][] COMPOSED_SIZES = {{5, 5}, {5, 9}, {6, 6}, {6, 14}, {7, 7}, {8, 13}, {9, 9}, {10, 10}, {11, 11},
+            {12, 20}, {13, 30}, {16, 16}, {17, 17}, {19, 19}, {20, 30}, {23, 23}, {24, 24}, {26, 26}, {27, 27}, {28, 40},
+            {33, 33}, {40, 41}, {41, 41}, {25, 60}, {81, 9}, {5, 81}, {81, 81}, {3, 100}};
+
     @Test
     void dumpDesigners() throws Exception {
         String dir = System.getenv("WEB_FIXTURES_DIR");
@@ -95,54 +113,157 @@ class WebFixtures {
         if (!out.isAbsolute()) out = Path.of("..").resolve(out);
         Files.createDirectories(out);
         List<String> cases = new ArrayList<>();
-        int[][] sizes = {{11, 11}, {16, 12}, {23, 18}};
-        for (var style : FloorDesigner.Style.values()) {
+
+        // Classic floor styles: 4 of the 36 symmetry x complexity x seed x border combinations per (style, outline, size),
+        // rotated so every value of each setting is covered with every other over the whole table.
+        var classic = new ArrayList<FloorDesigner.Style>(List.of(FloorDesigner.Style.values()));
+        classic.remove(FloorDesigner.Style.COMPOSED);
+        for (var style : classic) {
             for (var outline : FloorDesigner.Outline.values()) {
-                for (int[] size : sizes) for (int symmetry : new int[]{4, 7, 12}) {
-                    for (int complexity : new int[]{1, 5, 10}) for (int seed : new int[]{1, -987654321}) {
-                        for (boolean border : new boolean[]{false, true}) {
-                            var cfg = new FloorDesigner.Config(style, outline, size[0], size[1], symmetry, complexity, seed, border);
-                            int[][] grid = FloorDesigner.generate(cfg);
-                            int[][] relief = new int[grid.length][grid[0].length];
-                            for (int y = 0; y < grid.length; y++) for (int x = 0; x < grid[0].length; x++)
-                                relief[y][x] = grid[y][x] == FloorDesigner.TRIM || grid[y][x] == FloorDesigner.PRIMARY ? 1 : 0;
-                            // Keep raw inputs: tests also verify Java constructor clamping (even dimensions, complexity 10).
-                            String config = "{\"style\":" + q(style.name()) + ",\"outline\":" + q(outline.name())
-                                    + ",\"width\":" + size[0] + ",\"depth\":" + size[1] + ",\"symmetry\":" + symmetry
-                                    + ",\"complexity\":" + complexity + ",\"seed\":" + seed + ",\"border\":" + border + ",\"relief\":true}";
-                            cases.add(designerCase("floor", config, grid, relief, 2));
-                        }
+                for (int s = 0; s < FLOOR_SIZES.length; s++) {
+                    int[] size = FLOOR_SIZES[s];
+                    int rot = style.ordinal() + outline.ordinal() + s;
+                    for (int i = 0; i < 4; i++) {
+                        int symmetry = SYMMETRIES[(i + rot) % 3], complexity = COMPLEXITIES[(i / 2 + rot / 2 + i) % 3];
+                        int seed = SEEDS[(i + rot / 3) % 2];
+                        boolean border = ((i / 2) + rot / 2) % 2 == 1;
+                        addFloor(cases, style, outline, size[0], size[1], symmetry, complexity, seed, border, null);
+                    }
+                }
+            }
+            // The size limit: 81 x 81
+            addFloor(cases, style, FloorDesigner.Outline.CIRCLE, 81, 81, 8, 5, 7, true, null);
+        }
+
+        // Composed floors: every field, frame and focal on a sample of sizes (never the full cross product)
+        var fields = FloorDesigner.FieldStyle.values();
+        var frames = FloorDesigner.FrameStyle.values();
+        var focals = FloorDesigner.FocalStyle.values();
+        // fields x frames on four key sizes (odd, even, mixed, long), the focal and complexity rotating
+        for (int[] size : new int[][]{{9, 9}, {12, 12}, {25, 25}, {30, 24}}) {
+            int n = 0;
+            for (var field : fields) for (var frame : frames) {
+                n++;
+                addComposed(cases, size[0], size[1], new FloorDesigner.ComposerConfig(field, frame, focals[n % focals.length], n % 7 != 3),
+                        new int[]{2, 3, 5}[n % 3], SEEDS[n % 2], n % 4 != 0);
+            }
+        }
+        // fields x focals on four more key sizes, the frame rotating
+        for (int[] size : new int[][]{{11, 11}, {24, 24}, {31, 31}, {40, 41}}) {
+            int n = 0;
+            for (var field : fields) for (var focal : focals) {
+                n++;
+                addComposed(cases, size[0], size[1], new FloorDesigner.ComposerConfig(field, frames[n % frames.length], focal, n % 6 != 1),
+                        new int[]{1, 4, 3}[n % 3], SEEDS[(n + 1) % 2], n % 5 != 0);
+            }
+        }
+        // a rotating sample of layers on every size, narrow and long rooms included
+        int n = 0;
+        for (int[] size : COMPOSED_SIZES) {
+            for (int i = 0; i < (size[0] * size[1] > 1500 ? 4 : 10); i++) {
+                n++;
+                var cc = new FloorDesigner.ComposerConfig(fields[(n * 3 + i) % fields.length], frames[(n + i * 5) % frames.length],
+                        focals[(n * 2 + i) % focals.length], (n + i) % 5 != 0);
+                addComposed(cases, size[0], size[1], cc, 1 + (n + i) % 5, i % 3 == 0 ? -987654321 : i * 17 + 1, (n + i) % 4 != 1);
+            }
+        }
+        // explicit light spacing and lights off
+        for (int spacing : new int[]{4, 5, 6, 7, 8, 12, -3}) for (int[] size : new int[][]{{25, 25}, {24, 31}, {20, 12}}) {
+            addComposed(cases, size[0], size[1],
+                    new FloorDesigner.ComposerConfig(fields[spacing & 7], FloorDesigner.FrameStyle.INSET_BORDER, FloorDesigner.FocalStyle.OCTAGON, true, spacing),
+                    3, 5, true);
+        }
+        // no layers given: derived from the seed
+        for (int seed : new int[]{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 99999, -987654321, 2147483647, -2147483648}) {
+            for (int[] size : new int[][]{{11, 11}, {16, 22}, {33, 33}}) addComposed(cases, size[0], size[1], null, 3, seed, true);
+        }
+
+        for (var style : WallDesigner.Style.values()) {
+            for (int[] size : new int[][]{{11, 11}, {16, 12}, {23, 18}}) for (int bays : new int[]{1, 2, 5}) for (int layers : new int[]{1, 2, 3}) {
+                for (int seed : new int[]{1, -987654321}) {
+                    boolean open = seed == 1, battlements = bays != 2, doorway = layers != 2;
+                    addWall(cases, style, size[0], size[1], open, battlements, seed, bays, doorway, layers);
+                }
+            }
+            // Any bay width 5..35 (even bays too), the door in the middle bay (two middle bays of an even count): every bay
+            // count on the narrow bays, a few on the wide ones
+            int k = 0;
+            for (int[] size : new int[][]{{5, 7}, {6, 7}, {7, 9}, {8, 10}, {10, 14}, {12, 20}, {14, 35}, {18, 12}, {21, 25}, {34, 16}, {35, 35},
+                    {4, 6}, {40, 40}}) {
+                for (int bays = 1; bays <= 5; bays++) {
+                    if (size[0] > 14 && bays != 1 && bays != 2 && bays != 5 - k % 2) continue;
+                    for (int seed : new int[]{1, -987654321}) {
+                        k++;
+                        addWall(cases, style, size[0], size[1], k % 3 != 0, k % 2 == 0, seed, bays, (k + bays) % 2 == 0, 1 + k % 3);
                     }
                 }
             }
         }
-        for (var style : WallDesigner.Style.values()) {
-            for (int[] size : sizes) for (int bays : new int[]{1, 2, 5}) for (int layers : new int[]{1, 2, 3}) {
-                for (int seed : new int[]{1, -987654321}) {
-                    boolean open = seed == 1, battlements = bays != 2, doorway = layers != 2;
-                    var cfg = new WallDesigner.Config(style, size[0], size[1], open, battlements, seed, bays, doorway, layers);
-                    int[][] grid = WallDesigner.generate(cfg), relief = new int[grid.length][grid[0].length];
-                    for (int y = 0; y < grid.length; y++) for (int x = 0; x < grid[0].length; x++)
-                        relief[y][x] = WallDesigner.reliefFor(grid[y][x], layers);
-                    String config = "{\"style\":" + q(style.name()) + ",\"width\":" + size[0] + ",\"height\":" + size[1]
-                            + ",\"bays\":" + bays + ",\"depthLayers\":" + layers + ",\"seed\":" + seed
-                            + ",\"openWindow\":" + open + ",\"battlements\":" + battlements + ",\"doorway\":" + doorway + "}";
-                    cases.add(designerCase("wall", config, grid, relief, layers));
+
+        for (var style : CeilingDesigner.Style.values()) {
+            for (int[] size : new int[][]{{11, 11}, {16, 12}, {23, 18}}) for (int complexity : new int[]{1, 5, 10}) for (int layers : new int[]{1, 2, 3}) {
+                for (int seed : new int[]{1, -987654321}) for (boolean border : new boolean[]{false, true}) {
+                    addCeiling(cases, style, size[0], size[1], complexity, layers, seed, border);
                 }
             }
-        }
-        for (var style : CeilingDesigner.Style.values()) {
-            for (int[] size : sizes) for (int complexity : new int[]{1, 5, 10}) for (int layers : new int[]{1, 2, 3}) {
-                for (int seed : new int[]{1, -987654321}) for (boolean border : new boolean[]{false, true}) {
-                    var cfg = new CeilingDesigner.Config(style, size[0], size[1], complexity, layers, seed, border);
-                    var result = CeilingDesigner.generate(cfg);
-                    String config = "{\"style\":" + q(style.name()) + ",\"width\":" + size[0] + ",\"depth\":" + size[1]
-                            + ",\"complexity\":" + complexity + ",\"depthLayers\":" + layers + ",\"seed\":" + seed + ",\"border\":" + border + "}";
-                    cases.add(designerCase("ceiling", config, result.grid(), result.relief(), layers));
+            // Any size 5..81, odd or even, narrow and long, below the minimum and above the maximum
+            int k = 0;
+            for (int[] size : new int[][]{{5, 5}, {5, 6}, {6, 6}, {7, 9}, {8, 8}, {10, 25}, {12, 12}, {20, 41}, {31, 31}, {40, 25},
+                    {60, 61}, {81, 81}, {3, 4}, {64, 6}}) {
+                for (int i = 0; i < (size[0] * size[1] > 2500 ? 2 : 4); i++) {
+                    k++;
+                    addCeiling(cases, style, size[0], size[1], COMPLEXITIES[(k + i) % 3], 1 + (k + i) % 3, SEEDS[i % 2], (k + i) % 4 != 0);
                 }
             }
         }
         Files.writeString(out.resolve("designers.json"), "[\n" + String.join(",\n", cases) + "\n]\n");
+    }
+
+    private static void addFloor(List<String> cases, FloorDesigner.Style style, FloorDesigner.Outline outline, int width, int depth,
+                                 int symmetry, int complexity, int seed, boolean border, FloorDesigner.ComposerConfig composer) {
+        var cfg = new FloorDesigner.Config(style, outline, width, depth, symmetry, complexity, seed, border, composer);
+        int[][] grid = FloorDesigner.generate(cfg);
+        int[][] relief = new int[grid.length][grid[0].length];
+        for (int y = 0; y < grid.length; y++) for (int x = 0; x < grid[0].length; x++)
+            relief[y][x] = grid[y][x] == FloorDesigner.TRIM || grid[y][x] == FloorDesigner.PRIMARY ? 1 : 0;
+        // Keep raw inputs: tests also verify Java constructor clamping (sizes outside 5..81, complexity 10).
+        StringBuilder config = new StringBuilder("{\"style\":").append(q(style.name())).append(",\"outline\":").append(q(outline.name()))
+                .append(",\"width\":").append(width).append(",\"depth\":").append(depth).append(",\"symmetry\":").append(symmetry)
+                .append(",\"complexity\":").append(complexity).append(",\"seed\":").append(seed).append(",\"border\":").append(border)
+                .append(",\"relief\":true");
+        if (composer != null) {
+            config.append(",\"composer\":{\"field\":").append(q(composer.field().name())).append(",\"frame\":").append(q(composer.frame().name()))
+                    .append(",\"focal\":").append(q(composer.focal().name())).append(",\"hiddenLighting\":").append(composer.hiddenLighting())
+                    .append(",\"lightSpacing\":").append(composer.lightSpacing()).append('}');
+        }
+        cases.add(designerCase("floor", config.append('}').toString(), grid, relief, 2));
+    }
+
+    /** A composed floor; null layers are derived from the seed (the config then has no composer). */
+    private static void addComposed(List<String> cases, int width, int depth, FloorDesigner.ComposerConfig composer, int complexity, int seed,
+                                    boolean border) {
+        addFloor(cases, FloorDesigner.Style.COMPOSED, FloorDesigner.Outline.SQUARE, width, depth, 8, complexity, seed, border, composer);
+    }
+
+    private static void addWall(List<String> cases, WallDesigner.Style style, int width, int height, boolean open, boolean battlements,
+                                int seed, int bays, boolean doorway, int layers) {
+        var cfg = new WallDesigner.Config(style, width, height, open, battlements, seed, bays, doorway, layers);
+        int[][] grid = WallDesigner.generate(cfg), relief = new int[grid.length][grid[0].length];
+        for (int y = 0; y < grid.length; y++) for (int x = 0; x < grid[0].length; x++)
+            relief[y][x] = WallDesigner.reliefFor(grid[y][x], cfg.depthLayers());
+        String config = "{\"style\":" + q(style.name()) + ",\"width\":" + width + ",\"height\":" + height
+                + ",\"bays\":" + bays + ",\"depthLayers\":" + layers + ",\"seed\":" + seed
+                + ",\"openWindow\":" + open + ",\"battlements\":" + battlements + ",\"doorway\":" + doorway + "}";
+        cases.add(designerCase("wall", config, grid, relief, cfg.depthLayers()));
+    }
+
+    private static void addCeiling(List<String> cases, CeilingDesigner.Style style, int width, int depth, int complexity, int layers,
+                                   int seed, boolean border) {
+        var cfg = new CeilingDesigner.Config(style, width, depth, complexity, layers, seed, border);
+        var result = CeilingDesigner.generate(cfg);
+        String config = "{\"style\":" + q(style.name()) + ",\"width\":" + width + ",\"depth\":" + depth
+                + ",\"complexity\":" + complexity + ",\"depthLayers\":" + layers + ",\"seed\":" + seed + ",\"border\":" + border + "}";
+        cases.add(designerCase("ceiling", config, result.grid(), result.relief(), cfg.depthLayers()));
     }
 
     private static String designerCase(String kind, String config, int[][] grid, int[][] relief, int layers) {
