@@ -2,6 +2,7 @@
 
 Update both the server and the client.
 
+- **New themed room, the Power Station:** for Powah, Mekanism Generators, Mekanism: More Machine and Extreme Reactors, 133 x 153 blocks. An Extreme Reactors reactor with two turbines and Mekanism's fission reactor, fusion reactor and industrial turbine are already built; add the fuel, the blades of the Mekanism turbine and the machines marked by colored glass. Once its blades are in, break and replace one block of that turbine so it starts. Six sites for Large Wind Generators stand far enough apart that all of them run.
 - **Oritech hall:** its entrance was closed off by a panel of lights. The way in is open now, and the reactor silo has a clearer one too. If you already built the hall, break the 3 x 3 panel behind the door.
 
 ## 5.19.48

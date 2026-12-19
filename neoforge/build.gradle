@@ -62,6 +62,7 @@ neoForge {
             systemProperty 'eb.selftest', 'auto'
             // ./gradlew :neoforge:runSelftest -Pebonly=webbridge  runs only those scenarios (comma separated)
             systemProperty 'eb.selftest.only', project.findProperty('ebonly') ?: ''
+            systemProperty 'eb.selftest.rooms', project.findProperty('ebrooms') ?: ''
         }
         // Opens one of the mod's screens, saves a screenshot to run/screenshots and quits:
         // ./gradlew :neoforge:runUiTest -Puitest=shape -Puisize=1280x720   (shape, palette, undo)

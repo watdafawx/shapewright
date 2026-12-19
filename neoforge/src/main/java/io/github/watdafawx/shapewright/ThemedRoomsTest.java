@@ -40,6 +40,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.IntStream;
@@ -111,13 +112,85 @@ final class ThemedRoomsTest {
                 .waitTicks(10).screenshotStep(name);
     }
 
-    /** Equal, apart from the sides a railing, wall or girder joins and the corners of stairs: the game sets those itself. */
+    /**
+     * Equal, apart from the sides a railing, wall or girder joins, the corners of stairs, and whether a machine runs:
+     * the game sets those itself.
+     */
     private static boolean sameButJoined(BlockState file, BlockState now) {
         for (var property : file.getProperties()) {
-            boolean side = Set.of("north", "east", "south", "west", "top", "bottom", "up", "shape", "distance").contains(property.getName());
+            boolean side = Set.of("north", "east", "south", "west", "top", "bottom", "up", "shape", "distance", "active").contains(property.getName());
             if (!side && !file.getValue(property).equals(now.getValue(property))) return false;
         }
         return true;
+    }
+
+    /**
+     * Every big machine the file holds complete (Extreme Reactors, Mekanism) must have formed. Asked through the mods'
+     * own answers by name, as neither is on the class path here.
+     */
+    private static List<String> machineProblems() {
+        return SelfTest.onServer(p -> {
+            List<String> f = new ArrayList<>();
+            int formed = 0;
+            for (BlockPos pos : expected.keySet()) {
+                var id = BuiltInRegistries.BLOCK.getKey(expected.get(pos).getBlock());
+                boolean reactors = id.getNamespace().equals("bigreactors") && id.getPath().endsWith("controller");
+                boolean mekanism = Set.of("turbine_valve", "fission_reactor_port", "fusion_reactor_controller").contains(id.getPath());
+                var tile = reactors || mekanism ? p.serverLevel().getBlockEntity(pos) : null;
+                if (tile == null) {
+                    if (reactors || mekanism) f.add(id + " has no block entity");
+                    continue;
+                }
+                try {
+                    boolean ok;
+                    String why = "";
+                    if (mekanism) {
+                        Object data = tile.getClass().getMethod("getMultiblock").invoke(tile);
+                        ok = (boolean) data.getClass().getMethod("isFormed").invoke(data);
+                    } else {
+                        Object machine = ((Optional<?>) tile.getClass().getMethod("getMultiblockController").invoke(tile)).orElseThrow();
+                        ok = (boolean) machine.getClass().getMethod("isAssembled").invoke(machine);
+                        var error = (Optional<?>) machine.getClass().getMethod("getLastError").invoke(machine);
+                        if (error.isPresent()) why = ": " + ((Component) error.get().getClass().getMethod("getChatMessage").invoke(error.get())).getString();
+                    }
+                    if (ok) formed++;
+                    else f.add(id + " at " + pos.subtract(corner).toShortString() + " did not form" + why);
+                } catch (ReflectiveOperationException | RuntimeException e) {
+                    f.add(id + ": " + e);
+                }
+            }
+            if (formed + f.size() > 0) SelfTest.log("themed-rooms: " + formed + " parts of big machines asked, all formed but " + f.size());
+            return f;
+        });
+    }
+
+    /** A Mekanism turbine needs blades, which are no blocks but held by its rotor: the player adds them, so the test does too. */
+    private static void addBlades() {
+        SelfTest.onServer(p -> {
+            for (BlockPos pos : expected.keySet()) {
+                if (!BuiltInRegistries.BLOCK.getKey(expected.get(pos).getBlock()).getPath().equals("turbine_rotor")) continue;
+                var rotor = p.serverLevel().getBlockEntity(pos);
+                try {
+                    for (int i = 0; i < 2 && rotor != null; i++) rotor.getClass().getMethod("addBlade", boolean.class).invoke(rotor, true);
+                } catch (ReflectiveOperationException e) {
+                    SelfTest.log("themed-rooms: no blades: " + e);
+                }
+            }
+            return null;
+        });
+    }
+
+    /** Takes every turbine valve out and puts it back: a structure looks at itself again when one of its blocks changes. */
+    private static void touchValves() {
+        SelfTest.onServer(p -> {
+            for (BlockPos pos : expected.keySet()) {
+                BlockState valve = expected.get(pos);
+                if (!BuiltInRegistries.BLOCK.getKey(valve.getBlock()).getPath().equals("turbine_valve")) continue;
+                p.serverLevel().removeBlock(pos, false);
+                p.serverLevel().setBlockAndUpdate(pos, valve);
+            }
+            return null;
+        });
     }
 
     private static List<String> worldProblems() {
@@ -282,13 +355,13 @@ final class ThemedRoomsTest {
     }
 
     /**
-     * Every room (or those named in {@code EB_ROOMS}), one after the other: built, checked block by block, photographed
+     * Every room (or those named in {@code -Pebrooms=a,b}), one after the other: built, checked block by block, photographed
      * from outside and from the simulator's own cameras ({@code run/themed-cams.json}, written by its export), undone.
      */
     static SelfTest.Seq gallery() {
         SelfTest.Seq seq = new SelfTest.Seq("themed-gallery");
         setUp(seq);
-        String only = System.getenv("EB_ROOMS");
+        String only = System.getProperty("eb.selftest.rooms", "");
         JsonObject cams = new JsonObject();
         try {
             cams = JsonParser.parseString(Files.readString(mc().gameDirectory.toPath().resolve("themed-cams.json"))).getAsJsonObject();
@@ -299,7 +372,7 @@ final class ThemedRoomsTest {
         for (int i = 0; i < all.size(); i++) {
             int index = i;
             ThemedRooms.Room r = all.get(i);
-            if (only != null && !only.isBlank() && !List.of(only.split(",")).contains(r.id())) continue;
+            if (!only.isBlank() && !List.of(only.split(",")).contains(r.id())) continue;
             seq.run(() -> pick(index));
             hill(seq);
             seq.run(() -> {
@@ -378,7 +451,11 @@ final class ThemedRoomsTest {
                 .run(BuildPipelineClient::clearAnchor)
                 .run(() -> BuildModes.CLIENT.setBuildMode(BuildModeEnum.DISABLED))
                 .waitTicks(SelfTest.SETTLE)
-                .check(name + "-built", ThemedRoomsTest::worldProblems);
+                .check(name + "-built", ThemedRoomsTest::worldProblems)
+                .run(ThemedRoomsTest::addBlades).waitTicks(40)
+                .run(() -> SelfTest.log("themed-rooms: with blades, before a block is touched: " + machineProblems()))
+                .run(ThemedRoomsTest::touchValves).waitTicks(40)
+                .check(name + "-machines", ThemedRoomsTest::machineProblems);
 
         seq.run(() -> {
             mc().options.hideGui = true;
