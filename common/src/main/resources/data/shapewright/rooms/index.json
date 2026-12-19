@@ -1,0 +1,26 @@
+{
+  "rooms": [
+    {
+      "id": "create_clockwork_factory",
+      "mod": "create",
+      "size": [
+        59,
+        46,
+        115
+      ],
+      "blocks": 47679,
+      "spots": 1007,
+      "floor": 6,
+      "door": "north",
+      "cuts": [
+        15,
+        28
+      ],
+      "fallbacks": {
+        "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+        "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
+        "luminax:dim_white_luminax_slab": "minecraft:sea_lantern"
+      }
+    }
+  ]
+}

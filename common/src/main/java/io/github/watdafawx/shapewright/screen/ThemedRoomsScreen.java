@@ -1,0 +1,277 @@
+package io.github.watdafawx.shapewright.screen;
+
+import io.github.watdafawx.foxui.KitButton;
+import io.github.watdafawx.foxui.KitSwitch;
+import io.github.watdafawx.shapewright.buildmode.BuildSettings;
+import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitText;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
+import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.config.ServerConfig;
+import io.github.watdafawx.shapewright.platform.Services;
+import io.github.watdafawx.shapewright.shape.ShapeParams;
+import io.github.watdafawx.shapewright.shape.ThemedRooms;
+import io.github.watdafawx.shapewright.shape.ThemedRooms.Room;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.language.I18n;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BiConsumer;
+
+/**
+ * Picks one of the {@link ThemedRooms}: a list by mod, the room in 3D (whole, or cut open at each floor), and what it
+ * needs. Place makes it the active shape; Edit hands it to the Shape Generator, where its blocks can be swapped.
+ */
+public class ThemedRoomsScreen extends Screen implements KitScaled {
+
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("themed-rooms", 620, 360);
+    private static final int LIST_W = 178, ROW = 18, HEAD = 13;
+
+    /** The halls are long and low: they fit the view closer up than most shapes. */
+    private static final float WHOLE_ZOOM = 1.45f;
+
+    private final Screen parent;
+    /** Takes the room's shape and display name when the player wants to edit it. */
+    private final BiConsumer<ShapeParams, String> onEdit;
+    private final ShapePreview preview = new ShapePreview();
+    private @Nullable Room room = ThemedRooms.all().isEmpty() ? null : ThemedRooms.all().getFirst();
+    private boolean marked = true, sunk = true;
+    /** Floor the preview is cut open at, or -1 for the whole building. */
+    private int cut = -1;
+    private boolean turning;
+    private int panelW, panelH;
+
+    public ThemedRoomsScreen(Screen parent, BiConsumer<ShapeParams, String> onEdit) {
+        super(Component.translatable("shapewright.themed_rooms.title"));
+        this.parent = parent;
+        this.onEdit = onEdit;
+        preview.gizmo = false;
+        preview.yaw = 215; // the front door towards the viewer
+        preview.zoom = WHOLE_ZOOM;
+    }
+
+    @Override
+    public KitScaleBinding scaleBinding() {
+        return SCALE;
+    }
+
+    // ---- layout ---------------------------------------------------------------------------------------
+
+    private int panelX() { return (width - panelW) / 2; }
+    private int panelY() { return (height - panelH) / 2; }
+    private int listX() { return panelX() + 8; }
+    private int top() { return panelY() + 24; }
+    private int viewX() { return listX() + LIST_W + 8; }
+    private int viewW() { return panelX() + panelW - 8 - viewX(); }
+    private int viewY() { return top() + 22; }
+    private int viewH() { return panelY() + panelH - 32 - viewY(); }
+    private int switchY() { return panelY() + panelH - 32 - 2 * 20; }
+
+    @Override
+    protected void init() {
+        panelW = Math.min(width - 16, 760);
+        panelH = Math.min(height - 16, 460);
+        int px = panelX(), right = px + panelW - 8, by = panelY() + panelH - 25;
+        addRenderableWidget(KitUi.display(this, SCALE).trigger(right - 16, panelY() + 4));
+        if (room == null) return;
+
+        // What the preview shows: the whole building, then each floor with everything above it lifted off
+        int x = viewX();
+        for (int i = -1; i < room.cuts().length; i++) {
+            int floor = i;
+            Component label = floor < 0 ? Component.translatable("shapewright.themed_rooms.whole")
+                    : Component.translatable("shapewright.themed_rooms.floor", floor + 1);
+            int w = font.width(label) + 14;
+            addRenderableWidget(ScreenWidgets.flatButton(x, top(), w, 18, label, b -> showFloor(floor)).setSelected(cut == floor));
+            x += w + 4;
+        }
+
+        KitSwitch marks = new KitSwitch(KitTheme::get, listX(), switchY(), Component.translatable("shapewright.themed_rooms.spots"), marked, on -> marked = on);
+        marks.setTooltip(Tooltip.create(Component.translatable("shapewright.themed_rooms.spots.description")));
+        addRenderableWidget(marks);
+        KitSwitch dig = new KitSwitch(KitTheme::get, listX(), switchY() + 20, Component.translatable("shapewright.themed_rooms.sunk"), sunk, on -> sunk = on);
+        dig.setTooltip(Tooltip.create(Component.translatable("shapewright.themed_rooms.sunk.description")));
+        addRenderableWidget(dig);
+
+        addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("gui.cancel"), b -> onClose()).bounds(right - 60, by, 60, 18).build());
+        KitButton place = ScreenWidgets.primaryButton(right - 60 - 4 - 80, by, 80, 18, Component.translatable("shapewright.themed_rooms.place"), b -> place());
+        place.setTooltip(Tooltip.create(Component.translatable("shapewright.themed_rooms.place.description")));
+        addRenderableWidget(place);
+        Button edit = ScreenWidgets.flatBuilder(Component.translatable("shapewright.themed_rooms.edit"), b -> edit())
+                .tooltip(Tooltip.create(Component.translatable("shapewright.themed_rooms.edit.description")))
+                .bounds(right - 60 - 4 - 80 - 4 - 80, by, 80, 18).build();
+        addRenderableWidget(edit);
+    }
+
+    // ---- actions --------------------------------------------------------------------------------------
+
+    /** Cuts the preview open at a floor (0 is the lowest), or shows the whole building (-1). */
+    public void showFloor(int floor) {
+        cut = floor;
+        preview.layer = room == null || floor < 0 ? -1 : room.cuts()[floor];
+        preview.pitch = floor < 0 ? 28 : 48;
+        preview.zoom = floor < 0 ? WHOLE_ZOOM : 1.2f;
+        rebuildWidgets();
+    }
+
+    private void select(Room picked) {
+        room = picked;
+        showFloor(-1);
+    }
+
+    private ShapeParams design() {
+        return room.design(marked, sunk, BuildSettings.CLIENT.getReplaceMode());
+    }
+
+    public void place() {
+        if (room == null) return;
+        ShapeGeneratorScreen.place(design());
+        if (minecraft != null) minecraft.setScreen(null);
+    }
+
+    private void edit() {
+        if (room == null) return;
+        onEdit.accept(design(), I18n.get(room.nameKey()));
+        onClose();
+    }
+
+    @Override
+    public void onClose() {
+        if (minecraft != null) minecraft.setScreen(parent);
+    }
+
+    // ---- drawing --------------------------------------------------------------------------------------
+
+    @Override
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        KitUi.backdrop(g, 0, 0, width, height);
+        KitUi.panel(g, panelX(), panelY(), panelW, panelH);
+        KitUi.divider(g, panelX() + 6, panelY() + 19, panelW - 12);
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        super.render(g, mouseX, mouseY, partialTick);
+        KitUi.drawText(g, font, title, panelX() + 8, panelY() + 8, Role.TEXT);
+        if (room == null) {
+            KitUi.drawText(g, font, I18n.get("shapewright.themed_rooms.none"), listX(), top() + 4, Role.MUTED);
+            return;
+        }
+        int y = top();
+        for (Line line : lines()) {
+            if (line.room() == null) {
+                KitUi.drawText(g, font, line.text(), listX(), y + 3, Role.MUTED);
+            } else {
+                boolean hovered = mouseX >= listX() && mouseX < listX() + LIST_W && mouseY >= y && mouseY < y + ROW;
+                KitUi.row(g, listX(), y, LIST_W, ROW, hovered, line.room() == room);
+                g.drawString(font, font.plainSubstrByWidth(line.text(), LIST_W - 10), listX() + 5, y + 5, KitText.rowText(line.room() == room), false);
+            }
+            y += line.height();
+        }
+        y += 8;
+        int[] size = room.size();
+        y = wrapped(g, I18n.get(room.nameKey() + ".description"), y, Role.TEXT) + 5;
+        y = wrapped(g, I18n.get("shapewright.themed_rooms.size", size[0], size[2], size[1]), y, Role.MUTED);
+        y = wrapped(g, I18n.get("shapewright.themed_rooms.blocks", String.format("%,d", room.count(marked))), y, Role.MUTED) + 5;
+        for (Component warning : warnings()) y = wrapped(g, warning.getString(), y, Role.ERROR) + 3;
+
+        preview.render(g, font, viewX() + 1, viewY() + 1, viewW() - 2, viewH() - 2, ShapeParams.defaults(
+                io.github.watdafawx.shapewright.shape.ShapeType.SCHEMATIC).withSchematic(room.schematic(marked))
+                .withSubstitutions(design().substitutions()));
+    }
+
+    private int wrapped(GuiGraphics g, String text, int y, Role role) {
+        for (FormattedCharSequence line : font.split(Component.literal(text), LIST_W)) {
+            if (y + 9 > switchY() - 4) return y;
+            g.drawString(font, line, listX(), y, KitUi.color(role), false);
+            y += 10;
+        }
+        return y;
+    }
+
+    /** What stops the room from coming out as designed here: its mod is missing, or the server allows fewer blocks. */
+    private List<Component> warnings() {
+        List<Component> out = new ArrayList<>();
+        if (!Services.PLATFORM.isModLoaded(room.mod())) {
+            out.add(Component.translatable("shapewright.themed_rooms.no_mod", modName(room)));
+        }
+        if (minecraft != null && minecraft.player != null) {
+            int max = ServerConfig.INSTANCE.getMaxBlocksPlaced(minecraft.player);
+            if (room.count(marked) > max) out.add(Component.translatable("shapewright.themed_rooms.too_many", String.format("%,d", max)));
+        }
+        return out;
+    }
+
+    private static String modName(Room room) {
+        String key = "shapewright.themed_rooms.mod." + room.mod();
+        return I18n.exists(key) ? I18n.get(key) : Services.PLATFORM.modName(room.mod());
+    }
+
+    /** A line of the list: a mod's name (no room), or one of its rooms. */
+    private record Line(String text, @Nullable Room room) {
+        int height() { return room == null ? HEAD : ROW + 1; }
+    }
+
+    private static List<Line> lines() {
+        List<Line> out = new ArrayList<>();
+        String mod = null;
+        for (Room r : ThemedRooms.all()) {
+            if (!r.mod().equals(mod)) out.add(new Line(modName(r), null));
+            mod = r.mod();
+            out.add(new Line(I18n.get(r.nameKey()), r));
+        }
+        return out;
+    }
+
+    // ---- input ----------------------------------------------------------------------------------------
+
+    private boolean overView(double x, double y) {
+        return room != null && x >= viewX() && x < viewX() + viewW() && y >= viewY() && y < viewY() + viewH();
+    }
+
+    @Override
+    public boolean mouseClicked(double x, double y, int button) {
+        if (super.mouseClicked(x, y, button)) return true;
+        if (button != 0) return false;
+        if (overView(x, y)) return turning = true;
+        if (x < listX() || x >= listX() + LIST_W) return false;
+        int at = top();
+        for (Line line : lines()) {
+            if (line.room() != null && y >= at && y < at + ROW) {
+                if (line.room() != room) select(line.room());
+                return true;
+            }
+            at += line.height();
+        }
+        return false;
+    }
+
+    @Override
+    public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        if (!turning) return super.mouseDragged(x, y, button, dx, dy);
+        preview.drag(dx, dy);
+        return true;
+    }
+
+    @Override
+    public boolean mouseReleased(double x, double y, int button) {
+        turning = false;
+        return super.mouseReleased(x, y, button);
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+        if (!overView(x, y)) return super.mouseScrolled(x, y, scrollX, scrollY);
+        preview.scroll(design(), scrollY);
+        return true;
+    }
+}

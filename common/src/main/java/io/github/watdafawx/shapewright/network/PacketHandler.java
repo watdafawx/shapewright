@@ -231,8 +231,9 @@ public class PacketHandler {
                     shape.getInt(TerrainBlender.MARGIN), undoChanges);
         }
         // Then empty its hollows of ground, so rooms and tunnels under the surface come out as designed
-        if (shape != null && shape.type() == ShapeType.SCHEMATIC && shape.getInt(TerrainBlender.CLEAR) == 1) {
-            TerrainBlender.clearInside(player, level, blockSet.validPositions(), ServerConfig.INSTANCE.getMaxBlocksPlaced(player), undoChanges);
+        if (shape != null && shape.type() == ShapeType.SCHEMATIC && shape.getInt(TerrainBlender.CLEAR) != 0) {
+            TerrainBlender.clearInside(player, level, blockSet.validPositions(),
+                    shape.getInt(TerrainBlender.CLEAR) == TerrainBlender.CLEAR_DIG, ServerConfig.INSTANCE.getMaxBlocksPlaced(player), undoChanges);
         }
 
         int placed = 0;

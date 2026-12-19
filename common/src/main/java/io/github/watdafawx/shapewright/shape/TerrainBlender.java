@@ -33,6 +33,8 @@ public final class TerrainBlender {
     public static final String ENABLED = "blend_terrain", MARGIN = "blend_margin";
     /** Shape setting: clear natural ground out of the schematic's empty spaces when it is built (1) or leave it (0). */
     public static final String CLEAR = "clear_inside";
+    /** {@link #CLEAR} value: also take natural ground away where the build's own blocks go, so it can stand in a hillside. */
+    public static final int CLEAR_DIG = 2;
 
     private TerrainBlender() {}
 
@@ -180,15 +182,16 @@ public final class TerrainBlender {
      * columns, and nothing above a column's highest block, is touched. Only natural ground, ores, plants, leaves and logs
      * go; water, chests and anything built stay. In survival it needs breaking allowed and gives the drops.
      *
+     * @param dig   also clear the ground where the build's own blocks go
      * @param limit the most blocks to clear
      * @return how many were cleared
      */
-    public static int clearInside(ServerPlayer player, ServerLevel level, Collection<BlockPos> build, int limit,
+    public static int clearInside(ServerPlayer player, ServerLevel level, Collection<BlockPos> build, boolean dig, int limit,
                                   Map<BlockPos, UndoManager.BlockChange> undoChanges) {
         boolean survival = !player.isCreative();
         if (survival && !ServerConfig.INSTANCE.survivalAllowBreaking) return 0;
         int[] cleared = {0};
-        forEachHollow(build, pos -> {
+        java.util.function.Consumer<BlockPos> clear = pos -> {
             if (cleared[0] >= limit) return;
             BlockState now = level.getBlockState(pos);
             if (now.isAir() || !clearable(now)) return;
@@ -198,7 +201,9 @@ public final class TerrainBlender {
             // (what lay above a cleared block is a block of the build or more of the same space)
             set(level, at, now, Blocks.AIR.defaultBlockState(), undoChanges, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
             cleared[0]++;
-        });
+        };
+        if (dig) build.forEach(clear); // first: if the limit runs out, the walls matter more than the space between them
+        forEachHollow(build, clear);
         return cleared[0];
     }
 

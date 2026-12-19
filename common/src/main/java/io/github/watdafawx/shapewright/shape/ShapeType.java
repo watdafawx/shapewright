@@ -97,7 +97,7 @@ public enum ShapeType {
             ParamSpec.choice(ShapeMaterials.USE_SAVED_BLOCKS, 1, "held", "saved"),
             ParamSpec.choice(TerrainBlender.ENABLED, 0, "off", "on"),
             ParamSpec.count(TerrainBlender.MARGIN, 6, 1, 32),
-            ParamSpec.choice(TerrainBlender.CLEAR, 0, "off", "on"),
+            ParamSpec.choice(TerrainBlender.CLEAR, 0, "off", "on", "dig"),
             // Crop box: blocks cut off each side, set by dragging the box in the preview
             ParamSpec.count(SchematicCrop.KEYS[0], 0, 0, SchematicCrop.MAX), ParamSpec.count(SchematicCrop.KEYS[1], 0, 0, SchematicCrop.MAX),
             ParamSpec.count(SchematicCrop.KEYS[2], 0, 0, SchematicCrop.MAX), ParamSpec.count(SchematicCrop.KEYS[3], 0, 0, SchematicCrop.MAX),

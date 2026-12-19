@@ -881,6 +881,25 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
                         shape, 0));
     }
 
+    /** A card that opens the {@link ThemedRoomsScreen}. */
+    private Entry themedRoomsEntry() {
+        String name = I18n.get("shapewright.themed_rooms.title");
+        ShapeParams shape = cardShape(ShapeType.ARCH);
+        return new Entry(null, name, shape, false, () -> {
+            if (minecraft != null) minecraft.setScreen(new ThemedRoomsScreen(this, this::adoptRoom));
+        }, null, WellParts.BLUE, help(name, I18n.get("shapewright.themed_rooms.card.description"), shape, 0));
+    }
+
+    /** A themed room picked for editing becomes the design. */
+    private void adoptRoom(ShapeParams room, String name) {
+        params = room;
+        templateName = null;
+        editing = -1;
+        setName(name);
+        preview.layer = -1;
+        refresh();
+    }
+
     /** Goes straight to the Surface Designer; the design it makes comes back here as a schematic. */
     private void openSurfaceDesigner(boolean wall) {
         if (minecraft == null) return;
@@ -986,6 +1005,8 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
     private int fillStarterCards(int listW, String query, boolean searching) {
         int shown = 0;
         List<Entry> starters = new ArrayList<>();
+        Entry rooms = themedRoomsEntry();
+        if (ShapeLibrary.matches(query, rooms.label(), "create factory building machines mod")) starters.add(rooms);
         for (ShapeLibrary.Starter s : ShapeLibrary.starters()) {
             if (ShapeLibrary.matches(query, I18n.get(s.nameKey()))) starters.add(starterEntry(s));
         }

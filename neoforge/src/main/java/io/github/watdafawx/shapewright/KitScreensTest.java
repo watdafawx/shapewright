@@ -99,6 +99,7 @@ final class KitScreensTest {
         all.add(new Entry("materials", () -> new MaterialsScreen(null, needed)));
         all.add(new Entry("pixel-art", () -> new PixelArtScreen(null, s -> {})));
         all.add(new Entry("schematic-library", () -> new SchematicLibraryScreen(null, "", s -> {})));
+        all.add(new Entry("themed-rooms", () -> new io.github.watdafawx.shapewright.screen.ThemedRoomsScreen(null, (p, n) -> {})));
         all.add(new Entry("block-picker", () -> new BlockPickerScreen(null, net.minecraft.network.chat.Component.literal("Pick"), i -> {})));
         all.add(new Entry("radial-menu", () -> {
             RadialMenu.keepOpen = true; // it closes itself once its key is not held

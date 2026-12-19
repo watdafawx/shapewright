@@ -1,3 +1,10 @@
+## 5.19.48
+
+Update both the server and the client.
+
+- **Themed Rooms:** a new card under Starter designs in the Shape Generator with big ready-made halls in the style of other mods. The first one is the Clockwork Factory for Create: a 59 x 115 railway hall under a glass roof. Look at it in 3D, whole or cut open at each level, then place it or edit its blocks first. You get the building; machines, tracks and water are yours to add, and colored glass can mark where they belong.
+- **Dig it in:** schematics have a third setting for clearing the ground. It also digs away the ground where the walls and floors go, so a build can stand in a hillside or have a cellar. Undo brings the ground back.
+
 ## 5.19.47
 
 Only the client needs updating.

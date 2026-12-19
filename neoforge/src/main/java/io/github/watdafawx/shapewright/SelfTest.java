@@ -163,6 +163,7 @@ public final class SelfTest {
         out.add(StepsEditorTest.scenario());
         out.add(OpsEditorTest.scenario());
         out.add(BlockListTest.scenario());
+        if (net.neoforged.fml.ModList.get().isLoaded("create")) out.add(ThemedRoomsTest.scenario());
         out.add(KitScreensTest.scenario());
         out.add(EditorGotoTest.scenario());
         out.add(SculptEditorTest.scenario());

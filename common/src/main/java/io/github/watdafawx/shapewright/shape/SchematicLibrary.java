@@ -13,6 +13,7 @@ import io.github.watdafawx.shapewright.Constants;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -102,6 +103,8 @@ public final class SchematicLibrary {
     private static final Map<Path, Object> fileLocks = new ConcurrentHashMap<>();
     /** Uploaded schematics, parsed: "player/name" → the upload they came from. */
     private static final Map<String, Loaded> uploadCache = new ConcurrentHashMap<>();
+    /** Rooms shipped in the jar, parsed, by name. */
+    private static final Map<String, Loaded> themedCache = new ConcurrentHashMap<>();
 
     /** On the server while handling a player's build: whose uploads to look in. */
     private static final ThreadLocal<UUID> scope = new ThreadLocal<>();
@@ -136,6 +139,7 @@ public final class SchematicLibrary {
         UUID player = scope.get();
         SchematicUploads.Upload upload = player == null ? null : SchematicUploads.get(player, name);
         if (upload != null) return upload.hash();
+        if (ThemedRooms.has(name)) return 0; // shipped in the jar: never changes while the game runs
         Path file = find(name);
         if (file == null) return -1;
         try {
@@ -564,6 +568,10 @@ public final class SchematicLibrary {
             }
             return loaded;
         }
+        if (ThemedRooms.has(name)) {
+            Loaded loaded = themedCache.computeIfAbsent(name, SchematicLibrary::readThemed);
+            return loaded.failed ? null : loaded;
+        }
         Path file = find(name);
         if (file == null) return null;
         long modified;
@@ -584,6 +592,15 @@ public final class SchematicLibrary {
             }
         }
         return loaded.failed ? null : loaded;
+    }
+
+    private static Loaded readThemed(String name) {
+        try (InputStream in = ThemedRooms.open(name)) {
+            return new Loaded(0, sponge(NbtIo.readCompressed(in, NbtAccounter.create(MAX_NBT_BYTES))).blocks());
+        } catch (IOException | RuntimeException e) {
+            Constants.LOG.warn("[Shapewright] Cannot read themed room {}", name, e);
+            return new Loaded(0, Map.of(), null, true);
+        }
     }
 
     private static Loaded cached(Path file, long modified) {
@@ -722,6 +739,11 @@ public final class SchematicLibrary {
         String lower = file.getFileName().toString().toLowerCase(Locale.ROOT);
         if (lower.endsWith(NBT)) return structure(root);
         if (lower.endsWith(LITEMATIC)) return litematic(root);
+        return sponge(root);
+    }
+
+    /** Sponge schematic, version 2 or 3. */
+    private static Source sponge(CompoundTag root) {
         // Version 3 nests everything under "Schematic" and moves blocks into "Blocks"
         if (root.contains("Schematic", Tag.TAG_COMPOUND)) root = root.getCompound("Schematic");
         int width = root.getShort("Width") & 0xFFFF;
