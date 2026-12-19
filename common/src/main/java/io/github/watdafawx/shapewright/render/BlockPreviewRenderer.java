@@ -431,7 +431,7 @@ public class BlockPreviewRenderer {
             BuildHud.toast(Component.translatable("shapewright.message.preview_loading"), HudModel.Tone.QUIET);
             return;
         }
-        int max = ServerConfig.INSTANCE.getMaxBlocksPlaced(mc.player);
+        int max = ServerConfig.INSTANCE.getMaxBlocksPlaced(mc.player, BuildPipelineClient.limitShape());
         boolean overLimit = model.count() > max;
         if (announcedBig != model) {
             announcedBig = model;

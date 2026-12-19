@@ -1,5 +1,8 @@
 package io.github.watdafawx.shapewright;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import io.github.watdafawx.shapewright.buildmode.BuildModeEnum;
 import io.github.watdafawx.shapewright.buildmode.BuildModes;
 import io.github.watdafawx.shapewright.buildmode.BuildSettings;
@@ -11,9 +14,11 @@ import io.github.watdafawx.shapewright.network.PacketHandler;
 import io.github.watdafawx.shapewright.network.UndoPacket;
 import io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen;
 import io.github.watdafawx.shapewright.screen.ThemedRoomsScreen;
-import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import io.github.watdafawx.shapewright.shape.ShapeClientState;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
+import io.github.watdafawx.shapewright.render.BigGhost;
+import io.github.watdafawx.shapewright.shape.ShapeMaterials;
+import io.github.watdafawx.shapewright.shape.ShapeParams;
 import io.github.watdafawx.shapewright.shape.ShapeType;
 import io.github.watdafawx.shapewright.shape.ThemedRooms;
 import io.github.watdafawx.shapewright.utilities.BuildQueue;
@@ -29,12 +34,15 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.IntStream;
 
 import static io.github.watdafawx.shapewright.WorldEditorTest.mc;
 
@@ -44,13 +52,15 @@ import static io.github.watdafawx.shapewright.WorldEditorTest.mc;
  * it is untouched, and undo brings the hill back. {@code -Pebonly=themed-rooms}, with Create in the mods folder.
  */
 final class ThemedRoomsTest {
-    /** The top layer of the hill; its ground goes down to the world's bottom. */
-    private static final int TOP = -40, X = 12000, Z = 0, RX = 50, RZ = 80;
+    /** The middle of the hill, its top layer (its ground goes down to the world's bottom) and half its size. */
+    private static int TOP, X, Z, RX, RZ;
 
     private static ThemedRooms.Room room;
     private static BlockPos corner;
     private static Map<BlockPos, BlockState> expected;
     private static Cell low;
+
+    private static int strays;
 
     private ThemedRoomsTest() {}
 
@@ -101,11 +111,10 @@ final class ThemedRoomsTest {
                 .waitTicks(10).screenshotStep(name);
     }
 
-    /** Equal, apart from the sides a railing or girder joins: the game sets those from the blocks next to it. */
+    /** Equal, apart from the sides a railing, wall or girder joins and the corners of stairs: the game sets those itself. */
     private static boolean sameButJoined(BlockState file, BlockState now) {
         for (var property : file.getProperties()) {
-            boolean side = property instanceof net.minecraft.world.level.block.state.properties.BooleanProperty
-                    && Set.of("north", "east", "south", "west", "top", "bottom").contains(property.getName());
+            boolean side = Set.of("north", "east", "south", "west", "top", "bottom", "up", "shape", "distance").contains(property.getName());
             if (!side && !file.getValue(property).equals(now.getValue(property))) return false;
         }
         return true;
@@ -149,7 +158,7 @@ final class ThemedRoomsTest {
                         if (!now.isAir()) inside++;
                     } else if (y <= TOP ? !now.is(ground(y).getBlock()) && !(now.is(Blocks.DIRT) && y == TOP) : !now.isAir()) {
                         beside++;
-                        SelfTest.log("themed-rooms: " + now + " at " + pos.toShortString());
+                        if (strays++ < 12) SelfTest.log("themed-rooms: " + now + " at " + pos.toShortString());
                     }
                 }
             }
@@ -169,26 +178,37 @@ final class ThemedRoomsTest {
                     BlockState now = level.getBlockState(pos.set(x, y, z));
                     if (y <= TOP ? !now.is(ground(y).getBlock()) && !(now.is(Blocks.DIRT) && y == TOP) : !now.isAir()) {
                         wrong++;
-                        SelfTest.log("themed-rooms: " + now + " at " + pos.toShortString());
+                        if (strays++ < 12) SelfTest.log("themed-rooms: " + now + " at " + pos.toShortString());
                     }
                 }
             return wrong == 0 ? List.of() : List.of(wrong + " blocks are not as before the build");
         });
     }
 
-    static SelfTest.Seq scenario() {
-        SelfTest.Seq seq = new SelfTest.Seq("themed-rooms");
-        String[] config = {null};
-        int[] scale = {0}, ticking = {3};
-        boolean[] spawning = {true};
+    private static final String[] config = {null};
+    private static final int[] scale = {0}, ticking = {3}, distance = {12};
+    private static final boolean[] spawning = {true};
+
+    /** The room to build next, and a hill for it: as deep as its cellar, far from the other ones. */
+    private static void pick(int i) {
+        room = ThemedRooms.all().get(i);
+        X = 12000 + 400 * i;
+        Z = 0;
+        RX = room.size()[0] / 2 + 8;
+        RZ = room.size()[2] / 2 + 10;
+        TOP = -58 + room.floor();
+    }
+
+    private static void setUp(SelfTest.Seq seq) {
         seq.run(() -> {
-            room = ThemedRooms.all().getFirst();
             config[0] = ServerConfig.INSTANCE.toJson();
             ServerConfig.INSTANCE.copyFrom(new ServerConfig()); // the limits a new server has
             ServerConfig.INSTANCE.animateBuilds = false;
             scale[0] = mc().options.guiScale().get();
             mc().getWindow().setWindowed(1920, 1080);
             mc().options.guiScale().set(3);
+            distance[0] = mc().options.renderDistance().get();
+            mc().options.renderDistance().set(24); // the biggest builds are wider than the usual view
             mc().resizeDisplay();
             mc().getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE);
             mc().getToasts().clear();
@@ -196,16 +216,22 @@ final class ThemedRoomsTest {
             BuildSettings.CLIENT.setReplaceMode(BuildSettings.ReplaceMode.ONLY_AIR);
             KitTheme.setMode(KitThemeMode.DARK);
         }).onServerRun(p -> {
+            var rules = p.serverLevel().getGameRules();
+            rules.getRule(GameRules.RULE_DAYLIGHT).set(false, p.server);
+            ticking[0] = rules.getInt(GameRules.RULE_RANDOMTICKING);
+            spawning[0] = rules.getBoolean(GameRules.RULE_DOMOBSPAWNING);
+            rules.getRule(GameRules.RULE_RANDOMTICKING).set(0, p.server); // no grass creeping over the hill's bare sides
+            rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, p.server);
+            p.serverLevel().setDayTime(5000);
+        });
+    }
+
+    private static void hill(SelfTest.Seq seq) {
+        seq.onServerRun(p -> {
             SelfTest.clearPlayer(p);
             p.setGameMode(GameType.CREATIVE);
             p.getInventory().setItem(0, new ItemStack(Items.STONE, 64));
             var level = p.serverLevel();
-            level.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false, p.server);
-            ticking[0] = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
-            spawning[0] = level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING);
-            level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(0, p.server); // no grass creeping over the hill's bare sides
-            level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false, p.server);
-            level.setDayTime(5000);
             var pos = new BlockPos.MutableBlockPos();
             for (int x = X - RX; x <= X + RX; x++) for (int z = Z - RZ; z <= Z + RZ; z++)
                 for (int y = -62; y <= TOP; y++)
@@ -215,6 +241,13 @@ final class ThemedRoomsTest {
             p.getAbilities().flying = true;
             p.onUpdateAbilities();
         }).waitTicks(60);
+    }
+
+    static SelfTest.Seq scenario() {
+        SelfTest.Seq seq = new SelfTest.Seq("themed-rooms");
+        seq.run(() -> pick(IntStream.range(0, ThemedRooms.all().size()).filter(i -> ThemedRooms.all().get(i).mod().equals("create")).findFirst().orElseThrow()));
+        setUp(seq);
+        hill(seq);
 
         // ---- the screen
         seq.run(() -> {
@@ -225,9 +258,12 @@ final class ThemedRoomsTest {
                 .check("rooms-open", () -> mc().screen instanceof ThemedRoomsScreen ? List.of() : List.of("on " + mc().screen))
                 .run(() -> ((ThemedRoomsScreen) mc().screen).showFloor(0)).waitTicks(40).screenshotStep("rooms-level-1")
                 .run(() -> ((ThemedRoomsScreen) mc().screen).showFloor(1)).waitTicks(40).screenshotStep("rooms-level-2")
+                .run(() -> ((ThemedRoomsScreen) mc().screen).select(ThemedRooms.all().getLast())).waitTicks(40).screenshotStep("rooms-last")
+                .run(() -> ((ThemedRoomsScreen) mc().screen).select(room)).waitTicks(5)
                 .run(() -> press("shapewright.themed_rooms.edit")).waitTicks(40)
                 .check("rooms-edit", () -> mc().screen instanceof ShapeGeneratorScreen ? List.of() : List.of("on " + mc().screen))
                 .run(ThemedRoomsTest::openFromCard).waitTicks(10)
+                .run(() -> ((ThemedRoomsScreen) mc().screen).select(room)).waitTicks(5)
                 .run(() -> press("shapewright.themed_rooms.place")).waitTicks(5)
                 .check("rooms-place", () -> {
                     List<String> f = new ArrayList<>();
@@ -237,55 +273,130 @@ final class ThemedRoomsTest {
                     return f;
                 });
 
-        // ---- building it
-        seq.waitUntil(() -> BuildPipelineClient.getBigView() != null && BuildPipelineClient.getBigView().state().model() != null,
+        build(seq, "rooms");
+        shot(seq, "room-hall", 29.5, 22, 14, 29.5, 15, 110);
+        shot(seq, "room-hall-back", 29.5, 24, 100, 29.5, 10, 10);
+        undo(seq, "rooms");
+        tearDown(seq);
+        return seq;
+    }
+
+    /**
+     * Every room (or those named in {@code EB_ROOMS}), one after the other: built, checked block by block, photographed
+     * from outside and from the simulator's own cameras ({@code run/themed-cams.json}, written by its export), undone.
+     */
+    static SelfTest.Seq gallery() {
+        SelfTest.Seq seq = new SelfTest.Seq("themed-gallery");
+        setUp(seq);
+        String only = System.getenv("EB_ROOMS");
+        JsonObject cams = new JsonObject();
+        try {
+            cams = JsonParser.parseString(Files.readString(mc().gameDirectory.toPath().resolve("themed-cams.json"))).getAsJsonObject();
+        } catch (IOException e) {
+            SelfTest.log("themed-gallery: no cameras, only pictures from outside");
+        }
+        List<ThemedRooms.Room> all = ThemedRooms.all();
+        for (int i = 0; i < all.size(); i++) {
+            int index = i;
+            ThemedRooms.Room r = all.get(i);
+            if (only != null && !only.isBlank() && !List.of(only.split(",")).contains(r.id())) continue;
+            seq.run(() -> pick(index));
+            hill(seq);
+            seq.run(() -> {
+                mc().setScreen(new ThemedRoomsScreen(null, (p, n) -> { }));
+                ((ThemedRoomsScreen) mc().screen).select(r);
+            }).waitTicks(60).screenshotStep(r.id() + "-card").run(() -> press("shapewright.themed_rooms.place"));
+            build(seq, r.id());
+            int w = r.size()[0], h = r.size()[1], l = r.size()[2], up = h - r.floor();
+            double far = Math.max(w, Math.max(up, l * 0.7));
+            shot(seq, r.id() + "-front", w / 2.0 - far * 0.75, r.floor() + up * 0.75, -far * 0.6, w / 2.0, r.floor() + up * 0.35, l * 0.3);
+            shot(seq, r.id() + "-side", w + far * 0.8, r.floor() + up, l * 0.2, w / 2.0, r.floor() + up * 0.3, l * 0.55);
+            if (cams.has(r.id())) {
+                JsonObject c = cams.getAsJsonObject(r.id());
+                JsonArray o = c.getAsJsonArray("origin");
+                for (var e : c.getAsJsonObject("cams").entrySet()) {
+                    JsonArray from = e.getValue().getAsJsonArray().get(0).getAsJsonArray(), to = e.getValue().getAsJsonArray().get(1).getAsJsonArray();
+                    double[] v = new double[6];
+                    for (int a = 0; a < 3; a++) {
+                        v[a] = from.get(a).getAsDouble() - o.get(a).getAsDouble();
+                        v[a + 3] = to.get(a).getAsDouble() - o.get(a).getAsDouble();
+                    }
+                    shot(seq, r.id() + "-" + e.getKey(), v[0], v[1], v[2], v[3], v[4], v[5]);
+                }
+            }
+            undo(seq, r.id());
+        }
+        tearDown(seq);
+        return seq;
+    }
+
+    /** Waits for the preview of the active room, locks it, builds it and checks the world. */
+    private static void build(SelfTest.Seq seq, String name) {
+        seq.waitUntil(() -> BuildPipelineClient.getBigView() != null ? BuildPipelineClient.getBigView().state().model() != null
+                                : room.count(true) < BigGhost.THRESHOLD, // a smaller one is there within a frame
                         1200, "the room's preview never appeared")
                 .waitTicks(SelfTest.SETTLE)
                 .run(BuildPipelineClient::togglePreviewLock).waitTicks(5)
-                .check("rooms-locked", () -> {
+                .check(name + "-locked", () -> {
                     var view = BuildPipelineClient.getBigView();
-                    if (!BuildPipelineClient.previewLocked || view == null || view.state().model() == null) return List.of("it did not lock");
-                    corner = view.origin().offset(view.state().model().min());
-                    Map<Cell, BlockState> file = SchematicLibrary.states(room.schematic(true));
+                    if (!BuildPipelineClient.previewLocked) return List.of("it did not lock");
+                    int shown;
+                    if (view != null) {
+                        corner = view.origin().offset(view.state().model().min());
+                        shown = view.state().model().count();
+                    } else {
+                        var blocks = BuildPipelineClient.getAnchorBlocks();
+                        if (blocks == null) return List.of("it locked nothing");
+                        int[] min = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
+                        for (BlockPos b : blocks.keySet()) {
+                            min[0] = Math.min(min[0], b.getX());
+                            min[1] = Math.min(min[1], b.getY());
+                            min[2] = Math.min(min[2], b.getZ());
+                        }
+                        corner = new BlockPos(min[0], min[1], min[2]);
+                        shown = blocks.size();
+                    }
+                    Map<Cell, BlockState> file = ShapeMaterials.of(ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic(room.schematic(true))
+                            .withSubstitutions(ShapeClientState.getActive().substitutions()));
                     int x = Integer.MAX_VALUE, y = x, z = x;
                     for (Cell c : file.keySet()) { x = Math.min(x, c.x()); y = Math.min(y, c.y()); z = Math.min(z, c.z()); }
                     low = new Cell(x, y, z);
                     expected = new HashMap<>();
                     file.forEach((c, s) -> expected.put(corner.offset(c.x() - low.x(), c.y() - low.y(), c.z() - low.z()), s));
                     List<String> f = new ArrayList<>();
-                    if (file.size() != room.count(true)) f.add("the file has " + file.size() + " known blocks, the index says " + room.count(true));
-                    if (view.state().model().count() != file.size()) f.add("the preview has " + view.state().model().count() + " blocks of " + file.size());
+                    if (file.size() != room.count(true)) f.add("the file has " + file.size() + " blocks, the index says " + room.count(true));
+                    if (file.containsValue(ShapeMaterials.missing())) f.add("a block is missing and has no stand-in");
+                    if (shown != file.size()) f.add("the preview has " + shown + " blocks of " + file.size());
                     if (corner.getY() + room.floor() != TOP) f.add("the floor is at " + (corner.getY() + room.floor()) + ", the ground at " + TOP);
                     if (Math.abs(corner.getX() + room.size()[0] / 2 - X) > 1 || Math.abs(corner.getZ() + room.size()[2] / 2 - Z) > 1) f.add("not centered: " + corner);
                     return f;
                 });
-        seq.onServerRun(p -> p.teleportTo(p.serverLevel(), X - 55, TOP + 45, Z - 85, -35, 28)).waitTicks(80).screenshotStep("rooms-ghost")
+        seq.onServerRun(p -> p.teleportTo(p.serverLevel(), X - 55, TOP + 45, Z - RZ - 20, -35, 28)).waitTicks(80).screenshotStep(name + "-ghost")
                 .run(BuildPipelineClient::buildAnchor)
                 .waitUntil(ThemedRoomsTest::building, 600, "the server never started building")
                 .waitUntil(() -> !building(), 2400, "the build never finished")
                 .run(BuildPipelineClient::clearAnchor)
                 .run(() -> BuildModes.CLIENT.setBuildMode(BuildModeEnum.DISABLED))
                 .waitTicks(SelfTest.SETTLE)
-                .check("rooms-built", ThemedRoomsTest::worldProblems)
-                .run(() -> {
-                    mc().options.hideGui = true;
-                    mc().options.fov().set(85);
-                });
+                .check(name + "-built", ThemedRoomsTest::worldProblems);
 
-        shot(seq, "room-outside-door", -22, 38, -38, 29, 14, 50);
-        shot(seq, "room-outside-back", 85, 40, 135, 29, 14, 55);
-        shot(seq, "room-hall", 29.5, 22, 14, 29.5, 15, 110);
-        shot(seq, "room-hall-back", 29.5, 24, 100, 29.5, 10, 10);
-        shot(seq, "room-viaduct", 7, 20, 20, 40, 10, 75);
-        shot(seq, "room-floor", 20, 9, 30, 36, 8, 70);
+        seq.run(() -> {
+            mc().options.hideGui = true;
+            mc().options.fov().set(85);
+        });
+    }
 
+    private static void undo(SelfTest.Seq seq, String name) {
         seq.run(() -> mc().options.hideGui = false)
                 .run(() -> PacketHandler.sendToServer(new UndoPacket()))
                 .waitTicks(10)
                 .waitUntil(() -> !building(), 2400, "the undo never finished")
                 .waitTicks(SelfTest.SETTLE)
-                .check("rooms-undone", ThemedRoomsTest::hillProblems)
-                .onServerRun(p -> {
+                .check(name + "-undone", ThemedRoomsTest::hillProblems);
+    }
+
+    private static void tearDown(SelfTest.Seq seq) {
+        seq.onServerRun(p -> {
                     var rules = p.serverLevel().getGameRules();
                     rules.getRule(GameRules.RULE_RANDOMTICKING).set(ticking[0], p.server);
                     rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(spawning[0], p.server);
@@ -296,9 +407,9 @@ final class ThemedRoomsTest {
                     BuildPipelineClient.clearAnchor();
                     mc().options.fov().set(70);
                     mc().options.guiScale().set(scale[0]);
+                    mc().options.renderDistance().set(distance[0]);
                     mc().resizeDisplay();
                     KitTheme.setMode(KitThemeMode.AUTO);
                 });
-        return seq;
     }
 }

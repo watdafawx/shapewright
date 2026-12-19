@@ -1,26 +1,1030 @@
 {
-  "rooms": [
-    {
-      "id": "create_clockwork_factory",
-      "mod": "create",
-      "size": [
-        59,
-        46,
-        115
-      ],
-      "blocks": 47679,
-      "spots": 1007,
-      "floor": 6,
-      "door": "north",
-      "cuts": [
-        15,
-        28
-      ],
-      "fallbacks": {
-        "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
-        "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
-        "luminax:dim_white_luminax_slab": "minecraft:sea_lantern"
-      }
-    }
-  ]
+ "rooms": [
+  {
+   "id": "storehouse",
+   "mod": "minecraft",
+   "mods": [],
+   "size": [
+    71,
+    48,
+    78
+   ],
+   "blocks": 24780,
+   "spots": 0,
+   "floor": 5,
+   "door": "north",
+   "cuts": [
+    12,
+    26
+   ],
+   "fallbacks": {
+    "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern"
+   }
+  },
+  {
+   "id": "deep_forge",
+   "mod": "minecraft",
+   "mods": [],
+   "size": [
+    145,
+    85,
+    146
+   ],
+   "blocks": 47192,
+   "spots": 0,
+   "floor": 4,
+   "door": "north",
+   "cuts": [
+    11,
+    44
+   ],
+   "fallbacks": {
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "luminax:orange_luminax_block": "minecraft:shroomlight"
+   }
+  },
+  {
+   "id": "magic_conclave",
+   "mod": "mix",
+   "mods": [
+    "ars_nouveau",
+    "occultism",
+    "neovitae"
+   ],
+   "size": [
+    107,
+    64,
+    98
+   ],
+   "blocks": 32897,
+   "spots": 261,
+   "floor": 6,
+   "door": "north",
+   "cuts": [
+    13,
+    35
+   ],
+   "fallbacks": {
+    "dyenamicsandfriends:luminax_dim_lavender_luminax_block": "minecraft:pearlescent_froglight",
+    "ars_nouveau:sourcestone_mosaic": "minecraft:gray_concrete",
+    "ars_nouveau:archwood_planks": "minecraft:stone_bricks",
+    "neovitae:obsidian_tile_path": "minecraft:nether_bricks",
+    "neovitae:stone_tile_path": "minecraft:polished_basalt",
+    "ars_nouveau:gilded_sourcestone_small_bricks": "minecraft:blue_terracotta",
+    "luminax:light_blue_luminax_block": "minecraft:sea_lantern",
+    "luminax:orange_luminax_block": "minecraft:shroomlight",
+    "occultism:polished_otherrock": "minecraft:deepslate_tiles",
+    "occultism:otherstone_bricks": "minecraft:white_concrete",
+    "luminax:purple_luminax_block": "minecraft:pearlescent_froglight",
+    "occultism:chiseled_otherstone_bricks": "minecraft:white_concrete",
+    "ars_nouveau:smooth_sourcestone": "minecraft:magenta_terracotta",
+    "neovitae:bloodstone_brick": "minecraft:red_concrete",
+    "ars_nouveau:gilded_sourcestone_small_bricks_slab": "minecraft:polished_deepslate_slab",
+    "occultism:polished_otherstone": "minecraft:white_concrete",
+    "occultism:otherrock_bricks": "minecraft:blackstone",
+    "ars_nouveau:source_gem_block": "minecraft:amethyst_block",
+    "ars_nouveau:sourcestone_large_bricks": "minecraft:blue_terracotta",
+    "ars_nouveau:gilded_sourcestone_mosaic_slab": "minecraft:polished_blackstone_slab",
+    "occultism:polished_otherstone_wall": "minecraft:end_stone_brick_wall",
+    "occultism:chiseled_otherrock_bricks": "minecraft:blackstone",
+    "occultism:spirit_attuned_crystal": "minecraft:amethyst_cluster",
+    "occultism:large_candle_white": "minecraft:white_candle",
+    "ars_nouveau:sourcestone_large_bricks_stairs": "minecraft:polished_blackstone_stairs",
+    "ars_nouveau:blue_archwood_log": "minecraft:tuff",
+    "occultism:silver_block": "minecraft:smooth_stone",
+    "ars_nouveau:purple_archwood_log": "minecraft:tuff",
+    "occultism:otherrock_bricks_stairs": "minecraft:polished_blackstone_stairs",
+    "luminax:dim_light_blue_luminax_block": "minecraft:sea_lantern",
+    "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
+    "neovitae:blood_stained_glass": "minecraft:red_stained_glass",
+    "ars_nouveau:sourcestone_small_bricks": "minecraft:gray_concrete",
+    "luminax:dim_purple_luminax_block": "minecraft:pearlescent_froglight",
+    "ars_nouveau:archwood_slab": "minecraft:stone_brick_slab",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "occultism:spirit_lantern": "minecraft:soul_lantern",
+    "neovitae:demon_lantern": "minecraft:lantern",
+    "luminax:white_luminax_block": "minecraft:sea_lantern",
+    "occultism:polished_otherstone_slab": "minecraft:end_stone_brick_slab",
+    "neovitae:hellforged_block": "minecraft:white_concrete",
+    "ars_nouveau:gilded_sourcestone_small_bricks_stairs": "minecraft:polished_deepslate_stairs",
+    "occultism:otherrock": "minecraft:polished_blackstone_bricks",
+    "occultism:otherrock_stairs": "minecraft:polished_blackstone_stairs",
+    "occultism:polished_otherstone_stairs": "minecraft:end_stone_brick_stairs",
+    "occultism:otherrock_slab": "minecraft:polished_blackstone_slab",
+    "luminax:light_blue_luminax_wall": "minecraft:end_rod",
+    "luminax:purple_luminax_wall": "minecraft:end_rod"
+   }
+  },
+  {
+   "id": "tech_processing_plant",
+   "mod": "mix",
+   "mods": [
+    "oritech",
+    "mekanism",
+    "enderio"
+   ],
+   "size": [
+    84,
+    65,
+    98
+   ],
+   "blocks": 49731,
+   "spots": 36,
+   "floor": 3,
+   "door": "north",
+   "cuts": [
+    10,
+    34
+   ],
+   "fallbacks": {
+    "modern_industrialization:steel_machine_casing": "minecraft:chiseled_deepslate",
+    "enderio:soularium_block": "minecraft:cyan_terracotta",
+    "enderio:conductive_alloy_block": "minecraft:bricks",
+    "enderio:pulsating_alloy_block": "minecraft:dark_prismarine",
+    "enderio:energetic_alloy_block": "minecraft:bamboo_mosaic",
+    "enderio:vibrant_alloy_block": "minecraft:birch_planks",
+    "luminax:orange_luminax_block": "minecraft:shroomlight",
+    "dyenamicsandfriends:luminax_dim_mint_luminax_block": "minecraft:verdant_froglight",
+    "enderio:dark_steel_block": "minecraft:tuff",
+    "luminax:light_blue_luminax_block": "minecraft:sea_lantern",
+    "factory_blocks:grate": "minecraft:smooth_basalt",
+    "factory_blocks:large_plating": "minecraft:cobbled_deepslate",
+    "factory_blocks:hazard": "minecraft:oak_planks",
+    "connectedglass:borderless_glass": "minecraft:glass",
+    "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
+    "create:industrial_iron_block": "minecraft:cobbled_deepslate",
+    "luminax:orange_luminax_wall": "minecraft:end_rod",
+    "oritech:iron_plating_block": "minecraft:smooth_stone",
+    "dyenamicsandfriends:luminax_dim_mint_luminax_wall": "minecraft:end_rod",
+    "luminax:light_blue_luminax_wall": "minecraft:end_rod",
+    "enderio:vibrant_capacitor_bank": "minecraft:basalt",
+    "oritech:machine_plating_block": "minecraft:waxed_copper_block",
+    "luminax:dim_light_blue_luminax_block": "minecraft:sea_lantern",
+    "dyenamicsandfriends:luminax_mint_luminax_block": "minecraft:verdant_froglight",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "luminax:orange_luminax_slab": "minecraft:shroomlight",
+    "dyenamicsandfriends:luminax_dim_mint_luminax_slab": "minecraft:verdant_froglight",
+    "luminax:light_blue_luminax_slab": "minecraft:sea_lantern",
+    "oritech:energy_pipe_duct_block": "minecraft:cyan_terracotta",
+    "oritech:fluid_pipe_duct_block": "minecraft:cobbled_deepslate",
+    "oritech:item_pipe_duct_block": "minecraft:deepslate_bricks",
+    "luminax:dim_orange_luminax_slab": "minecraft:shroomlight"
+   }
+  },
+  {
+   "id": "nexus_base",
+   "mod": "mix",
+   "mods": [
+    "ae2",
+    "oritech",
+    "mekanism",
+    "enderio",
+    "modern_industrialization",
+    "ars_nouveau",
+    "occultism",
+    "neovitae"
+   ],
+   "size": [
+    270,
+    103,
+    297
+   ],
+   "blocks": 335867,
+   "spots": 1129,
+   "floor": 6,
+   "door": "north",
+   "cuts": [
+    13,
+    33
+   ],
+   "fallbacks": {
+    "ars_nouveau:sourcestone_mosaic": "minecraft:gray_concrete",
+    "ars_nouveau:archwood_planks": "minecraft:stone_bricks",
+    "occultism:polished_otherrock": "minecraft:deepslate_tiles",
+    "occultism:otherstone_bricks": "minecraft:white_concrete",
+    "ars_nouveau:gilded_sourcestone_small_bricks": "minecraft:blue_terracotta",
+    "luminax:light_blue_luminax_block": "minecraft:sea_lantern",
+    "occultism:chiseled_otherstone_bricks": "minecraft:white_concrete",
+    "luminax:purple_luminax_block": "minecraft:pearlescent_froglight",
+    "dyenamicsandfriends:luminax_dim_lavender_luminax_block": "minecraft:pearlescent_froglight",
+    "neovitae:stone_tile_path": "minecraft:polished_basalt",
+    "neovitae:obsidian_tile_path": "minecraft:nether_bricks",
+    "luminax:orange_luminax_block": "minecraft:shroomlight",
+    "ae2:smooth_sky_stone_block": "minecraft:blackstone",
+    "ars_nouveau:smooth_sourcestone": "minecraft:magenta_terracotta",
+    "occultism:polished_otherstone": "minecraft:white_concrete",
+    "ars_nouveau:gilded_sourcestone_small_bricks_slab": "minecraft:polished_deepslate_slab",
+    "neovitae:bloodstone_brick": "minecraft:red_concrete",
+    "luminax:dim_purple_luminax_block": "minecraft:pearlescent_froglight",
+    "ars_nouveau:source_gem_block": "minecraft:amethyst_block",
+    "luminax:dim_light_blue_luminax_block": "minecraft:sea_lantern",
+    "oritech:item_pipe_duct_block": "minecraft:deepslate_bricks",
+    "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
+    "oritech:energy_pipe_duct_block": "minecraft:cyan_terracotta",
+    "modern_industrialization:steel_machine_casing": "minecraft:chiseled_deepslate",
+    "enderio:soularium_block": "minecraft:cyan_terracotta",
+    "enderio:conductive_alloy_block": "minecraft:bricks",
+    "enderio:pulsating_alloy_block": "minecraft:dark_prismarine",
+    "enderio:energetic_alloy_block": "minecraft:bamboo_mosaic",
+    "enderio:vibrant_alloy_block": "minecraft:birch_planks",
+    "enderio:dark_steel_block": "minecraft:tuff",
+    "dyenamicsandfriends:luminax_dim_mint_luminax_block": "minecraft:verdant_froglight",
+    "connectedglass:borderless_glass": "minecraft:glass",
+    "factory_blocks:large_plating": "minecraft:cobbled_deepslate",
+    "factory_blocks:grate": "minecraft:smooth_basalt",
+    "factory_blocks:hazard": "minecraft:oak_planks",
+    "ars_nouveau:sourcestone_large_bricks": "minecraft:blue_terracotta",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "ars_nouveau:gilded_sourcestone_mosaic": "minecraft:gray_concrete",
+    "ae2:sky_stone_brick": "minecraft:blackstone",
+    "megacells:sky_steel_block": "minecraft:blackstone",
+    "extendedae:assembler_matrix_wall": "minecraft:nether_bricks",
+    "ars_nouveau:gilded_sourcestone_mosaic_slab": "minecraft:polished_blackstone_slab",
+    "create:industrial_iron_block": "minecraft:cobbled_deepslate",
+    "occultism:otherrock_bricks": "minecraft:blackstone",
+    "occultism:chiseled_otherrock_bricks": "minecraft:blackstone",
+    "occultism:polished_otherstone_wall": "minecraft:end_stone_brick_wall",
+    "occultism:spirit_attuned_crystal": "minecraft:amethyst_cluster",
+    "occultism:large_candle_white": "minecraft:white_candle",
+    "extended_industrialization:steel_plated_bricks": "minecraft:deepslate_bricks",
+    "ars_nouveau:purple_archwood_log": "minecraft:tuff",
+    "ae2:fluix_block": "minecraft:blue_terracotta",
+    "ae2:sky_stone_block": "minecraft:blackstone",
+    "ae2:smooth_quartz_block": "minecraft:white_concrete",
+    "ae2:smooth_sky_stone_wall": "minecraft:nether_brick_wall",
+    "ae2:smooth_sky_stone_slab": "minecraft:nether_brick_slab",
+    "luminax:light_blue_luminax_wall": "minecraft:end_rod",
+    "ae2:smooth_sky_stone_stairs": "minecraft:nether_brick_stairs",
+    "ars_nouveau:sourcestone_large_bricks_stairs": "minecraft:polished_blackstone_stairs",
+    "ars_nouveau:blue_archwood_log": "minecraft:tuff",
+    "luminax:orange_luminax_wall": "minecraft:end_rod",
+    "oritech:iron_plating_block": "minecraft:smooth_stone",
+    "dyenamicsandfriends:luminax_dim_mint_luminax_wall": "minecraft:end_rod",
+    "occultism:otherrock_bricks_stairs": "minecraft:polished_blackstone_stairs",
+    "enderio:vibrant_capacitor_bank": "minecraft:basalt",
+    "occultism:silver_block": "minecraft:smooth_stone",
+    "modern_industrialization:steel_machine_casing_pipe": "minecraft:polished_blackstone_bricks",
+    "modern_industrialization:stainless_steel_machine_casing_pipe": "minecraft:cobblestone",
+    "modern_industrialization:frostproof_machine_casing": "minecraft:prismarine_bricks",
+    "modern_industrialization:heatproof_machine_casing": "minecraft:exposed_copper",
+    "modern_industrialization:clean_stainless_steel_machine_casing": "minecraft:andesite",
+    "modern_industrialization:solid_titanium_machine_casing": "minecraft:purpur_block",
+    "modern_industrialization:plasma_handling_iridium_machine_casing": "minecraft:calcite",
+    "modern_industrialization:fire_clay_bricks": "minecraft:oak_planks",
+    "modern_industrialization:iridium_machine_casing_pipe": "minecraft:white_concrete",
+    "modern_industrialization:titanium_machine_casing_pipe": "minecraft:amethyst_block",
+    "modern_industrialization:highly_advanced_machine_hull": "minecraft:quartz_bricks",
+    "modern_industrialization:nuclear_casing": "minecraft:gilded_blackstone",
+    "ars_nouveau:sourcestone_small_bricks": "minecraft:gray_concrete",
+    "oritech:machine_plating_block": "minecraft:waxed_copper_block",
+    "dyenamicsandfriends:luminax_mint_luminax_block": "minecraft:verdant_froglight",
+    "neovitae:blood_stained_glass": "minecraft:red_stained_glass",
+    "modern_industrialization:fusion_chamber": "minecraft:white_concrete",
+    "modern_industrialization:bronze_plated_bricks": "minecraft:yellow_terracotta",
+    "modern_industrialization:cupronickel_coil": "minecraft:terracotta",
+    "modern_industrialization:kanthal_coil": "minecraft:yellow_terracotta",
+    "modern_industrialization:blastproof_casing": "minecraft:gilded_blackstone",
+    "modern_industrialization:bronze_machine_casing_pipe": "minecraft:yellow_terracotta",
+    "modern_industrialization:nuclear_alloy_machine_casing_pipe": "minecraft:blackstone",
+    "luminax:purple_luminax_wall": "minecraft:end_rod",
+    "ars_nouveau:archwood_slab": "minecraft:stone_brick_slab",
+    "luminax:orange_luminax_slab": "minecraft:shroomlight",
+    "dyenamicsandfriends:luminax_dim_mint_luminax_slab": "minecraft:verdant_froglight",
+    "luminax:light_blue_luminax_slab": "minecraft:sea_lantern",
+    "occultism:spirit_lantern": "minecraft:soul_lantern",
+    "neovitae:demon_lantern": "minecraft:lantern",
+    "extended_industrialization:superconductor_tesla_winding": "minecraft:prismarine_bricks",
+    "occultism:polished_otherstone_slab": "minecraft:end_stone_brick_slab",
+    "luminax:white_luminax_block": "minecraft:sea_lantern",
+    "neovitae:hellforged_block": "minecraft:white_concrete",
+    "extended_industrialization:polished_silver_machine_casing": "minecraft:smooth_stone",
+    "occultism:otherrock_stairs": "minecraft:polished_blackstone_stairs",
+    "occultism:otherrock": "minecraft:polished_blackstone_bricks",
+    "ars_nouveau:gilded_sourcestone_small_bricks_stairs": "minecraft:polished_deepslate_stairs",
+    "luminax:dim_white_luminax_slab": "minecraft:sea_lantern",
+    "occultism:polished_otherstone_stairs": "minecraft:end_stone_brick_stairs",
+    "factory_blocks:circuit": "minecraft:chiseled_deepslate",
+    "occultism:otherrock_slab": "minecraft:polished_blackstone_slab",
+    "oritech:fluid_pipe_duct_block": "minecraft:cobbled_deepslate",
+    "modern_industrialization:iridium_block": "minecraft:quartz_bricks",
+    "luminax:dim_orange_luminax_slab": "minecraft:shroomlight",
+    "luminax:purple_luminax_slab": "minecraft:pearlescent_froglight"
+   }
+  },
+  {
+   "id": "create_clockwork_factory",
+   "mod": "create",
+   "mods": [
+    "create"
+   ],
+   "size": [
+    103,
+    62,
+    143
+   ],
+   "blocks": 75793,
+   "spots": 977,
+   "floor": 6,
+   "door": "north",
+   "cuts": [
+    15,
+    28
+   ],
+   "fallbacks": {
+    "create:small_deepslate_bricks": "minecraft:basalt",
+    "create:polished_cut_deepslate": "minecraft:basalt",
+    "create:cut_deepslate_bricks": "minecraft:basalt",
+    "create:polished_cut_deepslate_stairs": "minecraft:polished_deepslate_stairs",
+    "create:andesite_casing": "minecraft:tuff_bricks",
+    "create:brass_casing": "minecraft:spruce_planks",
+    "create:copper_casing": "minecraft:mud_bricks",
+    "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
+    "create:polished_cut_limestone": "minecraft:white_terracotta",
+    "create:brass_block": "minecraft:bamboo_mosaic",
+    "create:framed_glass": "minecraft:glass",
+    "create:limestone_pillar": "minecraft:white_terracotta",
+    "create:cut_veridium": "minecraft:dark_prismarine",
+    "create:cut_veridium_bricks": "minecraft:dark_prismarine",
+    "create:small_limestone_bricks": "minecraft:white_terracotta",
+    "create:small_limestone_brick_stairs": "minecraft:diorite_stairs",
+    "create:cut_limestone_bricks": "minecraft:white_terracotta",
+    "create:brass_bars": "minecraft:iron_bars",
+    "create:metal_girder": "minecraft:iron_bars",
+    "create:veridium_pillar": "minecraft:dark_prismarine",
+    "create:cut_veridium_wall": "minecraft:polished_deepslate_wall",
+    "create:copper_tiles": "minecraft:waxed_copper_block",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "create:cut_veridium_slab": "minecraft:polished_deepslate_slab",
+    "create:copper_tile_slab": "minecraft:brick_slab",
+    "luminax:dim_white_luminax_slab": "minecraft:sea_lantern",
+    "create:polished_cut_crimsite": "minecraft:red_terracotta",
+    "create:polished_cut_veridium_slab": "minecraft:polished_deepslate_slab",
+    "create:ornate_iron_window": "minecraft:glass",
+    "create:industrial_iron_block": "minecraft:cobbled_deepslate",
+    "create:andesite_alloy_block": "minecraft:andesite",
+    "create:polished_cut_calcite": "minecraft:smooth_quartz",
+    "create:polished_cut_scorchia": "minecraft:chiseled_deepslate",
+    "create:industrial_iron_window": "minecraft:glass",
+    "create:oxidized_copper_shingles": "minecraft:oxidized_copper"
+   }
+  },
+  {
+   "id": "ae2_vault",
+   "mod": "ae2",
+   "mods": [
+    "ae2"
+   ],
+   "size": [
+    83,
+    69,
+    83
+   ],
+   "blocks": 40308,
+   "spots": 676,
+   "floor": 6,
+   "door": "north",
+   "cuts": [
+    13,
+    37
+   ],
+   "fallbacks": {
+    "ae2:smooth_sky_stone_block": "minecraft:blackstone",
+    "luminax:dim_purple_luminax_block": "minecraft:pearlescent_froglight",
+    "ae2:sky_stone_brick": "minecraft:blackstone",
+    "megacells:sky_steel_block": "minecraft:blackstone",
+    "extendedae:assembler_matrix_wall": "minecraft:nether_bricks",
+    "luminax:light_blue_luminax_block": "minecraft:sea_lantern",
+    "connectedglass:borderless_glass": "minecraft:glass",
+    "luminax:dim_light_blue_luminax_block": "minecraft:sea_lantern",
+    "ae2:fluix_block": "minecraft:blue_terracotta",
+    "luminax:purple_luminax_block": "minecraft:pearlescent_froglight",
+    "ae2:sky_stone_block": "minecraft:blackstone",
+    "ae2:smooth_quartz_block": "minecraft:white_concrete",
+    "ae2:smooth_sky_stone_wall": "minecraft:nether_brick_wall",
+    "ae2:smooth_sky_stone_slab": "minecraft:nether_brick_slab",
+    "luminax:light_blue_luminax_wall": "minecraft:end_rod",
+    "ae2:smooth_sky_stone_stairs": "minecraft:nether_brick_stairs",
+    "luminax:purple_luminax_wall": "minecraft:end_rod",
+    "luminax:light_blue_luminax_slab": "minecraft:sea_lantern",
+    "luminax:purple_luminax_slab": "minecraft:pearlescent_froglight"
+   }
+  },
+  {
+   "id": "ae2_data_cathedral",
+   "mod": "ae2",
+   "mods": [
+    "ae2"
+   ],
+   "size": [
+    69,
+    97,
+    103
+   ],
+   "blocks": 60908,
+   "spots": 380,
+   "floor": 0,
+   "door": "north",
+   "cuts": [
+    7,
+    48
+   ],
+   "fallbacks": {
+    "ae2:sky_stone_brick": "minecraft:blackstone",
+    "extendedae:assembler_matrix_wall": "minecraft:nether_bricks",
+    "megacells:sky_steel_block": "minecraft:blackstone",
+    "luminax:dim_light_blue_luminax_block": "minecraft:sea_lantern",
+    "ae2:quartz_pillar": "minecraft:smooth_stone",
+    "ae2:smooth_quartz_block": "minecraft:white_concrete",
+    "ae2:smooth_sky_stone_wall": "minecraft:nether_brick_wall",
+    "luminax:dim_purple_luminax_block": "minecraft:pearlescent_froglight",
+    "ae2:fluix_block": "minecraft:blue_terracotta",
+    "ae2:sky_stone_small_brick": "minecraft:blackstone",
+    "luminax:purple_luminax_block": "minecraft:pearlescent_froglight",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "luminax:light_blue_luminax_block": "minecraft:sea_lantern",
+    "ae2:smooth_sky_stone_block": "minecraft:blackstone",
+    "ae2:smooth_sky_stone_slab": "minecraft:nether_brick_slab",
+    "ae2:quartz_vibrant_glass": "minecraft:glass",
+    "luminax:dim_light_blue_luminax_wall": "minecraft:end_rod",
+    "luminax:white_luminax_block": "minecraft:sea_lantern",
+    "ae2:sky_stone_brick_wall": "minecraft:nether_brick_wall",
+    "luminax:light_blue_luminax_wall": "minecraft:end_rod"
+   }
+  },
+  {
+   "id": "ae2_quantum_gate",
+   "mod": "ae2",
+   "mods": [
+    "ae2"
+   ],
+   "size": [
+    77,
+    81,
+    111
+   ],
+   "blocks": 49642,
+   "spots": 70,
+   "floor": 1,
+   "door": "north",
+   "cuts": [
+    8,
+    41
+   ],
+   "fallbacks": {
+    "ae2:smooth_sky_stone_block": "minecraft:blackstone",
+    "megacells:sky_steel_block": "minecraft:blackstone",
+    "luminax:light_blue_luminax_block": "minecraft:sea_lantern",
+    "ae2:sky_stone_small_brick": "minecraft:blackstone",
+    "luminax:dim_light_blue_luminax_block": "minecraft:sea_lantern",
+    "luminax:dim_light_blue_luminax_wall": "minecraft:end_rod",
+    "ae2:smooth_sky_stone_wall": "minecraft:nether_brick_wall",
+    "ae2:sky_stone_brick": "minecraft:blackstone",
+    "luminax:dim_purple_luminax_wall": "minecraft:end_rod",
+    "ae2:smooth_sky_stone_slab": "minecraft:nether_brick_slab",
+    "luminax:dim_purple_luminax_block": "minecraft:pearlescent_froglight",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "luminax:purple_luminax_block": "minecraft:pearlescent_froglight",
+    "luminax:purple_luminax_wall": "minecraft:end_rod"
+   }
+  },
+  {
+   "id": "ae2_quantum_citadel",
+   "mod": "ae2",
+   "mods": [
+    "ae2",
+    "neoecoae",
+    "advanced_ae",
+    "extendedae",
+    "megacells"
+   ],
+   "size": [
+    151,
+    85,
+    130
+   ],
+   "blocks": 95033,
+   "spots": 2982,
+   "floor": 4,
+   "door": "north",
+   "cuts": [
+    11,
+    44
+   ],
+   "fallbacks": {
+    "ae2:smooth_sky_stone_block": "minecraft:blackstone",
+    "luminax:dim_purple_luminax_block": "minecraft:pearlescent_froglight",
+    "neoecoae:energized_fluix_crystal_block": "minecraft:blue_terracotta",
+    "megacells:sky_steel_block": "minecraft:blackstone",
+    "luminax:dim_light_blue_luminax_block": "minecraft:sea_lantern",
+    "neoecoae:energized_crystal_block": "minecraft:prismarine_bricks",
+    "neoecoae:energized_superconductive_block": "minecraft:cobblestone",
+    "ae2:sky_stone_brick": "minecraft:blackstone",
+    "advanced_ae:quantum_alloy_block": "minecraft:purple_concrete",
+    "connectedglass:borderless_glass": "minecraft:glass",
+    "neoecoae:aluminum_alloy_casing": "minecraft:white_terracotta",
+    "neoecoae:black_tungsten_alloy_casing": "minecraft:stone_bricks",
+    "luminax:purple_luminax_block": "minecraft:pearlescent_froglight",
+    "neoecoae:black_tungsten_alloy_block": "minecraft:smooth_basalt",
+    "neoecoae:cryogenic_aluminum_alloy_casing": "minecraft:smooth_stone",
+    "luminax:light_blue_luminax_block": "minecraft:sea_lantern",
+    "ae2:smooth_sky_stone_stairs": "minecraft:nether_brick_stairs",
+    "advanced_ae:quantum_alloy_wall": "minecraft:stone_brick_wall",
+    "ae2:smooth_sky_stone_wall": "minecraft:nether_brick_wall",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "megacells:sky_osmium_block": "minecraft:polished_basalt",
+    "luminax:dim_light_blue_luminax_slab": "minecraft:sea_lantern",
+    "luminax:light_blue_luminax_slab": "minecraft:sea_lantern",
+    "luminax:purple_luminax_slab": "minecraft:pearlescent_froglight",
+    "advanced_ae:quantum_alloy_slab": "minecraft:stone_brick_slab",
+    "advanced_ae:quantum_alloy_stairs": "minecraft:stone_brick_stairs",
+    "ae2:smooth_sky_stone_slab": "minecraft:nether_brick_slab"
+   }
+  },
+  {
+   "id": "oritech_hall",
+   "mod": "oritech",
+   "mods": [
+    "oritech"
+   ],
+   "size": [
+    77,
+    69,
+    116
+   ],
+   "blocks": 58794,
+   "spots": 126,
+   "floor": 6,
+   "door": "north",
+   "cuts": [
+    13,
+    37
+   ],
+   "fallbacks": {
+    "modern_industrialization:steel_machine_casing": "minecraft:chiseled_deepslate",
+    "factory_blocks:small_pipes": "minecraft:polished_deepslate",
+    "factory_blocks:piping": "minecraft:polished_andesite",
+    "luminax:orange_luminax_block": "minecraft:shroomlight",
+    "create:industrial_iron_block": "minecraft:cobbled_deepslate",
+    "connectedglass:borderless_glass": "minecraft:glass",
+    "factory_blocks:large_plating": "minecraft:cobbled_deepslate",
+    "luminax:light_blue_luminax_block": "minecraft:sea_lantern",
+    "oritech:carbon_plating_block": "minecraft:nether_bricks",
+    "factory_blocks:grate": "minecraft:smooth_basalt",
+    "luminax:dim_light_blue_luminax_wall": "minecraft:end_rod",
+    "oritech:machine_plating_block": "minecraft:waxed_copper_block",
+    "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
+    "oritech:steel_block": "minecraft:stone",
+    "oritech:energy_pipe_duct_block": "minecraft:cyan_terracotta",
+    "oritech:iron_plating_block": "minecraft:smooth_stone",
+    "factory_blocks:sturdy": "minecraft:polished_basalt",
+    "luminax:dim_white_luminax_wall": "minecraft:end_rod",
+    "luminax:dim_light_blue_luminax_block": "minecraft:sea_lantern",
+    "luminax:light_blue_luminax_wall": "minecraft:end_rod",
+    "oritech:reactor_wall": "minecraft:polished_deepslate",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "luminax:orange_luminax_slab": "minecraft:shroomlight",
+    "luminax:white_luminax_slab": "minecraft:sea_lantern",
+    "luminax:orange_luminax_wall": "minecraft:end_rod",
+    "factory_blocks:scaffold": "minecraft:polished_deepslate",
+    "luminax:dim_white_luminax_slab": "minecraft:sea_lantern",
+    "oritech:carbon_plating_slab": "minecraft:nether_brick_slab",
+    "oritech:carbon_plating_stairs": "minecraft:nether_brick_stairs",
+    "modern_industrialization:steel_machine_casing_pipe": "minecraft:polished_blackstone_bricks",
+    "luminax:light_blue_luminax_slab": "minecraft:sea_lantern",
+    "factory_blocks:hazard": "minecraft:oak_planks"
+   }
+  },
+  {
+   "id": "oritech_reactor_silo",
+   "mod": "oritech",
+   "mods": [
+    "oritech"
+   ],
+   "size": [
+    131,
+    97,
+    118
+   ],
+   "blocks": 77509,
+   "spots": 109,
+   "floor": 44,
+   "door": "north",
+   "cuts": [
+    51,
+    70
+   ],
+   "fallbacks": {
+    "modern_industrialization:steel_machine_casing": "minecraft:chiseled_deepslate",
+    "create:industrial_iron_block": "minecraft:cobbled_deepslate",
+    "factory_blocks:large_plating": "minecraft:cobbled_deepslate",
+    "oritech:reactor_wall": "minecraft:polished_deepslate",
+    "luminax:dim_white_luminax_wall": "minecraft:end_rod",
+    "oritech:iron_plating_block": "minecraft:smooth_stone",
+    "luminax:dim_light_blue_luminax_wall": "minecraft:end_rod",
+    "connectedglass:borderless_glass": "minecraft:glass",
+    "luminax:light_blue_luminax_wall": "minecraft:end_rod",
+    "luminax:orange_luminax_block": "minecraft:shroomlight",
+    "factory_blocks:fan_four_on": "minecraft:tuff",
+    "luminax:orange_luminax_wall": "minecraft:end_rod",
+    "luminax:dim_light_blue_luminax_block": "minecraft:sea_lantern",
+    "factory_blocks:sturdy": "minecraft:polished_basalt",
+    "create:shadow_steel_casing": "minecraft:polished_blackstone_bricks",
+    "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
+    "oritech:steel_block": "minecraft:stone",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "modern_industrialization:steel_machine_casing_pipe": "minecraft:polished_blackstone_bricks",
+    "oritech:iron_plating_stairs": "minecraft:andesite_stairs",
+    "oritech:iron_plating_slab": "minecraft:andesite_slab"
+   }
+  },
+  {
+   "id": "oritech_foundry",
+   "mod": "oritech",
+   "mods": [
+    "oritech"
+   ],
+   "size": [
+    121,
+    50,
+    152
+   ],
+   "blocks": 48358,
+   "spots": 161,
+   "floor": 1,
+   "door": "north",
+   "cuts": [
+    8,
+    25
+   ],
+   "fallbacks": {
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "luminax:orange_luminax_block": "minecraft:shroomlight",
+    "modern_industrialization:steel_machine_casing": "minecraft:chiseled_deepslate",
+    "connectedglass:borderless_glass": "minecraft:glass",
+    "create:industrial_iron_block": "minecraft:cobbled_deepslate",
+    "factory_blocks:large_plating": "minecraft:cobbled_deepslate",
+    "factory_blocks:grate": "minecraft:smooth_basalt",
+    "create:shadow_steel_casing": "minecraft:polished_blackstone_bricks",
+    "luminax:dim_orange_luminax_wall": "minecraft:end_rod",
+    "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
+    "luminax:dim_orange_luminax_slab": "minecraft:shroomlight",
+    "factory_blocks:circuit": "minecraft:chiseled_deepslate",
+    "oritech:energy_pipe_duct_block": "minecraft:cyan_terracotta",
+    "connectedglass:borderless_glass_black": "minecraft:glass",
+    "oritech:iron_plating_block": "minecraft:smooth_stone"
+   }
+  },
+  {
+   "id": "mi_power_station",
+   "mod": "modern_industrialization",
+   "mods": [
+    "modern_industrialization"
+   ],
+   "size": [
+    137,
+    87,
+    106
+   ],
+   "blocks": 72592,
+   "spots": 144,
+   "floor": 2,
+   "door": "north",
+   "cuts": [
+    9,
+    44
+   ],
+   "fallbacks": {
+    "luminax:dim_light_blue_luminax_block": "minecraft:sea_lantern",
+    "modern_industrialization:steel_machine_casing": "minecraft:chiseled_deepslate",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "connectedglass:borderless_glass": "minecraft:glass",
+    "extended_industrialization:steel_plated_bricks": "minecraft:deepslate_bricks",
+    "modern_industrialization:fire_clay_bricks": "minecraft:oak_planks",
+    "modern_industrialization:heatproof_machine_casing": "minecraft:exposed_copper",
+    "modern_industrialization:stainless_steel_machine_casing_pipe": "minecraft:cobblestone",
+    "modern_industrialization:frostproof_machine_casing": "minecraft:prismarine_bricks",
+    "modern_industrialization:clean_stainless_steel_machine_casing": "minecraft:andesite",
+    "modern_industrialization:highly_advanced_machine_hull": "minecraft:quartz_bricks",
+    "modern_industrialization:nuclear_casing": "minecraft:gilded_blackstone",
+    "modern_industrialization:steel_machine_casing_pipe": "minecraft:polished_blackstone_bricks",
+    "modern_industrialization:titanium_machine_casing_pipe": "minecraft:amethyst_block",
+    "modern_industrialization:solid_titanium_machine_casing": "minecraft:purpur_block",
+    "modern_industrialization:plasma_handling_iridium_machine_casing": "minecraft:calcite",
+    "modern_industrialization:iridium_machine_casing_pipe": "minecraft:white_concrete",
+    "modern_industrialization:bronze_plated_bricks": "minecraft:yellow_terracotta",
+    "modern_industrialization:bronze_machine_casing_pipe": "minecraft:yellow_terracotta",
+    "modern_industrialization:cupronickel_coil": "minecraft:terracotta",
+    "modern_industrialization:kanthal_coil": "minecraft:yellow_terracotta",
+    "modern_industrialization:fusion_chamber": "minecraft:white_concrete",
+    "modern_industrialization:nuclear_alloy_machine_casing_pipe": "minecraft:blackstone",
+    "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
+    "modern_industrialization:blastproof_casing": "minecraft:gilded_blackstone",
+    "factory_blocks:grate": "minecraft:smooth_basalt",
+    "extended_industrialization:superconductor_tesla_winding": "minecraft:prismarine_bricks",
+    "extended_industrialization:polished_silver_machine_casing": "minecraft:smooth_stone",
+    "factory_blocks:circuit": "minecraft:chiseled_deepslate",
+    "luminax:dim_white_luminax_slab": "minecraft:sea_lantern",
+    "modern_industrialization:iridium_block": "minecraft:quartz_bricks"
+   }
+  },
+  {
+   "id": "mekanism_lab",
+   "mod": "mekanism",
+   "mods": [
+    "mekanism"
+   ],
+   "size": [
+    109,
+    54,
+    99
+   ],
+   "blocks": 35626,
+   "spots": 13,
+   "floor": 7,
+   "door": "north",
+   "cuts": [
+    14,
+    30
+   ],
+   "fallbacks": {
+    "dyenamicsandfriends:luminax_mint_luminax_block": "minecraft:verdant_froglight",
+    "mekanism:dynamic_tank": "minecraft:gray_concrete",
+    "dyenamicsandfriends:luminax_dim_mint_luminax_block": "minecraft:verdant_froglight",
+    "modern_industrialization:steel_machine_casing": "minecraft:chiseled_deepslate",
+    "connectedglass:borderless_glass": "minecraft:glass",
+    "luminax:dim_light_blue_luminax_block": "minecraft:sea_lantern",
+    "dyenamicsandfriends:luminax_mint_luminax_slab": "minecraft:verdant_froglight",
+    "factory_blocks:grate": "minecraft:smooth_basalt"
+   }
+  },
+  {
+   "id": "ars_library",
+   "mod": "ars_nouveau",
+   "mods": [
+    "ars_nouveau"
+   ],
+   "size": [
+    74,
+    80,
+    74
+   ],
+   "blocks": 41489,
+   "spots": 14,
+   "floor": 1,
+   "door": "north",
+   "cuts": [
+    8,
+    40
+   ],
+   "fallbacks": {
+    "ars_nouveau:sourcestone_large_bricks": "minecraft:blue_terracotta",
+    "ars_nouveau:sourcestone_mosaic": "minecraft:gray_concrete",
+    "ars_nouveau:gilded_sourcestone_small_bricks": "minecraft:blue_terracotta",
+    "ars_nouveau:smooth_sourcestone": "minecraft:magenta_terracotta",
+    "ars_nouveau:gilded_sourcestone_alternating": "minecraft:smooth_basalt",
+    "luminax:dim_purple_luminax_block": "minecraft:pearlescent_froglight",
+    "ars_nouveau:sourcestone_large_bricks_stairs": "minecraft:polished_blackstone_stairs",
+    "ars_nouveau:gilded_sourcestone_mosaic": "minecraft:gray_concrete",
+    "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
+    "ars_nouveau:sourcestone_small_bricks": "minecraft:gray_concrete",
+    "ars_nouveau:archwood_planks": "minecraft:stone_bricks",
+    "ars_nouveau:source_gem_block": "minecraft:amethyst_block",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "luminax:purple_luminax_block": "minecraft:pearlescent_froglight"
+   }
+  },
+  {
+   "id": "ars_athenaeum",
+   "mod": "ars_nouveau",
+   "mods": [
+    "ars_nouveau"
+   ],
+   "size": [
+    79,
+    80,
+    95
+   ],
+   "blocks": 40053,
+   "spots": 25,
+   "floor": 1,
+   "door": "north",
+   "cuts": [
+    8,
+    40
+   ],
+   "fallbacks": {
+    "ars_nouveau:gilded_sourcestone_alternating": "minecraft:smooth_basalt",
+    "ars_nouveau:gilded_sourcestone_small_bricks": "minecraft:blue_terracotta",
+    "ars_nouveau:sourcestone_large_bricks": "minecraft:blue_terracotta",
+    "luminax:purple_luminax_block": "minecraft:pearlescent_froglight",
+    "ars_nouveau:gilded_sourcestone_mosaic": "minecraft:gray_concrete",
+    "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "luminax:orange_luminax_wall": "minecraft:end_rod",
+    "luminax:dim_purple_luminax_block": "minecraft:pearlescent_froglight",
+    "ars_nouveau:sourcestone_small_bricks": "minecraft:gray_concrete",
+    "ars_nouveau:sourcestone": "minecraft:blue_terracotta",
+    "luminax:orange_luminax_block": "minecraft:shroomlight"
+   }
+  },
+  {
+   "id": "ars_grotto",
+   "mod": "ars_nouveau",
+   "mods": [
+    "ars_nouveau"
+   ],
+   "size": [
+    94,
+    98,
+    107
+   ],
+   "blocks": 76091,
+   "spots": 13,
+   "floor": 1,
+   "door": "north",
+   "cuts": [
+    8,
+    49
+   ],
+   "fallbacks": {
+    "ars_nouveau:smooth_sourcestone": "minecraft:magenta_terracotta",
+    "ars_nouveau:gilded_sourcestone_small_bricks": "minecraft:blue_terracotta",
+    "ars_nouveau:sourcestone_large_bricks": "minecraft:blue_terracotta",
+    "ars_nouveau:gilded_sourcestone_mosaic": "minecraft:gray_concrete",
+    "ars_nouveau:purple_archwood_log": "minecraft:tuff",
+    "ars_nouveau:source_gem_block": "minecraft:amethyst_block"
+   }
+  },
+  {
+   "id": "ars_observatory",
+   "mod": "ars_nouveau",
+   "mods": [
+    "ars_nouveau"
+   ],
+   "size": [
+    99,
+    67,
+    92
+   ],
+   "blocks": 35112,
+   "spots": 21,
+   "floor": 1,
+   "door": "north",
+   "cuts": [
+    8,
+    34
+   ],
+   "fallbacks": {
+    "ars_nouveau:smooth_sourcestone": "minecraft:magenta_terracotta",
+    "ars_nouveau:sourcestone": "minecraft:blue_terracotta",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "ars_nouveau:sourcestone_small_bricks": "minecraft:gray_concrete",
+    "luminax:dim_light_blue_luminax_block": "minecraft:sea_lantern",
+    "ars_nouveau:sourcestone_large_bricks": "minecraft:blue_terracotta",
+    "ars_nouveau:sourcestone_small_bricks_slab": "minecraft:polished_blackstone_slab",
+    "ars_nouveau:sourcestone_large_bricks_stairs": "minecraft:polished_blackstone_stairs",
+    "ars_nouveau:sourcestone_mosaic": "minecraft:gray_concrete",
+    "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
+    "ars_nouveau:gilded_sourcestone_small_bricks_slab": "minecraft:polished_deepslate_slab",
+    "ars_nouveau:gilded_sourcestone_small_bricks_stairs": "minecraft:polished_deepslate_stairs"
+   }
+  },
+  {
+   "id": "occultism_hall_of_ranks",
+   "mod": "occultism",
+   "mods": [
+    "occultism"
+   ],
+   "size": [
+    99,
+    82,
+    165
+   ],
+   "blocks": 70389,
+   "spots": 1805,
+   "floor": 13,
+   "door": "north",
+   "cuts": [
+    20,
+    47
+   ],
+   "fallbacks": {
+    "occultism:otherrock_bricks": "minecraft:blackstone",
+    "occultism:otherrock": "minecraft:polished_blackstone_bricks",
+    "occultism:chiseled_otherrock_bricks": "minecraft:blackstone",
+    "occultism:polished_otherstone": "minecraft:white_concrete",
+    "occultism:chiseled_otherstone_bricks": "minecraft:white_concrete",
+    "occultism:polished_otherrock": "minecraft:deepslate_tiles",
+    "occultism:otherworld_log": "minecraft:purpur_block",
+    "occultism:otherplanks": "minecraft:andesite",
+    "occultism:otherstone": "minecraft:white_concrete",
+    "occultism:otherstone_bricks": "minecraft:white_concrete",
+    "occultism:spirit_attuned_crystal": "minecraft:amethyst_cluster",
+    "occultism:large_candle_white": "minecraft:white_candle",
+    "neovitae:hellforged_block": "minecraft:white_concrete",
+    "luminax:white_luminax_wall": "minecraft:end_rod",
+    "luminax:dim_purple_luminax_block": "minecraft:pearlescent_froglight",
+    "occultism:spirit_lantern": "minecraft:soul_lantern",
+    "occultism:polished_otherstone_slab": "minecraft:end_stone_brick_slab",
+    "occultism:iesnium_block": "minecraft:prismarine_bricks",
+    "occultism:otherworld_leaves": "minecraft:flowering_azalea_leaves",
+    "occultism:large_candle": "minecraft:white_candle",
+    "occultism:silver_block": "minecraft:smooth_stone",
+    "occultism:otherrock_bricks_stairs": "minecraft:polished_blackstone_stairs",
+    "occultism:cracked_otherrock_bricks": "minecraft:blackstone",
+    "occultism:otherrock_stairs": "minecraft:polished_blackstone_stairs",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "occultism:polished_otherstone_stairs": "minecraft:end_stone_brick_stairs",
+    "occultism:otherplanks_slab": "minecraft:andesite_slab",
+    "occultism:polished_otherstone_wall": "minecraft:end_stone_brick_wall",
+    "occultism:otherrock_slab": "minecraft:polished_blackstone_slab",
+    "luminax:purple_luminax_block": "minecraft:pearlescent_froglight",
+    "luminax:purple_luminax_wall": "minecraft:end_rod"
+   }
+  },
+  {
+   "id": "neovitae_sanctum",
+   "mod": "neovitae",
+   "mods": [
+    "neovitae"
+   ],
+   "size": [
+    111,
+    77,
+    120
+   ],
+   "blocks": 67830,
+   "spots": 349,
+   "floor": 12,
+   "door": "north",
+   "cuts": [
+    19,
+    44
+   ],
+   "fallbacks": {
+    "neovitae:blood_stained_glass": "minecraft:red_stained_glass",
+    "neovitae:bloodstone_brick": "minecraft:red_concrete",
+    "neovitae:stone_tile_path": "minecraft:polished_basalt",
+    "neovitae:obsidian_brick_path": "minecraft:nether_bricks",
+    "neovitae:obsidian_tile_path": "minecraft:nether_bricks",
+    "neovitae:deus_ritual_stone": "minecraft:basalt",
+    "neovitae:earth_ritual_stone": "minecraft:basalt",
+    "neovitae:fire_ritual_stone": "minecraft:cobbled_deepslate",
+    "neovitae:tenebrae_ritual_stone": "minecraft:basalt",
+    "neovitae:master_ritual_stone": "minecraft:deepslate_bricks",
+    "neovitae:water_ritual_stone": "minecraft:basalt",
+    "neovitae:hellforged_block": "minecraft:white_concrete",
+    "neovitae:demon_lantern": "minecraft:lantern",
+    "neovitae:crystal_cluster_brick": "minecraft:magenta_terracotta",
+    "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "luminax:orange_luminax_block": "minecraft:shroomlight",
+    "luminax:orange_luminax_wall": "minecraft:end_rod"
+   }
+  },
+  {
+   "id": "bees_hive",
+   "mod": "productivebees",
+   "mods": [
+    "productivebees"
+   ],
+   "size": [
+    111,
+    57,
+    115
+   ],
+   "blocks": 42449,
+   "spots": 357,
+   "floor": 0,
+   "door": "north",
+   "cuts": [
+    7,
+    28
+   ],
+   "fallbacks": {
+    "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
+    "productivebees:wax_block": "minecraft:bamboo_planks",
+    "productivebees:amber": "minecraft:bamboo_planks",
+    "luminax:orange_luminax_block": "minecraft:shroomlight",
+    "productivebees:stone_nest": "minecraft:stone",
+    "productivebees:glowstone_nest": "minecraft:oak_planks",
+    "productivebees:obsidian_nest": "minecraft:black_concrete",
+    "productivebees:end_stone_nest": "minecraft:end_stone",
+    "productivebees:slimy_nest": "minecraft:weathered_copper",
+    "productivebees:snow_nest": "minecraft:smooth_quartz",
+    "productivebees:nether_gold_nest": "minecraft:red_terracotta",
+    "productivebees:nether_quartz_nest": "minecraft:spruce_planks",
+    "productivebees:soul_sand_nest": "minecraft:brown_terracotta",
+    "productivebees:warped_bee_nest": "minecraft:oxidized_cut_copper",
+    "productivebees:crimson_bee_nest": "minecraft:red_concrete",
+    "productivebees:bumble_bee_nest": "minecraft:andesite",
+    "productivebees:sand_nest": "minecraft:smooth_sandstone",
+    "productivebees:sugarbag_nest": "minecraft:spruce_planks",
+    "productivebees:petrified_honey": "minecraft:bamboo_planks",
+    "productivebees:orange_petrified_honey": "minecraft:waxed_copper_block",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern"
+   }
+  }
+ ]
 }

@@ -72,7 +72,8 @@ public class ConstraintSystem implements IBuildSystem {
         }
 
         // Max blocks limit — applies to ALL players (including creative)
-        int maxBlocks = ServerConfig.INSTANCE.getMaxBlocksPlaced(player);
+        int maxBlocks = ServerConfig.INSTANCE.getMaxBlocksPlaced(player,
+                level.isClientSide ? BuildPipelineClient.limitShape() : BuildModeSystem.currentShape());
         int validCount = 0;
         for (BlockEntry entry : blocks.values()) {
             if (!entry.isValid()) continue; // don't count already-rejected entries

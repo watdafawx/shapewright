@@ -2,7 +2,11 @@
 
 Update both the server and the client.
 
-- **Themed Rooms:** a new card under Starter designs in the Shape Generator with big ready-made halls in the style of other mods. The first one is the Clockwork Factory for Create: a 59 x 115 railway hall under a glass roof. Look at it in 3D, whole or cut open at each level, then place it or edit its blocks first. You get the building; machines, tracks and water are yours to add, and colored glass can mark where they belong.
+- **Themed Rooms:** a new card under Starter designs in the Shape Generator with 22 big ready-made buildings, inside and out. Look at one in 3D, whole or cut open at each level, then place it or edit its blocks first. You get the building; machines, tracks and water are yours to add, and colored glass can mark where they belong. There are rooms for Create, Applied Energistics 2, Oritech, Modern Industrialization, Mekanism, Ars Nouveau, Occultism, Neo Vitae and Productive Bees, two that mix several mods, and two that need no mods. Blocks of a mod you do not have become similar vanilla ones.
+- **Quantum Citadel, for AE2 with its addons:** made for Neo ECO AE Extension, Advanced AE, Extended AE and MEGA Cells. It has bays for 24 full-size ECO machines, eight of each kind, around a 7 x 7 x 7 quantum computer, plus room for an assembler matrix and a wall of MEGA storage.
+- **The Nexus, a mega base:** a power station, a processing plant, a storage vault, a conclave and a grotto, joined by a glass concourse with a domed core in the middle. Power, items and source each have their own line under its glass floor. It is 270 x 297 blocks and about 336,000 blocks in one build.
+- **Lit inside:** the rooms hold invisible light blocks so they are not dark. Survival players cannot get those blocks, so there the lamps are up to you.
+- **New server setting:** Max Blocks Per Themed Room (500,000 by default, creative only). The limit for all other builds stays as it was.
 - **Dig it in:** schematics have a third setting for clearing the ground. It also digs away the ground where the walls and floors go, so a build can stand in a hillside or have a cellar. Undo brings the ground back.
 
 ## 5.19.47

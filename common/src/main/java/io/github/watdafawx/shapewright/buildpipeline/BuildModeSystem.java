@@ -52,6 +52,12 @@ public class BuildModeSystem implements IBuildSystem {
         CONTEXT.set(context);
     }
 
+    /** The shape the server is working out, or null when it is none or on the client. */
+    static @Nullable ShapeParams currentShape() {
+        Context ctx = CONTEXT.get();
+        return ctx != null ? ctx.shape() : null;
+    }
+
     /** Clears the context after pipeline execution. */
     public static void clearContext() {
         CONTEXT.remove();

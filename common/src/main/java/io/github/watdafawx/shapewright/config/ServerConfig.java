@@ -1,11 +1,15 @@
 package io.github.watdafawx.shapewright.config;
 
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
+import io.github.watdafawx.shapewright.shape.ShapeParams;
+import io.github.watdafawx.shapewright.shape.ShapeType;
+import io.github.watdafawx.shapewright.shape.ThemedRooms;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import net.minecraft.world.entity.player.Player;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Server-authoritative configuration.
@@ -53,6 +57,8 @@ public class ServerConfig {
     // --- Creative settings ---
     public int creativeReach = 200;
     public int creativeMaxBlocksPlaced = 50000;
+    /** The same limit for the {@link ThemedRooms}, which are far bigger than what players draw themselves. */
+    public int creativeMaxRoomBlocks = 500_000;
     public int creativeMaxBlocksPerAxis = 1000;
     public int creativeMaxMirrorSize = 256;
     public int creativeMaxArrayCount = 256;
@@ -66,6 +72,13 @@ public class ServerConfig {
 
     public int getMaxBlocksPlaced(Player player) {
         return player.isCreative() ? creativeMaxBlocksPlaced : survivalMaxBlocksPlaced;
+    }
+
+    /** The limit for building {@code shape} (null for anything that is not a shape). */
+    public int getMaxBlocksPlaced(Player player, @Nullable ShapeParams shape) {
+        int max = getMaxBlocksPlaced(player);
+        if (!player.isCreative() || shape == null || shape.type() != ShapeType.SCHEMATIC || !ThemedRooms.has(shape.schematic())) return max;
+        return Math.max(max, creativeMaxRoomBlocks);
     }
 
     public int getMaxBlocksPerAxis(Player player) {
@@ -96,6 +109,7 @@ public class ServerConfig {
 
         creativeReach = Math.clamp(creativeReach, 1, 1000);
         creativeMaxBlocksPlaced = Math.clamp(creativeMaxBlocksPlaced, 1, (int) SchematicLibrary.MAX_BLOCKS);
+        creativeMaxRoomBlocks = Math.clamp(creativeMaxRoomBlocks, 1, (int) SchematicLibrary.MAX_BLOCKS);
         blocksPerTick = Math.clamp(blocksPerTick, 0, 100000);
         creativeMaxBlocksPerAxis = Math.clamp(creativeMaxBlocksPerAxis, 1, 1000);
         creativeMaxMirrorSize = Math.clamp(creativeMaxMirrorSize, 1, 1000);
@@ -127,6 +141,7 @@ public class ServerConfig {
 
         this.creativeReach = other.creativeReach;
         this.creativeMaxBlocksPlaced = other.creativeMaxBlocksPlaced;
+        this.creativeMaxRoomBlocks = other.creativeMaxRoomBlocks;
         this.creativeMaxBlocksPerAxis = other.creativeMaxBlocksPerAxis;
         this.creativeMaxMirrorSize = other.creativeMaxMirrorSize;
         this.creativeMaxArrayCount = other.creativeMaxArrayCount;
@@ -162,6 +177,7 @@ public class ServerConfig {
 
         obj.addProperty("creativeReach", creativeReach);
         obj.addProperty("creativeMaxBlocksPlaced", creativeMaxBlocksPlaced);
+        obj.addProperty("creativeMaxRoomBlocks", creativeMaxRoomBlocks);
         obj.addProperty("creativeMaxBlocksPerAxis", creativeMaxBlocksPerAxis);
         obj.addProperty("creativeMaxMirrorSize", creativeMaxMirrorSize);
         obj.addProperty("creativeMaxArrayCount", creativeMaxArrayCount);
@@ -194,6 +210,7 @@ public class ServerConfig {
 
             if (obj.has("creativeReach")) config.creativeReach = obj.get("creativeReach").getAsInt();
             if (obj.has("creativeMaxBlocksPlaced")) config.creativeMaxBlocksPlaced = obj.get("creativeMaxBlocksPlaced").getAsInt();
+            if (obj.has("creativeMaxRoomBlocks")) config.creativeMaxRoomBlocks = obj.get("creativeMaxRoomBlocks").getAsInt();
             if (obj.has("creativeMaxBlocksPerAxis")) config.creativeMaxBlocksPerAxis = obj.get("creativeMaxBlocksPerAxis").getAsInt();
             if (obj.has("creativeMaxMirrorSize")) config.creativeMaxMirrorSize = obj.get("creativeMaxMirrorSize").getAsInt();
             if (obj.has("creativeMaxArrayCount")) config.creativeMaxArrayCount = obj.get("creativeMaxArrayCount").getAsInt();

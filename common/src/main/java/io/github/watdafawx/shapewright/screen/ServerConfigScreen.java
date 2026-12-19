@@ -57,6 +57,7 @@ public class ServerConfigScreen extends Screen implements KitScaled {
     private static final String[] CREATIVE_TOOLTIP_KEYS = {
         "shapewright.config.reach.tooltip",
         "shapewright.config.max_blocks_placed.tooltip",
+        "shapewright.config.max_room_blocks.tooltip",
         "shapewright.config.max_blocks_per_axis.tooltip",
         "shapewright.config.max_mirror_size.tooltip",
         "shapewright.config.max_array_count.tooltip",
@@ -92,6 +93,7 @@ public class ServerConfigScreen extends Screen implements KitScaled {
     // Creative
     private EditBox creReachField;
     private EditBox creMaxPlacedField;
+    private EditBox creMaxRoomField;
     private EditBox creAxisField;
     private EditBox creMirrorSizeField;
     private EditBox creArrayCountField;
@@ -200,6 +202,7 @@ public class ServerConfigScreen extends Screen implements KitScaled {
 
         creReachField = addIntField(fieldX, fieldW, scratch.creativeReach); y += ROW_H;
         creMaxPlacedField = addIntField(fieldX, fieldW, scratch.creativeMaxBlocksPlaced); y += ROW_H;
+        creMaxRoomField = addIntField(fieldX, fieldW, scratch.creativeMaxRoomBlocks); y += ROW_H;
         creAxisField = addIntField(fieldX, fieldW, scratch.creativeMaxBlocksPerAxis); y += ROW_H;
         creMirrorSizeField = addIntField(fieldX, fieldW, scratch.creativeMaxMirrorSize); y += ROW_H;
         creArrayCountField = addIntField(fieldX, fieldW, scratch.creativeMaxArrayCount); y += ROW_H;
@@ -308,6 +311,7 @@ public class ServerConfigScreen extends Screen implements KitScaled {
 
         scratch.creativeReach = parseOrDefault(creReachField.getValue(), 64);
         scratch.creativeMaxBlocksPlaced = parseOrDefault(creMaxPlacedField.getValue(), 10000);
+        scratch.creativeMaxRoomBlocks = parseOrDefault(creMaxRoomField.getValue(), 500_000);
         scratch.creativeMaxBlocksPerAxis = parseOrDefault(creAxisField.getValue(), 64);
         scratch.creativeMaxMirrorSize = parseOrDefault(creMirrorSizeField.getValue(), 128);
         scratch.creativeMaxArrayCount = parseOrDefault(creArrayCountField.getValue(), 64);
@@ -390,6 +394,7 @@ public class ServerConfigScreen extends Screen implements KitScaled {
         y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.reach"); y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.max_blocks_placed"); y += ROW_H;
+        drawLabel(graphics, labelX + 8, y, "shapewright.config.max_room_blocks"); y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.max_blocks_per_axis"); y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.max_mirror_size"); y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.max_array_count"); y += ROW_H;

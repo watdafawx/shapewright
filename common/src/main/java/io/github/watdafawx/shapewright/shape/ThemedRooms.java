@@ -29,7 +29,8 @@ public final class ThemedRooms {
     private static final String FOLDER = "/data/" + Constants.MOD_ID + "/rooms/", SPOTS = "_spots";
 
     /**
-     * @param mod       id of the mod the room is made for
+     * @param mod       what the room is listed under: id of the mod it is made for, {@code minecraft} or {@code mix}
+     * @param mods      ids of the mods whose blocks it uses for its looks (empty for a room without mods)
      * @param size      width (x), height and length (z)
      * @param blocks    blocks of the building, without the markers
      * @param spots     markers: one per block a machine, belt or shaft takes
@@ -37,7 +38,7 @@ public final class ThemedRooms {
      * @param cuts      layers to cut the building open at to look at each floor, lowest first
      * @param fallbacks unknown block id → the block to use when its mod is not installed
      */
-    public record Room(String id, String mod, int[] size, int blocks, int spots, int floor, String door, int[] cuts,
+    public record Room(String id, String mod, List<String> mods, int[] size, int blocks, int spots, int floor, String door, int[] cuts,
                        Map<String, String> fallbacks) {
 
         public String nameKey() { return "shapewright.themed_room." + id; }
@@ -88,7 +89,7 @@ public final class ThemedRooms {
     }
 
     /** Whether {@code schematic} names a shipped room. */
-    static boolean has(String schematic) {
+    public static boolean has(String schematic) {
         if (!schematic.startsWith(PREFIX)) return false;
         for (Room room : all()) if (schematic.equals(room.schematic(false)) || schematic.equals(room.schematic(true))) return true;
         return false;

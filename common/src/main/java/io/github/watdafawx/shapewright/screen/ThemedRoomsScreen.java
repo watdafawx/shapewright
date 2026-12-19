@@ -12,6 +12,7 @@ import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.platform.Services;
 import io.github.watdafawx.shapewright.shape.ShapeParams;
+import io.github.watdafawx.shapewright.shape.ShapeType;
 import io.github.watdafawx.shapewright.shape.ThemedRooms;
 import io.github.watdafawx.shapewright.shape.ThemedRooms.Room;
 import net.minecraft.client.gui.GuiGraphics;
@@ -34,7 +35,7 @@ import java.util.function.BiConsumer;
 public class ThemedRoomsScreen extends Screen implements KitScaled {
 
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("themed-rooms", 620, 360);
-    private static final int LIST_W = 178, ROW = 18, HEAD = 13;
+    private static final int LIST_W = 178, ROW = 18, HEAD = 13, BAR = 6, ABOUT_H = 112;
 
     /** The halls are long and low: they fit the view closer up than most shapes. */
     private static final float WHOLE_ZOOM = 1.45f;
@@ -47,7 +48,9 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
     private boolean marked = true, sunk = true;
     /** Floor the preview is cut open at, or -1 for the whole building. */
     private int cut = -1;
-    private boolean turning;
+    private boolean turning, scrolling;
+    /** How far the list is scrolled, in pixels. */
+    private int scroll;
     private int panelW, panelH;
 
     public ThemedRoomsScreen(Screen parent, BiConsumer<ShapeParams, String> onEdit) {
@@ -74,12 +77,18 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
     private int viewW() { return panelX() + panelW - 8 - viewX(); }
     private int viewY() { return top() + 22; }
     private int viewH() { return panelY() + panelH - 32 - viewY(); }
+    /** The list takes what it needs, but leaves room for the text about the picked room; the rest scrolls. */
+    private int listH() { return Math.min(contentH(), Math.max(3 * ROW, switchY() - top() - ABOUT_H)); }
+    private int maxScroll() { return Math.max(0, contentH() - listH()); }
+    private int rowW() { return maxScroll() > 0 ? LIST_W - BAR - 2 : LIST_W; }
+    private static int contentH() { return lines().stream().mapToInt(Line::height).sum(); }
     private int switchY() { return panelY() + panelH - 32 - 2 * 20; }
 
     @Override
     protected void init() {
         panelW = Math.min(width - 16, 760);
         panelH = Math.min(height - 16, 460);
+        scroll = Math.min(scroll, maxScroll());
         int px = panelX(), right = px + panelW - 8, by = panelY() + panelH - 25;
         addRenderableWidget(KitUi.display(this, SCALE).trigger(right - 16, panelY() + 4));
         if (room == null) return;
@@ -123,8 +132,15 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
         rebuildWidgets();
     }
 
-    private void select(Room picked) {
+    /** Shows a room and brings it into view in the list. */
+    public void select(Room picked) {
         room = picked;
+        int at = 0;
+        for (Line line : lines()) {
+            if (line.room() == picked) break;
+            at += line.height();
+        }
+        scroll = Math.clamp(scroll, Math.max(0, at + ROW - listH()), Math.max(0, Math.min(at - HEAD, maxScroll())));
         showFloor(-1);
     }
 
@@ -166,23 +182,33 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
             KitUi.drawText(g, font, I18n.get("shapewright.themed_rooms.none"), listX(), top() + 4, Role.MUTED);
             return;
         }
-        int y = top();
+        int y = top() - scroll;
+        g.enableScissor(listX(), top(), listX() + LIST_W, top() + listH());
         for (Line line : lines()) {
+            if (y + line.height() <= top() || y >= top() + listH()) {
+                y += line.height();
+                continue;
+            }
             if (line.room() == null) {
                 KitUi.drawText(g, font, line.text(), listX(), y + 3, Role.MUTED);
             } else {
-                boolean hovered = mouseX >= listX() && mouseX < listX() + LIST_W && mouseY >= y && mouseY < y + ROW;
-                KitUi.row(g, listX(), y, LIST_W, ROW, hovered, line.room() == room);
-                g.drawString(font, font.plainSubstrByWidth(line.text(), LIST_W - 10), listX() + 5, y + 5, KitText.rowText(line.room() == room), false);
+                boolean hovered = overList(mouseX, mouseY) && mouseY >= y && mouseY < y + ROW;
+                KitUi.row(g, listX(), y, rowW(), ROW, hovered, line.room() == room);
+                g.drawString(font, font.plainSubstrByWidth(line.text(), rowW() - 10), listX() + 5, y + 5, KitText.rowText(line.room() == room), false);
             }
             y += line.height();
         }
-        y += 8;
+        g.disableScissor();
+        if (maxScroll() > 0) {
+            int thumb = Math.max(12, listH() * listH() / contentH()), at = top() + (listH() - thumb) * scroll / maxScroll();
+            KitUi.handle(g, listX() + LIST_W - BAR, at, BAR, thumb, KitUi.State.NORMAL);
+        }
+        y = top() + listH() + 8;
         int[] size = room.size();
         y = wrapped(g, I18n.get(room.nameKey() + ".description"), y, Role.TEXT) + 5;
         y = wrapped(g, I18n.get("shapewright.themed_rooms.size", size[0], size[2], size[1]), y, Role.MUTED);
         y = wrapped(g, I18n.get("shapewright.themed_rooms.blocks", String.format("%,d", room.count(marked))), y, Role.MUTED) + 5;
-        for (Component warning : warnings()) y = wrapped(g, warning.getString(), y, Role.ERROR) + 3;
+        for (Component warning : warnings()) y = wrapped(g, warning.getString(), y, Role.MUTED) + 3;
 
         preview.render(g, font, viewX() + 1, viewY() + 1, viewW() - 2, viewH() - 2, ShapeParams.defaults(
                 io.github.watdafawx.shapewright.shape.ShapeType.SCHEMATIC).withSchematic(room.schematic(marked))
@@ -201,19 +227,20 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
     /** What stops the room from coming out as designed here: its mod is missing, or the server allows fewer blocks. */
     private List<Component> warnings() {
         List<Component> out = new ArrayList<>();
-        if (!Services.PLATFORM.isModLoaded(room.mod())) {
-            out.add(Component.translatable("shapewright.themed_rooms.no_mod", modName(room)));
+        for (String mod : room.mods()) {
+            if (!Services.PLATFORM.isModLoaded(mod)) out.add(Component.translatable("shapewright.themed_rooms.no_mod", modName(mod)));
         }
         if (minecraft != null && minecraft.player != null) {
-            int max = ServerConfig.INSTANCE.getMaxBlocksPlaced(minecraft.player);
+            int max = ServerConfig.INSTANCE.getMaxBlocksPlaced(minecraft.player,
+                    ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic(room.schematic(marked)));
             if (room.count(marked) > max) out.add(Component.translatable("shapewright.themed_rooms.too_many", String.format("%,d", max)));
         }
         return out;
     }
 
-    private static String modName(Room room) {
-        String key = "shapewright.themed_rooms.mod." + room.mod();
-        return I18n.exists(key) ? I18n.get(key) : Services.PLATFORM.modName(room.mod());
+    private static String modName(String mod) {
+        String key = "shapewright.themed_rooms.mod." + mod;
+        return I18n.exists(key) ? I18n.get(key) : Services.PLATFORM.modName(mod);
     }
 
     /** A line of the list: a mod's name (no room), or one of its rooms. */
@@ -225,7 +252,7 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
         List<Line> out = new ArrayList<>();
         String mod = null;
         for (Room r : ThemedRooms.all()) {
-            if (!r.mod().equals(mod)) out.add(new Line(modName(r), null));
+            if (!r.mod().equals(mod)) out.add(new Line(modName(r.mod()), null));
             mod = r.mod();
             out.add(new Line(I18n.get(r.nameKey()), r));
         }
@@ -233,6 +260,10 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
     }
 
     // ---- input ----------------------------------------------------------------------------------------
+
+    private boolean overList(double x, double y) {
+        return x >= listX() && x < listX() + LIST_W && y >= top() && y < top() + listH();
+    }
 
     private boolean overView(double x, double y) {
         return room != null && x >= viewX() && x < viewX() + viewW() && y >= viewY() && y < viewY() + viewH();
@@ -243,8 +274,12 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
         if (super.mouseClicked(x, y, button)) return true;
         if (button != 0) return false;
         if (overView(x, y)) return turning = true;
-        if (x < listX() || x >= listX() + LIST_W) return false;
-        int at = top();
+        if (!overList(x, y)) return false;
+        if (x >= listX() + rowW()) {
+            scrolling = maxScroll() > 0;
+            return scrolling;
+        }
+        int at = top() - scroll;
         for (Line line : lines()) {
             if (line.room() != null && y >= at && y < at + ROW) {
                 if (line.room() != room) select(line.room());
@@ -257,6 +292,10 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
 
     @Override
     public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        if (scrolling) {
+            scroll = Math.clamp((int) Math.round((y - top()) / listH() * contentH() - listH() / 2.0), 0, maxScroll());
+            return true;
+        }
         if (!turning) return super.mouseDragged(x, y, button, dx, dy);
         preview.drag(dx, dy);
         return true;
@@ -264,12 +303,16 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
 
     @Override
     public boolean mouseReleased(double x, double y, int button) {
-        turning = false;
+        turning = scrolling = false;
         return super.mouseReleased(x, y, button);
     }
 
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+        if (overList(x, y) && maxScroll() > 0) {
+            scroll = Math.clamp(scroll - (int) Math.round(scrollY * (ROW + 1)), 0, maxScroll());
+            return true;
+        }
         if (!overView(x, y)) return super.mouseScrolled(x, y, scrollX, scrollY);
         preview.scroll(design(), scrollY);
         return true;

@@ -164,6 +164,8 @@ public final class SelfTest {
         out.add(OpsEditorTest.scenario());
         out.add(BlockListTest.scenario());
         if (net.neoforged.fml.ModList.get().isLoaded("create")) out.add(ThemedRoomsTest.scenario());
+        // Long: only when asked for by name
+        if (System.getProperty("eb.selftest.only", "").contains("themed-gallery")) out.add(ThemedRoomsTest.gallery());
         out.add(KitScreensTest.scenario());
         out.add(EditorGotoTest.scenario());
         out.add(SculptEditorTest.scenario());

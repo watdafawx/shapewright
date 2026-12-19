@@ -126,6 +126,11 @@ public class BuildPipelineClient {
     /** Set by {@link #getPreviewBlocks} when this frame's preview is a big one (it then returns null). */
     public static @Nullable BigView getBigView() { return bigView; }
 
+    /** The shape whose size limit applies: the anchored one, else the one about to be placed. */
+    public static @Nullable ShapeParams limitShape() {
+        return anchor != null ? anchor.shape() : shapeFor(BuildModes.CLIENT.getBuildMode());
+    }
+
     /** The big preview's state for this shape, or null when the ordinary preview handles it. */
     private static @Nullable BigGhost.State bigState(Player player, @Nullable ShapeParams shape) {
         if (shape == null || shape.sizing() != ShapeParams.Sizing.SCREEN || shape.getInt(ShapeType.FOLLOW_GROUND) == 1) return null;
@@ -990,7 +995,7 @@ public class BuildPipelineClient {
             CLIENT.processBlocks(previewBlocks, player, action);
             if (previewBlocks.isEmpty()) return null;
             previewBlocks.sortByDistance();
-            previewBlocks.truncate(ServerConfig.INSTANCE.getMaxBlocksPlaced(player));
+            previewBlocks.truncate(ServerConfig.INSTANCE.getMaxBlocksPlaced(player, shapeFor(mode)));
             result = previewBlocks;
         } else {
             Vec3 start = player.getEyePosition();

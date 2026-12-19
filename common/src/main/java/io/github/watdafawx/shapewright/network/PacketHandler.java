@@ -46,6 +46,7 @@ import io.github.watdafawx.shapewright.utilities.BuildQueue;
 import io.github.watdafawx.shapewright.shape.ShapeParams;
 import io.github.watdafawx.shapewright.shape.ShapeType;
 import io.github.watdafawx.shapewright.shape.TerrainBlender;
+import io.github.watdafawx.shapewright.shape.ThemedRooms;
 import io.github.watdafawx.shapewright.utilities.PlacedBlockTracker;
 import io.github.watdafawx.shapewright.utilities.UndoManager;
 import io.github.watdafawx.shapewright.item.RandomizerToolItem;
@@ -232,8 +233,12 @@ public class PacketHandler {
         }
         // Then empty its hollows of ground, so rooms and tunnels under the surface come out as designed
         if (shape != null && shape.type() == ShapeType.SCHEMATIC && shape.getInt(TerrainBlender.CLEAR) != 0) {
-            TerrainBlender.clearInside(player, level, blockSet.validPositions(),
-                    shape.getInt(TerrainBlender.CLEAR) == TerrainBlender.CLEAR_DIG, ServerConfig.INSTANCE.getMaxBlocksPlaced(player), undoChanges);
+            var positions = blockSet.validPositions();
+            int limit = ServerConfig.INSTANCE.getMaxBlocksPlaced(player, shape);
+            // A shipped room can hold more space than one build may have blocks; what may be dug grows with what is built
+            if (ThemedRooms.has(shape.schematic())) limit = Math.max(limit, 4 * positions.size());
+            TerrainBlender.clearInside(player, level, positions,
+                    shape.getInt(TerrainBlender.CLEAR) == TerrainBlender.CLEAR_DIG, limit, undoChanges);
         }
 
         int placed = 0;

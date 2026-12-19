@@ -24,11 +24,18 @@ class ThemedRoomsTest {
             // The same building, in the same place: switching the markers must not move or change it
             plain.forEach((cell, state) -> assertEquals(state, marked.get(cell), () -> room.id() + " at " + cell));
             marked.forEach((cell, state) -> {
-                if (!plain.containsKey(cell)) assertTrue(state.endsWith("_stained_glass"), () -> state + " at " + cell);
+                if (!plain.containsKey(cell)) assertTrue(state.endsWith("_stained_glass") || state.endsWith("_carpet"), () -> state + " at " + cell);
             });
             assertTrue(plain.keySet().stream().anyMatch(c -> c.y() == room.floor()), "floor layer");
             for (int cut : room.cuts()) assertTrue(cut > room.floor() && cut < room.size()[1], "cut " + cut);
-            assertTrue(room.count(true) <= new ServerConfig().creativeMaxBlocksPlaced,
+            // Every block of another mod has a vanilla one to take its place, and they all fit in one packet
+            plain.values().forEach(state -> {
+                String block = SchematicLibrary.blockId(state);
+                assertTrue(block.startsWith("minecraft:") || room.fallbacks().containsKey(block), () -> room.id() + " has no stand-in for " + block);
+            });
+            room.fallbacks().values().forEach(to -> assertTrue(to.startsWith("minecraft:"), to));
+            assertTrue(room.fallbacks().size() <= ShapeParams.MAX_SUBSTITUTIONS, room.id());
+            assertTrue(room.count(true) <= new ServerConfig().creativeMaxRoomBlocks,
                     room.id() + " is bigger than a creative player may build by default");
         }
     }
