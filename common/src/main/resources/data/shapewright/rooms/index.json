@@ -1111,6 +1111,37 @@
     "productivebees:orange_petrified_honey": "minecraft:waxed_copper_block",
     "luminax:dim_white_luminax_block": "minecraft:sea_lantern"
    }
+  },
+  {
+   "id": "draconic_core",
+   "mod": "draconicevolution",
+   "mods": [
+    "draconicevolution"
+   ],
+   "size": [
+    83,
+    84,
+    88
+   ],
+   "blocks": 52901,
+   "spots": 50,
+   "floor": 13,
+   "door": "north",
+   "cuts": [
+    20,
+    48
+   ],
+   "fallbacks": {
+    "luminax:dim_orange_luminax_block": "minecraft:shroomlight",
+    "luminax:orange_luminax_block": "minecraft:shroomlight",
+    "connectedglass:borderless_glass": "minecraft:glass",
+    "luminax:purple_luminax_block": "minecraft:pearlescent_froglight",
+    "luminax:dim_white_luminax_block": "minecraft:sea_lantern",
+    "luminax:dim_purple_luminax_block": "minecraft:pearlescent_froglight",
+    "draconicevolution:energy_core": "minecraft:magenta_terracotta",
+    "luminax:dim_orange_luminax_stairs": "minecraft:shroomlight",
+    "luminax:dim_orange_luminax_slab": "minecraft:shroomlight"
+   }
   }
  ]
 }

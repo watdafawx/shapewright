@@ -380,6 +380,7 @@ final class ThemedRoomsTest {
                 ((ThemedRoomsScreen) mc().screen).select(r);
             }).waitTicks(60).screenshotStep(r.id() + "-card").run(() -> press("shapewright.themed_rooms.place"));
             build(seq, r.id());
+            EnergyCoreTest.finish(seq, r.id(), () -> expected);
             int w = r.size()[0], h = r.size()[1], l = r.size()[2], up = h - r.floor();
             double far = Math.max(w, Math.max(up, l * 0.7));
             shot(seq, r.id() + "-front", w / 2.0 - far * 0.75, r.floor() + up * 0.75, -far * 0.6, w / 2.0, r.floor() + up * 0.35, l * 0.3);
@@ -397,6 +398,7 @@ final class ThemedRoomsTest {
                     shot(seq, r.id() + "-" + e.getKey(), v[0], v[1], v[2], v[3], v[4], v[5]);
                 }
             }
+            EnergyCoreTest.takeApart(seq);
             undo(seq, r.id());
         }
         tearDown(seq);

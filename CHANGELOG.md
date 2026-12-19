@@ -1,3 +1,9 @@
+## 5.19.50
+
+Update both the server and the client.
+
+- **New themed room, the Energy Core:** for Draconic Evolution, 83 x 88 blocks. A round hall built around the largest energy core: the core block already hangs in the middle, with the space for its sphere kept free. Place the four 3 x 3 stabilizers by hand, set the core to tier 8 and press Assemble Core. Twelve pylons stand around it, with a lit foot behind each for your power link (a Flux Networks point or plug, a cable or a crystal): the purple side takes power in, the orange side gives it out. A new pylon gives power; click its sphere to make it take power in.
+
 ## 5.19.49
 
 Update both the server and the client.
