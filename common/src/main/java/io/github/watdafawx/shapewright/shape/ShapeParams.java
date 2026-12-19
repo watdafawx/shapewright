@@ -35,7 +35,7 @@ public record ShapeParams(ShapeType type, int size, Map<String, Double> values, 
     /** Largest plane value (twice the plane position) a mirror can have. */
     public static final int MAX_MIRROR = 2048;
     /** Maximum number of block substitutions carried on one design. */
-    public static final int MAX_SUBSTITUTIONS = 128;
+    public static final int MAX_SUBSTITUTIONS = 256;
 
     /**
      * Mirror planes per axis, null for none. Each value is twice the plane position: a cell coordinate

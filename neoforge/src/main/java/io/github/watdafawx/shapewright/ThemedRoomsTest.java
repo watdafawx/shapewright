@@ -118,7 +118,8 @@ final class ThemedRoomsTest {
      */
     private static boolean sameButJoined(BlockState file, BlockState now) {
         for (var property : file.getProperties()) {
-            boolean side = Set.of("north", "east", "south", "west", "top", "bottom", "up", "shape", "distance", "active").contains(property.getName());
+            boolean side = Set.of("north", "east", "south", "west", "top", "bottom", "up", "shape", "distance", "active").contains(property.getName())
+                    || property.getName().startsWith("connected_"); // glass that joins the panes beside it
             if (!side && !file.getValue(property).equals(now.getValue(property))) return false;
         }
         return true;
@@ -161,6 +162,21 @@ final class ThemedRoomsTest {
             }
             if (formed + f.size() > 0) SelfTest.log("themed-rooms: " + formed + " parts of big machines asked, all formed but " + f.size());
             return f;
+        });
+    }
+
+    /** Flies over the middle of the room's big machines: they form only where the world ticks, and the mega base is wider than that. */
+    private static void goToMachines() {
+        SelfTest.onServer(p -> {
+            long x = 0, z = 0, n = 0;
+            for (var e : expected.entrySet()) {
+                if (!Set.of("turbine_valve", "fission_reactor_port", "fusion_reactor_controller").contains(BuiltInRegistries.BLOCK.getKey(e.getValue().getBlock()).getPath())) continue;
+                x += e.getKey().getX();
+                z += e.getKey().getZ();
+                n++;
+            }
+            if (n > 0) p.teleportTo(p.serverLevel(), (double) x / n, TOP + 60, (double) z / n, 0, 90);
+            return null;
         });
     }
 
@@ -454,6 +470,7 @@ final class ThemedRoomsTest {
                 .run(() -> BuildModes.CLIENT.setBuildMode(BuildModeEnum.DISABLED))
                 .waitTicks(SelfTest.SETTLE)
                 .check(name + "-built", ThemedRoomsTest::worldProblems)
+                .run(ThemedRoomsTest::goToMachines).waitTicks(60)
                 .run(ThemedRoomsTest::addBlades).waitTicks(40)
                 .run(() -> SelfTest.log("themed-rooms: with blades, before a block is touched: " + machineProblems()))
                 .run(ThemedRoomsTest::touchValves).waitTicks(40)

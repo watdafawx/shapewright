@@ -1,8 +1,17 @@
-## 5.19.50
+## 5.19.53
 
 Update both the server and the client.
 
+- **Eight themed rooms rebuilt from scratch:** Storehouse, White Lab, Sealed Library, Processing Plant, Data Cathedral, Quantum Gate, Machine Hall and Reactor Silo. They were mostly one big hall with flat walls. Now each is a building to walk through: side rooms, galleries, bridges, sunken floors and cellars, with an outside that follows the inside.
+- **The Nexus is much bigger:** the Power Station, the Energy Core and the Ossuary mob farm are now wings of the mega base, next to the five rooms it had, and there is a second domed hall. Under the concourse runs a subway with three stations and a working minecart line. It is 344 x 472 blocks and about 642,000 blocks in one build.
+- **Walls with depth:** the other rooms got pilasters, recessed panels, framed windows and ledges, inside and out, instead of flat walls.
+- **New themed room, The Ossuary:** a mob farm for Draconic Evolution, Hostile Neural Networks, Mob Grinding Utils, Industrial Foregoing and Ars Nouveau, 101 x 159 blocks. You walk in through a horned skull, along a ribcage with four Data Center shells. Seven spawner cells stand round one glass kill chamber. The floors of six become Ars warp portals: throw in a warp scroll made inside the chamber, with 9,000 source in the jar below. The wither skeleton cell uses a pair of Draconic portals. From the middle of the deck you are close enough to all seven spawners. The chamber does not hold a Wither.
 - **New themed room, the Energy Core:** for Draconic Evolution, 83 x 88 blocks. A round hall built around the largest energy core: the core block already hangs in the middle, with the space for its sphere kept free. Place the four 3 x 3 stabilizers by hand, set the core to tier 8 and press Assemble Core. Twelve pylons stand around it, with a lit foot behind each for your power link (a Flux Networks point or plug, a cable or a crystal): the purple side takes power in, the orange side gives it out. A new pylon gives power; click its sphere to make it take power in.
+- **Themed rooms have real entrances:** each has a gateway of its own, made for what is inside.
+- **Max Blocks Per Themed Room is now 1,000,000** (it was 500,000), so the Nexus fits. Servers still on the old default move up by themselves; any other value stays as you set it.
+- **Missing machine markers:** in 16 rooms some of the colored glass that shows where machines go was left out. It is all there now.
+- **Reactor silo:** the way in ended three blocks above the gallery, so you could not walk back out. Stairs lead down now.
+- **Animated mod icon:** the mod list and launchers such as Hopper now show the animated Shapewright icon instead of the old one.
 
 ## 5.19.49
 

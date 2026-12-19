@@ -28,6 +28,8 @@ final class EnergyCoreTest {
     private static final int[][] PYLONS = {{22, 11}, {18, 18}, {11, 22}};
 
     private static BlockPos core;
+    /** The mega base holds the room a quarter turn round: its stabilizers and its two power sides lie north and south. */
+    private static boolean turned;
     private static final Map<BlockPos, BlockState> before = new LinkedHashMap<>();
 
     private EnergyCoreTest() {}
@@ -39,7 +41,9 @@ final class EnergyCoreTest {
             core = room.get().entrySet().stream().filter(e -> e.getValue().is(block("energy_core"))).map(Map.Entry::getKey).findFirst().orElse(null);
             if (!BuiltInRegistries.BLOCK.containsKey(id("energy_core"))) core = null;
             if (core == null) return steps;
-            return steps.onServerRun(EnergyCoreTest::assemble)
+            turned = !room.get().containsKey(core.offset(PYLONS[1][0] + 1, -2, PYLONS[1][1])); // the foot behind a corner pylon
+            return steps.onServerRun(p -> p.teleportTo(p.serverLevel(), core.getX(), core.getY() + 30, core.getZ(), 0, 90)).waitTicks(60) // far away nothing ticks
+                    .onServerRun(EnergyCoreTest::assemble)
                     .waitUntil(() -> SelfTest.onServer(p -> (boolean) call(tile(p, core), "validateStructure")), 3000, "the core was never complete")
                     .onServerRun(p -> call(tile(p, core), "toggleActivation"))
                     .waitTicks(40)
@@ -91,13 +95,15 @@ final class EnergyCoreTest {
     }
 
     private static List<BlockPos> stabilizers() {
-        return List.of(core.east(STABILIZERS), core.west(STABILIZERS), core.above(STABILIZERS), core.below(STABILIZERS));
+        return List.of(core.relative(turned ? Direction.SOUTH : Direction.EAST, STABILIZERS), core.relative(turned ? Direction.NORTH : Direction.WEST, STABILIZERS),
+                core.above(STABILIZERS), core.below(STABILIZERS));
     }
 
     /** The three by three of one stabilizer, flat side to the core. */
     private static Iterable<BlockPos> plate(BlockPos middle) {
         boolean upright = middle.getY() == core.getY();
-        return BlockPos.betweenClosed(middle.offset(upright ? 0 : -1, upright ? -1 : 0, -1), middle.offset(upright ? 0 : 1, upright ? 1 : 0, 1));
+        int x = upright && !turned ? 0 : 1, y = upright ? 1 : 0, z = upright && turned ? 0 : 1;
+        return BlockPos.betweenClosed(middle.offset(-x, -y, -z), middle.offset(x, y, z));
     }
 
     private static void assemble(ServerPlayer p) {
@@ -133,11 +139,11 @@ final class EnergyCoreTest {
     /** The side of a pylon that looks away from the core: where a power connector goes. */
     private static Direction back(BlockPos pylon) {
         int x = pylon.getX() - core.getX(), z = pylon.getZ() - core.getZ();
-        return Math.abs(x) >= Math.abs(z) ? (x < 0 ? Direction.WEST : Direction.EAST) : z < 0 ? Direction.NORTH : Direction.SOUTH;
+        return (turned ? Math.abs(x) > Math.abs(z) : Math.abs(x) >= Math.abs(z)) ? (x < 0 ? Direction.WEST : Direction.EAST) : z < 0 ? Direction.NORTH : Direction.SOUTH;
     }
 
     private static boolean takesIn(BlockPos pylon) {
-        return pylon.getX() < core.getX();
+        return turned ? pylon.getZ() < core.getZ() : pylon.getX() < core.getX();
     }
 
     private static void placePylons(ServerPlayer p) {

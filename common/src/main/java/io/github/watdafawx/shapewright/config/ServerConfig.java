@@ -18,6 +18,9 @@ import org.jetbrains.annotations.Nullable;
 public class ServerConfig {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    public static final int DEFAULT_ROOM_BLOCKS = 1_000_000;
+    /** The default up to 5.19.52, which every file saved before then holds whether anyone chose it or not. */
+    private static final int OLD_DEFAULT_ROOM_BLOCKS = 500_000;
 
     /** Shared instance — on the server it's loaded from disk, on the client it's synced via packet. */
     public static final ServerConfig INSTANCE = new ServerConfig();
@@ -58,7 +61,7 @@ public class ServerConfig {
     public int creativeReach = 200;
     public int creativeMaxBlocksPlaced = 50000;
     /** The same limit for the {@link ThemedRooms}, which are far bigger than what players draw themselves. */
-    public int creativeMaxRoomBlocks = 500_000;
+    public int creativeMaxRoomBlocks = DEFAULT_ROOM_BLOCKS;
     public int creativeMaxBlocksPerAxis = 1000;
     public int creativeMaxMirrorSize = 256;
     public int creativeMaxArrayCount = 256;
@@ -178,6 +181,7 @@ public class ServerConfig {
         obj.addProperty("creativeReach", creativeReach);
         obj.addProperty("creativeMaxBlocksPlaced", creativeMaxBlocksPlaced);
         obj.addProperty("creativeMaxRoomBlocks", creativeMaxRoomBlocks);
+        obj.addProperty("roomLimitRaised", true); // tells a chosen 500,000 from the old default
         obj.addProperty("creativeMaxBlocksPerAxis", creativeMaxBlocksPerAxis);
         obj.addProperty("creativeMaxMirrorSize", creativeMaxMirrorSize);
         obj.addProperty("creativeMaxArrayCount", creativeMaxArrayCount);
@@ -211,6 +215,7 @@ public class ServerConfig {
             if (obj.has("creativeReach")) config.creativeReach = obj.get("creativeReach").getAsInt();
             if (obj.has("creativeMaxBlocksPlaced")) config.creativeMaxBlocksPlaced = obj.get("creativeMaxBlocksPlaced").getAsInt();
             if (obj.has("creativeMaxRoomBlocks")) config.creativeMaxRoomBlocks = obj.get("creativeMaxRoomBlocks").getAsInt();
+            if (!obj.has("roomLimitRaised") && config.creativeMaxRoomBlocks == OLD_DEFAULT_ROOM_BLOCKS) config.creativeMaxRoomBlocks = DEFAULT_ROOM_BLOCKS;
             if (obj.has("creativeMaxBlocksPerAxis")) config.creativeMaxBlocksPerAxis = obj.get("creativeMaxBlocksPerAxis").getAsInt();
             if (obj.has("creativeMaxMirrorSize")) config.creativeMaxMirrorSize = obj.get("creativeMaxMirrorSize").getAsInt();
             if (obj.has("creativeMaxArrayCount")) config.creativeMaxArrayCount = obj.get("creativeMaxArrayCount").getAsInt();

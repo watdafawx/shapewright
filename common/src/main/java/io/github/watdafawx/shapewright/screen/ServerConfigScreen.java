@@ -311,7 +311,7 @@ public class ServerConfigScreen extends Screen implements KitScaled {
 
         scratch.creativeReach = parseOrDefault(creReachField.getValue(), 64);
         scratch.creativeMaxBlocksPlaced = parseOrDefault(creMaxPlacedField.getValue(), 10000);
-        scratch.creativeMaxRoomBlocks = parseOrDefault(creMaxRoomField.getValue(), 500_000);
+        scratch.creativeMaxRoomBlocks = parseOrDefault(creMaxRoomField.getValue(), ServerConfig.DEFAULT_ROOM_BLOCKS);
         scratch.creativeMaxBlocksPerAxis = parseOrDefault(creAxisField.getValue(), 64);
         scratch.creativeMaxMirrorSize = parseOrDefault(creMirrorSizeField.getValue(), 128);
         scratch.creativeMaxArrayCount = parseOrDefault(creArrayCountField.getValue(), 64);

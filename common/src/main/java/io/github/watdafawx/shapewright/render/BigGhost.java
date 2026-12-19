@@ -27,7 +27,7 @@ public final class BigGhost {
     /** Shapes with more blocks than this use this preview. */
     public static final int THRESHOLD = 30_000;
     /** Past this many outer faces only the bounding box is drawn. */
-    private static final int MAX_FACES = 1_000_000;
+    private static final int MAX_FACES = 1_500_000;
     /** The most outer blocks drawn as blocks; past this the farthest from the anchor are left to the outlined faces. */
     private static final int MAX_BLOCKS = 500_000;
     /** How long a new shape may hold up a frame before it is left to finish in the background. */

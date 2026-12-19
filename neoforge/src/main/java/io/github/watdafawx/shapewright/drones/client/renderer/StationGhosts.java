@@ -34,7 +34,7 @@ public final class StationGhosts {
 
     /** Same cap as Shapewright's big preview: the outer blocks nearest the station are drawn as blocks. */
     private static final int MAX_BLOCKS = 500_000;
-    private static final int MAX_FACES = 1_000_000;
+    private static final int MAX_FACES = 1_500_000;
 
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "Shapewright Drones ghost preview");
