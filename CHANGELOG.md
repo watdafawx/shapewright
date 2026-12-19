@@ -1,3 +1,9 @@
+## 5.19.49
+
+Update both the server and the client.
+
+- **Oritech hall:** its entrance was closed off by a panel of lights. The way in is open now, and the reactor silo has a clearer one too. If you already built the hall, break the 3 x 3 panel behind the door.
+
 ## 5.19.48
 
 Update both the server and the client.
