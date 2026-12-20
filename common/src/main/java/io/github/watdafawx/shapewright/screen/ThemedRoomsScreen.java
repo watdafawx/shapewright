@@ -21,6 +21,8 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
@@ -52,6 +54,10 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
     /** How far the list is scrolled, in pixels. */
     private int scroll;
     private int panelW, panelH;
+    private static final int WARNING_GAP = 3, STATS_GAP = 5;
+    /** How many missing mods the warning names; the rest are counted, so it stays short for a room of sixteen mods. */
+    private static final int NAMED = 3;
+    private static final String ELLIPSIS = "…";
 
     public ThemedRoomsScreen(Screen parent, BiConsumer<ShapeParams, String> onEdit) {
         super(Component.translatable("shapewright.themed_rooms.title"));
@@ -77,8 +83,11 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
     private int viewW() { return panelX() + panelW - 8 - viewX(); }
     private int viewY() { return top() + 22; }
     private int viewH() { return panelY() + panelH - 32 - viewY(); }
-    /** The list takes what it needs, but leaves room for the text about the picked room; the rest scrolls. */
-    private int listH() { return Math.min(contentH(), Math.max(3 * ROW, switchY() - top() - ABOUT_H)); }
+    /** The list takes what it needs, but leaves room for the warnings and the text about the picked room; the rest scrolls. */
+    private int listH() {
+        RoomText t = text();
+        return RoomTextLayout.listHeight(contentH(), switchY() - top(), ROW, ABOUT_H + t.warningsH(), t.fixedH());
+    }
     private int maxScroll() { return Math.max(0, contentH() - listH()); }
     private int rowW() { return maxScroll() > 0 ? LIST_W - BAR - 2 : LIST_W; }
     private static int contentH() { return lines().stream().mapToInt(Line::height).sum(); }
@@ -203,33 +212,85 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
             int thumb = Math.max(12, listH() * listH() / contentH()), at = top() + (listH() - thumb) * scroll / maxScroll();
             KitUi.handle(g, listX() + LIST_W - BAR, at, BAR, thumb, KitUi.State.NORMAL);
         }
-        y = top() + listH() + 8;
-        int[] size = room.size();
-        y = wrapped(g, I18n.get(room.nameKey() + ".description"), y, Role.TEXT) + 5;
-        y = wrapped(g, I18n.get("shapewright.themed_rooms.size", size[0], size[2], size[1]), y, Role.MUTED);
-        y = wrapped(g, I18n.get("shapewright.themed_rooms.blocks", String.format("%,d", room.count(marked))), y, Role.MUTED) + 5;
-        for (Component warning : warnings()) y = wrapped(g, warning.getString(), y, Role.MUTED) + 3;
+        RoomText t = text();
+        y = top() + listH() + RoomTextLayout.GAP;
+        // What the player must read comes first and always fits (the list is shorter for it); the description is last
+        for (List<FormattedCharSequence> warning : t.warned()) {
+            y = drawLines(g, warning, y, KitUi.color(Role.ERROR)) + WARNING_GAP;
+        }
+        y = drawLines(g, t.stats(), y, KitUi.color(Role.MUTED)) + STATS_GAP;
+        int fits = RoomTextLayout.aboutLines(switchY() - top() - RoomTextLayout.BOTTOM, listH(), t.fixedH());
+        aboutArea = null;
+        if (fits > 0) {
+            List<String> about = t.about();
+            boolean cut = about.size() > fits;
+            for (int i = 0; i < Math.min(fits, about.size()); i++) {
+                String line = about.get(i);
+                if (cut && i == fits - 1) line = font.plainSubstrByWidth(line, LIST_W - font.width(ELLIPSIS)) + ELLIPSIS;
+                g.drawString(font, line, listX(), y + i * RoomTextLayout.LINE, KitUi.color(Role.TEXT), false);
+            }
+            if (cut) aboutArea = new int[]{listX(), y, listX() + LIST_W, y + fits * RoomTextLayout.LINE};
+        }
 
         preview.render(g, font, viewX() + 1, viewY() + 1, viewW() - 2, viewH() - 2, ShapeParams.defaults(
                 io.github.watdafawx.shapewright.shape.ShapeType.SCHEMATIC).withSchematic(room.schematic(marked))
                 .withSubstitutions(design().substitutions()));
+        // The description when it had to be cut: all of it, as a tooltip
+        if (aboutArea != null && mouseX >= aboutArea[0] && mouseX < aboutArea[2] && mouseY >= aboutArea[1] && mouseY < aboutArea[3]) {
+            g.renderTooltip(font, font.split(Component.literal(I18n.get(room.nameKey() + ".description")), 220), mouseX, mouseY);
+        }
     }
 
-    private int wrapped(GuiGraphics g, String text, int y, Role role) {
-        for (FormattedCharSequence line : font.split(Component.literal(text), LIST_W)) {
-            if (y + 9 > switchY() - 4) return y;
-            g.drawString(font, line, listX(), y, KitUi.color(role), false);
-            y += 10;
+    private int drawLines(GuiGraphics g, List<FormattedCharSequence> lines, int y, int color) {
+        for (FormattedCharSequence line : lines) {
+            g.drawString(font, line, listX(), y, color, false);
+            y += RoomTextLayout.LINE;
         }
         return y;
     }
 
-    /** What stops the room from coming out as designed here: its mod is missing, or the server allows fewer blocks. */
+    /** The text under the list, split into lines for the column; worked out again only when what it says changes. */
+    private record RoomText(Room room, boolean marked, List<Component> warnings, List<List<FormattedCharSequence>> warned,
+                            List<FormattedCharSequence> stats, List<String> about) {
+        int warningsH() {
+            int h = 0;
+            for (List<FormattedCharSequence> w : warned) h += w.size() * RoomTextLayout.LINE + WARNING_GAP;
+            return h;
+        }
+
+        /** The gap under the list, the warnings and the size lines: never cut, whatever the window. */
+        int fixedH() { return RoomTextLayout.GAP + warningsH() + stats.size() * RoomTextLayout.LINE + STATS_GAP; }
+    }
+
+    private @Nullable RoomText text;
+    /** Where the cut description is drawn (x1, y1, x2, y2), for its tooltip; null when all of it shows. */
+    private int[] aboutArea;
+
+    private RoomText text() {
+        if (room == null) return new RoomText(null, false, List.of(), List.of(), List.of(), List.of());
+        List<Component> warnings = warnings();
+        if (text != null && text.room() == room && text.marked() == marked && text.warnings().equals(warnings)) return text;
+        int[] size = room.size();
+        List<FormattedCharSequence> stats = new ArrayList<>(font.split(Component.literal(
+                I18n.get("shapewright.themed_rooms.size", size[0], size[2], size[1])), LIST_W));
+        stats.addAll(font.split(Component.literal(
+                I18n.get("shapewright.themed_rooms.blocks", String.format("%,d", room.count(marked)))), LIST_W));
+        List<String> about = font.getSplitter().splitLines(I18n.get(room.nameKey() + ".description"), LIST_W, Style.EMPTY)
+                .stream().map(FormattedText::getString).toList();
+        return text = new RoomText(room, marked, warnings, warnings.stream().map(w -> font.split(w, LIST_W)).toList(), stats, about);
+    }
+
+    /**
+     * What stops the room from coming out as designed here: mods that are missing (one warning for all, so it stays short),
+     * or the server allows fewer blocks.
+     */
     private List<Component> warnings() {
         List<Component> out = new ArrayList<>();
-        for (String mod : room.mods()) {
-            if (!Services.PLATFORM.isModLoaded(mod)) out.add(Component.translatable("shapewright.themed_rooms.no_mod", modName(mod)));
-        }
+        List<String> missing = room.mods().stream().filter(mod -> !Services.PLATFORM.isModLoaded(mod)).map(ThemedRoomsScreen::modName).toList();
+        if (missing.size() == 1) out.add(Component.translatable("shapewright.themed_rooms.no_mod", missing.getFirst()));
+        else if (missing.size() > NAMED) out.add(Component.translatable("shapewright.themed_rooms.no_mods_more",
+                String.join(", ", missing.subList(0, NAMED)), missing.size() - NAMED));
+        else if (!missing.isEmpty()) out.add(Component.translatable("shapewright.themed_rooms.no_mods", String.join(", ", missing)));
         if (minecraft != null && minecraft.player != null) {
             int max = ServerConfig.INSTANCE.getMaxBlocksPlaced(minecraft.player,
                     ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic(room.schematic(marked)));

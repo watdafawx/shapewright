@@ -231,7 +231,7 @@ public final class TerrainBlender {
     }
 
     /** What clearing a build's empty spaces may remove. */
-    static boolean clearable(BlockState state) {
+    public static boolean clearable(BlockState state) {
         if (state.hasBlockEntity() || !state.getFluidState().isEmpty()) return false;
         return isTerrain(state) || state.canBeReplaced() || state.is(BlockTags.OVERWORLD_CARVER_REPLACEABLES)
                 || state.is(BlockTags.COAL_ORES) || state.is(BlockTags.IRON_ORES) || state.is(BlockTags.COPPER_ORES)

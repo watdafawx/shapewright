@@ -153,9 +153,9 @@ public final class ShapePreview {
     private int cropStatKey;
     private String cropStat = "";
 
-    private static int maxAxis() {
+    private static int maxAxis(ShapeParams params) {
         Minecraft mc = Minecraft.getInstance();
-        return mc.player != null ? ServerConfig.INSTANCE.getMaxBlocksPerAxis(mc.player) : 1000;
+        return mc.player != null ? ServerConfig.INSTANCE.getMaxBlocksPerAxis(mc.player, params) : 1000;
     }
 
     private static List<Long> versions(ShapeParams params) {
@@ -164,7 +164,7 @@ public final class ShapePreview {
 
     /** The design's model, worked out now if it is not ready. */
     private Model model(ShapeParams params) {
-        int axis = maxAxis();
+        int axis = maxAxis(params);
         if (model != null && model.matches(params, axis)) return model;
         if (pending != null && axis == pendingAxis && params.equals(pendingParams)) {
             finish();
@@ -182,7 +182,7 @@ public final class ShapePreview {
      */
     private @Nullable Model shown(ShapeParams params) {
         if (pending != null && pending.isDone()) finish();
-        int axis = maxAxis();
+        int axis = maxAxis(params);
         if (model != null && model.matches(params, axis)) return model;
         if (SchematicLibrary.namesIn(params).isEmpty()) return model(params);
         if (pending == null) {

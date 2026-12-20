@@ -5,6 +5,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import io.github.watdafawx.shapewright.config.ServerConfig;
+import io.github.watdafawx.shapewright.shape.ShapeParams;
+import io.github.watdafawx.shapewright.shape.TerrainBlender;
+import org.jetbrains.annotations.Nullable;
 import io.github.watdafawx.shapewright.utilities.*;
 
 /**
@@ -72,8 +75,8 @@ public class ConstraintSystem implements IBuildSystem {
         }
 
         // Max blocks limit — applies to ALL players (including creative)
-        int maxBlocks = ServerConfig.INSTANCE.getMaxBlocksPlaced(player,
-                level.isClientSide ? BuildPipelineClient.limitShape() : BuildModeSystem.currentShape());
+        ShapeParams shape = level.isClientSide ? BuildPipelineClient.limitShape() : BuildModeSystem.currentShape();
+        int maxBlocks = ServerConfig.INSTANCE.getMaxBlocksPlaced(player, shape);
         int validCount = 0;
         for (BlockEntry entry : blocks.values()) {
             if (!entry.isValid()) continue; // don't count already-rejected entries
@@ -124,8 +127,10 @@ public class ConstraintSystem implements IBuildSystem {
             }
 
 
-            // Only placed blocks check
+            // Only placed blocks check. A shipped room set into the ground digs the natural ground it stands in, as
+            // its own option and only where breaking is allowed: that ground was never placed by anyone
             if (ServerConfig.INSTANCE.survivalOnlyPlacedBlocks
+                    && !(!isBreaking && digsInto(shape, state))
                     && !PlacedBlockTracker.isTrackedAnySide(player, level, pos)) {
                 entry.markRejected(BlockStatus.NOT_PLACED_BY_PLAYER);
                 continue;
@@ -147,6 +152,12 @@ public class ConstraintSystem implements IBuildSystem {
                 }
             }
         }
+    }
+
+    /** Whether building {@code shape} digs out {@code state} (a shipped room set into the ground, survival breaking allowed). */
+    private static boolean digsInto(@Nullable ShapeParams shape, BlockState state) {
+        return ServerConfig.INSTANCE.survivalAllowBreaking && ServerConfig.isRoom(shape)
+                && shape.getInt(TerrainBlender.CLEAR) == TerrainBlender.CLEAR_DIG && TerrainBlender.clearable(state);
     }
 
     /**
