@@ -604,8 +604,15 @@ final class ThemedRoomsTest {
                     if (Math.abs(corner.getX() + room.size()[0] / 2 - X) > 1 || Math.abs(corner.getZ() + room.size()[2] / 2 - Z) > 1) f.add("not centered: " + corner);
                     return f;
                 });
-        seq.onServerRun(p -> p.teleportTo(p.serverLevel(), X - 55, TOP + 45, Z - RZ - 20, -35, 28)).waitTicks(80).screenshotStep(name + "-ghost")
-                .run(BuildPipelineClient::buildAnchor)
+        seq.onServerRun(p -> p.teleportTo(p.serverLevel(), X - 55, TOP + 45, Z - RZ - 20, -35, 28)).waitTicks(80).screenshotStep(name + "-ghost");
+        if (name.equals("rooms")) {
+            seq.run(ThemedRoomsTest::goToSpot).waitTicks(30).check("guide-locked", () -> {
+                var looked = RoomGuides.looked();
+                return looked != null && !looked.built() && MACHINE.equals(looked.entry().id()) && MACHINE.equals(atSpot()) ? List.of()
+                        : List.of("in the locked preview: looking at " + (looked == null ? "nothing" : looked.entry().id()) + ", the spot is named " + atSpot());
+            }).screenshotStep("room-guide-locked");
+        }
+        seq.run(BuildPipelineClient::buildAnchor)
                 .waitUntil(ThemedRoomsTest::building, 600, "the server never started building")
                 .waitUntil(() -> !building(), 2400, "the build never finished")
                 .run(BuildPipelineClient::clearAnchor)

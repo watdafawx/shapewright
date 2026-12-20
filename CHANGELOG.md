@@ -1,3 +1,10 @@
+## 5.19.54
+
+Update both the server and the client.
+
+- **Themed rooms tell you which machine goes where:** the Themed Rooms screen lists every machine a room has places for, with how many. Point at one and its places light up in the 3D preview. In the world, the empty spots near you are outlined, in the locked preview and in rooms you build from now on. Look at one to see its name, mod and size; the outline goes once something stands there. It works with and without the colored glass. Turn it off in the Themed Rooms screen, or with a key you can set under Controls. Only the player who places a room sees its guide.
+- **Themed Rooms list:** the scrollbar is drawn properly now.
+
 ## 5.19.53
 
 Update both the server and the client.

@@ -202,7 +202,6 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
         RoomGuide.Frame frame = entry == null ? null : RoomGuide.frame(room, room.design(marked, false, BuildSettings.ReplaceMode.ONLY_AIR));
         for (int i = 0; frame != null && i < entry.boxes(); i++) boxes.add(frame.box(entry.box(i)));
         preview.marks = boxes;
-        if (entry != null) preview.markColor = RoomGuides.color(entry);
     }
 
     private ShapeParams design() {
