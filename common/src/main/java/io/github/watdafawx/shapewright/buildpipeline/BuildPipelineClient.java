@@ -42,6 +42,7 @@ import io.github.watdafawx.shapewright.modifier.ModifierSystem;
 import io.github.watdafawx.shapewright.network.BreakBuildModePacket;
 import io.github.watdafawx.shapewright.network.PacketHandler;
 import io.github.watdafawx.shapewright.network.PlaceBuildModePacket;
+import io.github.watdafawx.shapewright.render.RoomGuides;
 import io.github.watdafawx.shapewright.utilities.BlockEntry;
 import io.github.watdafawx.shapewright.utilities.BlockSet;
 import io.github.watdafawx.shapewright.utilities.BlockStatus;
@@ -315,6 +316,17 @@ public class BuildPipelineClient {
     /** The build mode the anchor was locked in, or null when nothing is anchored. */
     public static @Nullable BuildModeEnum getAnchorMode() {
         return anchor != null ? anchor.mode() : null;
+    }
+
+    /** A generator shape locked in place, and the block its anchor is on. */
+    public record AnchoredShape(ShapeParams shape, BlockPos origin) {}
+
+    /** The locked shape in this dimension, or null when nothing (or something else) is locked. */
+    public static @Nullable AnchoredShape getAnchoredShape() {
+        Minecraft mc = Minecraft.getInstance();
+        Anchor a = anchor;
+        return a == null || a.mode() != BuildModeEnum.SHAPE || a.shape() == null || mc.level == null || a.dimension() != mc.level.dimension()
+                ? null : new AnchoredShape(a.shape(), a.firstPos());
     }
 
     /** The anchored preview's blocks, or null when nothing is anchored. */
@@ -872,6 +884,7 @@ public class BuildPipelineClient {
                             BuildSettings.CLIENT.getReplaceMode(),
                             ClientConfig.INSTANCE.shouldProtectTileEntities(),
                             shapeFor(mode), PaletteClientState.getActive()));
+                    RoomGuides.placed(shapeFor(mode), blocks.firstPos);
                     // Client-side placement tracking
                     PlacedBlockTracker.clientTrackAll(mc.level.dimension(), blocks.keySet());
                 } else {
@@ -928,6 +941,7 @@ public class BuildPipelineClient {
                     ModeOptions.getFill(), ModeOptions.getCubeFill(), ModeOptions.getRaisedEdge(), ModeOptions.getCircleStart(),
                     BuildSettings.CLIENT.getReplaceMode(), ClientConfig.INSTANCE.shouldProtectTileEntities(),
                     shapeFor(mode), PaletteClientState.getActive()));
+            RoomGuides.placed(shapeFor(mode), pos);
         } else if (big.model() == null) {
             BuildHud.toast(Component.translatable("shapewright.message.preview_loading"), HudModel.Tone.QUIET);
         } else {
@@ -1122,6 +1136,7 @@ public class BuildPipelineClient {
                 BuildSettings.CLIENT.getReplaceMode(),
                 ClientConfig.INSTANCE.shouldProtectTileEntities(),
                 a.shape(), a.palette()));
+        RoomGuides.placed(a.shape(), a.firstPos());
         if (!a.big()) PlacedBlockTracker.clientTrackAll(mc.level.dimension(), a.blocks().keySet());
     }
 

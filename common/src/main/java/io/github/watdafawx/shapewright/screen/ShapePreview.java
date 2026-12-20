@@ -84,6 +84,9 @@ public final class ShapePreview {
     public List<ResizeHandle> resizeHandles = List.of();
     public int resizeHover = -1, resizeActive = -1;
     /** The crop box as {x0, y0, z0, x1, y1, z1} (blocks, inclusive) in the last drawn picture, or null; and the shape's own bounds. */
+    /** Boxes (x0, y0, z0, x1, y1, z1 in cells, both ends included) lit up through the shape, and their color. */
+    public List<int[]> marks = List.of();
+    public int markColor = 0xFFD83D;
     private int[] box;
     private int[] fullMin = new int[3], fullMax = new int[3];
     private ShapeParams displayIn, displayOut;
@@ -585,12 +588,13 @@ public final class ShapePreview {
         draw(texturedMesh, RenderType.text(TextureAtlas.LOCATION_BLOCKS), modelView);
         boolean showGizmo = gizmo && io.github.watdafawx.shapewright.config.ClientConfig.INSTANCE.shouldShowGizmo();
         boolean showHandles = !resizeHandles.isEmpty() && m.tooBig() == 0;
-        if (showGizmo || box != null || showHandles) {
+        if (showGizmo || box != null || showHandles || !marks.isEmpty()) {
             // Always on top, like Blender's gizmo: clear depth so the shape cannot hide it
             RenderSystem.clear(256, Minecraft.ON_OSX);
             VertexConsumer overlay = g.bufferSource().getBuffer(RenderType.debugQuads());
             if (showGizmo) drawGizmo(overlay, matrix);
             if (box != null) drawCropBox(overlay, matrix);
+            if (!marks.isEmpty()) drawMarks(overlay, matrix, m);
             if (showHandles) drawResizeHandles(overlay, matrix, m);
             g.flush();
         }
@@ -711,6 +715,15 @@ public final class ShapePreview {
             box(buffer, m, new float[]{ox - t, oy - t, oz - arm}, new float[]{ox + t, oy + t, oz + arm}, oc);
             float s = t * 3;
             box(buffer, m, new float[]{ox - s, oy - s, oz - s}, new float[]{ox + s, oy + s, oz + s}, oc);
+        }
+    }
+
+    /** The marked boxes, grown a little in a big shape so a single block can still be seen. Those on lifted-off floors are left out. */
+    private void drawMarks(VertexConsumer b, Matrix4f m, Model model) {
+        float grow = facesRadius * 0.004f;
+        for (int[] k : marks) {
+            if (layer >= 0 && k[1] - model.min()[1] > layer) continue;
+            box(b, m, new float[]{k[0] - grow, k[1] - grow, k[2] - grow}, new float[]{k[3] + 1 + grow, k[4] + 1 + grow, k[5] + 1 + grow}, withAlpha(markColor, 0xD8));
         }
     }
 

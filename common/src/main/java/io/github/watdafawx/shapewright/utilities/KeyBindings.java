@@ -3,7 +3,11 @@ package io.github.watdafawx.shapewright.utilities;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient;
+import io.github.watdafawx.shapewright.config.ClientConfig;
+import io.github.watdafawx.shapewright.hud.BuildHud;
+import io.github.watdafawx.shapewright.hud.HudModel;
 import io.github.watdafawx.shapewright.mixin.KeyMappingAccessor;
 import io.github.watdafawx.shapewright.screen.AnchorViewScreen;
 import io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen;
@@ -85,7 +89,11 @@ public class KeyBindings {
     public static KeyMapping openWorldEditor = new KeyMapping(
             "key.shapewright.open_world_editor", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, CATEGORY);
 
-    public static final KeyMapping[] SHAPE_KEYS = {openShapeGenerator, anchorPreview, anchorOverview, openUndoHistory,
+    /** Shows or hides the machine guide of themed rooms in the world; unbound by default (also in the Themed Rooms screen). */
+    public static KeyMapping toggleRoomGuide = new KeyMapping(
+            "key.shapewright.room_guide", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
+
+    public static final KeyMapping[] SHAPE_KEYS = {openShapeGenerator, anchorPreview, anchorOverview, openUndoHistory, toggleRoomGuide,
             anchorForward, anchorBack, anchorLeft, anchorRight, anchorUp, anchorDown, openWorldEditor};
 
     /** Called every client tick by both loaders. */
@@ -106,6 +114,12 @@ public class KeyBindings {
         }
         if (openUndoHistory.consumeClick()) {
             mc.setScreen(new io.github.watdafawx.shapewright.screen.UndoHistoryScreen());
+        }
+        while (toggleRoomGuide.consumeClick()) {
+            ClientConfig config = ClientConfig.INSTANCE;
+            config.setShowRoomGuide(!config.shouldShowRoomGuide());
+            config.save();
+            BuildHud.toast(Component.translatable(config.shouldShowRoomGuide() ? "shapewright.room_guide.on" : "shapewright.room_guide.off"), HudModel.Tone.QUIET);
         }
         // Nudging only means something while a preview is anchored; otherwise let the presses go
         boolean anchored = BuildPipelineClient.previewLocked;

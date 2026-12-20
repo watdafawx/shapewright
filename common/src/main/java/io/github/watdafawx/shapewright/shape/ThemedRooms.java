@@ -90,9 +90,21 @@ public final class ThemedRooms {
 
     /** Whether {@code schematic} names a shipped room. */
     public static boolean has(String schematic) {
-        if (!schematic.startsWith(PREFIX)) return false;
-        for (Room room : all()) if (schematic.equals(room.schematic(false)) || schematic.equals(room.schematic(true))) return true;
-        return false;
+        return byName(schematic) != null;
+    }
+
+    /** The room a schematic name stands for, marked or not; null for any other schematic. */
+    public static @Nullable Room byName(String schematic) {
+        if (!schematic.startsWith(PREFIX)) return null;
+        for (Room room : all()) if (schematic.equals(room.schematic(false)) || schematic.equals(room.schematic(true))) return room;
+        return null;
+    }
+
+    /** The file that says which machine goes where; {@code id} must be a room's. */
+    static InputStream guide(String id) throws IOException {
+        InputStream in = ThemedRooms.class.getResourceAsStream(FOLDER + id + "_guide.json");
+        if (in == null) throw new IOException("missing from the jar: the guide of " + id);
+        return in;
     }
 
     /** The room's schematic file; only for names {@link #has} knows. */

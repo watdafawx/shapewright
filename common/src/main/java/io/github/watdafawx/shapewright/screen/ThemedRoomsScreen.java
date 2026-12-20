@@ -9,8 +9,11 @@ import io.github.watdafawx.shapewright.client.kit.KitText;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.config.ClientConfig;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.platform.Services;
+import io.github.watdafawx.shapewright.render.RoomGuides;
+import io.github.watdafawx.shapewright.shape.RoomGuide;
 import io.github.watdafawx.shapewright.shape.ShapeParams;
 import io.github.watdafawx.shapewright.shape.ShapeType;
 import io.github.watdafawx.shapewright.shape.ThemedRooms;
@@ -52,6 +55,10 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
     /** How far the list is scrolled, in pixels. */
     private int scroll;
     private int panelW, panelH;
+    /** The machines the room has places for, beside the preview; stays open or shut for the next visit. */
+    private static boolean machinesOpen = true;
+    private static final int MACHINES_W = 172;
+    private final RoomMachineList machines = new RoomMachineList();
 
     public ThemedRoomsScreen(Screen parent, BiConsumer<ShapeParams, String> onEdit) {
         super(Component.translatable("shapewright.themed_rooms.title"));
@@ -60,6 +67,7 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
         preview.gizmo = false;
         preview.yaw = 215; // the front door towards the viewer
         preview.zoom = WHOLE_ZOOM;
+        if (room != null) machines.show(RoomGuide.of(room));
     }
 
     @Override
@@ -74,7 +82,8 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
     private int listX() { return panelX() + 8; }
     private int top() { return panelY() + 24; }
     private int viewX() { return listX() + LIST_W + 8; }
-    private int viewW() { return panelX() + panelW - 8 - viewX(); }
+    private int viewW() { return panelX() + panelW - 8 - viewX() - (machinesShown() ? MACHINES_W + 6 : 0); }
+    private boolean machinesShown() { return machinesOpen && !machines.isEmpty(); }
     private int viewY() { return top() + 22; }
     private int viewH() { return panelY() + panelH - 32 - viewY(); }
     /** The list takes what it needs, but leaves room for the text about the picked room; the rest scrolls. */
@@ -102,6 +111,35 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
             int w = font.width(label) + 14;
             addRenderableWidget(ScreenWidgets.flatButton(x, top(), w, 18, label, b -> showFloor(floor)).setSelected(cut == floor));
             x += w + 4;
+        }
+
+        if (!machines.isEmpty()) {
+            Component label = Component.translatable("shapewright.room_guide.list");
+            int w = font.width(label) + 14;
+            Button open = ScreenWidgets.flatButton(right - w, top(), w, 18, label, b -> {
+                machinesOpen = !machinesOpen;
+                rebuildWidgets();
+            }).setSelected(machinesOpen);
+            open.setTooltip(Tooltip.create(Component.translatable("shapewright.room_guide.list.description")));
+            addRenderableWidget(open);
+        }
+        if (machinesShown()) {
+            int mx = right - MACHINES_W, bottom = viewY() + viewH();
+            boolean placed = RoomGuides.count(room) > 0;
+            KitSwitch world = new KitSwitch(KitTheme::get, mx, bottom - (placed ? 40 : 18), Component.translatable("shapewright.room_guide.world"),
+                    ClientConfig.INSTANCE.shouldShowRoomGuide(), on -> {
+                ClientConfig.INSTANCE.setShowRoomGuide(on);
+                ClientConfig.INSTANCE.save();
+            });
+            world.setTooltip(Tooltip.create(Component.translatable("shapewright.room_guide.world.description")));
+            addRenderableWidget(world);
+            if (placed) {
+                addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("shapewright.room_guide.forget"), b -> {
+                    RoomGuides.forget(room);
+                    rebuildWidgets();
+                }).tooltip(Tooltip.create(Component.translatable("shapewright.room_guide.forget.description"))).bounds(mx, bottom - 18, MACHINES_W, 18).build());
+            }
+            machines.place(mx, viewY(), MACHINES_W, viewH() - (placed ? 46 : 24));
         }
 
         KitSwitch marks = new KitSwitch(KitTheme::get, listX(), switchY(), Component.translatable("shapewright.themed_rooms.spots"), marked, on -> marked = on);
@@ -135,6 +173,7 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
     /** Shows a room and brings it into view in the list. */
     public void select(Room picked) {
         room = picked;
+        machines.show(RoomGuide.of(picked));
         int at = 0;
         for (Line line : lines()) {
             if (line.room() == picked) break;
@@ -142,6 +181,25 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
         }
         scroll = Math.clamp(scroll, Math.max(0, at + ROW - listH()), Math.max(0, Math.min(at - HEAD, maxScroll())));
         showFloor(-1);
+    }
+
+    /** Lights up where one kind of machine goes, as clicking it in the list does. */
+    public void showMachine(String id) {
+        machines.pick(id);
+    }
+
+    private @Nullable RoomGuide.Entry lit;
+
+    /** Hands the preview the spots of the machine pointed at in the list. */
+    private void light() {
+        RoomGuide.Entry entry = machinesShown() ? machines.marked() : null;
+        if (entry == lit) return;
+        lit = entry;
+        List<int[]> boxes = new ArrayList<>();
+        RoomGuide.Frame frame = entry == null ? null : RoomGuide.frame(room, room.design(marked, false, BuildSettings.ReplaceMode.ONLY_AIR));
+        for (int i = 0; frame != null && i < entry.boxes(); i++) boxes.add(frame.box(entry.box(i)));
+        preview.marks = boxes;
+        if (entry != null) preview.markColor = RoomGuides.color(entry);
     }
 
     private ShapeParams design() {
@@ -210,9 +268,11 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
         y = wrapped(g, I18n.get("shapewright.themed_rooms.blocks", String.format("%,d", room.count(marked))), y, Role.MUTED) + 5;
         for (Component warning : warnings()) y = wrapped(g, warning.getString(), y, Role.MUTED) + 3;
 
+        light();
         preview.render(g, font, viewX() + 1, viewY() + 1, viewW() - 2, viewH() - 2, ShapeParams.defaults(
                 io.github.watdafawx.shapewright.shape.ShapeType.SCHEMATIC).withSchematic(room.schematic(marked))
                 .withSubstitutions(design().substitutions()));
+        if (machinesShown()) machines.render(g, font, mouseX, mouseY);
     }
 
     private int wrapped(GuiGraphics g, String text, int y, Role role) {
@@ -273,6 +333,7 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
     public boolean mouseClicked(double x, double y, int button) {
         if (super.mouseClicked(x, y, button)) return true;
         if (button != 0) return false;
+        if (machinesShown() && machines.mouseClicked(x, y)) return true;
         if (overView(x, y)) return turning = true;
         if (!overList(x, y)) return false;
         if (x >= listX() + rowW()) {
@@ -296,6 +357,7 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
             scroll = Math.clamp((int) Math.round((y - top()) / listH() * contentH() - listH() / 2.0), 0, maxScroll());
             return true;
         }
+        if (machines.mouseDragged(y)) return true;
         if (!turning) return super.mouseDragged(x, y, button, dx, dy);
         preview.drag(dx, dy);
         return true;
@@ -303,6 +365,7 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
 
     @Override
     public boolean mouseReleased(double x, double y, int button) {
+        machines.mouseReleased();
         turning = scrolling = false;
         return super.mouseReleased(x, y, button);
     }
@@ -313,6 +376,7 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
             scroll = Math.clamp(scroll - (int) Math.round(scrollY * (ROW + 1)), 0, maxScroll());
             return true;
         }
+        if (machinesShown() && machines.mouseScrolled(x, y, scrollY)) return true;
         if (!overView(x, y)) return super.mouseScrolled(x, y, scrollX, scrollY);
         preview.scroll(design(), scrollY);
         return true;

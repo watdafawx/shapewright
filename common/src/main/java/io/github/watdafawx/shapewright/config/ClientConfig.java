@@ -45,6 +45,8 @@ public class ClientConfig {
     private boolean protectTileEntities = DEFAULT_PROTECT_TILE_ENTITIES;
     private int maxBlockPreviews = DEFAULT_MAX_BLOCK_PREVIEWS;
     private boolean showGizmo = true;
+    /** Boxes and names on the empty machine spots of themed rooms. */
+    private boolean showRoomGuide = true;
     /** Which look the Wright's Hammer HUD wears, by id. */
     private String hudLook = "vanilla";
     /** The look every screen wears (the display cog): auto, light or dark. */
@@ -157,6 +159,14 @@ public class ClientConfig {
         this.showGizmo = value;
     }
 
+    public boolean shouldShowRoomGuide() {
+        return showRoomGuide;
+    }
+
+    public void setShowRoomGuide(boolean value) {
+        this.showRoomGuide = value;
+    }
+
     /** Preview block size as a fraction (0.10 – 1.0). */
     public float getPreviewBlockSize() {
         return previewBlockSize;
@@ -204,6 +214,7 @@ public class ClientConfig {
         obj.addProperty("protectTileEntities", protectTileEntities);
         obj.addProperty("maxBlockPreviews", maxBlockPreviews);
         obj.addProperty("showGizmo", showGizmo);
+        obj.addProperty("showRoomGuide", showRoomGuide);
         obj.addProperty("hudLook", hudLook);
         obj.addProperty("guiTheme", guiTheme);
         obj.addProperty("guiGlass", guiGlass);
@@ -227,6 +238,7 @@ public class ClientConfig {
             if (obj.has("protectTileEntities")) setProtectTileEntities(obj.get("protectTileEntities").getAsBoolean());
             if (obj.has("maxBlockPreviews")) setMaxBlockPreviews(obj.get("maxBlockPreviews").getAsInt());
             if (obj.has("showGizmo")) setShowGizmo(obj.get("showGizmo").getAsBoolean());
+            if (obj.has("showRoomGuide")) setShowRoomGuide(obj.get("showRoomGuide").getAsBoolean());
             if (obj.has("hudLook")) setHudLook(obj.get("hudLook").getAsString());
             if (obj.has("guiTheme")) guiTheme = obj.get("guiTheme").getAsString();
             if (obj.has("guiGlass")) guiGlass = obj.get("guiGlass").getAsBoolean();

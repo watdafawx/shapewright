@@ -378,7 +378,7 @@ public final class ShapeGenerator {
     }
 
     /** R = Rz * Ry * Rx for angles in degrees. */
-    private static double[][] rotationMatrix(double rx, double ry, double rz) {
+    static double[][] rotationMatrix(double rx, double ry, double rz) {
         double[][] x = {{1, 0, 0}, {0, cos(rx), -sin(rx)}, {0, sin(rx), cos(rx)}};
         double[][] y = {{cos(ry), 0, sin(ry)}, {0, 1, 0}, {-sin(ry), 0, cos(ry)}};
         double[][] z = {{cos(rz), -sin(rz), 0}, {sin(rz), cos(rz), 0}, {0, 0, 1}};
@@ -386,7 +386,7 @@ public final class ShapeGenerator {
     }
 
     /** m * v, or the inverse (the transpose, since m is a rotation). */
-    private static double[] transform(double[][] m, double x, double y, double z, boolean inverse) {
+    static double[] transform(double[][] m, double x, double y, double z, boolean inverse) {
         double[] v = {x, y, z}, out = new double[3];
         for (int i = 0; i < 3; i++)
             for (int j = 0; j < 3; j++) out[i] += (inverse ? m[j][i] : m[i][j]) * v[j];

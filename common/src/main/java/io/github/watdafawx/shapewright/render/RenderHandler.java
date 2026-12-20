@@ -53,6 +53,7 @@ public class RenderHandler {
         // Block preview + feedback
         BlockPreviewRenderer.render(poseStack, bufferSource, camX, camY, camZ);
         ClipboardRenderer.render(poseStack, camX, camY, camZ);
+        RoomGuides.render(poseStack, bufferSource, camX, camY, camZ);
     }
 
     // =========================================================================
@@ -61,6 +62,7 @@ public class RenderHandler {
 
     public static void onRenderGui(GuiGraphics graphics) {
         if (EditorSession.isOpen()) return;
+        RoomGuides.renderHud(graphics);
         // One thing above the hotbar at a time: the hammer's HUD, or the build modes'
         if (LivingClient.isHoldingHammer()) LivingClient.renderHud(graphics);
         else BuildHud.render(graphics, readout);
