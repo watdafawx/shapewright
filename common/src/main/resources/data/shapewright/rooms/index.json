@@ -723,7 +723,7 @@
     84,
     147
    ],
-   "blocks": 101914,
+   "blocks": 97529,
    "spots": 388,
    "floor": 10,
    "door": "north",
@@ -740,17 +740,20 @@
     "ae2:smooth_sky_stone_stairs": "minecraft:nether_brick_stairs",
     "ae2:fluix_wall": "minecraft:polished_deepslate_wall",
     "luminax:dim_light_blue_luminax_wall": "minecraft:end_rod",
-    "luminax:dim_light_blue_luminax_slab": "minecraft:sea_lantern",
+    "ae2:fluix_block": "minecraft:blue_terracotta",
+    "luminax:white_luminax_block": "minecraft:sea_lantern",
     "luminax:dim_purple_luminax_slab": "minecraft:pearlescent_froglight",
     "ae2:smooth_sky_stone_wall": "minecraft:nether_brick_wall",
     "luminax:purple_luminax_block": "minecraft:pearlescent_froglight",
     "ae2:smooth_sky_stone_slab": "minecraft:nether_brick_slab",
     "luminax:dim_purple_luminax_wall": "minecraft:end_rod",
+    "ae2:quartz_pillar": "minecraft:smooth_stone",
     "luminax:dim_purple_luminax_block": "minecraft:pearlescent_froglight",
     "luminax:purple_luminax_wall": "minecraft:end_rod",
     "extendedae:assembler_matrix_wall": "minecraft:nether_bricks",
     "connectedglass:borderless_glass_black": "minecraft:glass",
-    "ae2:sky_stone_brick_stairs": "minecraft:nether_brick_stairs"
+    "ae2:sky_stone_brick_stairs": "minecraft:nether_brick_stairs",
+    "ae2:quartz_pillar_stairs": "minecraft:diorite_stairs"
    }
   },
   {
