@@ -50,8 +50,18 @@ public class BlueprintParser {
      */
     public record Blueprint(BlockState[] palette, SparseCells cells, BlockPos dimensions, int[] paletteCounts, int blockCount,
                             SchematicFormat format, List<String> unknownBlocks, int unknownCount,
-                            Map<String, Integer> missing, @Nullable SparseCells leftOut) {
+                            Map<String, Integer> missing, @Nullable SparseCells leftOut, Map<Integer, String> covers) {
         public static final short AIR = SparseCells.AIR;
+
+        public Blueprint(BlockState[] palette, SparseCells cells, BlockPos dimensions, int[] paletteCounts, int blockCount,
+                         SchematicFormat format, List<String> unknownBlocks, int unknownCount,
+                         Map<String, Integer> missing, @Nullable SparseCells leftOut) {
+            this(palette, cells, dimensions, paletteCounts, blockCount, format, unknownBlocks, unknownCount, missing, leftOut, Map.of());
+        }
+
+        /** Optional FramedBlocks camo or AE2 cable id stored in the schematic's BlockEntities for this cell. */
+        @Nullable
+        public String coverAt(int cell) { return this.covers.get(cell); }
 
         public int volume() { return this.cells.volume(); }
         public int sizeX() { return this.dimensions.getX(); }

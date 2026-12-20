@@ -121,6 +121,7 @@ public enum SchematicFormat {
         final Map<CompoundTag, Slot> tagCache = new HashMap<>();
         final Map<String, Missing> missing = new LinkedHashMap<>();
         final Map<String, Block> replacements;
+        final Map<Integer, String> covers = new HashMap<>();
         /** Cells left out because their block is unknown; made with the first one. */
         private SparseCells.Builder leftOut;
         private final int sx, sy, sz;
@@ -192,7 +193,7 @@ public enum SchematicFormat {
             }
             return new Blueprint(paletteArray, built, new BlockPos(built.sizeX(), built.sizeY(), built.sizeZ()), counts, blocks,
                 format, List.copyOf(leftOut), leftOutCells, java.util.Collections.unmodifiableMap(cellsPerMissing),
-                this.leftOut == null ? null : this.leftOut.build());
+                this.leftOut == null ? null : this.leftOut.build(), Map.copyOf(this.covers));
         }
     }
 
@@ -395,6 +396,28 @@ public enum SchematicFormat {
             int x = cell % sx, rest = cell / sx;
             if (merged < 0) out.empty(slots[value], x, rest / sz, rest % sz);
             else out.cells.set(x, rest / sz, rest % sz, merged);
+        }
+        // Read FramedBlocks camo and AE2 cable covers from BlockEntities (Sponge v2 & v3).
+        ListTag bes = (version >= 3 || schematic.contains("Blocks", Tag.TAG_COMPOUND))
+            ? schematic.getCompound("Blocks").getList("BlockEntities", Tag.TAG_COMPOUND)
+            : schematic.getList("BlockEntities", Tag.TAG_COMPOUND);
+        for (int i = 0; i < bes.size(); i++) {
+            CompoundTag be = bes.getCompound(i);
+            int[] bePos = be.getIntArray("Pos");
+            if (bePos.length != 3) continue;
+            int bx = bePos[0], by = bePos[1], bz = bePos[2];
+            if (bx < 0 || by < 0 || bz < 0 || bx >= sx || by >= sy || bz >= sz) continue;
+            String id = be.getString("Id");
+            if (id.isEmpty()) id = be.getString("id");
+            String cover = null;
+            if ("framedblocks:framed_tile".equals(id)) {
+                cover = be.getCompound("camo").getCompound("state").getString("Name");
+            } else if ("ae2:cable_bus".equals(id)) {
+                cover = be.getCompound("cable").getString("id");
+            }
+            if (cover != null && !cover.isEmpty()) {
+                out.covers.put((by * sz + bz) * sx + bx, cover);
+            }
         }
         return out.finish(SPONGE);
     }

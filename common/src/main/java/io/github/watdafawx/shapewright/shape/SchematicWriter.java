@@ -25,9 +25,14 @@ public final class SchematicWriter {
 
     /** Writes {@code .nbt}, {@code .litematic}, or {@code .schem} based on the file extension. */
     public static void write(Path file, Map<Cell, BlockState> blocks) throws IOException {
+        write(file, blocks, Map.of());
+    }
+
+    /** Writes a schematic, preserving FramedBlocks camo and AE2 cable covers in Sponge {@code .schem} files. */
+    public static void write(Path file, Map<Cell, BlockState> blocks, Map<Cell, String> covers) throws IOException {
         if (blocks.isEmpty()) throw new IOException("Nothing to save");
         Files.createDirectories(file.getParent());
-        NbtIo.writeCompressed(tag(file, blocks), file);
+        NbtIo.writeCompressed(tag(file, blocks, covers), file);
         SchematicLibrary.refresh();
     }
 
@@ -67,11 +72,15 @@ public final class SchematicWriter {
     }
 
     private static CompoundTag tag(Path file, Map<Cell, BlockState> blocks) {
+        return tag(file, blocks, Map.of());
+    }
+
+    private static CompoundTag tag(Path file, Map<Cell, BlockState> blocks, Map<Cell, String> covers) {
         String fn = file.getFileName().toString();
         String lower = fn.toLowerCase(Locale.ROOT);
         if (lower.endsWith(".nbt")) return structure(blocks);
         if (lower.endsWith(".litematic")) return litematic(blocks, fn.substring(0, fn.length() - ".litematic".length()));
-        return sponge(blocks);
+        return sponge(blocks, covers);
     }
 
     /** The name to suggest when saving a loaded schematic: no folder, no extension. */
@@ -92,7 +101,7 @@ public final class SchematicWriter {
         return b;
     }
 
-    private static CompoundTag sponge(Map<Cell, BlockState> blocks) {
+    private static CompoundTag sponge(Map<Cell, BlockState> blocks, Map<Cell, String> covers) {
         int[] b = bounds(blocks);
         int width = b[3] - b[0] + 1, height = b[4] - b[1] + 1, length = b[5] - b[2] + 1;
         Map<String, Integer> palette = new LinkedHashMap<>();
@@ -110,6 +119,38 @@ public final class SchematicWriter {
         CompoundTag paletteTag = new CompoundTag();
         palette.forEach(paletteTag::putInt);
 
+        ListTag blockEntities = new ListTag();
+        if (covers != null && !covers.isEmpty()) {
+            for (Map.Entry<Cell, String> e : covers.entrySet()) {
+                Cell c = e.getKey();
+                String cover = e.getValue();
+                BlockState state = blocks.get(c);
+                if (state == null || cover == null || cover.isEmpty()) continue;
+                String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+                int rx = c.x() - b[0], ry = c.y() - b[1], rz = c.z() - b[2];
+                if (blockId.startsWith("framedblocks:")) {
+                    CompoundTag be = new CompoundTag();
+                    be.putString("Id", "framedblocks:framed_tile");
+                    be.putIntArray("Pos", new int[]{rx, ry, rz});
+                    CompoundTag camo = new CompoundTag();
+                    camo.putString("type", "framedblocks:block");
+                    CompoundTag st = new CompoundTag();
+                    st.putString("Name", cover);
+                    camo.put("state", st);
+                    be.put("camo", camo);
+                    blockEntities.add(be);
+                } else if (blockId.startsWith("ae2:cable_bus")) {
+                    CompoundTag be = new CompoundTag();
+                    be.putString("Id", "ae2:cable_bus");
+                    be.putIntArray("Pos", new int[]{rx, ry, rz});
+                    CompoundTag cable = new CompoundTag();
+                    cable.putString("id", cover);
+                    be.put("cable", cable);
+                    blockEntities.add(be);
+                }
+            }
+        }
+
         CompoundTag root = new CompoundTag();
         root.putInt("Version", 2);
         root.putInt("DataVersion", dataVersion());
@@ -120,7 +161,7 @@ public final class SchematicWriter {
         root.put("Palette", paletteTag);
         root.putInt("PaletteMax", palette.size());
         root.putByteArray("BlockData", data.toByteArray());
-        root.put("BlockEntities", new ListTag());
+        root.put("BlockEntities", blockEntities);
         // Paste centered on the player, bottom at their feet (like this mod places it)
         CompoundTag meta = new CompoundTag();
         meta.putInt("WEOffsetX", b[0]);

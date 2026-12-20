@@ -1,3 +1,13 @@
+## 5.19.56
+
+Update both the server and the client.
+
+- **Drone Station Framed Blocks & AE2 cable support (NeoForge):** Sponge `.schem` schematics now keep their `framedblocks:framed_tile` camo covers and `ae2:cable_bus` cable parts when built by a Drone Station, instead of placing bare wooden frames.
+- **Themed Rooms — Export `.schem` button:** export any themed room straight to `schematics/shapewright/<id>.schem` with real machine blocks stamped into their guide spots (instead of placeholder glass) and Framed Blocks / AE2 covers preserved for Drone Stations or other builders.
+- **3 new themed rooms:**
+  - **Astral Orrery Citadel** (`magi_n1`) and **Astral Orrery Citadel (Alloy)** (`magi_n1b`): cruciform magitech mega-hubs for Occultism, Forbidden & Arcanus, Ars Nouveau, Neo Vitae, Iron's Spellbooks, EvilCraft, Mahou Tsukai, Reliquary and Apotheosis, in arcane stone and BetterBlockZ/Chipped alloy palettes.
+  - **Grand Star Observatory** (`ars_observatory_v2`): a multi-dome Ars Nouveau observatory with a watertight coffered night-sky vault, framed armillary sphere, star-map floor and flanking pavilions.
+
 ## 5.19.55
 
 Update the client; the server can stay on 5.19.54.

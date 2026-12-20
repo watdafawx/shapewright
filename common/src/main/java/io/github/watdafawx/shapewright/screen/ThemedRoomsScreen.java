@@ -14,10 +14,17 @@ import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.platform.Services;
 import io.github.watdafawx.shapewright.render.RoomGuides;
 import io.github.watdafawx.shapewright.shape.RoomGuide;
+import io.github.watdafawx.shapewright.shape.SchematicLibrary;
+import io.github.watdafawx.shapewright.shape.SchematicWriter;
+import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
 import io.github.watdafawx.shapewright.shape.ShapeParams;
 import io.github.watdafawx.shapewright.shape.ShapeType;
 import io.github.watdafawx.shapewright.shape.ThemedRooms;
 import io.github.watdafawx.shapewright.shape.ThemedRooms.Room;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
@@ -31,6 +38,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BiConsumer;
 
 /**
@@ -169,6 +177,10 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
                 .tooltip(Tooltip.create(Component.translatable("shapewright.themed_rooms.edit.description")))
                 .bounds(right - 60 - 4 - 80 - 4 - 80, by, 80, 18).build();
         addRenderableWidget(edit);
+        Button export = ScreenWidgets.flatBuilder(Component.translatable("shapewright.themed_rooms.export"), b -> exportSchematic())
+                .tooltip(Tooltip.create(Component.translatable("shapewright.themed_rooms.export.description")))
+                .bounds(right - 60 - 4 - 80 - 4 - 80 - 4 - 92, by, 92, 18).build();
+        addRenderableWidget(export);
     }
 
     // ---- actions --------------------------------------------------------------------------------------
@@ -227,6 +239,49 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
         if (room == null) return;
         onEdit.accept(design(), I18n.get(room.nameKey()));
         onClose();
+    }
+
+    /** Exports the picked room as a .schem into schematics/shapewright/ with real machine blocks stamped in place. */
+    private void exportSchematic() {
+        if (room == null) return;
+        try {
+            String baseName = room.schematic(false);
+            Map<Cell, BlockState> blocks = new java.util.LinkedHashMap<>(SchematicLibrary.states(baseName));
+            Map<Cell, String> covers = new java.util.LinkedHashMap<>(SchematicLibrary.covers(baseName));
+            int[] size = room.size();
+            int ox = -(size[0] / 2), oz = -(size[2] / 2);
+            RoomGuide guide = RoomGuide.of(room);
+            for (RoomGuide.Entry entry : guide.entries()) {
+                if (entry.id() == null || entry.id().isEmpty()) continue;
+                ResourceLocation rl = ResourceLocation.tryParse(entry.id());
+                if (rl == null) continue;
+                Block block = BuiltInRegistries.BLOCK.getOptional(rl).orElse(null);
+                if (block == null) continue;
+                BlockState state = block.defaultBlockState();
+                for (int i = 0; i < entry.boxes(); i++) {
+                    int[] b = entry.box(i);
+                    if (entry.whole()) {
+                        int cx = (b[0] + b[3]) / 2 + ox, cy = b[1], cz = (b[2] + b[5]) / 2 + oz;
+                        blocks.put(new Cell(cx, cy, cz), state);
+                    } else {
+                        for (int y = b[1]; y <= b[4]; y++)
+                            for (int z = b[2]; z <= b[5]; z++)
+                                for (int x = b[0]; x <= b[3]; x++)
+                                    blocks.put(new Cell(x + ox, y, z + oz), state);
+                    }
+                }
+            }
+            java.nio.file.Path folder = SchematicLibrary.EXPORT_FOLDER.resolve("shapewright");
+            java.nio.file.Path out = folder.resolve(room.id() + ".schem");
+            SchematicWriter.write(out, blocks, covers);
+            if (minecraft != null && minecraft.player != null) {
+                minecraft.player.displayClientMessage(Component.translatable("shapewright.themed_rooms.export.saved", out.toString()), false);
+            }
+        } catch (Exception e) {
+            if (minecraft != null && minecraft.player != null) {
+                minecraft.player.displayClientMessage(Component.translatable("shapewright.themed_rooms.export.failed", e.getMessage()), false);
+            }
+        }
     }
 
     @Override

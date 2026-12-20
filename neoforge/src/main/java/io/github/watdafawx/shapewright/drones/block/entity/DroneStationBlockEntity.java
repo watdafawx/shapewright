@@ -13,6 +13,8 @@ import appeng.api.stacks.KeyCounter;
 import appeng.api.util.AECableType;
 import com.mojang.serialization.Codec;
 import io.github.watdafawx.shapewright.drones.Drones;
+import io.github.watdafawx.shapewright.compat.FramedCompat;
+import io.github.watdafawx.shapewright.compat.ae2.CableCompat;
 import io.github.watdafawx.shapewright.drones.BlueprintParser;
 import io.github.watdafawx.shapewright.drones.BlueprintParser.Blueprint;
 import io.github.watdafawx.shapewright.drones.schematic.BlueprintStore;
@@ -1975,6 +1977,19 @@ public class DroneStationBlockEntity extends BlockEntity implements IUpgradeable
             } catch (RuntimeException ignored) {
             }
             throw e;
+        }
+
+        // Apply FramedBlocks camo or AE2 cable cover stored in the schematic's BlockEntities.
+        if (this.cachedBlueprint != null && delivery.cell() >= 0) {
+            String cover = this.cachedBlueprint.coverAt(delivery.cell());
+            if (cover != null && !cover.isEmpty()) {
+                if (FramedCompat.isFramed(delivery.stateToPlace())) {
+                    FramedCompat.applyCamo(level, pos, cover);
+                } else if (CableCompat.isBus(delivery.stateToPlace())) {
+                    net.minecraft.world.item.Item cable = CableCompat.item(cover);
+                    if (cable != null) CableCompat.place(level, pos, builder, cable);
+                }
+            }
         }
 
         // Only blocks the drones actually placed get the post-build physics check.
