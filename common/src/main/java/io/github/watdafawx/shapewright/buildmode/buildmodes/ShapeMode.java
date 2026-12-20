@@ -174,7 +174,7 @@ public class ShapeMode extends BaseBuildMode {
     private Map<BlockPos, BlockState> layout(Player player, BlockPos first, BlockPos second, ShapeParams params,
                                              @Nullable Map<BlockPos, String> camoOut) {
         BlockState held = player.getMainHandItem().getItem() instanceof BlockItem item ? item.getBlock().defaultBlockState() : null;
-        return layout(ServerConfig.INSTANCE.getMaxBlocksPerAxis(player), held, player.level(), first, second, params, camoOut);
+        return layout(ServerConfig.INSTANCE.getMaxBlocksPerAxis(player, params), held, player.level(), first, second, params, camoOut);
     }
 
     /**

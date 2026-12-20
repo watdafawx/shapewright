@@ -28,6 +28,8 @@ public class ServerConfig {
     // --- Survival settings ---
     public int survivalReach = 32;
     public int survivalMaxBlocksPlaced = 2000;
+    /** The same limit for the {@link ThemedRooms} in survival, where every block of one is still paid for. */
+    public int survivalMaxRoomBlocks = DEFAULT_ROOM_BLOCKS;
     public int survivalMaxBlocksPerAxis = 64;
     public int survivalMaxMirrorSize = 256;
     public int survivalMaxArrayCount = 64;
@@ -79,13 +81,36 @@ public class ServerConfig {
 
     /** The limit for building {@code shape} (null for anything that is not a shape). */
     public int getMaxBlocksPlaced(Player player, @Nullable ShapeParams shape) {
-        int max = getMaxBlocksPlaced(player);
-        if (!player.isCreative() || shape == null || shape.type() != ShapeType.SCHEMATIC || !ThemedRooms.has(shape.schematic())) return max;
-        return Math.max(max, creativeMaxRoomBlocks);
+        return getMaxBlocksPlaced(player.isCreative(), shape);
+    }
+
+    public int getMaxBlocksPlaced(boolean creative, @Nullable ShapeParams shape) {
+        int max = creative ? creativeMaxBlocksPlaced : survivalMaxBlocksPlaced;
+        if (!isRoom(shape)) return max;
+        return Math.max(max, creative ? creativeMaxRoomBlocks : survivalMaxRoomBlocks);
     }
 
     public int getMaxBlocksPerAxis(Player player) {
         return player.isCreative() ? creativeMaxBlocksPerAxis : survivalMaxBlocksPerAxis;
+    }
+
+    /**
+     * The longest side for {@code shape}. A shipped room is cut off at the side limit like any shape, and most are
+     * wider than the survival one, so in survival they get the creative side limit (what a survival player pays
+     * for in blocks is not limited by it).
+     */
+    public int getMaxBlocksPerAxis(Player player, @Nullable ShapeParams shape) {
+        return getMaxBlocksPerAxis(player.isCreative(), shape);
+    }
+
+    public int getMaxBlocksPerAxis(boolean creative, @Nullable ShapeParams shape) {
+        int max = creative ? creativeMaxBlocksPerAxis : survivalMaxBlocksPerAxis;
+        return isRoom(shape) ? Math.max(max, creativeMaxBlocksPerAxis) : max;
+    }
+
+    /** Whether {@code shape} is one of the shipped {@link ThemedRooms}. */
+    public static boolean isRoom(@Nullable ShapeParams shape) {
+        return shape != null && shape.type() == ShapeType.SCHEMATIC && ThemedRooms.has(shape.schematic());
     }
 
     public int getMaxMirrorSize(Player player) {
@@ -105,6 +130,7 @@ public class ServerConfig {
     public void clampAll() {
         survivalReach = Math.clamp(survivalReach, 1, 1000);
         survivalMaxBlocksPlaced = Math.clamp(survivalMaxBlocksPlaced, 1, (int) SchematicLibrary.MAX_BLOCKS);
+        survivalMaxRoomBlocks = Math.clamp(survivalMaxRoomBlocks, 1, (int) SchematicLibrary.MAX_BLOCKS);
         survivalMaxBlocksPerAxis = Math.clamp(survivalMaxBlocksPerAxis, 1, 1000);
         survivalMaxMirrorSize = Math.clamp(survivalMaxMirrorSize, 1, 1000);
         survivalMaxArrayCount = Math.clamp(survivalMaxArrayCount, 1, 1000);
@@ -125,6 +151,7 @@ public class ServerConfig {
     public void copyFrom(ServerConfig other) {
         this.survivalReach = other.survivalReach;
         this.survivalMaxBlocksPlaced = other.survivalMaxBlocksPlaced;
+        this.survivalMaxRoomBlocks = other.survivalMaxRoomBlocks;
         this.survivalMaxBlocksPerAxis = other.survivalMaxBlocksPerAxis;
         this.survivalMaxMirrorSize = other.survivalMaxMirrorSize;
         this.survivalMaxArrayCount = other.survivalMaxArrayCount;
@@ -161,6 +188,7 @@ public class ServerConfig {
         JsonObject obj = new JsonObject();
         obj.addProperty("survivalReach", survivalReach);
         obj.addProperty("survivalMaxBlocksPlaced", survivalMaxBlocksPlaced);
+        obj.addProperty("survivalMaxRoomBlocks", survivalMaxRoomBlocks);
         obj.addProperty("survivalMaxBlocksPerAxis", survivalMaxBlocksPerAxis);
         obj.addProperty("survivalMaxMirrorSize", survivalMaxMirrorSize);
         obj.addProperty("survivalMaxArrayCount", survivalMaxArrayCount);
@@ -195,6 +223,7 @@ public class ServerConfig {
             JsonObject obj = GSON.fromJson(json, JsonObject.class);
             if (obj.has("survivalReach")) config.survivalReach = obj.get("survivalReach").getAsInt();
             if (obj.has("survivalMaxBlocksPlaced")) config.survivalMaxBlocksPlaced = obj.get("survivalMaxBlocksPlaced").getAsInt();
+            if (obj.has("survivalMaxRoomBlocks")) config.survivalMaxRoomBlocks = obj.get("survivalMaxRoomBlocks").getAsInt();
             if (obj.has("survivalMaxBlocksPerAxis")) config.survivalMaxBlocksPerAxis = obj.get("survivalMaxBlocksPerAxis").getAsInt();
             if (obj.has("survivalMaxMirrorSize")) config.survivalMaxMirrorSize = obj.get("survivalMaxMirrorSize").getAsInt();
             if (obj.has("survivalMaxArrayCount")) config.survivalMaxArrayCount = obj.get("survivalMaxArrayCount").getAsInt();

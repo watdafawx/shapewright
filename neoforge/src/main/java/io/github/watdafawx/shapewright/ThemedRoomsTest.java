@@ -487,6 +487,16 @@ final class ThemedRoomsTest {
                 .run(() -> ((ThemedRoomsScreen) mc().screen).select(ThemedRooms.all().getLast())).waitTicks(40).screenshotStep("rooms-last")
                 .check("rooms-last-in-view", () -> roomsScroll() >= roomsInt("maxScroll") - 1 ? List.of()
                         : List.of("scroll " + roomsScroll() + " of " + roomsInt("maxScroll")))
+                // The warnings (a room of sixteen mods that are not installed, and a server that lets fewer blocks be built
+                // than the room has) are read in full at the game's GUI scale and at the biggest the window allows,
+                // with the description cut for them
+                .run(() -> {
+                    ServerConfig.INSTANCE.creativeMaxRoomBlocks = 300_000;
+                    ((ThemedRoomsScreen) mc().screen).select(ThemedRooms.all().stream().filter(r -> r.id().equals("nexus_base")).findFirst().orElseThrow());
+                }).waitTicks(20).screenshotStep("rooms-warning")
+                .run(() -> { mc().options.guiScale().set(4); mc().resizeDisplay(); }).waitTicks(20).screenshotStep("rooms-warning-scale4")
+                .run(() -> { mc().options.guiScale().set(3); mc().resizeDisplay(); ServerConfig.INSTANCE.creativeMaxRoomBlocks = ServerConfig.DEFAULT_ROOM_BLOCKS; })
+                .waitTicks(20)
                 .run(() -> ((ThemedRoomsScreen) mc().screen).select(room)).waitTicks(5)
                 .run(() -> ((ThemedRoomsScreen) mc().screen).showMachine(MACHINE)).waitTicks(20).screenshotStep("rooms-machines")
                 .run(() -> press("shapewright.themed_rooms.edit")).waitTicks(40)

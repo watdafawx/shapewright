@@ -319,7 +319,7 @@ public class UndoManager {
         for (var e : entry.changes().entrySet()) {
             BlockState current = level.getBlockState(e.getKey());
             BlockChange change = e.getValue();
-            if (entry.free() || Kind.of(change) == Kind.OTHER || current.equals(change.newState())) {
+            if (entry.free() || Kind.of(change) == Kind.OTHER || stillOurs(current, change.newState())) {
                 todo.add(e);
             }
         }
@@ -487,6 +487,15 @@ public class UndoManager {
             blocks += blocks(kept);
             if (entries > MAX_STACK_SIZE || entries > 1 && blocks > MAX_STACK_BLOCKS) it.remove();
         }
+    }
+
+    /**
+     * Whether the world still holds what the build put at a position. Blocks that connect to their neighbours (fences, panes,
+     * walls) re-shape themselves when the next block of the build arrives, so they are told by their block, not by every
+     * property; a survival undo that skipped them would leave them standing, paid for and never refunded.
+     */
+    private static boolean stillOurs(BlockState current, BlockState placed) {
+        return current.equals(placed) || !placed.isAir() && current.is(placed.getBlock());
     }
 
     private static Item itemOf(BlockState state) {

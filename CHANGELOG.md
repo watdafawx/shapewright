@@ -4,6 +4,10 @@ Update both the server and the client.
 
 - **Themed rooms tell you which machine goes where:** the Themed Rooms screen lists every machine a room has places for, with how many. Point at one and its places light up in the 3D preview. In the world, the empty spots near you are outlined, in the locked preview and in rooms you build from now on. Look at one to see its name, mod and size; the outline goes once something stands there. It works with and without the colored glass. Turn it off in the Themed Rooms screen, or with a key you can set under Controls. Only the player who places a room sees its guide.
 - **Themed Rooms list:** the scrollbar is drawn properly now.
+- **Warnings about a room can be read in full:** missing mods and the server's block limit come first now, and the description makes room for them. Point at a shortened description to read all of it.
+- **Quantum Gate rebuilt at the front:** a pale hall, three ring arches and a lit stripe in the floor now lead to the gate, instead of a dark corridor.
+- **Themed rooms work in survival:** a room has its own block limit there too, the new "Max Blocks Per Themed Room" for survival in the server settings, and is no longer cut off at 64 blocks per side. You still pay for every block. "Set into the ground" now digs natural ground for a room in survival as well, if breaking is allowed.
+- **Undo in survival:** fences, glass panes and walls that joined up with their neighbors stayed behind and were not refunded. They are now.
 
 ## 5.19.53
 

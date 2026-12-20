@@ -65,7 +65,7 @@ public final class BigGhost {
 
     /** The preview for this shape, starting the work when the shape is new. Call from the client thread. */
     public static State get(Player player, ShapeParams params) {
-        int maxAxis = ServerConfig.INSTANCE.getMaxBlocksPerAxis(player);
+        int maxAxis = ServerConfig.INSTANCE.getMaxBlocksPerAxis(player, params);
         BlockState held = player.getMainHandItem().getItem() instanceof BlockItem item ? item.getBlock().defaultBlockState() : null;
         List<Long> versions = SchematicLibrary.namesIn(params).stream().map(SchematicLibrary::version).toList();
         Key wanted = new Key(params, maxAxis, held == null ? null : held.getBlock(), versions);
