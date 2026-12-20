@@ -12,6 +12,7 @@ import io.github.watdafawx.shapewright.client.kit.KitThemeMode;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.network.PacketHandler;
 import io.github.watdafawx.shapewright.network.UndoPacket;
+import io.github.watdafawx.shapewright.screen.ScrollBar;
 import io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen;
 import io.github.watdafawx.shapewright.screen.ThemedRoomsScreen;
 import io.github.watdafawx.shapewright.shape.ShapeClientState;
@@ -88,6 +89,68 @@ final class ThemedRoomsTest {
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** One of the Themed Rooms screen's private whole-number layout values ({@code top}, {@code barX}, {@code listH}, ...). */
+    private static int roomsInt(String method) {
+        try {
+            var m = ThemedRoomsScreen.class.getDeclaredMethod(method);
+            m.setAccessible(true);
+            return (int) m.invoke(mc().screen);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static int roomsScroll() {
+        try {
+            var f = ThemedRoomsScreen.class.getDeclaredField("scroll");
+            f.setAccessible(true);
+            return (int) f.get(mc().screen);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Where the list's scrollbar handle is now: its top edge, and the x of its middle. */
+    private static int handleTop() {
+        int listH = roomsInt("listH");
+        return ScrollBar.thumbTop(roomsInt("top"), listH, listH + roomsInt("maxScroll"), listH, roomsScroll());
+    }
+
+    private static final int[] handleWas = {0};
+
+    /**
+     * The list's scrollbar through its real mouse handlers: the fixed 15 px handle follows the mouse by the spot it was
+     * picked up at, a click on the track jumps there, and the wheel still scrolls by rows.
+     */
+    private static void scrollbar(SelfTest.Seq seq) {
+        seq.check("rooms-scrollbar-needed", () -> roomsInt("maxScroll") > 0 ? List.of() : List.of("the list does not scroll"))
+                .run(() -> {
+                    int x = roomsInt("barX") + 3, y = handleTop() + 7;
+                    handleWas[0] = handleTop();
+                    mc().screen.mouseClicked(x, y, 0);
+                    mc().screen.mouseDragged(x, y + 40, 0, 0, 40);
+                }).waitTicks(5)
+                .check("rooms-scrollbar-drags", () -> {
+                    List<String> f = new ArrayList<>();
+                    if (roomsScroll() <= 0) f.add("the list did not move");
+                    // The handle stays under the mouse where it was picked up, rather than jumping to centre on it
+                    if (Math.abs(handleTop() - (handleWas[0] + 40)) > 1) f.add("handle at " + handleTop() + ", wanted " + (handleWas[0] + 40));
+                    return f;
+                })
+                .run(() -> mc().screen.mouseReleased(roomsInt("barX") + 3, handleTop() + 7, 0)).waitTicks(2)
+                .screenshotStep("rooms-scrolled")
+                .run(() -> {
+                    int x = roomsInt("barX") + 3;
+                    mc().screen.mouseClicked(x, roomsInt("top") + roomsInt("listH") - 2, 0);
+                    mc().screen.mouseReleased(x, roomsInt("top") + roomsInt("listH") - 2, 0);
+                }).waitTicks(2)
+                .check("rooms-scrollbar-track-jumps", () -> roomsScroll() == roomsInt("maxScroll") ? List.of()
+                        : List.of("scroll " + roomsScroll() + " of " + roomsInt("maxScroll")))
+                .run(() -> mc().screen.mouseScrolled(roomsInt("barX") - 60, roomsInt("top") + 20, 0, 1)).waitTicks(2)
+                .check("rooms-wheel", () -> roomsScroll() == roomsInt("maxScroll") - 19 ? List.of()
+                        : List.of("scroll " + roomsScroll() + " of " + roomsInt("maxScroll")));
     }
 
     private static BlockState ground(int y) {
@@ -345,9 +408,13 @@ final class ThemedRoomsTest {
                 }).waitTicks(20).run(() -> mc().getToasts().clear()).waitTicks(5).screenshotStep("rooms-card")
                 .run(ThemedRoomsTest::openFromCard).waitTicks(40).run(() -> mc().getToasts().clear())
                 .check("rooms-open", () -> mc().screen instanceof ThemedRoomsScreen ? List.of() : List.of("on " + mc().screen))
-                .run(() -> ((ThemedRoomsScreen) mc().screen).showFloor(0)).waitTicks(40).screenshotStep("rooms-level-1")
+                .run(() -> ((ThemedRoomsScreen) mc().screen).select(ThemedRooms.all().getFirst())).waitTicks(2);
+        scrollbar(seq);
+        seq.run(() -> ((ThemedRoomsScreen) mc().screen).showFloor(0)).waitTicks(40).screenshotStep("rooms-level-1")
                 .run(() -> ((ThemedRoomsScreen) mc().screen).showFloor(1)).waitTicks(40).screenshotStep("rooms-level-2")
                 .run(() -> ((ThemedRoomsScreen) mc().screen).select(ThemedRooms.all().getLast())).waitTicks(40).screenshotStep("rooms-last")
+                .check("rooms-last-in-view", () -> roomsScroll() >= roomsInt("maxScroll") - 1 ? List.of()
+                        : List.of("scroll " + roomsScroll() + " of " + roomsInt("maxScroll")))
                 .run(() -> ((ThemedRoomsScreen) mc().screen).select(room)).waitTicks(5)
                 .run(() -> press("shapewright.themed_rooms.edit")).waitTicks(40)
                 .check("rooms-edit", () -> mc().screen instanceof ShapeGeneratorScreen ? List.of() : List.of("on " + mc().screen))
