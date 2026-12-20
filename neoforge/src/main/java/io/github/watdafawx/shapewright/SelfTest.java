@@ -121,6 +121,7 @@ public final class SelfTest {
         out.add(CropShots.sliceScenario());
         out.add(CropShots.missingScenario());
         out.add(bigGhostScenario());
+        if (!ConnectedPreviewTest.kinds().isEmpty()) out.add(ConnectedPreviewTest.scenario());
         out.add(clearInsideScenario());
         if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(Ae2CraftTest.scenario());
         if (net.neoforged.fml.ModList.get().isLoaded("ae2") && DroneHologramTest.present()) out.add(DroneHologramTest.scenario());
@@ -1571,7 +1572,7 @@ public final class SelfTest {
         return out;
     }
 
-    private static void holdStone() {
+    static void holdStone() {
         Minecraft mc = Minecraft.getInstance();
         mc.player.getInventory().selected = 0;
         mc.getConnection().send(new net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket(0));

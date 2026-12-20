@@ -48,6 +48,9 @@ final class GhostMesh {
     /** A block that has no ordinary model, at its place relative to the mesh's origin. */
     record Special(BlockPos pos, BlockState state, boolean missing) {}
 
+    /** What one block has to draw in one layer: its model, or the liquid in it. */
+    private record Part(BlockPos pos, boolean fluid) {}
+
     private final Map<RenderType, VertexBuffer> normal = new LinkedHashMap<>();
     private final Map<RenderType, VertexBuffer> missing = new LinkedHashMap<>();
     private final List<Special> specials = new ArrayList<>();
@@ -77,21 +80,22 @@ final class GhostMesh {
                            @Nullable Collection<BlockPos> only, Set<BlockPos> lacking, float size) {
         GhostMesh mesh = new GhostMesh();
         Layout layout = new Layout(level, blocks, size >= 1);
-        Map<RenderType, List<BlockPos>> byLayer = new LinkedHashMap<>(), lackingByLayer = new LinkedHashMap<>();
+        Map<RenderType, List<Part>> byLayer = new LinkedHashMap<>(), lackingByLayer = new LinkedHashMap<>();
         for (BlockPos pos : only != null ? only : blocks.keySet()) {
             BlockState state = blocks.get(pos);
             if (state == null) continue;
             boolean isMissing = lacking.contains(pos);
             var target = isMissing ? lackingByLayer : byLayer;
             if (state.getRenderShape() == RenderShape.MODEL) {
-                target.computeIfAbsent(ItemBlockRenderTypes.getChunkRenderType(state), k -> new ArrayList<>()).add(pos);
+                for (RenderType layer : BlockModels.INSTANCE.layers(state, pos, layout)) {
+                    target.computeIfAbsent(layer, k -> new ArrayList<>()).add(new Part(pos, false));
+                }
             } else if (state.getRenderShape() == RenderShape.ENTITYBLOCK_ANIMATED) {
                 mesh.specials.add(new Special(pos.subtract(origin), state, isMissing));
             }
             if (!state.getFluidState().isEmpty()) {
                 RenderType fluidLayer = ItemBlockRenderTypes.getRenderLayer(state.getFluidState());
-                List<BlockPos> list = target.computeIfAbsent(fluidLayer, k -> new ArrayList<>());
-                if (list.isEmpty() || list.getLast() != pos) list.add(pos);
+                target.computeIfAbsent(fluidLayer, k -> new ArrayList<>()).add(new Part(pos, true));
             }
         }
         byLayer.forEach((layer, list) -> upload(mesh.normal, layer, layout, origin, list, size));
@@ -100,7 +104,7 @@ final class GhostMesh {
     }
 
     private static void upload(Map<RenderType, VertexBuffer> into, RenderType layer, Layout layout, BlockPos origin,
-                               List<BlockPos> positions, float size) {
+                               List<Part> parts, float size) {
         BlockRenderDispatcher blocks = Minecraft.getInstance().getBlockRenderer();
         BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
         PoseStack pose = new PoseStack();
@@ -109,27 +113,27 @@ final class GhostMesh {
         float scale = size >= 1 ? 1.002f : size;
         ModelBlockRenderer.enableCaching();
         try {
-            for (BlockPos pos : positions) {
+            for (Part part : parts) {
+                BlockPos pos = part.pos();
                 BlockState state = layout.getBlockState(pos);
+                pose.pushPose();
                 try {
-                    if (state.getRenderShape() == RenderShape.MODEL && ItemBlockRenderTypes.getChunkRenderType(state) == layer) {
-                        pose.pushPose();
+                    if (!part.fluid()) {
                         pose.translate(pos.getX() - origin.getX() + 0.5f, pos.getY() - origin.getY() + 0.5f,
                                 pos.getZ() - origin.getZ() + 0.5f);
                         pose.scale(scale, scale, scale);
                         pose.translate(-0.5f, -0.5f, -0.5f);
-                        blocks.renderBatched(state, pos, layout, pose, buffer, layout.culls(), random);
-                        pose.popPose();
-                    }
-                    FluidState fluid = state.getFluidState();
-                    if (!fluid.isEmpty() && ItemBlockRenderTypes.getRenderLayer(fluid) == layer) {
+                        BlockModels.INSTANCE.render(state, pos, layout, pose, buffer, layout.culls(), random, layer);
+                    } else {
                         // The liquid renderer writes positions within a chunk section, as when meshing one
                         blocks.renderLiquid(pos, layout, new Shifted(buffer,
                                 (pos.getX() & ~15) - origin.getX(), (pos.getY() & ~15) - origin.getY(),
-                                (pos.getZ() & ~15) - origin.getZ()), state, fluid);
+                                (pos.getZ() & ~15) - origin.getZ()), state, state.getFluidState());
                     }
                 } catch (RuntimeException e) {
                     // A block that needs the real world to draw itself is left out of the preview
+                } finally {
+                    pose.popPose();
                 }
             }
         } finally {

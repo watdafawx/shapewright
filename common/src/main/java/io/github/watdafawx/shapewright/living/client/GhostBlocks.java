@@ -8,11 +8,10 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import io.github.watdafawx.shapewright.render.BlockModels;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.ItemBlockRenderTypes;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -64,14 +63,15 @@ final class GhostBlocks {
             if (n++ >= LIMIT) break;
             BlockState state = e.getValue();
             if (state.getRenderShape() != RenderShape.MODEL) continue;
-            byLayer.computeIfAbsent(ItemBlockRenderTypes.getChunkRenderType(state), k -> new ArrayList<>()).add(e.getKey());
+            for (RenderType layer : BlockModels.INSTANCE.layers(state, e.getKey(), layout)) {
+                byLayer.computeIfAbsent(layer, k -> new ArrayList<>()).add(e.getKey());
+            }
         }
         byLayer.forEach((layer, list) -> upload(mesh, layer, layout, list));
         return mesh;
     }
 
     private static void upload(GhostBlocks mesh, RenderType layer, Layout layout, List<BlockPos> positions) {
-        BlockRenderDispatcher dispatcher = Minecraft.getInstance().getBlockRenderer();
         BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
         PoseStack pose = new PoseStack();
         RandomSource random = RandomSource.create();
@@ -86,7 +86,7 @@ final class GhostBlocks {
                     // A hair larger than a block so the ghost wins over a real block in the same place
                     pose.scale(1.004f, 1.004f, 1.004f);
                     pose.translate(-0.5f, -0.5f, -0.5f);
-                    dispatcher.renderBatched(state, pos, layout, pose, buffer, true, random);
+                    BlockModels.INSTANCE.render(state, pos, layout, pose, buffer, true, random, layer);
                 } catch (RuntimeException e) {
                     // A block that needs the real world to draw itself is left out
                 } finally {

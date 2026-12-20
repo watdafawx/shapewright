@@ -1,3 +1,9 @@
+## 5.19.55
+
+Update the client; the server can stay on 5.19.54.
+
+- **Connected textures in previews (NeoForge):** blocks whose texture joins up with their neighbors, such as those of Rechiseled, Chipped or Connected Glass, do so in build, paste and move previews too. Before, each showed its own border.
+
 ## 5.19.54
 
 Update both the server and the client.
