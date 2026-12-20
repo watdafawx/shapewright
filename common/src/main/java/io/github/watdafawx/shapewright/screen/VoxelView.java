@@ -11,9 +11,11 @@ import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import io.github.watdafawx.shapewright.render.PreviewLevel;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -110,6 +112,7 @@ public class VoxelView {
         float[] hi = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
         List<float[]> out = new ArrayList<>();
         List<TextureAtlasSprite> tex = new ArrayList<>();
+        PreviewLevel around = new PreviewLevel(Minecraft.getInstance().level, p -> blocks.get(new Cell(p.getX(), p.getY(), p.getZ())));
         for (var e : blocks.entrySet()) {
             Cell c = e.getKey();
             BlockState st = e.getValue();
@@ -120,6 +123,15 @@ public class VoxelView {
             for (int d = 0; d < 6; d++) {
                 BlockState next = blocks.get(new Cell(c.x() + DIRS[d][0], c.y() + DIRS[d][1], c.z() + DIRS[d][2]));
                 if (next != null && (next.canOcclude() || next == st)) continue;
+                // Light blocks shine on every side
+                float light = st.getLightEmission() >= 12 ? 1 : LIGHT[d];
+                List<BlockFaces.Joined> joined = textures.joined(st, new BlockPos(c.x(), c.y(), c.z()), around, d);
+                for (BlockFaces.Joined j : joined) {
+                    j.face()[12] = shade(j.tex().tint(), light);
+                    out.add(j.face());
+                    tex.add(j.tex().sprite());
+                }
+                if (!joined.isEmpty()) continue;
                 // A lying log shows its grain along its axis: the texture of those sides is turned
                 boolean turned = axis == Direction.Axis.X ? d != BlockFaces.EAST && d != BlockFaces.WEST
                         : axis == Direction.Axis.Z && (d == BlockFaces.EAST || d == BlockFaces.WEST);
@@ -133,8 +145,6 @@ public class VoxelView {
                     f[13 + k * 2] = turned ? t : u;
                     f[14 + k * 2] = turned ? u : t;
                 }
-                // Light blocks shine on every side
-                float light = st.getLightEmission() >= 12 ? 1 : LIGHT[d];
                 f[12] = shade(side[d].sprite() != null ? side[d].tint() : fallback.applyAsInt(st), light);
                 out.add(f);
                 tex.add(side[d].sprite());

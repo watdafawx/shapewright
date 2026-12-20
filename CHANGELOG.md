@@ -2,7 +2,10 @@
 
 Update the client; the server can stay on 5.19.54.
 
-- **Connected textures in previews (NeoForge):** blocks whose texture joins up with their neighbors, such as those of Rechiseled, Chipped or Connected Glass, do so in build, paste and move previews too. Before, each showed its own border.
+- **Connected textures in previews (NeoForge):** blocks whose texture joins up with their neighbors, such as those of Rechiseled, Chipped or Connected Glass, do so in previews too: while you build, paste or move, and in the 3D views of the Shape Generator, the Surface Designer, the Themed Rooms and the Block Palette. Before, each showed its own border. Shapes so big that the 3D view simplifies them still show plain blocks.
+- **Block Palette, the picked blocks (Advanced):** drag one to move it, scroll over one to use more or less of it, and right-click one to pin it, so suggestions keep it. Two new buttons sort them from dark to light and reverse them.
+- **Block Palette, suggestions (Advanced):** tick "From search" to only get blocks your search shows. Suggestions also prefer blocks about as smooth or as busy as the first one.
+- **Stained glass in the Block Palette's 3D room** is see-through now.
 
 ## 5.19.54
 

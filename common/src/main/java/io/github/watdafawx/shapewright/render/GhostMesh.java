@@ -16,17 +16,10 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.BlockAndTintGetter;
-import net.minecraft.world.level.ColorResolver;
-import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RenderShape;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.lighting.LevelLightEngine;
-import net.minecraft.world.level.material.FluidState;
 import org.joml.Matrix4f;
 import org.jetbrains.annotations.Nullable;
 
@@ -79,7 +72,7 @@ final class GhostMesh {
     static GhostMesh build(ClientLevel level, BlockPos origin, Map<BlockPos, BlockState> blocks,
                            @Nullable Collection<BlockPos> only, Set<BlockPos> lacking, float size) {
         GhostMesh mesh = new GhostMesh();
-        Layout layout = new Layout(level, blocks, size >= 1);
+        PreviewLevel layout = new PreviewLevel(level, blocks::get);
         Map<RenderType, List<Part>> byLayer = new LinkedHashMap<>(), lackingByLayer = new LinkedHashMap<>();
         for (BlockPos pos : only != null ? only : blocks.keySet()) {
             BlockState state = blocks.get(pos);
@@ -103,7 +96,7 @@ final class GhostMesh {
         return mesh;
     }
 
-    private static void upload(Map<RenderType, VertexBuffer> into, RenderType layer, Layout layout, BlockPos origin,
+    private static void upload(Map<RenderType, VertexBuffer> into, RenderType layer, PreviewLevel layout, BlockPos origin,
                                List<Part> parts, float size) {
         BlockRenderDispatcher blocks = Minecraft.getInstance().getBlockRenderer();
         BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
@@ -123,7 +116,7 @@ final class GhostMesh {
                                 pos.getZ() - origin.getZ() + 0.5f);
                         pose.scale(scale, scale, scale);
                         pose.translate(-0.5f, -0.5f, -0.5f);
-                        BlockModels.INSTANCE.render(state, pos, layout, pose, buffer, layout.culls(), random, layer);
+                        BlockModels.INSTANCE.render(state, pos, layout, pose, buffer, size >= 1, random, layer);
                     } else {
                         // The liquid renderer writes positions within a chunk section, as when meshing one
                         blocks.renderLiquid(pos, layout, new Shifted(buffer,
@@ -218,60 +211,6 @@ final class GhostMesh {
         normal.clear();
         missing.clear();
         specials.clear();
-    }
-
-    /** The preview's blocks as a little world of their own, lit fully, tinted like the real place. */
-    private record Layout(ClientLevel level, Map<BlockPos, BlockState> blocks, boolean culls) implements BlockAndTintGetter {
-
-        @Override
-        public BlockState getBlockState(BlockPos pos) {
-            return blocks.getOrDefault(pos, Blocks.AIR.defaultBlockState());
-        }
-
-        @Override
-        public FluidState getFluidState(BlockPos pos) {
-            return getBlockState(pos).getFluidState();
-        }
-
-        @Override
-        public @Nullable BlockEntity getBlockEntity(BlockPos pos) {
-            return null;
-        }
-
-        @Override
-        public float getShade(Direction direction, boolean shade) {
-            return level.getShade(direction, shade);
-        }
-
-        @Override
-        public LevelLightEngine getLightEngine() {
-            return level.getLightEngine();
-        }
-
-        @Override
-        public int getBrightness(LightLayer layer, BlockPos pos) {
-            return 15;
-        }
-
-        @Override
-        public int getRawBrightness(BlockPos pos, int darkening) {
-            return 15;
-        }
-
-        @Override
-        public int getBlockTint(BlockPos pos, ColorResolver resolver) {
-            return level.getBlockTint(pos, resolver);
-        }
-
-        @Override
-        public int getHeight() {
-            return level.getHeight();
-        }
-
-        @Override
-        public int getMinBuildHeight() {
-            return level.getMinBuildHeight();
-        }
     }
 
     /** Moves every vertex by a fixed amount. */

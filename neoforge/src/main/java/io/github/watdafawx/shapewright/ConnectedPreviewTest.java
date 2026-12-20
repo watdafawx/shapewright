@@ -2,7 +2,11 @@ package io.github.watdafawx.shapewright;
 
 import io.github.watdafawx.shapewright.buildmode.BuildModeEnum;
 import io.github.watdafawx.shapewright.buildmode.BuildModes;
+import io.github.watdafawx.shapewright.palette.BlockColorCache;
 import io.github.watdafawx.shapewright.render.BlockModels;
+import io.github.watdafawx.shapewright.screen.FloorDesignerScreen;
+import io.github.watdafawx.shapewright.screen.PaletteScreen;
+import io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import io.github.watdafawx.shapewright.shape.SchematicWriter;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
@@ -12,6 +16,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
@@ -92,7 +97,40 @@ final class ConnectedPreviewTest {
                 .waitTicks(60)
                 .screenshotStep("connected-preview")
                 .check("previews-ask-neighbours", ConnectedPreviewTest::sameAsBuilt)
-                .run(io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient::togglePreviewLock);
+                .run(io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient::togglePreviewLock)
+                .run(() -> {
+                    Minecraft.getInstance().options.guiScale().set(3);
+                    Minecraft.getInstance().resizeDisplay();
+                    Minecraft.getInstance().setScreen(new ShapeGeneratorScreen());
+                })
+                .waitTicks(60)
+                .screenshotStep("connected-shape-screen")
+                .run(() -> {
+                    PaletteScreen s = new PaletteScreen(null);
+                    Minecraft.getInstance().setScreen(s);
+                })
+                .waitUntil(() -> !BlockColorCache.isScanning() && !BlockColorCache.colors().isEmpty(), 1200, "the block colors were never read")
+                .run(() -> {
+                    List<Item> items = new ArrayList<>();
+                    for (BlockState st : kinds()) items.add(st.getBlock().asItem());
+                    ((PaletteScreen) Minecraft.getInstance().screen).devShowBlocks(items);
+                })
+                .waitTicks(20)
+                .screenshotStep("connected-palette-room")
+                .check("palette-slot-controls", () -> ((PaletteScreen) Minecraft.getInstance().screen).devSlotControls())
+                .waitTicks(20)
+                .screenshotStep("palette-slot-controls-after")
+                .run(() -> ((PaletteScreen) Minecraft.getInstance().screen).devShowcasePalette("basic"))
+                .waitTicks(20)
+                .screenshotStep("palette-basic-cards")
+                .run(() -> {
+                    FloorDesignerScreen s = new FloorDesignerScreen(null, name -> {});
+                    Minecraft.getInstance().setScreen(s);
+                    s.devShowcaseSurface("wall3d");
+                })
+                .waitTicks(20)
+                .screenshotStep("surface-designer-3d")
+                .run(() -> Minecraft.getInstance().setScreen(null));
     }
 
     /** What previews draw for the middle block of a face is what its model makes of its neighbours, not of nothing. */

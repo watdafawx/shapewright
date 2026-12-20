@@ -146,4 +146,24 @@ class PaletteTest {
         for (long p = 0; p < 200; p++) seen.add(PalettePattern.RANDOM.index(4, 1, 0, 0, 0, 0, 0, p * 7919));
         assertEquals(Set.of(0, 1, 2, 3), seen);
     }
+
+    @Test
+    void keptBlocksAreInEverySuggestion() {
+        List<Swatch> start = List.of(get("stone"), get("red_wool"), get("calcite"));
+        for (Mode mode : Mode.values()) {
+            for (long seed = 0; seed < 5; seed++) {
+                List<Swatch> out = PaletteSuggester.suggest(mode, start, BLOCKS, 4, seed, java.util.Set.of("red_wool", "calcite"));
+                assertTrue(out.containsAll(start.subList(1, 3)), mode + " " + out);
+                assertEquals(out.size(), new java.util.HashSet<>(out).size(), mode + " repeats a block");
+                assertTrue(out.size() <= 4, mode + " " + out);
+            }
+        }
+    }
+
+    @Test
+    void ofTwoEqualColorsTheOneAsSmoothAsTheFirstIsPicked() {
+        Swatch first = new Swatch("first", 0x808080, 0.02f);
+        List<Swatch> all = List.of(first, new Swatch("busy", 0x909090, 0.15f), new Swatch("smooth", 0x909090, 0.03f));
+        assertEquals("smooth", PaletteSuggester.suggest(Mode.SIMILAR, List.of(first), all, 2, 0).get(1).id());
+    }
 }

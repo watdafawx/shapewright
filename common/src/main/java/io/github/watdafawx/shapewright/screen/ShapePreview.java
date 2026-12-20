@@ -29,6 +29,7 @@ import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.palette.BlockColorCache;
 import io.github.watdafawx.shapewright.palette.BlockPalette;
 import io.github.watdafawx.shapewright.palette.PaletteClientState;
+import io.github.watdafawx.shapewright.render.PreviewLevel;
 import io.github.watdafawx.shapewright.shape.*;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
@@ -1023,6 +1024,13 @@ public final class ShapePreview {
         // Local texture coordinates (0 or 1) of each face corner: top/bottom use x,z; sides use the horizontal axis and 1 - y
         List<float[]> out = new ArrayList<>();
         List<TextureAtlasSprite> sprites = new ArrayList<>();
+        // The cells as blocks, for textures that join up with their neighbours; a cube that stands for several blocks has none
+        Map<Cell, Cell> cells = shown;
+        Map<Cell, BlockState> states = new HashMap<>();
+        PreviewLevel around = size > 1 ? null : new PreviewLevel(Minecraft.getInstance().level, p -> {
+            Cell cell = cells.get(new Cell(p.getX(), p.getY(), p.getZ()));
+            return cell == null ? null : states.computeIfAbsent(cell, k -> cellState(m, k, minY, maxY));
+        });
         for (var entry : shown.entrySet()) {
             Cell at = entry.getKey(), c = entry.getValue(); // where the cube is, and the block it takes after
             BlockState state = cellState(m, c, minY, maxY);
@@ -1032,6 +1040,17 @@ public final class ShapePreview {
             float checker = ((at.x() + at.y() + at.z()) & 1) == 1 ? 0.88f : 1f; // alternating shades make blocks countable
             for (int d = 0; d < 6; d++) {
                 if (shown.containsKey(new Cell(at.x() + dirs[d][0], at.y() + dirs[d][1], at.z() + dirs[d][2]))) continue;
+                float dim = (layer >= 0 && !topLayer ? 0.6f : 1f) * cut; // layers below the chosen one are dimmed
+                Integer label = m.labels().get(c);
+                boolean lit = label != null && label == highlight;
+                List<BlockFaces.Joined> joined = around == null || state == null ? List.of()
+                        : blockFaces.joined(state, new BlockPos(at.x(), at.y(), at.z()), around, d);
+                for (BlockFaces.Joined j : joined) {
+                    j.face()[12] = shade(lit ? mix(j.tex().tint(), 0x3FA9FF, 0.55f) : j.tex().tint(), light[d] * dim);
+                    out.add(j.face());
+                    sprites.add(j.tex().sprite());
+                }
+                if (!joined.isEmpty()) continue;
                 float[] f = new float[21];
                 for (int v = 0; v < 4; v++) {
                     f[v * 3] = (at.x() + corners[d][v][0]) * size;
@@ -1041,13 +1060,11 @@ public final class ShapePreview {
                     f[13 + v * 2] = d < 2 || d >= 4 ? k[0] : k[2];
                     f[14 + v * 2] = d < 2 ? k[2] : 1 - k[1];
                 }
-                float dim = (layer >= 0 && !topLayer ? 0.6f : 1f) * cut; // layers below the chosen one are dimmed
                 BlockFaces.FaceTex ft = tex != null ? tex[d] : null;
                 if (ft != null && ft.sprite() != null) {
                     // Real texture: tint (grass, leaves) and the edited-part highlight multiply it, no checker shading
                     int base = ft.tint();
-                    Integer label = m.labels().get(c);
-                    if (label != null && label == highlight) base = mix(base, 0x3FA9FF, 0.55f);
+                    if (lit) base = mix(base, 0x3FA9FF, 0.55f);
                     f[12] = shade(base, light[d] * dim);
                     sprites.add(ft.sprite());
                 } else {

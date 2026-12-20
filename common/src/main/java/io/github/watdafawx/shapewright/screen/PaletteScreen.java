@@ -2,7 +2,6 @@ package io.github.watdafawx.shapewright.screen;
 
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
 import io.github.watdafawx.shapewright.client.kit.KitScaled;
@@ -24,9 +23,6 @@ import io.wispforest.owo.ui.core.OwoUIDrawContext;
 import io.wispforest.owo.ui.core.Sizing;
 import io.wispforest.owo.ui.core.VerticalAlignment;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.Sheets;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -115,6 +111,12 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     private KeepScroll leftScroll; // the left column, which scrolls when the window is short
     private final BlockGrid grid = new BlockGrid();
     private int suggestCount = 5;
+    /** Suggest only blocks the search shows (when something is typed there). */
+    private boolean suggestFromSearch;
+    /** Picked blocks that every suggestion keeps. */
+    private final Set<Item> pinned = new HashSet<>();
+    private SlotsComponent slots;
+    private FlowLayout fromSearchRow;
     /** Which blocks the grid and the suggestions draw from: plain building blocks by default (no TNT, ores, unbreakable blocks). */
     private PoolFilter pool = PoolFilter.BUILDING;
     /** Bumped to make the grid re-read its filter (the inventory or the scan changed). */
@@ -129,7 +131,8 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     private @Nullable BlockPalette hoverPalette;
     /** What set {@link #hoverPalette}, so only that control's mouse-leave puts the active palette back. */
     private @Nullable Object hoverSource;
-    private record SuggestKey(Mode mode, List<Item> start, int count, PoolFilter pool, int poolRevision) {}
+    private record SuggestKey(Mode mode, List<Item> start, int count, PoolFilter pool, int poolRevision,
+                              String search, boolean hideCopies, Set<Item> pinned) {}
     private record SuggestResult(List<Item> items, String note) {}
     /** Un-rerolled suggestions, so hovering a mode (and clicking it) works the colours out once, not every frame. */
     private final Map<SuggestKey, SuggestResult> suggestCache = new HashMap<>();
@@ -339,6 +342,62 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         basic.devShowcase(example == null ? "basic" : example);
     }
 
+    /** For the rig tests: works the picked blocks' slots and the suggestion switches as the mouse does; says what went wrong. */
+    public List<String> devSlotControls() {
+        List<String> wrong = new ArrayList<>();
+        Item dark = net.minecraft.world.item.Items.DEEPSLATE_BRICKS, mid = net.minecraft.world.item.Items.STONE_BRICKS,
+                light = net.minecraft.world.item.Items.CALCITE;
+        showAdvanced();
+        showcasing = true;
+        palette = palette.withSource(BlockPalette.Source.CUSTOM);
+        setCustom(List.of(light, dark, mid));
+        java.util.function.BiConsumer<String, List<Item>> expect = (what, want) -> {
+            if (!palette.custom().equals(want)) wrong.add(what + ": " + palette.custom() + " instead of " + want);
+        };
+        sortByLightness();
+        expect.accept("sort", List.of(dark, mid, light));
+        reverse();
+        expect.accept("reverse", List.of(light, mid, dark));
+        slots.onMouseDown(5, 5, 0);
+        slots.onMouseDrag(2 * SLOT + 5, 5, 1, 0, 0);
+        slots.onMouseUp(2 * SLOT + 5, 5, 0);
+        expect.accept("drag", List.of(mid, dark, light));
+        slots.onMouseScroll(5, 5, 1);
+        expect.accept("scroll up", List.of(mid, mid, dark, light));
+        slots.onMouseScroll(5, 5, -1);
+        slots.onMouseScroll(5, 5, -1);
+        expect.accept("scroll down", List.of(mid, dark, light));
+        slots.onMouseDown(SLOT + 5, 5, 0);
+        slots.onMouseUp(SLOT + 5, 5, 0);
+        expect.accept("click", List.of(mid, light));
+        slots.onMouseDown(SLOT + 5, 5, 1);
+        for (Mode mode : Mode.values()) {
+            for (int seed = 0; seed < 3; seed++) {
+                if (!suggestionFor(mode, seed).items().contains(light)) wrong.add(mode + " dropped the pinned block");
+            }
+        }
+        suggestFromSearch = true;
+        grid.setSearch("terracotta");
+        List<Item> found = suggestionFor(Mode.SIMILAR, 0).items();
+        if (found.size() < 4) wrong.add("only " + found.size() + " blocks from the search");
+        for (Item item : found) {
+            if (item != mid && item != light && !BuiltInRegistries.ITEM.getKey(item).getPath().contains("terracotta")) {
+                wrong.add(item + " is not in the search");
+            }
+        }
+        fillFromSearch();
+        suggest(Mode.SIMILAR);
+        return wrong;
+    }
+
+    /** For the rig tests: shows these blocks in the Advanced view's 3D room. */
+    public void devShowBlocks(List<Item> blocks) {
+        showAdvanced();
+        showcasing = true;
+        palette = palette.withSource(BlockPalette.Source.CUSTOM).withPattern(PalettePattern.LAYERS).withBand(2);
+        setCustom(blocks);
+    }
+
     public String[] devSendToDesigner() {
         return basic.sendToDesigner(0);
     }
@@ -365,14 +424,11 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
                 f -> { pool = f; applyPool(); }, this::rebuildAll))
                 .sizing(Sizing.fixed(104), Sizing.fixed(FIELD_H))
                 .tooltip(Component.translatable("shapewright.screen.palette_pool.description")));
-        copiesRow = Containers.horizontalFlow(Sizing.content(), Sizing.fixed(BTN_H));
-        copiesRow.gap(4).verticalAlignment(VerticalAlignment.CENTER);
-        copiesRow.mouseDown().subscribe((x, y, button) -> {
-            if (button != 0) return false;
-            flipCopies();
-            return true;
-        });
+        copiesRow = tickRow(this::flipCopies);
         fillCopies();
+        fromSearchRow = tickRow(this::flipFromSearch);
+        fromSearchRow.tooltip(Component.translatable("shapewright.screen.palette_from_search.description"));
+        fillFromSearch();
         searchRow.child(w(btn(Component.translatable("shapewright.screen.palette_rescan"), b -> { BlockColorCache.scan(); poolRevision++; applyPool(); }))
                 .tooltip(Component.translatable("shapewright.screen.palette_rescan.description")));
         status = Ui.muted(Component.empty());
@@ -415,6 +471,29 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         content = Containers.verticalFlow(Sizing.fill(100), Sizing.expand());
         right.child(content);
         return right;
+    }
+
+    /** A row for a tick box and its label; a click anywhere on it flips the box. */
+    private static FlowLayout tickRow(Runnable flip) {
+        FlowLayout row = Containers.horizontalFlow(Sizing.content(), Sizing.fixed(BTN_H));
+        row.gap(4).verticalAlignment(VerticalAlignment.CENTER);
+        row.mouseDown().subscribe((x, y, button) -> {
+            if (button != 0) return false;
+            flip.run();
+            return true;
+        });
+        return row;
+    }
+
+    private void fillFromSearch() {
+        fromSearchRow.clearChildren();
+        fromSearchRow.child(Ui.tickBox(suggestFromSearch, this::flipFromSearch));
+        fromSearchRow.child(Ui.label(Component.translatable("shapewright.screen.palette_from_search"), Role.TEXT));
+    }
+
+    private void flipFromSearch() {
+        suggestFromSearch = !suggestFromSearch;
+        fillFromSearch();
     }
 
     /** The "Hide copies" tick box and its label, redrawn after each flip (the box takes its state at construction). */
@@ -466,7 +545,8 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
                 s -> { palette = palette.withSource(s); apply(); }, this::refresh))
                 .sizing(Sizing.fixed(104), Sizing.fixed(BTN_H)).tooltip(Component.translatable("shapewright.screen.palette_source.description"))));
 
-        left.child(new SlotsComponent());
+        slots = new SlotsComponent();
+        left.child(slots);
         if (palette.source() == BlockPalette.Source.HOTBAR) {
             left.child(Ui.muted(Component.translatable("shapewright.screen.palette_hotbar_hint")).maxWidth(inner));
         } else {
@@ -477,10 +557,15 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
             buttons.gap(4);
             buttons.child(w(btn(Component.translatable("shapewright.screen.palette_add_held"), b -> addHeld())));
             buttons.child(w(btn(Component.translatable("shapewright.screen.palette_clear"), b -> {
+                pinned.clear();
                 palette = palette.withCustom(List.of());
                 apply();
                 refresh();
             })));
+            buttons.child(w(btn(Component.literal("\u2195"), b -> sortByLightness())).horizontalSizing(Sizing.fixed(BTN_H))
+                    .tooltip(Component.translatable("shapewright.screen.palette_sort_lightness.description")));
+            buttons.child(w(btn(Component.literal("\u21C4"), b -> reverse())).horizontalSizing(Sizing.fixed(BTN_H))
+                    .tooltip(Component.translatable("shapewright.screen.palette_reverse.description")));
             left.child(buttons);
         }
 
@@ -535,6 +620,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         });
         reroll.active(lastMode != null);
         suggestionRow.child(w(reroll).tooltip(Component.translatable("shapewright.screen.palette_reroll.description")));
+        suggestionRow.child(fromSearchRow);
         if (suggestion.isEmpty()) {
             suggestionRow.child(Ui.muted(Component.literal(suggestionNote.isEmpty() ? I18n.get("shapewright.screen.suggest.hint") : suggestionNote))
                     .margins(Insets.top(4)));
@@ -542,7 +628,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
             // Clicking a suggested block adds just that one
             suggestionRow.child(new SwatchesComponent(suggestion, i -> addCustom(suggestion.get(i))));
             suggestionRow.child(w(btn(Component.translatable("shapewright.screen.palette_use_suggestion"), b -> {
-                palette = palette.withSource(BlockPalette.Source.CUSTOM).withCustom(suggestion);
+                palette = palette.withSource(BlockPalette.Source.CUSTOM).withCustom(keepWeights(suggestion));
                 enabled = true;
                 apply();
                 refresh();
@@ -672,7 +758,43 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         fillLeft();
     }
 
+    /** Puts the picked blocks in this order (or changes which there are) and redraws them. */
+    private void setCustom(List<Item> custom) {
+        pinned.retainAll(custom);
+        palette = palette.withCustom(custom);
+        apply();
+        fillLeft();
+    }
+
+    private void sortByLightness() {
+        List<Item> custom = new ArrayList<>(palette.custom());
+        custom.sort(Comparator.comparingDouble(i -> PaletteSuggester.lab(BlockColorCache.colorOf(i))[0]));
+        setCustom(custom);
+    }
+
+    private void reverse() {
+        setCustom(palette.custom().reversed());
+    }
+
+    /** A suggestion with its pinned blocks as many times as they were picked, while there is room. */
+    private List<Item> keepWeights(List<Item> blocks) {
+        List<Item> out = new ArrayList<>();
+        int room = BlockPalette.MAX_CUSTOM - blocks.size();
+        for (Item item : blocks) {
+            int extra = pinnedNow().contains(item) ? Math.min(room, Collections.frequency(palette.custom(), item) - 1) : 0;
+            for (int i = 0; i <= extra; i++) out.add(item);
+            room -= extra;
+        }
+        return out;
+    }
+
+    /** The pins that count: hotbar slots have none. */
+    private Set<Item> pinnedNow() {
+        return palette.source() == BlockPalette.Source.CUSTOM ? Set.copyOf(pinned) : Set.of();
+    }
+
     private void load(BlockPalette p) {
+        pinned.retainAll(p.custom());
         hoverPalette = null;
         hoverSource = null;
         palette = p;
@@ -745,27 +867,36 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
      */
     private SuggestResult suggestionFor(Mode mode, long seed) {
         List<Swatch> start = suggestionStart();
+        boolean searched = suggestFromSearch && !grid.search().isBlank();
         SuggestKey key = null;
         if (seed == 0 && !BlockColorCache.isScanning()) {
             List<Item> startItems = new ArrayList<>();
             for (Swatch w : start) BuiltInRegistries.ITEM.getOptional(ResourceLocation.parse(w.id())).ifPresent(startItems::add);
-            key = new SuggestKey(mode, startItems, suggestCount, pool, poolRevision);
+            key = new SuggestKey(mode, startItems, suggestCount, pool, poolRevision,
+                    searched ? grid.search() : "", searched && grid.hideCopies(), pinnedNow());
             SuggestResult cached = suggestCache.get(key);
             if (cached != null) return cached;
         }
         // Suggestions never offer copies of the same block, nor blocks outside the chosen pool
         List<Swatch> all = new ArrayList<>();
         Predicate<Item> rule = poolRule();
-        BlockColorCache.distinctColors().forEach((item, rgb) -> {
-            if (rule == null || rule.test(item)) all.add(swatch(item, rgb));
-        });
+        if (searched) {
+            for (Item item : grid.items()) all.add(swatch(item, BlockColorCache.colorOf(item)));
+        } else {
+            BlockColorCache.distinctColors().forEach((item, rgb) -> {
+                if (rule == null || rule.test(item)) all.add(swatch(item, rgb));
+            });
+        }
         if (all.isEmpty() || start.isEmpty() && mode != Mode.SURPRISE) {
-            return new SuggestResult(List.of(), I18n.get(all.isEmpty() ? "shapewright.screen.palette_scanning"
+            return new SuggestResult(List.of(), I18n.get(all.isEmpty()
+                    ? searched ? "shapewright.screen.palette_no_match" : "shapewright.screen.palette_scanning"
                     : "shapewright.screen.suggest.need_seed"));
         }
         if (start.isEmpty()) start.add(all.getFirst());
         List<Item> out = new ArrayList<>();
-        for (Swatch w : PaletteSuggester.suggest(mode, start, all, suggestCount, seed)) {
+        Set<String> keep = new HashSet<>();
+        for (Item item : pinnedNow()) keep.add(BuiltInRegistries.ITEM.getKey(item).toString());
+        for (Swatch w : PaletteSuggester.suggest(mode, start, all, suggestCount, seed, keep)) {
             BuiltInRegistries.ITEM.getOptional(ResourceLocation.parse(w.id())).ifPresent(out::add);
         }
         SuggestResult result = new SuggestResult(out, "");
@@ -841,7 +972,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     }
 
     private static Swatch swatch(Item item, int rgb) {
-        return new Swatch(BuiltInRegistries.ITEM.getKey(item).toString(), rgb);
+        return new Swatch(BuiltInRegistries.ITEM.getKey(item).toString(), rgb, BlockColorCache.roughnessOf(item));
     }
 
     private List<Item> currentBlocks() {
@@ -902,9 +1033,12 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         }
     }
 
-    /** Hotbar slots to toggle, or the picked blocks (click one to remove it). */
+    /** Hotbar slots to toggle, or the picked blocks (click: remove, drag: move, right-click: pin, scroll: weight). */
     private class SlotsComponent extends ItemTooltips {
         private static final int PER_ROW = 8;
+        /** The block being dragged, or -1, and whether it left its slot (else letting go removes it). */
+        private int dragged = -1;
+        private boolean moved;
 
         SlotsComponent() {
             int rows = palette.source() == BlockPalette.Source.HOTBAR ? 1 : Math.max(1, (palette.custom().size() + PER_ROW - 1) / PER_ROW);
@@ -933,6 +1067,10 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
                     int sx = x + (i % PER_ROW) * SLOT, sy = y + (i / PER_ROW) * SLOT;
                     KitSprites.drawSlot(g, KitTheme.get(), sx, sy);
                     if (i < custom.size()) {
+                        if (pinned.contains(custom.get(i))) {
+                            g.fill(sx + 1, sy + 1, sx + SLOT - 3, sy + SLOT - 3, (KitUi.selectionFill() & 0xFFFFFF) | ON_SLOT_ALPHA);
+                            KitUi.tileRing(g, sx, sy, SLOT - 2, SLOT - 2, true, false);
+                        }
                         g.renderItem(new ItemStack(custom.get(i)), sx + 1, sy + 1);
                         if (over(mouseX, mouseY, sx, sy)) hoveredItem = custom.get(i);
                     }
@@ -941,26 +1079,90 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
         }
 
         @Override
-        public boolean onMouseDown(double mouseX, double mouseY, int button) {
-            int col = (int) mouseX / SLOT, row = (int) mouseY / SLOT;
-            if (palette.source() == BlockPalette.Source.HOTBAR) {
-                if (col >= 0 && col < Inventory.getSelectionSize()) {
-                    palette = palette.withHotbarSlots(palette.hotbarSlots() ^ (1 << col));
-                    apply();
-                    return true;
-                }
-            } else {
-                int i = row * PER_ROW + col;
-                if (col < PER_ROW && i >= 0 && i < palette.custom().size()) {
-                    List<Item> custom = new ArrayList<>(palette.custom());
-                    custom.remove(i);
-                    palette = palette.withCustom(custom);
-                    apply();
-                    fillLeft();
-                    return true;
-                }
+        public void drawTooltip(OwoUIDrawContext context, int mouseX, int mouseY, float partialTicks, float delta) {
+            if (hoveredItem == null || palette.source() == BlockPalette.Source.HOTBAR) {
+                super.drawTooltip(context, mouseX, mouseY, partialTicks, delta);
+                return;
             }
-            return false;
+            List<Component> lines = new ArrayList<>();
+            lines.add(new ItemStack(hoveredItem).getHoverName());
+            for (String line : I18n.get("shapewright.screen.palette_slot_controls").split("\n")) {
+                lines.add(Component.literal(line).withStyle(net.minecraft.ChatFormatting.GRAY));
+            }
+            context.renderComponentTooltip(font, lines, mouseX, mouseY);
+        }
+
+        /** The picked block at a point of this component, or -1. */
+        private int slotAt(double mouseX, double mouseY) {
+            if (mouseX < 0 || mouseY < 0 || mouseX >= PER_ROW * SLOT || palette.source() == BlockPalette.Source.HOTBAR) return -1;
+            int i = (int) mouseY / SLOT * PER_ROW + (int) mouseX / SLOT;
+            return i < palette.custom().size() ? i : -1;
+        }
+
+        @Override
+        public boolean canFocus(FocusSource source) {
+            return source == FocusSource.MOUSE_CLICK; // drags only reach a focused component
+        }
+
+        @Override
+        public boolean onMouseDown(double mouseX, double mouseY, int button) {
+            if (palette.source() == BlockPalette.Source.HOTBAR) {
+                int col = (int) mouseX / SLOT;
+                if (col < 0 || col >= Inventory.getSelectionSize()) return false;
+                palette = palette.withHotbarSlots(palette.hotbarSlots() ^ (1 << col));
+                apply();
+                return true;
+            }
+            int i = slotAt(mouseX, mouseY);
+            if (i < 0) return false;
+            if (button == 1) {
+                Item item = palette.custom().get(i);
+                if (!pinned.remove(item)) pinned.add(item);
+            } else if (button == 0) {
+                dragged = i;
+                moved = false;
+            }
+            return button <= 1;
+        }
+
+        @Override
+        public boolean onMouseDrag(double mouseX, double mouseY, double deltaX, double deltaY, int button) {
+            if (dragged < 0) return false;
+            int to = slotAt(mouseX, mouseY);
+            if (to == dragged) return true;
+            moved = true;
+            if (to < 0) return true;
+            List<Item> custom = new ArrayList<>(palette.custom());
+            custom.add(to, custom.remove(dragged));
+            palette = palette.withCustom(custom); // not through setCustom, which makes new slots and would end the drag
+            apply();
+            dragged = to;
+            return true;
+        }
+
+        @Override
+        public boolean onMouseUp(double mouseX, double mouseY, int button) {
+            if (dragged < 0 || button != 0) return false;
+            int i = dragged;
+            dragged = -1;
+            if (moved) return true;
+            List<Item> custom = new ArrayList<>(palette.custom());
+            custom.remove(i);
+            setCustom(custom);
+            return true;
+        }
+
+        /** Once more or once less of a block; the last one stays (a click removes it). */
+        @Override
+        public boolean onMouseScroll(double mouseX, double mouseY, double amount) {
+            int i = slotAt(mouseX, mouseY);
+            if (i < 0 || dragged >= 0) return false;
+            List<Item> custom = new ArrayList<>(palette.custom());
+            if (amount > 0 && custom.size() < BlockPalette.MAX_CUSTOM) custom.add(i, custom.get(i));
+            else if (amount < 0 && Collections.frequency(custom, custom.get(i)) > 1) custom.remove(i);
+            else return true;
+            setCustom(custom);
+            return true;
         }
     }
 
@@ -1085,40 +1287,18 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
             pose.mulPose(Axis.YP.rotationDegrees(yaw));
             pose.translate(-size / 2f, -height3d / 2f, -size / 2f);
             Lighting.setupFor3DItems();
-            var dispatcher = minecraft.getBlockRenderer();
-            VertexConsumer buffer = g.bufferSource().getBuffer(Sheets.cutoutBlockSheet());
-            Map<Item, float[]> tints = new HashMap<>();
+            Map<BlockPos, BlockState> room = new LinkedHashMap<>();
             BlockPalette shown = shownPalette();
             for (int[] c : cells) {
                 int index = shown.pattern().index(blocks.size(), shown.band(), c[0], c[1], c[2], 0, height3d - 1,
                         BlockPos.asLong(c[0], c[1], c[2]));
-                Item item = blocks.get(index);
-                if (!(item instanceof BlockItem blockItem)) continue;
-                BlockState state = blockItem.getBlock().defaultBlockState();
-                float[] tint = tints.computeIfAbsent(item, i -> blockTint(state));
-                pose.pushPose();
-                pose.translate(c[0], c[1], c[2]);
-                dispatcher.getModelRenderer().renderModel(pose.last(), buffer, state, dispatcher.getBlockModel(state),
-                        tint[0], tint[1], tint[2], LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
-                pose.popPose();
+                if (blocks.get(index) instanceof BlockItem b) room.put(new BlockPos(c[0], c[1], c[2]), b.getBlock().defaultBlockState());
             }
-            g.flush();
+            RoomModels.draw(g, room);
             pose.popPose();
             g.disableScissor();
             // Menus and tooltips drawn later must not hide behind the blocks
             com.mojang.blaze3d.systems.RenderSystem.clear(256, net.minecraft.client.Minecraft.ON_OSX);
-        }
-
-        /** Grass, leaves and similar blocks are grey until tinted; use their default tint. */
-        private float[] blockTint(BlockState state) {
-            int color = -1;
-            try {
-                if (minecraft != null) color = minecraft.getBlockColors().getColor(state, null, null, 0);
-            } catch (RuntimeException ignored) {
-                // Tint needs a level
-            }
-            if (color == -1) return new float[]{1, 1, 1};
-            return new float[]{((color >> 16) & 0xFF) / 255f, ((color >> 8) & 0xFF) / 255f, (color & 0xFF) / 255f};
         }
 
         @Override

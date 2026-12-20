@@ -16,6 +16,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import io.github.watdafawx.shapewright.Constants;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -36,6 +37,8 @@ public final class BlockColorCache {
     private static final Gson GSON = new Gson();
 
     private static volatile Map<Item, Integer> colors = Map.of();
+    /** How uneven each texture is, see {@link #roughnessOf}. */
+    private static volatile Map<Item, Float> roughness = Map.of();
     /** Texture each color came from; blocks sharing a texture are copies of each other. */
     private static volatile Map<Item, ResourceLocation> textures = Map.of();
     private static Map<Item, Integer> distinctFor = null;
@@ -90,6 +93,11 @@ public final class BlockColorCache {
         return colors.getOrDefault(item, 0x808080);
     }
 
+    /** How uneven a block's texture is: the spread of its brightness (0 flat, about 0.2 very busy), or NaN when not scanned. */
+    public static float roughnessOf(Item item) {
+        return roughness.getOrDefault(item, Float.NaN);
+    }
+
     /** Loads the saved colors if they match the current packs, otherwise scans. Call on the render thread. */
     public static void ensureReady() {
         if (loaded || scanning) return;
@@ -130,12 +138,15 @@ public final class BlockColorCache {
         scanning = true;
         String key = packsKey();
         Map<Item, ResourceLocation> sprites = new HashMap<>();
+        Map<Item, Float> rough = new HashMap<>();
         CompletableFuture.supplyAsync(() -> {
             Map<Item, Integer> result = new LinkedHashMap<>();
-            Map<ResourceLocation, Optional<Integer>> byTexture = new HashMap<>(); // shared textures are read once
+            Map<ResourceLocation, Optional<Look>> byTexture = new HashMap<>(); // shared textures are read once
             for (Job job : jobs) {
-                Integer rgb = byTexture.computeIfAbsent(job.texture(), t -> Optional.ofNullable(averageColor(mc, t))).orElse(null);
-                if (rgb == null) continue;
+                Look look = byTexture.computeIfAbsent(job.texture(), t -> Optional.ofNullable(look(mc, t))).orElse(null);
+                if (look == null) continue;
+                int rgb = look.rgb();
+                rough.put(job.item(), look.roughness());
                 result.put(job.item(), job.tint() == -1 ? rgb : multiply(rgb, job.tint()));
                 sprites.put(job.item(), job.sprite());
             }
@@ -147,19 +158,24 @@ public final class BlockColorCache {
                 return;
             }
             textures = Collections.unmodifiableMap(sprites);
+            roughness = Collections.unmodifiableMap(rough);
             colors = Collections.unmodifiableMap(result);
-            saveToFile(result, sprites, key);
+            saveToFile(result, rough, sprites, key);
             Constants.LOG.info("[Shapewright] Scanned colors of {} blocks", result.size());
         });
     }
 
-    /** Alpha-weighted average of the texture's first frame, or null if unreadable or mostly transparent. */
-    private static Integer averageColor(Minecraft mc, ResourceLocation texture) {
+    /** A texture's average color and {@link #roughnessOf roughness}. */
+    private record Look(int rgb, float roughness) {}
+
+    /** The look of the texture's first frame, or null if unreadable or mostly transparent. */
+    private static @Nullable Look look(Minecraft mc, ResourceLocation texture) {
         Optional<Resource> resource = mc.getResourceManager().getResource(texture);
         if (resource.isEmpty()) return null;
         try (InputStream in = resource.get().open(); NativeImage image = NativeImage.read(in)) {
             int size = Math.min(image.getWidth(), image.getHeight()); // animated textures stack frames vertically
             long r = 0, g = 0, b = 0, weight = 0;
+            double sum = 0, squares = 0;
             for (int y = 0; y < size; y++) {
                 for (int x = 0; x < size; x++) {
                     int abgr = image.getPixelRGBA(x, y);
@@ -169,10 +185,15 @@ public final class BlockColorCache {
                     g += (abgr >> 8) & 0xFF;
                     b += (abgr >> 16) & 0xFF;
                     weight++;
+                    double bright = (0.2126 * (abgr & 0xFF) + 0.7152 * ((abgr >> 8) & 0xFF) + 0.0722 * ((abgr >> 16) & 0xFF)) / 255;
+                    sum += bright;
+                    squares += bright * bright;
                 }
             }
             if (weight < size * size / 4) return null;
-            return (int) (r / weight) << 16 | (int) (g / weight) << 8 | (int) (b / weight);
+            double mean = sum / weight;
+            return new Look((int) (r / weight) << 16 | (int) (g / weight) << 8 | (int) (b / weight),
+                    (float) Math.sqrt(Math.max(0, squares / weight - mean * mean)));
         } catch (Exception e) {
             return null;
         }
@@ -188,7 +209,7 @@ public final class BlockColorCache {
     /** Identifies the resource packs and blocks the saved colors belong to. */
     private static String packsKey() {
         Minecraft mc = Minecraft.getInstance();
-        return "v2|" + String.join(",", mc.getResourcePackRepository().getSelectedIds()) + "|" + BuiltInRegistries.BLOCK.size();
+        return "v3|" + String.join(",", mc.getResourcePackRepository().getSelectedIds()) + "|" + BuiltInRegistries.BLOCK.size();
     }
 
     private static boolean loadFromFile() {
@@ -198,19 +219,22 @@ public final class BlockColorCache {
             if (!packsKey().equals(root.get("packs").getAsString())) return false;
             Map<Item, Integer> result = new LinkedHashMap<>();
             Map<Item, ResourceLocation> sprites = new HashMap<>();
+            Map<Item, Float> rough = new HashMap<>();
             for (var e : root.getAsJsonObject("colors").entrySet()) {
                 ResourceLocation id = ResourceLocation.tryParse(e.getKey());
                 if (id == null) continue;
-                String[] value = e.getValue().getAsString().split(" ", 2); // "rrggbb texture"
+                String[] value = e.getValue().getAsString().split(" ", 3); // "rrggbb roughness texture"
                 BuiltInRegistries.ITEM.getOptional(id).ifPresent(item -> {
                     result.put(item, Integer.parseInt(value[0], 16));
-                    if (value.length > 1) {
-                        ResourceLocation t = ResourceLocation.tryParse(value[1]);
+                    if (value.length > 2) {
+                        rough.put(item, Float.parseFloat(value[1]));
+                        ResourceLocation t = ResourceLocation.tryParse(value[2]);
                         if (t != null) sprites.put(item, t);
                     }
                 });
             }
             textures = Collections.unmodifiableMap(sprites);
+            roughness = Collections.unmodifiableMap(rough);
             colors = Collections.unmodifiableMap(result);
             return !result.isEmpty();
         } catch (Exception e) {
@@ -218,12 +242,12 @@ public final class BlockColorCache {
         }
     }
 
-    private static void saveToFile(Map<Item, Integer> result, Map<Item, ResourceLocation> sprites, String key) {
+    private static void saveToFile(Map<Item, Integer> result, Map<Item, Float> rough, Map<Item, ResourceLocation> sprites, String key) {
         JsonObject root = new JsonObject();
         root.addProperty("packs", key);
         JsonObject map = new JsonObject();
         result.forEach((item, rgb) -> map.addProperty(BuiltInRegistries.ITEM.getKey(item).toString(),
-                String.format("%06x %s", rgb, sprites.get(item))));
+                String.format(Locale.ROOT, "%06x %.3f %s", rgb, rough.get(item), sprites.get(item))));
         root.add("colors", map);
         try {
             Files.createDirectories(FILE.getParent());

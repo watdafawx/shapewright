@@ -13,19 +13,29 @@ import java.util.Set;
 
 /**
  * Suggests block palettes from block colors. Colors are compared in CIELAB, where equal distances look
- * about equally different, so "close" means close to the eye. Pure: works on ids and RGB only.
+ * about equally different, so "close" means close to the eye. Pure: works on ids, RGB and roughness only.
  * <p>
  * Each mode turns the starting blocks into a list of target colors and picks, for each target, a block
  * near it that is not too close to a block already picked, so a suggestion never repeats the same look.
  * A non-zero {@code seed} picks among the few best matches at random (reroll); seed 0 always takes the best.
  * <p>
  * Every pick also prefers blocks of the first block's material family (same material word, or the same mod
- * for modded blocks, see {@link #familyBonus}), so Create, Chipped or Quark sets pair with their own kind.
+ * for modded blocks, see {@link #familyBonus}), so Create, Chipped or Quark sets pair with their own kind,
+ * and blocks about as smooth or busy as the first one ({@link #ROUGHNESS_WEIGHT}).
  */
 public final class PaletteSuggester {
 
-    /** A block and its average texture color (0xRRGGBB). */
-    public record Swatch(String id, int rgb) {}
+    /**
+     * A block and the look of its texture.
+     *
+     * @param rgb       average color (0xRRGGBB)
+     * @param roughness spread of the brightness (0 flat, about 0.2 very busy), NaN when not known
+     */
+    public record Swatch(String id, int rgb, float roughness) {
+        public Swatch(String id, int rgb) {
+            this(id, rgb, Float.NaN);
+        }
+    }
 
     /** Suggestion strategies. */
     public enum Mode {
@@ -79,6 +89,8 @@ public final class PaletteSuggester {
     static final double STEM_BONUS = 4.0;
     /** Cost bonus for a candidate from the same mod as a modded first block. */
     static final double NAMESPACE_BONUS = 2.0;
+    /** Cost (ΔE units) per unit of roughness apart: a nudge of a few units between a flat and a busy texture. */
+    static final double ROUGHNESS_WEIGHT = 40;
     /** With a seed, choose among this many best matches. */
     private static final int REROLL_CHOICES = 4;
     /** A role reroll only takes blocks within this much cost of the best, so it never breaks the role. */
@@ -100,6 +112,28 @@ public final class PaletteSuggester {
             "purple", "brown", "green", "red", "black", "dark", "pale", "bright");
 
     private PaletteSuggester() {}
+
+    /**
+     * As {@link #suggest(Mode, List, List, int, long)}, but the starting blocks whose ids are in {@code keep} are always
+     * in it: each takes the place of the suggested block that looks most like it.
+     */
+    public static List<Swatch> suggest(Mode mode, List<Swatch> start, List<Swatch> all, int count, long seed, Set<String> keep) {
+        List<Swatch> out = new ArrayList<>(suggest(mode, start, all, count, seed));
+        for (Swatch k : start) {
+            if (!keep.contains(k.id()) || out.stream().anyMatch(w -> w.id().equals(k.id()))) continue;
+            int at = -1;
+            double nearest = Double.POSITIVE_INFINITY;
+            for (int i = 0; i < out.size(); i++) {
+                if (keep.contains(out.get(i).id())) continue;
+                double d = distance(lab(out.get(i).rgb()), lab(k.rgb()));
+                if (d < nearest) { nearest = d; at = i; }
+            }
+            if (at < 0 || out.size() < count) out.add(k); // there is room, or only kept blocks are left
+            else out.set(at, k);
+        }
+        if (mode == Mode.SHADES || mode == Mode.CONTRAST) out.sort(Comparator.comparingDouble(w -> lab(w.rgb())[0]));
+        return out;
+    }
 
     /**
      * @param start the palette's current blocks (first and last matter); must not be empty
@@ -168,8 +202,8 @@ public final class PaletteSuggester {
         if (startsWithSeed) picked.add(first);
         for (double[] target : targets) {
             if (picked.size() >= count) break;
-            Swatch w = pickNear(labOf(target), pool, picked, first.id(), rng);
-            if (w == null && pool != all) w = pickNear(labOf(target), all, picked, first.id(), rng);
+            Swatch w = pickNear(labOf(target), pool, picked, first, rng);
+            if (w == null && pool != all) w = pickNear(labOf(target), all, picked, first, rng);
             if (w != null) picked.add(w);
         }
         if (mode == Mode.BLEND && count >= 2 && picked.stream().noneMatch(w -> w.id().equals(start.getLast().id()))) {
@@ -204,13 +238,12 @@ public final class PaletteSuggester {
         boolean calm = f[1] <= CALM_CHROMA;
         List<Role> roles = new ArrayList<>(rolesFor(count));
         if (!calm && !roles.contains(Role.ACCENT)) roles.set(roles.size() - 1, Role.ACCENT);
-        String anchor = first.id();
         List<Swatch> picked = new ArrayList<>();
         picked.add(first);
 
         Swatch base = first;
         if (!calm) {
-            base = pickRole(Role.BASE, roleTarget(Role.BASE, f, 0), f[0], all, picked, anchor, rng);
+            base = pickRole(Role.BASE, roleTarget(Role.BASE, f, 0), f[0], all, picked, first, rng);
             if (base == null) return picked;
             picked.add(base);
         }
@@ -224,7 +257,7 @@ public final class PaletteSuggester {
             if (!roles.contains(role) || byRole[role.ordinal()] != null) continue;
             // The trim contrasts with the base, the field it frames
             double[] target = roleTarget(role, b, role == Role.TRIM ? 0 : shift);
-            Swatch w = pickRole(role, target, b[0], all, picked, anchor, rng);
+            Swatch w = pickRole(role, target, b[0], all, picked, first, rng);
             if (w != null) {
                 byRole[role.ordinal()] = w;
                 picked.add(w);
@@ -236,7 +269,7 @@ public final class PaletteSuggester {
         for (int k = 1; out.size() < count; k++) {
             double step = 14.0 * ((k + 1) / 2) * (k % 2 == 1 ? 1 : -1);
             if (Math.abs(step) > 70) break;
-            Swatch w = pickRole(Role.BASE, new double[]{clampL(b[0] + step), Math.min(b[1], 12), b[2]}, b[0], all, picked, anchor, rng);
+            Swatch w = pickRole(Role.BASE, new double[]{clampL(b[0] + step), Math.min(b[1], 12), b[2]}, b[0], all, picked, first, rng);
             if (w == null) break;
             out.add(w);
             picked.add(w);
@@ -268,9 +301,20 @@ public final class PaletteSuggester {
      */
     public static @Nullable Swatch pickRole(Role role, double[] targetLch, double refL, List<Swatch> pool,
                                             List<Swatch> picked, @Nullable String anchorId, @Nullable Random rng) {
+        return pickRole(role, targetLch, refL, pool, picked, anchorId == null ? null : new Swatch(anchorId, 0), rng);
+    }
+
+    private static @Nullable Swatch pickRole(Role role, double[] targetLch, double refL, List<Swatch> pool,
+                                             List<Swatch> picked, @Nullable Swatch anchor, @Nullable Random rng) {
         double[] targetLab = labOf(targetLch);
-        return pickBest(pool, picked, rng, ROLE_REROLL_SLACK,
-                (w, l) -> distance(targetLab, l) + rolePenalty(role, l, refL) - familyBonus(anchorId, w.id()));
+        return pickBest(pool, picked, rng, ROLE_REROLL_SLACK, (w, l) -> distance(targetLab, l) + rolePenalty(role, l, refL)
+                + roughnessCost(anchor, w) - familyBonus(anchor == null ? null : anchor.id(), w.id()));
+    }
+
+    /** What a block costs for being smoother or busier than the anchor; 0 when either is not known. */
+    static double roughnessCost(@Nullable Swatch anchor, Swatch w) {
+        if (anchor == null || Float.isNaN(anchor.roughness()) || Float.isNaN(w.roughness())) return 0;
+        return Math.abs(anchor.roughness() - w.roughness()) * ROUGHNESS_WEIGHT;
     }
 
     /** How far a color strays from its role's discipline, in ΔE-like units (0 when it fits). */
@@ -349,8 +393,9 @@ public final class PaletteSuggester {
      * The block nearest the target that is not already picked and not nearly the same color as
      * one that is, nudged toward the anchor's family. With a random source, one of the few nearest.
      */
-    private static Swatch pickNear(double[] targetLab, List<Swatch> pool, List<Swatch> picked, @Nullable String anchorId, Random rng) {
-        return pickBest(pool, picked, rng, Double.POSITIVE_INFINITY, (w, l) -> distance(targetLab, l) - familyBonus(anchorId, w.id()));
+    private static Swatch pickNear(double[] targetLab, List<Swatch> pool, List<Swatch> picked, Swatch anchor, Random rng) {
+        return pickBest(pool, picked, rng, Double.POSITIVE_INFINITY,
+                (w, l) -> distance(targetLab, l) + roughnessCost(anchor, w) - familyBonus(anchor.id(), w.id()));
     }
 
     /**
