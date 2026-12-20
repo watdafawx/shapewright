@@ -40,6 +40,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * The machine guide in the world: boxes round the empty machine spots near the player, in a locked preview of a themed
@@ -85,6 +86,24 @@ public final class RoomGuides {
         ThemedRooms.Room room = shape == null ? null : ThemedRooms.byName(shape.schematic());
         RoomGuide.Frame f = room == null ? null : RoomGuide.frame(room, shape);
         if (f == null || mc.level == null) return;
+        RoomGuide.Frame where = f.at(anchor.getX(), anchor.getY(), anchor.getZ());
+        String dimension = dimension(mc.level);
+        List<Placed> rooms = here(mc); // of this world, whatever is open once the blocks are looked through
+        CompletableFuture.supplyAsync(() -> samples(shape, anchor)).thenAcceptAsync(samples -> {
+            Placed made = new Placed(room.id(), dimension, where, samples);
+            rooms.removeIf(p -> p.room().equals(made.room()) && p.dimension().equals(dimension) && sameSpot(p.frame(), where));
+            rooms.add(made);
+            while (rooms.size() > MAX_ROOMS) rooms.removeFirst();
+            nearAt = 0;
+            save();
+        }, mc).exceptionally(e -> {
+            Constants.LOG.warn("[Shapewright] No machine guide for this room", e);
+            return null;
+        });
+    }
+
+    /** Blocks from all over the building. The biggest room has hundreds of thousands: not for the client thread. */
+    private static List<Sample> samples(ShapeParams shape, BlockPos anchor) {
         Map<Cell, BlockState> blocks = ShapeMaterials.of(shape);
         List<Sample> samples = new ArrayList<>();
         int step = Math.max(1, blocks.size() / SAMPLES), i = 0;
@@ -93,13 +112,7 @@ public final class RoomGuides {
             Cell c = e.getKey();
             samples.add(new Sample(anchor.getX() + c.x(), anchor.getY() + c.y(), anchor.getZ() + c.z(), id(e.getValue())));
         }
-        Placed made = new Placed(room.id(), dimension(mc.level), f.at(anchor.getX(), anchor.getY(), anchor.getZ()), samples);
-        List<Placed> rooms = here(mc);
-        rooms.removeIf(p -> p.room().equals(made.room()) && p.dimension().equals(made.dimension()) && sameSpot(p.frame(), made.frame()));
-        rooms.add(made);
-        while (rooms.size() > MAX_ROOMS) rooms.removeFirst();
-        nearAt = 0;
-        save();
+        return samples;
     }
 
     private static boolean sameSpot(RoomGuide.Frame a, RoomGuide.Frame b) {
