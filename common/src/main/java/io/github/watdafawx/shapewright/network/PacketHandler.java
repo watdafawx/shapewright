@@ -16,6 +16,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import io.github.watdafawx.shapewright.compat.FramedCompat;
+import io.github.watdafawx.shapewright.compat.ae2.CableCompat;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -245,14 +246,14 @@ public class PacketHandler {
         // Per-block items: from the Randomizer tool, the palette, or a shape's center block.
         // Blocks without their own item use the held block.
         boolean perBlockItems = held.getItem() instanceof RandomizerToolItem
-                || blockSet.values().stream().anyMatch(e -> e.item instanceof BlockItem);
+                || blockSet.values().stream().anyMatch(e -> isBuildItem(e.item));
         if (perBlockItems) {
             Item fallback = held.getItem() instanceof BlockItem && BuildPipeline.isBuildTriggerItem(held) ? held.getItem() : null;
             Map<Item, Integer> required = new LinkedHashMap<>();
             for (var mapEntry : blockSet.validEntries()) {
                 if (!BuildSettings.canPlaceAt(level, mapEntry.getKey(), replaceMode, offHand)) continue;
                 Item item = mapEntry.getValue().item != null ? mapEntry.getValue().item : fallback;
-                if (item instanceof BlockItem) required.merge(item, 1, Integer::sum);
+                if (isBuildItem(item)) required.merge(item, 1, Integer::sum);
             }
 
             Map<Item, Integer> available = new HashMap<>();
@@ -278,7 +279,7 @@ public class PacketHandler {
                 BlockPos pos = mapEntry.getKey();
                 BlockEntry entry = mapEntry.getValue();
                 Item item = entry.item != null ? entry.item : fallback;
-                if (!(item instanceof BlockItem blockItem)) continue;
+                if (!isBuildItem(item)) continue;
                 if (!creative && used.getOrDefault(item, 0) >= available.getOrDefault(item, 0)) continue;
                 if (!BuildSettings.canPlaceAt(level, pos, replaceMode, offHand)) continue;
 
@@ -303,17 +304,23 @@ public class PacketHandler {
                         level, player, InteractionHand.MAIN_HAND, placementStack, serverHit);
                 BlockState state = entry.exactState && entry.blockState != null
                         ? entry.blockState // e.g. a schematic's saved block, facing included
-                        : blockItem.getBlock().getStateForPlacement(ctx);
-                if (state == null) state = blockItem.getBlock().defaultBlockState();
+                        : item instanceof BlockItem blockItem ? blockItem.getBlock().getStateForPlacement(ctx) : null;
+                if (state == null && item instanceof BlockItem blockItem) state = blockItem.getBlock().defaultBlockState();
+                if (state == null) continue; // a cable is only ever a saved block
                 state = entry.applyTransforms(state);
                 BlockState placedState = state;
                 String camo = payCamo(player, creative, entry, placedState);
                 CompoundTag oldData = UndoManager.snapshot(level, pos); // before the queue may run the change
                 BuildQueue.submitPlacement(player, level, pos, placedState, () -> {
+                    if (CableCompat.isCable(item)) {
+                        CableCompat.place(level, pos, player, item);
+                        return;
+                    }
                     level.setBlock(pos, placedState, 3);
                     if (camo != null) FramedCompat.applyCamo(level, pos, camo);
                 });
-                recordChange(undoChanges, pos, new UndoManager.BlockChange(oldState, state, oldData, null));
+                recordChange(undoChanges, pos, new UndoManager.BlockChange(oldState, state, oldData, null,
+                        CableCompat.isCable(item) ? item : FramedCompat.camoItem(camo)));
                 used.merge(item, 1, Integer::sum);
                 placed++;
             }
@@ -396,7 +403,7 @@ public class PacketHandler {
                         transferBlockItemData(level, player, pos, placedFrom);
                         if (camo != null) FramedCompat.applyCamo(level, pos, camo);
                     });
-                    recordChange(undoChanges, pos, new UndoManager.BlockChange(oldState, state, oldData, null));
+                    recordChange(undoChanges, pos, new UndoManager.BlockChange(oldState, state, oldData, null, FramedCompat.camoItem(camo)));
                     placed++;
                 }
             }
@@ -504,6 +511,11 @@ public class PacketHandler {
         sendToClient(player, new SyncAE2CountS2CPacket(item, info.count(), info.craftable(), info.crafting()));
     }
 
+    /** What a position can be built with: a block's item, or an AE2 cable. */
+    private static boolean isBuildItem(Item item) {
+        return item instanceof BlockItem || CableCompat.isCable(item);
+    }
+
     /**
      * The camo to apply to the framed block this entry places, or null for none. In survival the camo block
      * is taken from the inventory, one per framed block; without one, the block goes down plain.
@@ -519,7 +531,7 @@ public class PacketHandler {
 
     /** Records a change, keeping an earlier "before" for the same block (terrain blending ran first). */
     private static void recordChange(Map<BlockPos, UndoManager.BlockChange> changes, BlockPos pos, UndoManager.BlockChange change) {
-        changes.merge(pos.immutable(), change, (first, next) -> new UndoManager.BlockChange(first.oldState(), next.newState(), first.oldData(), next.newData()));
+        changes.merge(pos.immutable(), change, (first, next) -> new UndoManager.BlockChange(first.oldState(), next.newState(), first.oldData(), next.newData(), next.with()));
     }
 
     /**

@@ -31,6 +31,7 @@ import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import io.github.watdafawx.shapewright.compat.FramedCompat;
+import io.github.watdafawx.shapewright.compat.ae2.CableCompat;
 import net.minecraft.world.level.material.Fluids;
 import io.github.watdafawx.shapewright.buildmode.BuildModeEnum;
 import io.github.watdafawx.shapewright.config.ClientConfig;
@@ -297,7 +298,7 @@ public class BlockPreviewRenderer {
                 BlockEntry entry = blockSet.get(pos);
                 BlockState state = states.at(entry);
                 if (state == null) continue;
-                if (entry != null && entry.camo != null) state = FramedCompat.ghostState(state, entry.camo);
+                if (entry != null && entry.camo != null) state = CableCompat.isBus(state) ? CableCompat.ghost() : FramedCompat.ghostState(state, entry.camo);
                 blocks.put(pos.immutable(), state);
             }
             setMesh(key, GhostMesh.build(mc.level, min, blocks, missing, size));

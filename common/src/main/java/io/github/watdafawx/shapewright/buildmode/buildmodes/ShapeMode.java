@@ -3,6 +3,7 @@ package io.github.watdafawx.shapewright.buildmode.buildmodes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import io.github.watdafawx.shapewright.compat.FramedCompat;
+import io.github.watdafawx.shapewright.compat.ae2.CableCompat;
 import io.github.watdafawx.shapewright.compat.create.CreateGlue;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -153,6 +154,14 @@ public class ShapeMode extends BaseBuildMode {
                 return;
             }
             entry.item = own.getBlock().asItem();
+            if (CableCompat.isBus(own)) {
+                // All cables are one block; the item to pay with is the cable itself
+                entry.item = CableCompat.item(entry.camo);
+                if (entry.item == null) {
+                    entry.markRejected(BlockStatus.MISSING_BLOCK);
+                    return;
+                }
+            }
             entry.blockState = own;
             entry.exactState = true;
         });
@@ -197,6 +206,7 @@ public class ShapeMode extends BaseBuildMode {
         for (Placement placement : placements(first, second, params)) {
             Built built = cells(placement.params(), maxAxis);
             Map<Cell, BlockState> saved = ShapeMaterials.of(placement.params());
+            Map<Cell, String> covers = camoOut == null ? Map.of() : ShapeMaterials.covers(placement.params());
             List<BlockState> partBlocks = partBlocks(placement.params());
             List<Cell> all = new ArrayList<>(built.cells());
             for (Cell c : built.axle()) if (!built.cellSet().contains(c)) all.add(c); // the axle fills even open middles
@@ -223,6 +233,7 @@ public class ShapeMode extends BaseBuildMode {
                     if (piece != null) own = piece;
                 }
                 out.put(pos, own);
+                if (camoOut != null && covers.containsKey(c) && own == saved.get(c)) camoOut.put(pos, covers.get(c));
                 Integer label = built.labels().get(c);
                 if (camoOut != null && label != null && label >= 0 && label < placement.params().parts().size()) {
                     String camo = placement.params().parts().get(label).camo();

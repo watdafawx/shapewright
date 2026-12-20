@@ -22,6 +22,8 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
+import io.github.watdafawx.shapewright.compat.ae2.CableCompat;
+import io.github.watdafawx.shapewright.compat.FramedCompat;
 import io.github.watdafawx.shapewright.Constants;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.palette.BlockColorCache;
@@ -323,11 +325,20 @@ public final class ShapePreview {
         int[] y = yRange(m.cells());
         Item held = heldBlock();
         Map<Item, Integer> out = new HashMap<>();
+        Map<Cell, String> covers = ShapeMaterials.covers(params);
         for (Cell c : m.cells()) {
             BlockState saved = m.materials().get(c);
             if (isAbsent(m, c)) continue;
-            if (saved != null && !m.axle().contains(c) && !hasPartBlock(m, c)
-                    && !(saved.getBlock().asItem() instanceof BlockItem)) continue;
+            if (saved != null && !m.axle().contains(c) && !hasPartBlock(m, c)) {
+                if (!(saved.getBlock().asItem() instanceof BlockItem)) continue;
+                if (CableCompat.isBus(saved)) {
+                    Item cable = CableCompat.item(covers.get(c));
+                    if (cable != null) out.merge(cable, 1, Integer::sum);
+                    continue;
+                }
+                Item cover = FramedCompat.isFramed(saved) ? FramedCompat.camoItem(covers.get(c)) : null;
+                if (cover != null) out.merge(cover, 1, Integer::sum);
+            }
             Item item = cellItem(m, c, y[0], y[1]);
             if (item == null) item = held;
             if (item != null) out.merge(item, 1, Integer::sum);

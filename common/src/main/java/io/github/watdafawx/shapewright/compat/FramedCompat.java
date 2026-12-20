@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.component.DataComponentMap;
@@ -59,6 +60,11 @@ public final class FramedCompat {
         if (state.isAir() || state.hasBlockEntity()) return null;
         if (BuiltInRegistries.BLOCK.getKey(state.getBlock()).getNamespace().equals(MOD_ID)) return null;
         return state;
+    }
+
+    /** The item of the cover in a framed block's saved data, or null when it has none. */
+    public static @Nullable Item coverIn(@Nullable CompoundTag data) {
+        return data == null ? null : camoItem(data.getCompound("camo").getCompound("state").getString("Name"));
     }
 
     /** The item the camo costs in survival (one per framed block), or null when the id is no usable camo. */

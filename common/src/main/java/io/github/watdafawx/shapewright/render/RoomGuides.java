@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.watdafawx.shapewright.compat.ae2.AE2Integration;
 import io.github.watdafawx.shapewright.Constants;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient;
 import io.github.watdafawx.shapewright.config.ClientConfig;
@@ -23,6 +24,7 @@ import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -236,14 +238,18 @@ public final class RoomGuides {
             for (int i = 0; i < e.boxes(); i++) {
                 int[] box = frame.box(e.box(i));
                 if (box == null || distance(eye, box) > RANGE) continue;
-                if (built) box = open(level, box, e.whole());
+                if (built) box = open(level, box, e);
                 if (box != null) out.add(new Spot(e, box, built));
             }
         }
     }
 
     /** What is left to fill of a spot: all of one big machine until any of it stands, else round the empty blocks of a run. */
-    private static int @Nullable [] open(Level level, int[] b, boolean whole) {
+    private static int @Nullable [] open(Level level, int[] b, RoomGuide.Entry e) {
+        boolean whole = e.whole();
+        ResourceLocation id = e.id() == null ? null : ResourceLocation.tryParse(e.id());
+        // A terminal is no block: it hangs on the cable next to its spot, which stays empty
+        Item part = id == null || BuiltInRegistries.BLOCK.containsKey(id) ? null : BuiltInRegistries.ITEM.getOptional(id).orElse(null);
         int[] left = null;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int y = b[1]; y <= b[4]; y++) for (int z = b[2]; z <= b[5]; z++) for (int x = b[0]; x <= b[3]; x++) {
@@ -252,6 +258,7 @@ public final class RoomGuides {
                 if (whole) return null;
                 continue;
             }
+            if (part != null && AE2Integration.hangsInto(level, pos, part)) continue;
             if (left == null) left = new int[]{x, y, z, x, y, z};
             left[0] = Math.min(left[0], x); left[1] = Math.min(left[1], y); left[2] = Math.min(left[2], z);
             left[3] = Math.max(left[3], x); left[4] = Math.max(left[4], y); left[5] = Math.max(left[5], z);

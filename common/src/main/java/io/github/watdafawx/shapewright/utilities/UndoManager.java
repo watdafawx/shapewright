@@ -13,6 +13,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import io.github.watdafawx.shapewright.Constants;
 import io.github.watdafawx.shapewright.compat.FramedCompat;
+import io.github.watdafawx.shapewright.compat.ae2.CableCompat;
 import io.github.watdafawx.shapewright.compat.create.CreateGlue;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import org.jetbrains.annotations.Nullable;
@@ -41,14 +42,20 @@ public class UndoManager {
     private static final Map<UUID, Deque<UndoEntry>> redoStacks = new HashMap<>();
 
     /**
-     * @param oldData the block entity data to restore with {@code oldState}, only kept for Framed Blocks (so a camo
-     *                survives undo); null otherwise
+     * @param oldData the block entity data to restore with {@code oldState}, only kept for Framed Blocks and AE2 cables
+     *                (so a camo survives undo); null otherwise
      * @param newData the same for {@code newState}, captured when the change is undone so redo can bring it back
+     * @param with    what was paid that the block alone does not tell: the cover of a Framed Block (besides the block),
+     *                the cable of an AE2 cable bus (instead of it); null otherwise
      */
     public record BlockChange(BlockState oldState, BlockState newState, @Nullable CompoundTag oldData,
-                              @Nullable CompoundTag newData) {
+                              @Nullable CompoundTag newData, @Nullable Item with) {
         public BlockChange(BlockState oldState, BlockState newState) {
-            this(oldState, newState, null, null);
+            this(oldState, newState, null, null, null);
+        }
+
+        public BlockChange(BlockState oldState, BlockState newState, @Nullable CompoundTag oldData, @Nullable CompoundTag newData) {
+            this(oldState, newState, oldData, newData, null);
         }
 
         /** A change that also remembers the framed block being replaced, camo and all. */
@@ -57,20 +64,36 @@ public class UndoManager {
         }
 
         BlockChange withNewData(@Nullable CompoundTag data) {
-            return new BlockChange(oldState, newState, oldData, data);
+            return new BlockChange(oldState, newState, oldData, data, with);
+        }
+
+        /** The player gave the framed block another cover since: ours is no longer there to pay back. */
+        BlockChange withoutCover() {
+            return new BlockChange(oldState, newState, oldData, newData, null);
+        }
+
+        /** What the new block cost. */
+        List<Item> price() {
+            if (CableCompat.isBus(newState)) return with == null ? List.of(itemOf(newState)) : List.of(with);
+            return with == null ? List.of(itemOf(newState)) : List.of(itemOf(newState), with);
         }
     }
 
-    /** The block entity data of a framed block at {@code pos} (null for anything else: chests and the like are not copied). */
+    /** Framed blocks and AE2 cables: what they are is in their block entity. */
+    private static boolean keepsData(BlockState state) {
+        return FramedCompat.isFramed(state) || CableCompat.isBus(state);
+    }
+
+    /** The block entity data of a framed block or cable at {@code pos} (null for anything else: chests and the like are not copied). */
     public static @Nullable CompoundTag snapshot(Level level, BlockPos pos) {
-        if (!FramedCompat.isFramed(level.getBlockState(pos))) return null;
+        if (!keepsData(level.getBlockState(pos))) return null;
         BlockEntity be = level.getBlockEntity(pos);
         return be == null ? null : be.saveWithFullMetadata(level.registryAccess());
     }
 
     private static void restore(Level level, BlockPos pos, BlockState state, @Nullable CompoundTag data) {
         level.setBlock(pos, state, 3);
-        if (data == null || !FramedCompat.isFramed(state)) return;
+        if (data == null || !keepsData(state)) return;
         BlockEntity be = level.getBlockEntity(pos);
         if (be == null) return;
         be.loadWithComponents(data, level.registryAccess());
@@ -161,7 +184,7 @@ public class UndoManager {
                 Kind kind = Kind.of(change);
                 if (kind == Kind.BREAK) broken++; else if (kind == Kind.PLACE) placed++;
                 BlockState shown = change.newState().isAir() ? change.oldState() : change.newState();
-                Item item = itemOf(shown);
+                Item item = change.with() != null && CableCompat.isBus(shown) ? change.with() : itemOf(shown);
                 if (item != Items.AIR) counts.merge(item, 1, Integer::sum);
             }
             Item main = counts.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(Items.AIR);
@@ -325,9 +348,21 @@ public class UndoManager {
         }
 
         // What stands there now (a camo, say) is what redo has to bring back
-        for (var e : todo) {
+        for (Iterator<Map.Entry<BlockPos, BlockChange>> it = todo.iterator(); it.hasNext(); ) {
+            var e = it.next();
             CompoundTag now = snapshot(level, e.getKey());
-            if (now != null) e.setValue(e.getValue().withNewData(now));
+            BlockChange change = e.getValue();
+            if (!entry.free() && change.with() != null) {
+                if (CableCompat.isBus(change.newState())) {
+                    // Another cable now, or something hangs on it: it is the player's, and would be lost
+                    if (!CableCompat.isOnly(now, change.with())) {
+                        it.remove();
+                        continue;
+                    }
+                } else if (FramedCompat.coverIn(now) != change.with()) change = change.withoutCover();
+            }
+            if (now != null) change = change.withNewData(now);
+            if (change != e.getValue()) e.setValue(change);
         }
 
         boolean spread = spread(entry);
@@ -340,8 +375,8 @@ public class UndoManager {
             }
         } else {
             Budget budget = Budget.take(player, todo, change -> switch (Kind.of(change)) {
-                case BREAK, REPLACE -> itemOf(change.oldState());
-                default -> Items.AIR;
+                case BREAK, REPLACE -> List.of(itemOf(change.oldState()));
+                default -> List.of();
             });
             Map<Item, Integer> refunds = new HashMap<>();
             List<BlockPos> restoredPlacements = new ArrayList<>();
@@ -351,7 +386,7 @@ public class UndoManager {
                 switch (Kind.of(change)) {
                     case PLACE -> {
                         restore(player, spread, level, pos, change.oldState(), change.oldData());
-                        refunds.merge(itemOf(change.newState()), 1, Integer::sum);
+                        for (Item item : change.price()) refunds.merge(item, 1, Integer::sum);
                     }
                     case BREAK -> {
                         if (!budget.spend(itemOf(change.oldState()))) continue;
@@ -359,7 +394,7 @@ public class UndoManager {
                         restoredPlacements.add(pos);
                     }
                     case REPLACE -> {
-                        refunds.merge(itemOf(change.newState()), 1, Integer::sum);
+                        for (Item item : change.price()) refunds.merge(item, 1, Integer::sum);
                         boolean paid = budget.spend(itemOf(change.oldState()));
                         restore(player, spread, level, pos, paid ? change.oldState() : Blocks.AIR.defaultBlockState(), paid ? change.oldData() : null);
                         if (paid) restoredPlacements.add(pos);
@@ -427,8 +462,8 @@ public class UndoManager {
             }
         } else {
             Budget budget = Budget.take(player, todo, change -> switch (Kind.of(change)) {
-                case PLACE, REPLACE -> itemOf(change.newState());
-                default -> Items.AIR;
+                case PLACE, REPLACE -> change.price();
+                default -> List.of();
             });
             Map<Item, Integer> returned = new HashMap<>();
             List<BlockPos> placedAgain = new ArrayList<>();
@@ -436,7 +471,7 @@ public class UndoManager {
                 BlockPos pos = e.getKey();
                 BlockChange change = e.getValue();
                 Kind kind = Kind.of(change);
-                if ((kind == Kind.PLACE || kind == Kind.REPLACE) && !budget.spend(itemOf(change.newState()))) continue;
+                if ((kind == Kind.PLACE || kind == Kind.REPLACE) && !budget.spend(change.price())) continue;
                 if (kind == Kind.BREAK || kind == Kind.REPLACE) returned.merge(itemOf(change.oldState()), 1, Integer::sum);
                 if (kind == Kind.PLACE || kind == Kind.REPLACE) placedAgain.add(pos);
                 restore(player, spread, level, pos, change.newState(), change.newData());
@@ -525,11 +560,10 @@ public class UndoManager {
         final Map<Item, Integer> fromNetwork = new HashMap<>();
 
         static Budget take(ServerPlayer player, List<Map.Entry<BlockPos, BlockChange>> changes,
-                           java.util.function.Function<BlockChange, Item> cost) {
+                           java.util.function.Function<BlockChange, List<Item>> cost) {
             Map<Item, Integer> needed = new HashMap<>();
             for (var e : changes) {
-                Item item = cost.apply(e.getValue());
-                if (item != Items.AIR) needed.merge(item, 1, Integer::sum);
+                for (Item item : cost.apply(e.getValue())) if (item != Items.AIR) needed.merge(item, 1, Integer::sum);
             }
             Budget budget = new Budget();
             for (var n : needed.entrySet()) {
@@ -538,6 +572,16 @@ public class UndoManager {
                 if (taken.fromNetwork() > 0) budget.fromNetwork.put(n.getKey(), taken.fromNetwork());
             }
             return budget;
+        }
+
+        /** Pays for all of them or for none. */
+        boolean spend(List<Item> price) {
+            for (int i = 0; i < price.size(); i++) {
+                if (spend(price.get(i))) continue;
+                for (Item paid : price.subList(0, i)) available.merge(paid, 1, Integer::sum);
+                return false;
+            }
+            return true;
         }
 
         boolean spend(Item item) {

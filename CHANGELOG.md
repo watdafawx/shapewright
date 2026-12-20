@@ -3,6 +3,13 @@
 Update both the server and the client.
 
 - **Themed rooms tell you which machine goes where:** the Themed Rooms screen lists every machine a room has places for, with how many. Point at one and its places light up in the 3D preview. In the world, the empty spots near you are outlined, in the locked preview and in rooms you build from now on. Look at one to see its name, mod and size; the outline goes once something stands there. It works with and without the colored glass. Turn it off in the Themed Rooms screen, or with a key you can set under Controls. Only the player who places a room sees its guide.
+- **21 new themed rooms for Applied Energistics 2 and its addons** (Neo ECO AE Extension, Advanced AE, Extended AE, Extended AE Plus, MEGA Cells and more). They are built with many decoration mods; blocks from mods you do not have are swapped for similar ones.
+  - **Gigantic:** Aegis Monolith, Sounding Whale, Ember Exchange and Veridian Rift Citadel, up to 227 x 163 x 275 blocks. They have corridors behind the machines and free bays to grow into.
+  - **Large:** The Singularity, Singularity Prime, AE2 Nova, ME Data Center and Certus Citadel.
+  - **Smaller:** Ion Slipway, Violet Orrery, Ember Fault, Manta Relay, Dataspine, Astrolabe, Cryo Monolith, Skybronze Vault, Polar Cascade, Tidal Array, Ember Stack and Night Bloom.
+  - In Dataspine, Astrolabe, Cryo Monolith and Skybronze Vault some machines still need a cable from you.
+- **Schematics keep AE2 cables and Framed Blocks covers:** cables are placed with their color and kind, and framed blocks with the block they are covered in. Both are in the materials list, and undo gives them back.
+- **Less memory for themed rooms:** rooms you looked at no longer all stay in memory.
 - **Themed Rooms list:** the scrollbar is drawn properly now.
 - **Warnings about a room can be read in full:** missing mods and the server's block limit come first now, and the description makes room for them. Point at a shortened description to read all of it.
 - **Quantum Gate rebuilt at the front:** a pale hall, three ring arches and a lit stripe in the floor now lead to the gate, instead of a dark corridor.

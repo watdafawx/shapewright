@@ -27,8 +27,10 @@ import io.github.watdafawx.shapewright.shape.ThemedRooms;
 import io.github.watdafawx.shapewright.utilities.BuildQueue;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
@@ -36,9 +38,12 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DirectionProperty;
+import net.neoforged.fml.ModList;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -182,7 +187,10 @@ final class ThemedRoomsTest {
      * the game sets those itself.
      */
     private static boolean sameButJoined(BlockState file, BlockState now) {
+        // a framed block sets these three from the block that covers it
+        boolean framed = BuiltInRegistries.BLOCK.getKey(file.getBlock()).getNamespace().equals("framedblocks");
         for (var property : file.getProperties()) {
+            if (framed && Set.of("solid", "glowing", "propagates_skylight").contains(property.getName())) continue;
             boolean side = Set.of("north", "east", "south", "west", "top", "bottom", "up", "shape", "distance", "active").contains(property.getName())
                     || property.getName().startsWith("connected_"); // glass that joins the panes beside it
             if (!side && !file.getValue(property).equals(now.getValue(property))) return false;
@@ -553,6 +561,7 @@ final class ThemedRoomsTest {
             double far = Math.max(w, Math.max(up, l * 0.7));
             shot(seq, r.id() + "-front", w / 2.0 - far * 0.75, r.floor() + up * 0.75, -far * 0.6, w / 2.0, r.floor() + up * 0.35, l * 0.3);
             shot(seq, r.id() + "-side", w + far * 0.8, r.floor() + up, l * 0.2, w / 2.0, r.floor() + up * 0.3, l * 0.55);
+            if (cams.has(r.id())) fill(seq, r.id(), cams.getAsJsonObject(r.id()).getAsJsonArray("origin"));
             if (cams.has(r.id())) {
                 JsonObject c = cams.getAsJsonObject(r.id());
                 JsonArray o = c.getAsJsonArray("origin");
@@ -567,10 +576,86 @@ final class ThemedRoomsTest {
                 }
             }
             EnergyCoreTest.takeApart(seq);
+            empty(seq);
             undo(seq, r.id());
         }
         tearDown(seq);
         return seq;
+    }
+
+    /** What {@link #fill} put down, with what was there before. */
+    private static final Map<BlockPos, BlockState> before = new HashMap<>();
+
+    /**
+     * Puts the room's machines in their places for the pictures, if {@code run/themed-fill.json} (written by the simulator's
+     * {@code fill.js}) has any: {@code {room: [[x, y, z, id, turn], ...]}}, turn 0 looks north, 1 east, 2 south, 3 west.
+     */
+    private static void fill(SelfTest.Seq seq, String id, JsonArray origin) {
+        Path file = mc().gameDirectory.toPath().resolve("themed-fill.json");
+        if (!Files.exists(file)) return;
+        seq.onServerRun(p -> {
+            JsonArray list;
+            try {
+                list = JsonParser.parseString(Files.readString(file)).getAsJsonObject().getAsJsonArray(id);
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+            if (list == null) return;
+            Set<String> unknown = new java.util.TreeSet<>();
+            Direction[] turns = {Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
+            for (var e : list) {
+                JsonArray a = e.getAsJsonArray();
+                var block = BuiltInRegistries.BLOCK.getOptional(ResourceLocation.parse(a.get(3).getAsString()));
+                if (block.isEmpty()) {
+                    unknown.add(a.get(3).getAsString());
+                    continue;
+                }
+                BlockPos at = corner.offset(a.get(0).getAsInt() - origin.get(0).getAsInt(), a.get(1).getAsInt() - origin.get(1).getAsInt(),
+                        a.get(2).getAsInt() - origin.get(2).getAsInt());
+                BlockState state = block.get().defaultBlockState();
+                for (var property : state.getProperties()) {
+                    if (property instanceof DirectionProperty facing && facing.getName().equals("facing")) {
+                        state = state.trySetValue(facing, turns[a.get(4).getAsInt()]);
+                    }
+                }
+                before.putIfAbsent(at, p.serverLevel().getBlockState(at));
+                p.serverLevel().setBlock(at, state, Block.UPDATE_ALL);
+            }
+            keepLoaded(p.serverLevel(), true);
+            SelfTest.log("themed-gallery: " + before.size() + " machines placed in " + id + (unknown.isEmpty() ? "" : ", not installed: " + unknown));
+        }).waitTicks(40).onServerRun(p -> {
+            if (ModList.get().isLoaded("extendedae")) MeNetworkProbe.link(p.serverLevel(), before.keySet());
+        }).waitTicks(300).onServerRun(p -> {
+            if (ModList.get().isLoaded("ae2")) MeNetworkProbe.report(p.serverLevel(), before.keySet());
+            // a multiblock that formed says so in its blocks' states: how many of each kind did
+            Map<String, int[]> formed = new TreeMap<>();
+            for (BlockPos at : before.keySet()) {
+                BlockState state = p.serverLevel().getBlockState(at);
+                for (var property : state.getProperties()) {
+                    if (!property.getName().equals("formed")) continue;
+                    int[] n = formed.computeIfAbsent(BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(), k -> new int[2]);
+                    n[1]++;
+                    if (Boolean.TRUE.equals(state.getValue(property))) n[0]++;
+                }
+            }
+            formed.forEach((block, n) -> SelfTest.log("themed-gallery: formed " + n[0] + " of " + n[1] + " " + block));
+        });
+    }
+
+    private static void empty(SelfTest.Seq seq) {
+        seq.onServerRun(p -> {
+            before.forEach((at, state) -> p.serverLevel().setBlock(at, state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE));
+            keepLoaded(p.serverLevel(), false);
+            before.clear();
+        }).waitTicks(20);
+    }
+
+    /** The biggest rooms reach past the simulation distance, and AE2 joins nothing to a network in a chunk that does not tick. */
+    private static void keepLoaded(net.minecraft.server.level.ServerLevel level, boolean on) {
+        var xs = before.keySet().stream().mapToInt(at -> at.getX() >> 4).summaryStatistics();
+        var zs = before.keySet().stream().mapToInt(at -> at.getZ() >> 4).summaryStatistics();
+        if (before.isEmpty()) return;
+        for (int x = xs.getMin(); x <= xs.getMax(); x++) for (int z = zs.getMin(); z <= zs.getMax(); z++) level.setChunkForced(x, z, on);
     }
 
     /** Waits for the preview of the active room, locks it, builds it and checks the world. */

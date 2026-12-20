@@ -16,7 +16,7 @@ public class BlockEntry {
     public Item item;
     /** Place {@link #blockState} exactly as it is (e.g. a schematic's saved block with its facing). */
     public boolean exactState;
-    /** Item id of a block to apply as a Framed Blocks camo once this entry is placed, or null. */
+    /** Item id of a block to apply as a Framed Blocks camo once this entry is placed, or of the AE2 cable it is; or null. */
     public String camo;
     private BlockStatus status = BlockStatus.VALID;
 

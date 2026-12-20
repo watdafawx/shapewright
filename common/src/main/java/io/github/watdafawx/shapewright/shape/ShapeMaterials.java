@@ -12,6 +12,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Function;
 
 /**
  * The blocks schematics were saved with, placed where they end up in the finished shape (offsets
@@ -107,27 +108,52 @@ public final class ShapeMaterials {
     }
 
     public static Map<Cell, BlockState> of(ShapeParams p) {
-        Map<Cell, BlockState> out = new HashMap<>();
-        if (usesSavedBlocks(p)) out.putAll(saved(p.schematic(), p.substitutions()));
+        return applySubstitutions(placed(p, schematic -> saved(schematic, p.substitutions()), StateTurns::apply), p.substitutions());
+    }
+
+    /**
+     * The block ids the saved Framed Blocks are covered with and the item ids of the saved AE2 cables, at the places
+     * {@link #of} puts them. A substitution of the covering block counts here too.
+     */
+    public static Map<Cell, String> covers(ShapeParams p) {
+        boolean any = usesSavedBlocks(p) && !SchematicLibrary.covers(p.schematic()).isEmpty();
+        for (ShapeParams.Part part : p.parts()) {
+            any |= usesSavedBlocks(part.shape()) && !SchematicLibrary.covers(part.shape().schematic()).isEmpty();
+        }
+        if (!any) return Map.of();
+        Map<Cell, String> out = new HashMap<>();
+        Map<String, String> swaps = p.substitutions() == null ? Map.of() : p.substitutions();
+        placed(p, SchematicLibrary::covers, (ids, rx, ry, rz) -> ids).forEach((c, id) -> out.put(c, swaps.getOrDefault(id, id)));
+        return out;
+    }
+
+    /** How the values carried per cell turn with a shape: block states do, ids do not. */
+    private interface Turner<T> {
+        Map<Cell, T> turn(Map<Cell, T> values, double rx, double ry, double rz);
+    }
+
+    /** What the design's schematics carry per cell ({@code carried}: by schematic name), where it ends up in the shape. */
+    private static <T> Map<Cell, T> placed(ShapeParams p, Function<String, Map<Cell, T>> carried, Turner<T> turner) {
+        Map<Cell, T> out = new HashMap<>();
+        if (usesSavedBlocks(p)) out.putAll(carried.apply(p.schematic()));
         for (ShapeParams.Part part : p.parts()) {
             ShapeParams s = part.shape();
             if (!usesSavedBlocks(s)) continue;
-            Map<Cell, BlockState> states = saved(s.schematic(), p.substitutions());
+            Map<Cell, T> states = carried.apply(s.schematic());
             // Each part turns on its own before it is placed at its offset
-            if (rotated(s)) states = turned(ShapeGenerator.single(s, SchematicLibrary::cells), states, s, null);
+            if (rotated(s)) states = turned(ShapeGenerator.single(s, SchematicLibrary::cells), states, s, null, turner);
             states.forEach((c, state) -> out.put(new Cell(c.x() + part.x(), c.y() + part.y(), c.z() + part.z()), state));
         }
         if (out.isEmpty()) return out;
         // Then the whole combination is turned and anchored, taking the blocks with it
-        Map<Cell, BlockState> placed = rotated(p) || anchored(p) || SchematicCrop.active(p)
-                ? turned(ShapeGenerator.assemble(p, SchematicLibrary::cells).keySet(), out, p, p) : out;
-        return applySubstitutions(placed, p.substitutions());
+        return rotated(p) || anchored(p) || SchematicCrop.active(p)
+                ? turned(ShapeGenerator.assemble(p, SchematicLibrary::cells).keySet(), out, p, p, turner) : out;
     }
 
-    private static Map<Cell, BlockState> turned(Collection<Cell> cells, Map<Cell, BlockState> states, ShapeParams turn,
-                                                ShapeParams anchor) {
+    private static <T> Map<Cell, T> turned(Collection<Cell> cells, Map<Cell, T> states, ShapeParams turn,
+                                           ShapeParams anchor, Turner<T> turner) {
         double rx = turn.get(ShapeType.ROTATE_X), ry = turn.get(ShapeType.ROTATE_Y), rz = turn.get(ShapeType.ROTATE_Z);
-        return ShapeGenerator.follow(cells, StateTurns.apply(states, rx, ry, rz), rx, ry, rz, anchor);
+        return ShapeGenerator.follow(cells, turner.turn(states, rx, ry, rz), rx, ry, rz, anchor);
     }
 
     private static boolean anchored(ShapeParams p) {

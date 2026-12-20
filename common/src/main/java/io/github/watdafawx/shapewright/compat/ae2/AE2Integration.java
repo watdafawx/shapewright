@@ -344,6 +344,16 @@ public class AE2Integration {
         return true;
     }
 
+    /** Whether this part (a terminal, say) hangs on a cable beside {@code cell} and looks into it. */
+    public static boolean hangsInto(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos cell, Item part) {
+        return bridge != null && bridge.hangsInto(level, cell, part);
+    }
+
+    /** Puts a cable (an AE2 part item) into the world; false without AE2 or when it is no part. See {@link CableCompat}. */
+    static boolean placeCable(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos, Player player, Item cable) {
+        return bridge != null && bridge.placeCable(level, pos, player, cable);
+    }
+
     // -------------------------------------------------------------------------
     // Internal — AE2 classes loaded ONLY when AE2 is present
     // -------------------------------------------------------------------------
@@ -360,6 +370,19 @@ public class AE2Integration {
         Internal() {
             terminalMarker = null;
             tryInitCurios();
+        }
+
+        private boolean hangsInto(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos cell, Item part) {
+            for (var side : net.minecraft.core.Direction.values()) {
+                var there = appeng.api.parts.PartHelper.getPart(level, cell.relative(side), side.getOpposite());
+                if (there != null && there.getPartItem().asItem() == part) return true;
+            }
+            return false;
+        }
+
+        private boolean placeCable(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos, Player player, Item cable) {
+            return cable instanceof appeng.api.parts.IPartItem<?> part
+                    && appeng.api.parts.PartHelper.setPart(level, pos, null, player, part) != null;
         }
 
         // ---- helpers --------------------------------------------------------

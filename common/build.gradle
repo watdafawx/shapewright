@@ -54,6 +54,7 @@ dependencies {
 
 test {
     useJUnitPlatform()
+    maxHeapSize = "2g" // the biggest themed rooms are over 600,000 blocks
 }
 
 configurations {

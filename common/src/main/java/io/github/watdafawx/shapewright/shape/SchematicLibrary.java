@@ -9,6 +9,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
+import io.github.watdafawx.shapewright.compat.ae2.CableCompat;
 import io.github.watdafawx.shapewright.Constants;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
 
@@ -25,6 +26,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
+import java.util.function.Supplier;
 
 /**
  * Reads Sponge {@code .schem} files (WorldEdit's format, versions 2 and 3), vanilla structure
@@ -79,6 +81,8 @@ public final class SchematicLibrary {
         final boolean failed;
         Map<Cell, BlockState> states; // parsed on first use
         Map<Cell, String> unknown; // found on first use
+        /** What a block needs its block entity for, by offset: see {@link SchematicLibrary#covers}. */
+        Map<Cell, String> covers = Map.of();
 
         private Loaded(long modified, Map<Cell, String> blocks, Oversize oversize, boolean failed) {
             this.modified = modified;
@@ -92,19 +96,22 @@ public final class SchematicLibrary {
             this(modified, blocks, null, false);
         }
 
+        Loaded withCovers(Map<Cell, String> covers) {
+            this.covers = covers;
+            return this;
+        }
+
         long weight() {
             return oversize != null ? oversize.voxels.size() : cells.size();
         }
     }
 
-    /** Least recently used first. Guarded by itself. */
-    private static final LinkedHashMap<Path, Loaded> cache = new LinkedHashMap<>(16, 0.75f, true);
-    /** One lock per file, so reading one big file does not hold up the others. */
-    private static final Map<Path, Object> fileLocks = new ConcurrentHashMap<>();
+    /** Files by path and the jar's rooms by name, least recently used first. Guarded by itself. */
+    private static final LinkedHashMap<Object, Loaded> cache = new LinkedHashMap<>(16, 0.75f, true);
+    /** One lock per file or room, so reading a big one does not hold up the others. */
+    private static final Map<Object, Object> fileLocks = new ConcurrentHashMap<>();
     /** Uploaded schematics, parsed: "player/name" → the upload they came from. */
     private static final Map<String, Loaded> uploadCache = new ConcurrentHashMap<>();
-    /** Rooms shipped in the jar, parsed, by name. */
-    private static final Map<String, Loaded> themedCache = new ConcurrentHashMap<>();
 
     /** On the server while handling a player's build: whose uploads to look in. */
     private static final ThreadLocal<UUID> scope = new ThreadLocal<>();
@@ -504,6 +511,38 @@ public final class SchematicLibrary {
     }
 
     /**
+     * What the Framed Blocks of the schematic are covered with (block ids) and which cable its AE2 cables are (item ids),
+     * by offset. Only Sponge files keep it.
+     */
+    public static Map<Cell, String> covers(String name) {
+        Loaded loaded = load(name);
+        return loaded == null ? Map.of() : loaded.covers;
+    }
+
+    /**
+     * The covers of the Framed Blocks a Sponge schematic holds ({@code camo.state.Name} of their block entities) and its
+     * AE2 cables ({@code cable.id}). The data sits in the list itself (version 2) or under "Data" (version 3).
+     */
+    static Map<Cell, String> coversIn(CompoundTag root) {
+        if (root.contains("Schematic", Tag.TAG_COMPOUND)) root = root.getCompound("Schematic");
+        CompoundTag blocks = root.contains("Blocks", Tag.TAG_COMPOUND) ? root.getCompound("Blocks") : root;
+        ListTag list = blocks.getList("BlockEntities", Tag.TAG_COMPOUND);
+        int offsetX = (root.getShort("Width") & 0xFFFF) / 2, offsetZ = (root.getShort("Length") & 0xFFFF) / 2;
+        Map<Cell, String> out = new HashMap<>();
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag entry = list.getCompound(i);
+            String kind = entry.getString("Id");
+            boolean cable = kind.equals("ae2:cable_bus");
+            if (!cable && !kind.startsWith("framedblocks:")) continue;
+            CompoundTag data = entry.contains("Data", Tag.TAG_COMPOUND) ? entry.getCompound("Data") : entry;
+            String cover = cable ? CableCompat.cableIn(data) : data.getCompound("camo").getCompound("state").getString("Name");
+            int[] pos = entry.getIntArray("Pos");
+            if (pos.length == 3 && cover != null && !cover.isEmpty()) out.put(new Cell(pos[0] - offsetX, pos[1], pos[2] - offsetZ), cover);
+        }
+        return out;
+    }
+
+    /**
      * The blocks of the schematic this game doesn't have (a mod that is not installed, a newer Minecraft), as written
      * in the file, by offset.
      */
@@ -569,7 +608,7 @@ public final class SchematicLibrary {
             return loaded;
         }
         if (ThemedRooms.has(name)) {
-            Loaded loaded = themedCache.computeIfAbsent(name, SchematicLibrary::readThemed);
+            Loaded loaded = loadOnce(name, 0, () -> readThemed(name));
             return loaded.failed ? null : loaded;
         }
         Path file = find(name);
@@ -581,41 +620,46 @@ public final class SchematicLibrary {
             Constants.LOG.warn("[Shapewright] Cannot read schematic {}", file, e);
             return null;
         }
-        Loaded loaded = cached(file, modified);
-        if (loaded == null) {
-            synchronized (fileLocks.computeIfAbsent(file, f -> new Object())) {
-                loaded = cached(file, modified); // another thread may have read it while we waited
-                if (loaded == null) {
-                    loaded = readLoaded(file, modified, MAX_BLOCKS);
-                    remember(file, loaded);
-                }
-            }
-        }
+        Loaded loaded = loadOnce(file, modified, () -> readLoaded(file, modified, MAX_BLOCKS));
         return loaded.failed ? null : loaded;
+    }
+
+    private static Loaded loadOnce(Object key, long modified, Supplier<Loaded> read) {
+        Loaded loaded = cached(key, modified);
+        if (loaded != null) return loaded;
+        synchronized (fileLocks.computeIfAbsent(key, k -> new Object())) {
+            loaded = cached(key, modified); // another thread may have read it while we waited
+            if (loaded == null) {
+                loaded = read.get();
+                remember(key, loaded);
+            }
+            return loaded;
+        }
     }
 
     private static Loaded readThemed(String name) {
         try (InputStream in = ThemedRooms.open(name)) {
-            return new Loaded(0, sponge(NbtIo.readCompressed(in, NbtAccounter.create(MAX_NBT_BYTES))).blocks());
+            CompoundTag root = NbtIo.readCompressed(in, NbtAccounter.create(MAX_NBT_BYTES));
+            return new Loaded(0, sponge(root).blocks()).withCovers(coversIn(root));
         } catch (IOException | RuntimeException e) {
             Constants.LOG.warn("[Shapewright] Cannot read themed room {}", name, e);
             return new Loaded(0, Map.of(), null, true);
         }
     }
 
-    private static Loaded cached(Path file, long modified) {
+    private static Loaded cached(Object key, long modified) {
         synchronized (cache) {
-            Loaded loaded = cache.get(file);
+            Loaded loaded = cache.get(key);
             return loaded != null && loaded.modified == modified ? loaded : null;
         }
     }
 
-    private static void remember(Path file, Loaded loaded) {
+    private static void remember(Object key, Loaded loaded) {
         synchronized (cache) {
-            cache.put(file, loaded);
+            cache.put(key, loaded);
             long total = 0;
             for (Loaded l : cache.values()) total += l.weight();
-            for (Iterator<Map.Entry<Path, Loaded>> oldest = cache.entrySet().iterator(); total > CACHE_BLOCKS && oldest.hasNext(); ) {
+            for (Iterator<Map.Entry<Object, Loaded>> oldest = cache.entrySet().iterator(); total > CACHE_BLOCKS && oldest.hasNext(); ) {
                 var entry = oldest.next();
                 if (entry.getValue() == loaded) continue;
                 total -= entry.getValue().weight();
@@ -631,10 +675,11 @@ public final class SchematicLibrary {
 
     private static Loaded readLoaded(Path file, long modified, long maxBlocks) {
         try {
-            Source source = open(file);
+            CompoundTag root = NbtIo.readCompressed(file, NbtAccounter.create(MAX_NBT_BYTES));
+            Source source = open(file, root);
             long[] count = {0};
             source.scan.accept((x, y, z, state) -> count[0]++);
-            if (count[0] <= maxBlocks) return new Loaded(modified, source.blocks());
+            if (count[0] <= maxBlocks) return new Loaded(modified, source.blocks()).withCovers(coversIn(root));
             return new Loaded(modified, Map.of(), source.coarse(count[0], COARSE_VOXELS), false);
         } catch (IOException | RuntimeException | OutOfMemoryError e) {
             Constants.LOG.warn("[Shapewright] Cannot read schematic {}", file, e);
@@ -735,7 +780,10 @@ public final class SchematicLibrary {
     }
 
     private static Source open(Path file) throws IOException {
-        CompoundTag root = NbtIo.readCompressed(file, NbtAccounter.create(MAX_NBT_BYTES));
+        return open(file, NbtIo.readCompressed(file, NbtAccounter.create(MAX_NBT_BYTES)));
+    }
+
+    private static Source open(Path file, CompoundTag root) {
         String lower = file.getFileName().toString().toLowerCase(Locale.ROOT);
         if (lower.endsWith(NBT)) return structure(root);
         if (lower.endsWith(LITEMATIC)) return litematic(root);
