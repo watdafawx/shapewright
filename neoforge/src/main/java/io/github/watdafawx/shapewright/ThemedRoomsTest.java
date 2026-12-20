@@ -12,11 +12,14 @@ import io.github.watdafawx.shapewright.client.kit.KitThemeMode;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.network.PacketHandler;
 import io.github.watdafawx.shapewright.network.UndoPacket;
+import io.github.watdafawx.shapewright.screen.ScrollBar;
 import io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen;
 import io.github.watdafawx.shapewright.screen.ThemedRoomsScreen;
 import io.github.watdafawx.shapewright.shape.ShapeClientState;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
 import io.github.watdafawx.shapewright.render.BigGhost;
+import io.github.watdafawx.shapewright.render.RoomGuides;
+import io.github.watdafawx.shapewright.shape.RoomGuide;
 import io.github.watdafawx.shapewright.shape.ShapeMaterials;
 import io.github.watdafawx.shapewright.shape.ShapeParams;
 import io.github.watdafawx.shapewright.shape.ShapeType;
@@ -88,6 +91,68 @@ final class ThemedRoomsTest {
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** One of the Themed Rooms screen's private whole-number layout values ({@code top}, {@code barX}, {@code listH}, ...). */
+    private static int roomsInt(String method) {
+        try {
+            var m = ThemedRoomsScreen.class.getDeclaredMethod(method);
+            m.setAccessible(true);
+            return (int) m.invoke(mc().screen);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static int roomsScroll() {
+        try {
+            var f = ThemedRoomsScreen.class.getDeclaredField("scroll");
+            f.setAccessible(true);
+            return (int) f.get(mc().screen);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Where the list's scrollbar handle is now: its top edge, and the x of its middle. */
+    private static int handleTop() {
+        int listH = roomsInt("listH");
+        return ScrollBar.thumbTop(roomsInt("top"), listH, listH + roomsInt("maxScroll"), listH, roomsScroll());
+    }
+
+    private static final int[] handleWas = {0};
+
+    /**
+     * The list's scrollbar through its real mouse handlers: the fixed 15 px handle follows the mouse by the spot it was
+     * picked up at, a click on the track jumps there, and the wheel still scrolls by rows.
+     */
+    private static void scrollbar(SelfTest.Seq seq) {
+        seq.check("rooms-scrollbar-needed", () -> roomsInt("maxScroll") > 0 ? List.of() : List.of("the list does not scroll"))
+                .run(() -> {
+                    int x = roomsInt("barX") + 3, y = handleTop() + 7;
+                    handleWas[0] = handleTop();
+                    mc().screen.mouseClicked(x, y, 0);
+                    mc().screen.mouseDragged(x, y + 40, 0, 0, 40);
+                }).waitTicks(5)
+                .check("rooms-scrollbar-drags", () -> {
+                    List<String> f = new ArrayList<>();
+                    if (roomsScroll() <= 0) f.add("the list did not move");
+                    // The handle stays under the mouse where it was picked up, rather than jumping to centre on it
+                    if (Math.abs(handleTop() - (handleWas[0] + 40)) > 1) f.add("handle at " + handleTop() + ", wanted " + (handleWas[0] + 40));
+                    return f;
+                })
+                .run(() -> mc().screen.mouseReleased(roomsInt("barX") + 3, handleTop() + 7, 0)).waitTicks(2)
+                .screenshotStep("rooms-scrolled")
+                .run(() -> {
+                    int x = roomsInt("barX") + 3;
+                    mc().screen.mouseClicked(x, roomsInt("top") + roomsInt("listH") - 2, 0);
+                    mc().screen.mouseReleased(x, roomsInt("top") + roomsInt("listH") - 2, 0);
+                }).waitTicks(2)
+                .check("rooms-scrollbar-track-jumps", () -> roomsScroll() == roomsInt("maxScroll") ? List.of()
+                        : List.of("scroll " + roomsScroll() + " of " + roomsInt("maxScroll")))
+                .run(() -> mc().screen.mouseScrolled(roomsInt("barX") - 60, roomsInt("top") + 20, 0, 1)).waitTicks(2)
+                .check("rooms-wheel", () -> roomsScroll() == roomsInt("maxScroll") - 19 ? List.of()
+                        : List.of("scroll " + roomsScroll() + " of " + roomsInt("maxScroll")));
     }
 
     private static BlockState ground(int y) {
@@ -332,6 +397,76 @@ final class ThemedRoomsTest {
         }).waitTicks(60);
     }
 
+    private static final String MACHINE = "create:mechanical_press";
+    private static BlockPos spot;
+
+    /** Stands in the open next to a machine's spot and looks at it. */
+    private static void goToSpot() {
+        RoomGuide.Entry entry = RoomGuide.of(room).entries().stream().filter(e -> MACHINE.equals(e.id())).findFirst().orElseThrow();
+        for (int i = 0; i < entry.boxes(); i++) {
+            int[] b = entry.box(i);
+            BlockPos at = corner.offset(b[0], b[1], b[2]);
+            for (var side : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                boolean open = true;
+                for (int d = 1; d <= 3; d++) open &= !expected.containsKey(at.relative(side, d));
+                if (!open) continue;
+                spot = at;
+                BlockPos stand = at.relative(side, 3);
+                SelfTest.onServer(p -> {
+                    p.teleportTo(p.serverLevel(), stand.getX() + 0.5, stand.getY() + 0.5 - p.getEyeHeight(), stand.getZ() + 0.5, side.getOpposite().toYRot(), 0);
+                    return null;
+                });
+                return;
+            }
+        }
+        throw new IllegalStateException("no open place beside any " + MACHINE);
+    }
+
+    private static String atSpot() {
+        for (RoomGuides.Spot s : RoomGuides.near()) {
+            int[] b = s.box();
+            if (spot.getX() >= b[0] && spot.getX() <= b[3] && spot.getY() >= b[1] && spot.getY() <= b[4] && spot.getZ() >= b[2] && spot.getZ() <= b[5]) return s.entry().id();
+        }
+        return null;
+    }
+
+    private static void fillSpot(Block block) {
+        SelfTest.onServer(p -> p.serverLevel().setBlock(spot, block.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE));
+    }
+
+    /** The machine guide in the built room: every spot it names is one of the world's markers, and a spot goes when it is filled. */
+    private static void guide(SelfTest.Seq seq) {
+        seq.run(() -> mc().options.hideGui = false)
+                .check("guide-spots", () -> SelfTest.onServer(p -> {
+                    int cells = 0, wrong = 0;
+                    for (RoomGuide.Entry e : RoomGuide.of(room).entries()) for (int i = 0; i < e.boxes(); i++) {
+                        int[] b = e.box(i);
+                        for (BlockPos at : BlockPos.betweenClosed(corner.offset(b[0], b[1], b[2]), corner.offset(b[3], b[4], b[5]))) {
+                            cells++;
+                            BlockState now = p.serverLevel().getBlockState(at);
+                            if (!now.is(Blocks.YELLOW_STAINED_GLASS) && !now.is(Blocks.WHITE_STAINED_GLASS) && !now.is(Blocks.ORANGE_STAINED_GLASS)) wrong++;
+                        }
+                    }
+                    SelfTest.log("themed-rooms: " + cells + " machine spots asked in the world");
+                    return wrong == 0 && cells == room.spots() ? List.of() : List.of(wrong + " of " + cells + " spots have no marker, the index says " + room.spots());
+                }))
+                .run(ThemedRoomsTest::goToSpot).waitTicks(40)
+                .check("guide-looked", () -> {
+                    List<String> f = new ArrayList<>();
+                    var looked = RoomGuides.looked();
+                    if (looked == null || !MACHINE.equals(looked.entry().id())) f.add("looking at " + (looked == null ? "nothing" : looked.entry().id()));
+                    if (!MACHINE.equals(atSpot())) f.add("the spot is named " + atSpot());
+                    if (RoomGuides.count(room) != 1) f.add(RoomGuides.count(room) + " rooms remembered");
+                    return f;
+                }).screenshotStep("room-guide")
+                .run(() -> fillSpot(BuiltInRegistries.BLOCK.get(net.minecraft.resources.ResourceLocation.parse(MACHINE)))).waitTicks(20)
+                .check("guide-filled", () -> atSpot() == null ? List.of() : List.of("the spot is still open with a machine in it"))
+                .screenshotStep("room-guide-filled")
+                .run(() -> fillSpot(Blocks.YELLOW_STAINED_GLASS)).waitTicks(20)
+                .check("guide-open-again", () -> MACHINE.equals(atSpot()) ? List.of() : List.of("the emptied spot is named " + atSpot()))
+                .run(() -> mc().options.hideGui = true);
+    }
+
     static SelfTest.Seq scenario() {
         SelfTest.Seq seq = new SelfTest.Seq("themed-rooms");
         seq.run(() -> pick(IntStream.range(0, ThemedRooms.all().size()).filter(i -> ThemedRooms.all().get(i).mod().equals("create")).findFirst().orElseThrow()));
@@ -345,10 +480,15 @@ final class ThemedRoomsTest {
                 }).waitTicks(20).run(() -> mc().getToasts().clear()).waitTicks(5).screenshotStep("rooms-card")
                 .run(ThemedRoomsTest::openFromCard).waitTicks(40).run(() -> mc().getToasts().clear())
                 .check("rooms-open", () -> mc().screen instanceof ThemedRoomsScreen ? List.of() : List.of("on " + mc().screen))
-                .run(() -> ((ThemedRoomsScreen) mc().screen).showFloor(0)).waitTicks(40).screenshotStep("rooms-level-1")
+                .run(() -> ((ThemedRoomsScreen) mc().screen).select(ThemedRooms.all().getFirst())).waitTicks(2);
+        scrollbar(seq);
+        seq.run(() -> ((ThemedRoomsScreen) mc().screen).showFloor(0)).waitTicks(40).screenshotStep("rooms-level-1")
                 .run(() -> ((ThemedRoomsScreen) mc().screen).showFloor(1)).waitTicks(40).screenshotStep("rooms-level-2")
                 .run(() -> ((ThemedRoomsScreen) mc().screen).select(ThemedRooms.all().getLast())).waitTicks(40).screenshotStep("rooms-last")
+                .check("rooms-last-in-view", () -> roomsScroll() >= roomsInt("maxScroll") - 1 ? List.of()
+                        : List.of("scroll " + roomsScroll() + " of " + roomsInt("maxScroll")))
                 .run(() -> ((ThemedRoomsScreen) mc().screen).select(room)).waitTicks(5)
+                .run(() -> ((ThemedRoomsScreen) mc().screen).showMachine(MACHINE)).waitTicks(20).screenshotStep("rooms-machines")
                 .run(() -> press("shapewright.themed_rooms.edit")).waitTicks(40)
                 .check("rooms-edit", () -> mc().screen instanceof ShapeGeneratorScreen ? List.of() : List.of("on " + mc().screen))
                 .run(ThemedRoomsTest::openFromCard).waitTicks(10)
@@ -363,9 +503,11 @@ final class ThemedRoomsTest {
                 });
 
         build(seq, "rooms");
+        guide(seq);
         shot(seq, "room-hall", 29.5, 22, 14, 29.5, 15, 110);
         shot(seq, "room-hall-back", 29.5, 24, 100, 29.5, 10, 10);
         undo(seq, "rooms");
+        seq.check("guide-undone", () -> RoomGuides.near().isEmpty() ? List.of() : List.of(RoomGuides.near().size() + " spots are still shown after the undo"));
         tearDown(seq);
         return seq;
     }

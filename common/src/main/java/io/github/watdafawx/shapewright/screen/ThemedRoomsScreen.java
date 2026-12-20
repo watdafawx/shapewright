@@ -38,7 +38,7 @@ import java.util.function.BiConsumer;
 public class ThemedRoomsScreen extends Screen implements KitScaled {
 
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("themed-rooms", 620, 360);
-    private static final int LIST_W = 178, ROW = 18, HEAD = 13, BAR = 6, ABOUT_H = 112;
+    private static final int LIST_W = 178, ROW = 18, HEAD = 13, ABOUT_H = 112;
 
     /** The halls are long and low: they fit the view closer up than most shapes. */
     private static final float WHOLE_ZOOM = 1.45f;
@@ -51,7 +51,8 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
     private boolean marked = true, sunk = true;
     /** Floor the preview is cut open at, or -1 for the whole building. */
     private int cut = -1;
-    private boolean turning, scrolling;
+    private boolean turning;
+    private final ScrollBar bar = new ScrollBar();
     /** How far the list is scrolled, in pixels. */
     private int scroll;
     private int panelW, panelH;
@@ -89,7 +90,9 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
     /** The list takes what it needs, but leaves room for the text about the picked room; the rest scrolls. */
     private int listH() { return Math.min(contentH(), Math.max(3 * ROW, switchY() - top() - ABOUT_H)); }
     private int maxScroll() { return Math.max(0, contentH() - listH()); }
-    private int rowW() { return maxScroll() > 0 ? LIST_W - BAR - 2 : LIST_W; }
+    private int rowW() { return maxScroll() > 0 ? LIST_W - ScrollBar.WIDTH - 2 : LIST_W; }
+    /** The scrollbar sits at the list's right edge; the rows end {@code 2} px before it. */
+    private int barX() { return listX() + LIST_W - ScrollBar.WIDTH; }
     private static int contentH() { return lines().stream().mapToInt(Line::height).sum(); }
     private int switchY() { return panelY() + panelH - 32 - 2 * 20; }
 
@@ -257,10 +260,8 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
             y += line.height();
         }
         g.disableScissor();
-        if (maxScroll() > 0) {
-            int thumb = Math.max(12, listH() * listH() / contentH()), at = top() + (listH() - thumb) * scroll / maxScroll();
-            KitUi.handle(g, listX() + LIST_W - BAR, at, BAR, thumb, KitUi.State.NORMAL);
-        }
+        // The list scrolls by pixels: its whole height is the total, what shows is the visible part
+        if (maxScroll() > 0) bar.render(g, barX(), top(), listH(), contentH(), listH(), scroll, mouseX, mouseY);
         y = top() + listH() + 8;
         int[] size = room.size();
         y = wrapped(g, I18n.get(room.nameKey() + ".description"), y, Role.TEXT) + 5;
@@ -335,11 +336,8 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
         if (button != 0) return false;
         if (machinesShown() && machines.mouseClicked(x, y)) return true;
         if (overView(x, y)) return turning = true;
-        if (!overList(x, y)) return false;
-        if (x >= listX() + rowW()) {
-            scrolling = maxScroll() > 0;
-            return scrolling;
-        }
+        if (bar.press(x, y, barX(), top(), listH(), contentH(), listH(), scroll, v -> scroll = v)) return true;
+        if (!overList(x, y) || x >= listX() + rowW()) return false; // the gap beside the bar is no row
         int at = top() - scroll;
         for (Line line : lines()) {
             if (line.room() != null && y >= at && y < at + ROW) {
@@ -353,10 +351,7 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
 
     @Override
     public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
-        if (scrolling) {
-            scroll = Math.clamp((int) Math.round((y - top()) / listH() * contentH() - listH() / 2.0), 0, maxScroll());
-            return true;
-        }
+        if (bar.drag(y, top(), listH(), contentH(), listH(), v -> scroll = v)) return true;
         if (machines.mouseDragged(y)) return true;
         if (!turning) return super.mouseDragged(x, y, button, dx, dy);
         preview.drag(dx, dy);
@@ -366,7 +361,8 @@ public class ThemedRoomsScreen extends Screen implements KitScaled {
     @Override
     public boolean mouseReleased(double x, double y, int button) {
         machines.mouseReleased();
-        turning = scrolling = false;
+        turning = false;
+        bar.release();
         return super.mouseReleased(x, y, button);
     }
 
