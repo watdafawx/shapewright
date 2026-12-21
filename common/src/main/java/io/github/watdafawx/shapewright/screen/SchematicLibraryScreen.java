@@ -7,6 +7,7 @@ import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
 import io.github.watdafawx.shapewright.client.kit.KitScaled;
 import io.github.watdafawx.foxui.KitScrollbar;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.config.ClientConfig;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary.Entry;
 import io.github.watdafawx.shapewright.screen.SchematicLibraryFilter.FolderCount;
@@ -132,6 +133,10 @@ public class SchematicLibraryScreen extends Screen implements KitScaled {
             loaded = true;
             all = source.get();
             folders = SchematicLibraryFilter.folderCounts(all);
+            String saved = ClientConfig.INSTANCE.getLastSchematicFolder();
+            folder = saved != SchematicLibraryFilter.ALL && folders.stream().anyMatch(f -> f.folder().equals(saved))
+                    ? saved
+                    : SchematicLibraryFilter.ALL;
             shown = SchematicLibraryFilter.filter(all, query, folder);
         }
         panelW = Math.min(width - 16, 780);
@@ -219,6 +224,8 @@ public class SchematicLibraryScreen extends Screen implements KitScaled {
 
     private void setFolder(@Nullable String value) {
         folder = value;
+        ClientConfig.INSTANCE.setLastSchematicFolder(value);
+        ClientConfig.INSTANCE.save();
         folderButton.setMessage(folderLabel());
         applyFilter();
     }

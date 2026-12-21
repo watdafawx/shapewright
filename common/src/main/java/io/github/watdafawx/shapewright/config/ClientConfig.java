@@ -64,8 +64,18 @@ public class ClientConfig {
     private List<String> webBridgeOrigins = new ArrayList<>(List.of("lan"));
     /** Extra schematic library folders (absolute, or relative to the game directory), on top of the built-in ones. */
     private List<String> schematicFolders = new ArrayList<>();
+    /** Last folder filter picked in {@link io.github.watdafawx.shapewright.screen.SchematicLibraryScreen} (null = all, "" = loose). */
+    private String lastSchematicFolder = null;
 
     // --- Schematic library ---
+
+    public String getLastSchematicFolder() {
+        return lastSchematicFolder;
+    }
+
+    public void setLastSchematicFolder(String folder) {
+        this.lastSchematicFolder = folder;
+    }
 
     public List<String> getSchematicFolders() {
         return List.copyOf(schematicFolders);
@@ -227,6 +237,7 @@ public class ClientConfig {
         com.google.gson.JsonArray folders = new com.google.gson.JsonArray();
         for (String f : schematicFolders) folders.add(f);
         obj.add("schematicFolders", folders);
+        if (lastSchematicFolder != null) obj.addProperty("lastSchematicFolder", lastSchematicFolder);
         return GSON.toJson(obj);
     }
 
@@ -256,6 +267,9 @@ public class ClientConfig {
                 for (var e : obj.getAsJsonArray("schematicFolders")) folders.add(e.getAsString());
                 setSchematicFolders(folders);
             }
+            lastSchematicFolder = obj.has("lastSchematicFolder") && !obj.get("lastSchematicFolder").isJsonNull()
+                    ? obj.get("lastSchematicFolder").getAsString()
+                    : null;
         } catch (Exception ignored) {
             // Keep current / default values on parse failure
         }

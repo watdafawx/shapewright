@@ -1,3 +1,15 @@
+## 5.19.57
+
+Update both the server and the client.
+
+- **Schematic Library — remembers last folder:** the schematic picker now remembers the last folder filter you chose between openings and across restarts (falling back to All if that folder no longer exists).
+- **5 rebuilt themed rooms (non-dome silhouettes, watertight shells, full FramedBlocks & modded deco palettes):**
+  - **Riftline Power Complex** (`mix_power`): asymmetric cantilevered power megastructure with angled mega-trusses, skybridges, Extreme Reactors, Mekanism fission/fusion, Powah and MekMM bays.
+  - **Faultline Bastion** (`draconic_core`): armored containment bastion in BetterBlockZ gunmetal/titanium & Infused Obsidian around a sunken Tier-8 Draconic Energy Core crater and Fusion Crafting bay.
+  - **Suncomb Conservatory** (`bees_hive`): six interlocking hexagonal solarpunk apiary pavilions with stepped copper-and-honeycomb roofs and flowering terraces.
+  - **Crimson Crater Bastion** (`neovitae_sanctum`): armored hip-roofed obsidian & bloodstone bastion with five tapered obelisks descending into an octagonal Tier-6 Blood Altar crater.
+  - **Split-Core Complex** (`mekanism_lab`): three leaning titanium-and-gunmetal Mekanism towers linked by glass sky-tubes around a glazed SPS atrium, Induction Matrix, Thermal Evaporation Plant and 5× ore processing line.
+
 ## 5.19.56
 
 Update both the server and the client.
