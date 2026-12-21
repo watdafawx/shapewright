@@ -1,3 +1,11 @@
+## 5.19.61
+
+**Update both client and server.** The Drone Station network protocol changed (`14`). The Personal Drone Array requires NeoForge, AE2, and Curios.
+
+- **Personal Drone Array (Curios):** wearable pair of floating AE2-style drone satellites in their own `drone_array` Curios slot (keeps backpacks and armor free). Deploys construction drones from your shoulders during animated Shapewright builds, with smooth trailing, rotating cores, retractable launch bays, and unobscured 1st-person view.
+- **Unlinked Architect's Wand shortcut:** while wearing the Personal Drone Array, right-clicking an unlinked Architect's Wand opens the Shape Generator (linked wands still control their Drone Station).
+- **Improved AE2 wireless terminal lookup:** checks AE2's real connection, range, and power state across inventory and Curios slots (including AE2WTLib universal terminals), skipping unlinked or unpowered terminals instead of stopping at the first one.
+
 ## 5.19.60
 
 **Update both client and server.** The Drone Station network protocol changed. These features require NeoForge and AE2.

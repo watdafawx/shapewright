@@ -17,5 +17,6 @@ public class DroneTabs {
 			() -> CreativeModeTab.builder().title(Component.translatable("item_group.shapewright.drones")).icon(() -> new ItemStack(DroneBlocks.DRONE_STATION.get())).displayItems((parameters, tabData) -> {
 				tabData.accept(DroneBlocks.DRONE_STATION.get().asItem());
 				tabData.accept(DroneItems.ARCHITECTS_WAND.get());
+				if (DroneItems.ARRAY != null) tabData.accept(DroneItems.ARRAY.get());
 			}).build());
 }

@@ -17,10 +17,11 @@ public class ClientInteractionHandler {
 
     @SubscribeEvent
     public static void onUse(net.neoforged.neoforge.client.event.InputEvent.InteractionKeyMappingTriggered event) {
-        if (event.isUseItem() && !net.minecraft.client.gui.screens.Screen.hasShiftDown()
-                && WandControls.INSTANCE.active()
-                && (net.minecraft.client.gui.screens.Screen.hasAltDown() || WandControls.stationSelected())
-                && WandControls.openLinked()) {
+        if (!event.isUseItem() || net.minecraft.client.gui.screens.Screen.hasShiftDown()) return;
+        boolean handled = WandControls.personal() ? WandControls.rightClick()
+            : WandControls.INSTANCE.active() && (net.minecraft.client.gui.screens.Screen.hasAltDown()
+                || WandControls.stationSelected()) && WandControls.openLinked();
+        if (handled) {
             event.setSwingHand(false);
             event.setCanceled(true);
         }

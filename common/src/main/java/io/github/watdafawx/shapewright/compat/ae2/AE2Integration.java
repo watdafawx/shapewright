@@ -417,7 +417,13 @@ public class AE2Integration {
         @Nullable
         private appeng.api.networking.IGrid gridFromStack(Player player, ItemStack stack) {
             if (stack.getItem() instanceof appeng.items.tools.powered.WirelessTerminalItem terminal) {
-                return terminal.getLinkedGrid(stack, player.level(), null);
+                if (player.level().isClientSide || terminal.getLinkedPosition(stack) == null) return null;
+                // A saved link alone does not prove range or charge. Use the terminal's own
+                // access point selection, including wireless add-on range upgrades.
+                var host = terminal.getMenuHost(player, appeng.menu.locator.MenuLocators.forStack(stack), null);
+                if (host == null || !host.getLinkStatus().connected()) return null;
+                var node = host.getActionableNode();
+                return node == null ? null : node.getGrid();
             }
             return null;
         }
@@ -435,19 +441,14 @@ public class AE2Integration {
                     Method findFirst = findCurioMethod(handler);
                     if (findFirst == null) return null;
 
-                    Predicate<ItemStack> isTerminal = stack -> stack.getItem() instanceof appeng.items.tools.powered.WirelessTerminalItem;
-                    Object resultOpt = findFirst.invoke(handler, isTerminal);
-
-                    if (resultOpt instanceof java.util.Optional<?> slotOpt && slotOpt.isPresent()) {
-                        Object slotResult = slotOpt.get();
-                        Method stackM = stackMethod(slotResult);
-                        if (stackM == null) return null;
-                        ItemStack stack = (ItemStack) stackM.invoke(slotResult);
-                        return gridFromStack(player, stack);
-                    }
+                    // Keep searching past unlinked, discharged and out-of-range terminals.
+                    var found = new appeng.api.networking.IGrid[1];
+                    Predicate<ItemStack> usable = stack -> (found[0] = gridFromStack(player, stack)) != null;
+                    findFirst.invoke(handler, usable);
+                    return found[0];
                 }
-            } catch (Throwable t) {
-                curiosAvailable = false;
+            } catch (ReflectiveOperationException e) {
+                if (!(e instanceof java.lang.reflect.InvocationTargetException)) curiosAvailable = false;
             }
             return null;
         }
@@ -537,7 +538,6 @@ public class AE2Integration {
         private static boolean curiosAvailable = false;
         @Nullable private static Method curiosGetInventory;
         @Nullable private static Method curiosFindFirstCurio;
-        @Nullable private static Method curiosStackMethod;
 
         /** Tries to resolve Curios reflection handles once. Called from constructor. */
         private static synchronized void tryInitCurios() {
@@ -562,18 +562,6 @@ public class AE2Integration {
                 curiosAvailable = false;
             }
             return curiosFindFirstCurio;
-        }
-
-        /** Resolves the stack() method from a SlotResult implementation. */
-        @Nullable
-        private Method stackMethod(Object slotResult) {
-            if (curiosStackMethod != null) return curiosStackMethod;
-            try {
-                curiosStackMethod = slotResult.getClass().getMethod("stack");
-            } catch (NoSuchMethodException e) {
-                // should never happen
-            }
-            return curiosStackMethod;
         }
 
         /** Gets the ME storage interface from a grid. */

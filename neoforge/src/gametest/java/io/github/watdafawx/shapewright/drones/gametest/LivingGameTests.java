@@ -230,6 +230,7 @@ public class LivingGameTests {
 
         ServerPlayer p = builder(helper, "living-me");
         ItemStack terminal = new ItemStack(MeGameTests.ae2Item("wireless_terminal"));
+        ((appeng.items.tools.powered.WirelessTerminalItem) terminal.getItem()).injectAEPower(terminal, 10000, appeng.api.config.Actionable.MODULATE);
         terminal.set(AEComponents.WIRELESS_LINK_TARGET,
                 GlobalPos.of(helper.getLevel().dimension(), helper.absolutePos(wap)));
         p.getInventory().setItem(1, terminal);

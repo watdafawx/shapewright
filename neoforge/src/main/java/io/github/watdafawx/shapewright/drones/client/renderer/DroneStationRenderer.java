@@ -137,14 +137,33 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
 
         extractStatus(station, state, cameraPosition);
 
-        Level level = station.getLevel();
-        List<ClientDrone> drones = station.getClientDrones();
+        extractFlights(station.getLevel(), station.getBlockPos(), station.getClientDrones(), partialTicks,
+            cameraPosition, look, null);
+    }
+
+    void drawArrayFlights(Level level, Vec3 port, List<ClientDrone> flights, float partialTicks,
+                          PoseStack poses, MultiBufferSource buffers) {
+        var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+        BlockPos origin = BlockPos.containing(port);
+        state.construction.clear();
+        state.destruction.clear();
+        state.cargo.clear();
+        extractFlights(level, origin, flights, partialTicks, camera.getPosition(), camera.getLookVector(),
+            port.subtract(Vec3.atLowerCornerOf(origin)));
+        Vec3 offset = Vec3.atLowerCornerOf(origin).subtract(camera.getPosition());
+        poses.pushPose();
+        poses.translate(offset.x, offset.y, offset.z);
+        drawFlights(poses, buffers, level.getGameTime(), 0.42f);
+        poses.popPose();
+    }
+
+    private void extractFlights(Level level, BlockPos origin, List<ClientDrone> drones, float partialTicks,
+                                Vec3 cameraPosition, Vector3f look, @Nullable Vec3 port) {
         if (level == null || drones.isEmpty()) return;
         boolean showDrones = ClientConfig.showDrones();
 
         long gameTime = level.getGameTime();
         double now = gameTime + partialTicks;
-        BlockPos origin = station.getBlockPos();
         BlockPos.MutableBlockPos lightPos = new BlockPos.MutableBlockPos();
         // Culled here, per drone: the block entity renderer itself only knows about the station
         double droneRange = ClientConfig.droneRange(), cargoRange = ClientConfig.cargoRange();
@@ -167,14 +186,16 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
             double p = outbound ? t : Math.max(0.0, 2.0 - t);
             double e = p * p * (3.0 - 2.0 * p); // smoothstep: accelerate out, decelerate in
 
-            double sx = 0.5, sy = LAUNCH_HEIGHT, sz = 0.5;
+            double sx = port == null ? 0.5 : port.x;
+            double sy = port == null ? LAUNCH_HEIGHT : port.y;
+            double sz = port == null ? 0.5 : port.z;
             double ex = drone.target().getX() - origin.getX() + 0.5;
             double ey = drone.target().getY() - origin.getY() + HOVER_HEIGHT;
             double ez = drone.target().getZ() - origin.getZ() + 0.5;
             double dx = ex - sx, dy = ey - sy, dz = ez - sz;
             double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
-            double arc = Math.sin(Math.PI * e) * Math.min(MAX_ARC, dist * 0.2);
+            double arc = Math.sin(Math.PI * e) * Math.min(port == null ? MAX_ARC : 1.5, dist * 0.2);
             double bob = Math.sin(now * 0.25 + (drone.target().hashCode() & 63)) * BOB_AMPLITUDE;
 
             float x = (float) (sx + dx * e);
@@ -206,7 +227,7 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
             // Construction drones carry their block out; destruction drones bring the removed block back.
             boolean carrying = drone.destruction() != outbound;
             if (carrying && state.cargo.size() < cargoLimit && distSq <= cargoRangeSq && !drone.cargo().isAir() && drone.cargo().getRenderShape() != RenderShape.INVISIBLE) {
-                float cargoCenterY = y - DRONE_HALF_SIZE - CARGO_GAP - CARGO_SCALE * 0.5f;
+                float cargoCenterY = y - (DRONE_HALF_SIZE + CARGO_GAP + CARGO_SCALE * 0.5f) * (port == null ? 1f : 0.42f);
                 state.cargo.add(new Cargo(distSq > 16 * 16, x, cargoCenterY, z, spin, light, drone.cargo()));
             }
         }
@@ -370,12 +391,18 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
 
         if (!state.statusLines.isEmpty()) drawStatus(state, poseStack, buffers);
 
+        drawFlights(poseStack, buffers, tick, 1f);
+    }
+
+    private void drawFlights(PoseStack poseStack, MultiBufferSource buffers, long tick, float size) {
         if (state.construction.isEmpty() && state.destruction.isEmpty()) return;
+        Minecraft minecraft = Minecraft.getInstance();
+        var camera = minecraft.gameRenderer.getMainCamera();
         float frame = (tick / 2 % 4) * 0.25f;
         // Camera-aligned axes: every billboard faces the viewer.
         Quaternionf orientation = camera.rotation();
-        Vector3f right = orientation.transform(new Vector3f(DRONE_HALF_SIZE, 0f, 0f));
-        Vector3f up = orientation.transform(new Vector3f(0f, DRONE_HALF_SIZE, 0f));
+        Vector3f right = orientation.transform(new Vector3f(DRONE_HALF_SIZE * size, 0f, 0f));
+        Vector3f up = orientation.transform(new Vector3f(0f, DRONE_HALF_SIZE * size, 0f));
 
         drawBillboards(poseStack, buffers.getBuffer(RenderType.entityCutout(CONSTRUCTION_TEXTURE)), state.construction, right, up, frame);
         drawBillboards(poseStack, buffers.getBuffer(RenderType.entityCutout(DESTRUCTION_TEXTURE)), state.destruction, right, up, frame);
@@ -386,7 +413,7 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
             poseStack.pushPose();
             poseStack.translate(cargo.x(), cargo.y(), cargo.z());
             poseStack.mulPose(Axis.YP.rotationDegrees(cargo.spinDeg()));
-            poseStack.scale(CARGO_SCALE, CARGO_SCALE, CARGO_SCALE);
+            poseStack.scale(CARGO_SCALE * size, CARGO_SCALE * size, CARGO_SCALE * size);
             poseStack.translate(-0.5f, -0.5f, -0.5f);
             try {
                 blockRenderer.renderSingleBlock(cargo.block(), poseStack, buffers, cargo.light(), OverlayTexture.NO_OVERLAY);

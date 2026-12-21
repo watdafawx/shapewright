@@ -10,6 +10,10 @@ public class ClientRendererRegistry {
 
     @SubscribeEvent
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
-        event.registerBlockEntityRenderer(DroneBlockEntities.DRONE_STATION.get(), DroneStationRenderer::new);
+        event.registerBlockEntityRenderer(DroneBlockEntities.DRONE_STATION.get(), context -> {
+            var renderer = new DroneStationRenderer(context);
+            ArrayRenderer.flights = renderer;
+            return renderer;
+        });
     }
 }

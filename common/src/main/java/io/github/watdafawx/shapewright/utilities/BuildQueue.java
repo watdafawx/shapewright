@@ -75,6 +75,9 @@ public final class BuildQueue {
     private static final Map<UUID, Job> jobs = new HashMap<>();
     private static int nextOperation;
 
+    /** Optional loader-side visuals. Only receives already paid placements, after server validation. */
+    public static java.util.function.BiConsumer<ServerPlayer, BuildAnimationS2CPacket> placementEffect;
+
     private BuildQueue() {}
 
     /** Starts a new operation (one build, break, undo...): later submissions belong to it. */
@@ -179,7 +182,7 @@ public final class BuildQueue {
                 while (batch.size() < budget && !job.pending.isEmpty() && job.pending.peek().pos() != null) {
                     batch.add(job.pending.poll());
                 }
-                announce(batch);
+                announce(batch, server.getPlayerList().getPlayer(e.getKey()));
                 job.flying.add(new Batch(job.ticks + ANIMATION_TICKS, batch));
             } else if (head != null && job.flying.isEmpty()) {
                 for (int n = 0; n < limit && !job.pending.isEmpty() && job.pending.peek().bulk() == null
@@ -210,7 +213,7 @@ public final class BuildQueue {
     }
 
     /** Tells the players around a batch which blocks are about to appear. */
-    private static void announce(List<Step> batch) {
+    private static void announce(List<Step> batch, @Nullable ServerPlayer builder) {
         ServerLevel level = null;
         for (Step step : batch) {
             if (step.pos() != null) {
@@ -234,6 +237,7 @@ public final class BuildQueue {
         }
         if (n == 0) return;
         var packet = new BuildAnimationS2CPacket(Arrays.copyOf(positions, n), Arrays.copyOf(states, n), ANIMATION_TICKS);
+        if (placementEffect != null && builder != null && builder.level() == level) placementEffect.accept(builder, packet);
         for (ServerPlayer player : level.players()) {
             if (player.distanceToSqr(first.getX(), first.getY(), first.getZ()) <= ANIMATION_RANGE_SQ) {
                 Services.NETWORK.sendPayloadToClient(player, packet);

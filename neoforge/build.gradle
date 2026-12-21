@@ -58,7 +58,7 @@ neoForge {
         // anchor toolbar, diffs client preview vs server world, writes run/eb-selftest.txt and quits.
         selftest {
             client()
-            gameDirectory = file('run')
+            gameDirectory = file(project.findProperty('ebdir') ?: 'run')
             systemProperty 'eb.selftest', 'auto'
             // ./gradlew :neoforge:runSelftest -Pebonly=webbridge  runs only those scenarios (comma separated)
             systemProperty 'eb.selftest.only', project.findProperty('ebonly') ?: ''
@@ -92,6 +92,10 @@ neoForge {
 
 repositories {
     maven {
+        url = 'https://maven.theillusivec4.top/'
+        content { includeGroup 'top.theillusivec4.curios' }
+    }
+    maven {
         name = 'BlameJared'
         url = 'https://maven.blamejared.com/'
         content { includeGroup 'vazkii.patchouli' }
@@ -116,6 +120,7 @@ repositories {
 dependencies {
     jarJar(implementation("io.github.watdafawx:fox-ui-neoforge:${fox_ui_version}"))
     // Drone Station: Patchouli guide book and KubeJS events are optional, so compile only.
+    compileOnly("top.theillusivec4.curios:curios-neoforge:9.6.0+1.21.1") { transitive = false }
     compileOnly("vazkii.patchouli:Patchouli:${patchouli_version}")
     compileOnly("dev.latvian.mods:kubejs-neoforge:${kubejs_version}")
     // The GameTests run with the real AE2 and Patchouli (only that source set, so runClient stays as it was).

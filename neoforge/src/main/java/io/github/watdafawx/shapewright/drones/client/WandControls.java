@@ -5,6 +5,11 @@ import io.github.watdafawx.shapewright.buildpipeline.ExternalAnchor;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.drones.block.entity.DroneStationBlockEntity;
 import io.github.watdafawx.shapewright.drones.client.gui.DroneStationScreen;
+import io.github.watdafawx.shapewright.drones.construction.BuildGeometry.Placement;
+import io.github.watdafawx.shapewright.drones.config.ClientConfig;
+import io.github.watdafawx.shapewright.drones.PersonalArray;
+import io.github.watdafawx.shapewright.drones.init.DroneItems;
+import io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen;
 import io.github.watdafawx.shapewright.drones.client.renderer.StationGhosts;
 import io.github.watdafawx.shapewright.drones.config.StationConfig;
 import io.github.watdafawx.shapewright.drones.item.ArchitectsWandItem;
@@ -117,6 +122,14 @@ public final class WandControls implements ExternalAnchor {
         return station != null && station.getBlueprint() != null && !station.isBuilding && !station.isPaused() ? station : null;
     }
 
+    public static boolean personal() {
+        var p = Minecraft.getInstance().player;
+        if (p == null || DroneItems.ARRAY == null) return false;
+        ItemStack stack = p.getMainHandItem();
+        return stack.getItem() instanceof ArchitectsWandItem && ArchitectsWandItem.linkedStation(stack) == null
+            && PersonalArray.worn(p, false);
+    }
+
     public static boolean stationSelected() {
         return tool == AnchorTool.VIEW || movableStation() == null;
     }
@@ -207,6 +220,10 @@ public final class WandControls implements ExternalAnchor {
         Minecraft mc = Minecraft.getInstance();
         Player player = mc.player;
         if (player == null) return false;
+        if (personal()) {
+            mc.setScreen(new ShapeGeneratorScreen());
+            return true;
+        }
         DroneStationBlockEntity station = linkedStation();
         if (station == null) {
             BlockPos pos = ArchitectsWandItem.linkedStation(wand(player));
@@ -270,8 +287,7 @@ public final class WandControls implements ExternalAnchor {
         Player player = mc.player;
         DroneStationBlockEntity station = movableStation();
         if (tool != AnchorTool.POSITION || player == null || mc.level == null || station == null) return null;
-        var model = StationGhosts.model(station);
-        if (model == null) return null;
+        var model = ClientConfig.ghostBlocks() ? StationGhosts.model(station) : null;
         Vec3 eye = player.getEyePosition();
         BlockPos target;
         if (Screen.hasControlDown()) {
@@ -283,8 +299,18 @@ public final class WandControls implements ExternalAnchor {
             if (hit.getType() != HitResult.Type.BLOCK) return null;
             target = hit.getBlockPos().relative(hit.getDirection());
         }
-        BlockPos bottomMiddle = new BlockPos((model.min().getX() + model.max().getX()) / 2, model.min().getY(),
-            (model.min().getZ() + model.max().getZ()) / 2);
+        BlockPos min, max;
+        if (model != null) {
+            min = model.min();
+            max = model.max();
+        } else {
+            // Wireframe mode never creates a ghost mesh. Transform the two opposite corners instead.
+            var dims = station.getBlueprint().dimensions();
+            var placement = new Placement(dims, BlockPos.ZERO, station.getPreviewRotation());
+            min = placement.relative(0, 0, 0);
+            max = placement.relative(dims.getX() - 1, 0, dims.getZ() - 1);
+        }
+        BlockPos bottomMiddle = new BlockPos((min.getX() + max.getX()) / 2, min.getY(), (min.getZ() + max.getZ()) / 2);
         BlockPos offset = target.subtract(station.getBlockPos()).subtract(bottomMiddle);
         return offset.equals(station.getPreviewOffset()) ? null : offset;
     }

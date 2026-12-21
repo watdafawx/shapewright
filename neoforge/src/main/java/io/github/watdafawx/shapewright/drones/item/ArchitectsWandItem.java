@@ -65,6 +65,8 @@ public class ArchitectsWandItem extends Item {
             .append(Component.literal("pick a tool / use it").withStyle(ChatFormatting.GRAY)));
         tooltip.add(Component.literal("Right-click: ").withStyle(ChatFormatting.AQUA)
             .append(Component.literal("Alt + right-click opens station with any tool").withStyle(ChatFormatting.GRAY)));
+        if (io.github.watdafawx.shapewright.drones.init.DroneItems.ARRAY != null && linkedStation(stack) == null)
+            tooltip.add(Component.translatable("shapewright.array.shortcut").withStyle(ChatFormatting.AQUA));
         tooltip.add(Component.literal(" "));
         BlockPos linked = linkedStation(stack);
         tooltip.add(linked != null

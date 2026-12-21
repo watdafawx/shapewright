@@ -42,6 +42,11 @@ public final class Drones {
 		io.github.watdafawx.shapewright.drones.config.ClientConfig.register();
 		DroneBlocks.REGISTRY.register(modBus);
 		DroneBlockEntities.REGISTRY.register(modBus);
+		if (ModList.get().isLoaded("curios")) {
+			DroneItems.registerArray();
+			io.github.watdafawx.shapewright.utilities.BuildQueue.placementEffect =
+				io.github.watdafawx.shapewright.drones.network.ArrayFlightPacket::launch;
+		}
 		DroneItems.REGISTRY.register(modBus);
 		// The guide book is a Patchouli book; its recipe (and the class that names Patchouli) only exist with Patchouli.
 		if (ModList.get().isLoaded("patchouli"))
@@ -59,6 +64,8 @@ public final class Drones {
 		subscribe(modBus, io.github.watdafawx.shapewright.drones.network.ServerInteractionHandler.class);
 		subscribe(modBus, io.github.watdafawx.shapewright.drones.security.StationSessions.class);
 		if (FMLEnvironment.dist.isClient()) {
+			if (DroneItems.ARRAY != null)
+				subscribe(modBus, io.github.watdafawx.shapewright.drones.client.renderer.ArrayRenderer.class);
 			subscribe(modBus, io.github.watdafawx.shapewright.drones.client.ClientInteractionHandler.class);
 			subscribe(modBus, io.github.watdafawx.shapewright.drones.client.ClientSessionCleanup.class);
 			subscribe(modBus, io.github.watdafawx.shapewright.drones.client.renderer.ClientRendererRegistry.class);

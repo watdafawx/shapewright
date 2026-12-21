@@ -530,6 +530,7 @@ final class LivingShowcase {
             p.getInventory().setItem(0, new ItemStack(BuiltInRegistries.ITEM.get(
                     ResourceLocation.fromNamespaceAndPath("shapewright", "wright_hammer"))));
             ItemStack terminal = AEItems.WIRELESS_TERMINAL.stack();
+            ((appeng.items.tools.powered.WirelessTerminalItem) terminal.getItem()).injectAEPower(terminal, 10000, appeng.api.config.Actionable.MODULATE);
             terminal.set(AEComponents.WIRELESS_LINK_TARGET, GlobalPos.of(level.dimension(), ME.above()));
             p.getInventory().setItem(8, terminal);
             p.getInventory().setItem(1, new ItemStack(Items.IRON_PICKAXE));

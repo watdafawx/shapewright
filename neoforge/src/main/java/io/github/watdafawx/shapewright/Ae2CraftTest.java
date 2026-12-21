@@ -79,6 +79,7 @@ final class Ae2CraftTest {
                             Map.of(0, Items.OAK_PLANKS, 3, Items.OAK_PLANKS)));
                     patterns.addItems(pattern(level, "oak_planks", new ItemStack(Items.OAK_PLANKS, 4), Map.of(0, Items.OAK_LOG)));
                     ItemStack terminal = AEItems.WIRELESS_TERMINAL.stack();
+                    ((appeng.items.tools.powered.WirelessTerminalItem) terminal.getItem()).injectAEPower(terminal, 10000, appeng.api.config.Actionable.MODULATE);
                     terminal.set(AEComponents.WIRELESS_LINK_TARGET, GlobalPos.of(level.dimension(), BASE.above()));
                     p.getInventory().setItem(0, terminal);
                 })
