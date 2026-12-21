@@ -100,6 +100,10 @@ public final class GhostPreview {
         poseStack.pushPose();
         motion.apply(poseStack, BlockPreviewRenderer.middle(min, max), true, new Vec3(camX, camY, camZ), Util.getMillis());
         Matrix4f view = BlockPreviewRenderer.viewAt(poseStack, origin, camX, camY, camZ);
+        float fogStart = RenderSystem.getShaderFogStart();
+        float fogEnd = RenderSystem.getShaderFogEnd();
+        RenderSystem.setShaderFogStart(Math.max(fogStart, 1024f));
+        RenderSystem.setShaderFogEnd(Math.max(fogEnd, 2048f));
         try {
             float alpha = Math.clamp(opacity, 0.10f, 1.0f);
             List<BlockPreviewRenderer.Buf> standIns = mesh.draw(view, alpha, origin, camX, camY, camZ);
@@ -114,6 +118,8 @@ public final class GhostPreview {
         } catch (RuntimeException e) {
             RenderSystem.depthMask(true);
         } finally {
+            RenderSystem.setShaderFogStart(fogStart);
+            RenderSystem.setShaderFogEnd(fogEnd);
             RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
         }
         poseStack.popPose();

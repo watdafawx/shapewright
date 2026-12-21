@@ -1,3 +1,10 @@
+## 5.19.59
+
+Update the client; the server can stay on 5.19.58.
+
+- **All previews stay clear past render-distance fog:** pushed shader fog back while drawing every ghost preview (shapes, themed rooms, copy/paste, big ghosts, and Drone Station), so far towers on large builds no longer wash out into fog at low render distance.
+- **Drone Station — preview survives unloaded station chunks:** cached the active ghost preview on the client by station position so flying past 10 chunks from the station block no longer hides the preview while inspecting large builds.
+
 ## 5.19.58
 
 Update both the server and the client.

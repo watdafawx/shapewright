@@ -12,15 +12,17 @@ import io.github.watdafawx.shapewright.render.GhostPreview;
 import it.unimi.dsi.fastutil.ints.IntArrays;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -42,17 +44,26 @@ public final class StationGhosts {
         return thread;
     });
 
-    private static final class Entry {
-        final GhostPreview preview = new GhostPreview();
+    public static final class Entry {
+        public final BlockPos stationPos;
+        public final GhostPreview preview = new GhostPreview();
+        public @Nullable ResourceKey<Level> dimension;
+        public BlockPos offset = BlockPos.ZERO;
+        public boolean building;
+        public boolean previewing;
         @Nullable Blueprint blueprint;
         Rotation rotation = Rotation.NONE;
         @Nullable CompletableFuture<BigGhost.Model> pending;
         @Nullable Blueprint pendingBlueprint;
         Rotation pendingRotation = Rotation.NONE;
         long lastDrawn;
+
+        Entry(BlockPos stationPos) {
+            this.stationPos = stationPos.immutable();
+        }
     }
 
-    private static final Map<DroneStationBlockEntity, Entry> ENTRIES = new WeakHashMap<>();
+    private static final Map<BlockPos, Entry> ENTRIES = new HashMap<>();
 
     private StationGhosts() {}
 
@@ -61,8 +72,13 @@ public final class StationGhosts {
      * every frame it is drawn.
      */
     public static @Nullable GhostPreview get(DroneStationBlockEntity station, Blueprint blueprint, long now) {
-        Entry e = ENTRIES.computeIfAbsent(station, s -> new Entry());
+        BlockPos pos = station.getBlockPos();
+        Entry e = ENTRIES.computeIfAbsent(pos, Entry::new);
         e.lastDrawn = now;
+        e.dimension = station.getLevel() != null ? station.getLevel().dimension() : e.dimension;
+        e.offset = station.getPreviewOffset();
+        e.building = station.isBuilding || station.isPaused();
+        e.previewing = station.isPreviewing;
         Rotation rotation = station.getPreviewRotation();
         boolean wanted = e.blueprint == blueprint && e.rotation == rotation;
         boolean preparing = e.pending != null && e.pendingBlueprint == blueprint && e.pendingRotation == rotation;
@@ -93,24 +109,38 @@ public final class StationGhosts {
         return e.preview.model() == null ? null : e.preview;
     }
 
+    /** Cached entries in {@code dimension} (used to keep previews visible if the station's chunk unloads on the client). */
+    public static List<Entry> cachedIn(ResourceKey<Level> dimension) {
+        List<Entry> out = new ArrayList<>();
+        for (Entry e : ENTRIES.values()) {
+            if (dimension.equals(e.dimension) && e.preview.model() != null) out.add(e);
+        }
+        return out;
+    }
+
+    /** Mark a cached entry as drawn this frame so it isn't evicted while the player inspects it from afar. */
+    public static void touch(Entry e, long now) {
+        e.lastDrawn = now;
+    }
+
     /** The ghost blocks last shown for this station (relative to station + offset), or null. */
     public static @Nullable BigGhost.Model model(DroneStationBlockEntity station) {
-        Entry e = ENTRIES.get(station);
+        Entry e = ENTRIES.get(station.getBlockPos());
         return e == null ? null : e.preview.model();
     }
 
     /** The preview last drawn for this station, or null (for tests: {@link GhostPreview#stats()}). */
     public static @Nullable GhostPreview preview(DroneStationBlockEntity station) {
-        Entry e = ENTRIES.get(station);
+        Entry e = ENTRIES.get(station.getBlockPos());
         return e == null ? null : e.preview;
     }
 
-    /** Frees the previews of stations not drawn for a while (and of unloaded ones). */
+    /** Frees the previews of stations not drawn for a while. */
     public static void collect(long now, long idleMillis) {
         var it = ENTRIES.entrySet().iterator();
         while (it.hasNext()) {
             var en = it.next();
-            if (now - en.getValue().lastDrawn > idleMillis || en.getKey().isRemoved()) {
+            if (now - en.getValue().lastDrawn > idleMillis) {
                 Entry e = en.getValue();
                 if (e.pending != null) e.pending.cancel(false);
                 e.preview.close();

@@ -179,6 +179,10 @@ public class BlockPreviewRenderer {
         // The buffers hold positions relative to the preview's corner; shift so they land camera-relative.
         // (the camera's rotation lives in the global model-view matrix, the pose stack only adds to it)
         Matrix4f view = viewAt(poseStack, min, camX, camY, camZ);
+        float fogStart = RenderSystem.getShaderFogStart();
+        float fogEnd = RenderSystem.getShaderFogEnd();
+        RenderSystem.setShaderFogStart(Math.max(fogStart, 1024f));
+        RenderSystem.setShaderFogEnd(Math.max(fogEnd, 2048f));
 
         // Pass 1: the blocks themselves (placing only)
         if (models) {
@@ -212,6 +216,8 @@ public class BlockPreviewRenderer {
         } catch (RuntimeException e) {
             RenderSystem.depthMask(true);
         } finally {
+            RenderSystem.setShaderFogStart(fogStart);
+            RenderSystem.setShaderFogEnd(fogEnd);
             RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
         }
         poseStack.popPose();
@@ -476,6 +482,10 @@ public class BlockPreviewRenderer {
         float green = overLimit ? 0.55f : locked ? 0x86 / 255f : 1f;
         float blue = overLimit ? 0.2f : locked ? 0xC5 / 255f : 1f;
         float red = overLimit || !locked ? 1f : 0x68 / 255f;
+        float fogStart = RenderSystem.getShaderFogStart();
+        float fogEnd = RenderSystem.getShaderFogEnd();
+        RenderSystem.setShaderFogStart(Math.max(fogStart, 1024f));
+        RenderSystem.setShaderFogEnd(Math.max(fogEnd, 2048f));
         try {
             float opacity = ClientConfig.INSTANCE.getPreviewBlockTransparency();
             List<Buf> standIns = bigMesh.draw(view, opacity, origin, camX, camY, camZ);
@@ -491,6 +501,8 @@ public class BlockPreviewRenderer {
         } catch (RuntimeException e) {
             RenderSystem.depthMask(true);
         } finally {
+            RenderSystem.setShaderFogStart(fogStart);
+            RenderSystem.setShaderFogEnd(fogEnd);
             RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
         }
         poseStack.popPose();

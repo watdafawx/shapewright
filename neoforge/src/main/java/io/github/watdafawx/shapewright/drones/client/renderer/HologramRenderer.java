@@ -85,15 +85,15 @@ public final class HologramRenderer {
         StationGhosts.collect(now, GHOST_IDLE_MILLIS);
         if (minecraft.level == null || !ClientConfig.ghostBlocks()) return;
         var stations = DroneStationBlockEntity.clientStations();
-        if (stations.isEmpty()) return;
-
         DroneStationBlockEntity wanded = WandControls.movableStation();
         Vec3 camera = event.getCamera().getPosition();
         double range = range(minecraft);
         PoseStack poseStack = event.getPoseStack();
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
+        java.util.Set<BlockPos> seenLoaded = new java.util.HashSet<>();
         for (DroneStationBlockEntity station : stations.toArray(DroneStationBlockEntity[]::new)) {
             if (station.isRemoved() || station.getLevel() != minecraft.level) continue;
+            seenLoaded.add(station.getBlockPos());
             boolean building = station.isBuilding || station.isPaused();
             // During a build it stays up (unless hidden from the station screen), the real blocks filling it in
             if (building ? hiddenDuringBuild(station) : !station.isPreviewing && station != wanded) continue;
@@ -117,6 +117,22 @@ public final class HologramRenderer {
             // While building, a little smaller than a block so the placed blocks hide it rather than flicker with it
             ghost.render(poseStack, buffers, camera.x, camera.y, camera.z, origin, 0x68 / 255f, 0x86 / 255f, 0xC5 / 255f,
                 building ? BUILDING_GHOST_SIZE : 1f, ClientConfig.previewOpacity());
+        }
+
+        // Keep rendering previews whose station chunk unloaded on the client while the player inspects a huge build
+        for (StationGhosts.Entry cached : StationGhosts.cachedIn(minecraft.level.dimension())) {
+            if (seenLoaded.contains(cached.stationPos) || (!cached.previewing && !cached.building)) continue;
+            var model = cached.preview.model();
+            if (model == null || model.count() + model.missingCount() == 0) continue;
+            BlockPos origin = cached.stationPos.offset(cached.offset);
+            AABB bounds = new AABB(origin.getX() + model.min().getX(), origin.getY() + model.min().getY(), origin.getZ() + model.min().getZ(),
+                origin.getX() + model.max().getX() + 1, origin.getY() + model.max().getY() + 1, origin.getZ() + model.max().getZ() + 1);
+            if (distanceSqr(bounds, camera) > range * range) continue;
+            StationGhosts.touch(cached, now);
+            if (!event.getFrustum().isVisible(bounds)) continue;
+            cached.preview.setHideBuilt(cached.building);
+            cached.preview.render(poseStack, buffers, camera.x, camera.y, camera.z, origin, 0x68 / 255f, 0x86 / 255f, 0xC5 / 255f,
+                cached.building ? BUILDING_GHOST_SIZE : 1f, ClientConfig.previewOpacity());
         }
     }
 
