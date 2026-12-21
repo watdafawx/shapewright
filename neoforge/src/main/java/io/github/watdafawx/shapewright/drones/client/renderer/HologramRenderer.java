@@ -116,7 +116,7 @@ public final class HologramRenderer {
             ghost.setHideBuilt(building); // each block disappears as it is built
             // While building, a little smaller than a block so the placed blocks hide it rather than flicker with it
             ghost.render(poseStack, buffers, camera.x, camera.y, camera.z, origin, 0x68 / 255f, 0x86 / 255f, 0xC5 / 255f,
-                building ? BUILDING_GHOST_SIZE : 1f);
+                building ? BUILDING_GHOST_SIZE : 1f, ClientConfig.previewOpacity());
         }
     }
 

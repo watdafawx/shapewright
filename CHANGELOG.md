@@ -1,3 +1,10 @@
+## 5.19.58
+
+Update both the server and the client.
+
+- **Drone Station — Preview Opacity slider:** added a `⚙` settings button next to **Preview** that opens a popover with a draggable **Preview Opacity** slider (`10%–100%`), saved in `shapewright-drones-client.toml`.
+- **Drone Station — Long-range Architect's Wand & preview:** wand range is now measured to the nearest edge of the loaded schematic instead of only the station block, and default range limits were raised (`maxWandDistance` 256, `maxInteractDistance` 256, `maxOffsetHorizontal` 128) for large builds.
+
 ## 5.19.57
 
 Update both the server and the client.

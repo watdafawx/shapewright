@@ -69,6 +69,13 @@ public final class GhostPreview {
      */
     public void render(PoseStack poseStack, MultiBufferSource.BufferSource buffers, double camX, double camY, double camZ,
                        BlockPos origin, float red, float green, float blue, float sizeScale) {
+        render(poseStack, buffers, camX, camY, camZ, origin, red, green, blue, sizeScale,
+                ClientConfig.INSTANCE.getPreviewBlockTransparency());
+    }
+
+    /** As above, with an explicit {@code opacity} (0.10 – 1.0) instead of the global preview transparency. */
+    public void render(PoseStack poseStack, MultiBufferSource.BufferSource buffers, double camX, double camY, double camZ,
+                       BlockPos origin, float red, float green, float blue, float sizeScale, float opacity) {
         BigGhost.Model m = model;
         Minecraft mc = Minecraft.getInstance();
         if (m == null || mc.level == null) return;
@@ -94,9 +101,9 @@ public final class GhostPreview {
         motion.apply(poseStack, BlockPreviewRenderer.middle(min, max), true, new Vec3(camX, camY, camZ), Util.getMillis());
         Matrix4f view = BlockPreviewRenderer.viewAt(poseStack, origin, camX, camY, camZ);
         try {
-            float opacity = ClientConfig.INSTANCE.getPreviewBlockTransparency();
-            List<BlockPreviewRenderer.Buf> standIns = mesh.draw(view, opacity, origin, camX, camY, camZ);
-            BlockPreviewRenderer.drawSpecials(poseStack, buffers, camX, camY, camZ, origin, mesh.specials(), opacity);
+            float alpha = Math.clamp(opacity, 0.10f, 1.0f);
+            List<BlockPreviewRenderer.Buf> standIns = mesh.draw(view, alpha, origin, camX, camY, camZ);
+            BlockPreviewRenderer.drawSpecials(poseStack, buffers, camX, camY, camZ, origin, mesh.specials(), alpha);
             RenderSystem.depthMask(false);
             for (BlockPreviewRenderer.Buf standIn : standIns) {
                 BlockPreviewRenderer.drawBuffer(standIn, BlockPreviewRenderer.CHECKERBOARD_TEXTURE, view, 1f, 1f, 1f);

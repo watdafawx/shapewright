@@ -177,6 +177,9 @@ public class DroneStationScreen extends Screen implements KitScaled {
     private Button mobsButton;
     private Button edgesButton;
     private Button previewButton;
+    private Button previewSettingsButton;
+    private boolean previewPopoverOpen;
+    private boolean draggingOpacity;
     private Button speedButton;
     private Button buildButton;
     @Nullable private Button accessButton;
@@ -375,8 +378,15 @@ public class DroneStationScreen extends Screen implements KitScaled {
 
         y += 24;
         int sideWidth = 80;
+        int gearW = 20;
         this.previewButton = this.addRenderableWidget(ScreenWidgets.flatBuilder(Component.literal("Preview"), b -> togglePreview())
-            .pos(left, y).size(sideWidth, BUTTON_HEIGHT).build());
+            .pos(left, y).size(sideWidth - gearW - 2, BUTTON_HEIGHT).build());
+        this.previewSettingsButton = this.addRenderableWidget(ScreenWidgets.flatBuilder(Component.literal("\u2699"), b -> {
+                this.previewPopoverOpen = !this.previewPopoverOpen;
+                this.draggingOpacity = false;
+            })
+            .pos(left + sideWidth - gearW, y).size(gearW, BUTTON_HEIGHT)
+            .tooltip(Tooltip.create(Component.literal("Preview settings (opacity)"))).build());
         this.buildButton = this.addRenderableWidget(new BuildButton(left + sideWidth + 4, y, PANEL_WIDTH - 2 * sideWidth - 8));
         this.speedButton = this.addRenderableWidget(ScreenWidgets.flatBuilder(Component.empty(), b ->
                 PacketDistributor.sendToServer(new StationActionPacket(this.stationPos, StationActionPacket.Action.CYCLE_LOAD)))
@@ -513,12 +523,33 @@ public class DroneStationScreen extends Screen implements KitScaled {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (this.previewPopoverOpen && button == 0) {
+            int px = popoverX(), py = popoverY();
+            boolean inPopover = mouseX >= px && mouseX <= px + POPOVER_W && mouseY >= py && mouseY <= py + POPOVER_H;
+            if (inPopover) {
+                int tx = px + 8, ty = py + 19, tw = POPOVER_W - 16, th = 16;
+                if (mouseX >= tx && mouseX <= tx + tw && mouseY >= ty && mouseY <= ty + th) {
+                    this.draggingOpacity = true;
+                    updateOpacityFromMouse(mouseX);
+                }
+                return true;
+            }
+            if (!this.previewSettingsButton.isMouseOver(mouseX, mouseY)) {
+                this.previewPopoverOpen = false;
+                this.draggingOpacity = false;
+            }
+        }
         if (button == 0 && clickCards(mouseX, mouseY)) return true;
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (this.previewPopoverOpen && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            this.previewPopoverOpen = false;
+            this.draggingOpacity = false;
+            return true;
+        }
         if (this.searchBox != null && Screen.hasControlDown() && keyCode == GLFW.GLFW_KEY_F) {
             this.setFocused(this.searchBox);
             return true;
@@ -899,6 +930,62 @@ public class DroneStationScreen extends Screen implements KitScaled {
         }
         int statusColor = station == null ? dimColor() : statusColor(station);
         kitCentered(graphics, status, this.width / 2, LIST_TOP + listHeight() + 6, statusColor);
+
+        if (this.previewPopoverOpen) {
+            renderPreviewPopover(graphics, mouseX, mouseY);
+        }
+    }
+
+    private int popoverX() { return this.previewButton.getX(); }
+    private int popoverY() { return this.previewButton.getY() - 44; }
+    private static final int POPOVER_W = 156, POPOVER_H = 40;
+
+    private void renderPreviewPopover(GuiGraphics g, int mouseX, int mouseY) {
+        int px = popoverX(), py = popoverY();
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 250);
+        KitUi.panel(g, px, py, POPOVER_W, POPOVER_H);
+        float op = ClientConfig.previewOpacity();
+        int pct = Math.round(op * 100f);
+        kitText(g, "Preview Opacity: " + pct + "%", px + 8, py + 7, textColor());
+        int tx = px + 8, ty = py + 22, tw = POPOVER_W - 16, th = 10;
+        GuiKitTheme t = theme();
+        g.fill(tx, ty, tx + tw, ty + th, t.rowBg);
+        float norm = Math.clamp((op - 0.10f) / 0.90f, 0f, 1f);
+        int fillW = Math.round(norm * tw);
+        g.fill(tx, ty, tx + fillW, ty + th, t.accentBlue);
+        int knobX = tx + Math.max(0, Math.min(tw - 4, fillW - 2));
+        g.fill(knobX, ty - 1, knobX + 4, ty + th + 1, t.text);
+        g.pose().popPose();
+    }
+
+    private void updateOpacityFromMouse(double mouseX) {
+        int tx = popoverX() + 8, tw = POPOVER_W - 16;
+        float norm = (float) Math.clamp((mouseX - tx) / tw, 0.0, 1.0);
+        float op = Math.round((0.10f + norm * 0.90f) * 20f) / 20f; // 5% steps
+        try {
+            ClientConfig.PREVIEW_OPACITY.set((double) op);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
+        if (this.draggingOpacity && button == 0) {
+            updateOpacityFromMouse(mouseX);
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (this.draggingOpacity && button == 0) {
+            this.draggingOpacity = false;
+            ClientConfig.remember(ClientConfig.PREVIEW_OPACITY, (double) ClientConfig.previewOpacity());
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     /** The Schematics tab: a card for the loaded schematic above the Choose button. */

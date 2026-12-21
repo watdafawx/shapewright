@@ -12,6 +12,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
@@ -43,14 +44,14 @@ public record PlaceBlueprintPacket(BlockPos stationPos, BlockPos offset, Rotatio
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) return;
             BlockPos pos = packet.stationPos();
-            double max = StationConfig.maxWandDistance();
-            if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > max * max) {
-                player.displayClientMessage(Component.literal("Too far from the linked station.").withStyle(ChatFormatting.RED), true);
+            DroneStationBlockEntity station = DroneSecurity.authorize(player, pos);
+            if (station == null) {
                 resync(player, pos);
                 return;
             }
-            DroneStationBlockEntity station = DroneSecurity.authorize(player, pos);
-            if (station == null) {
+            double max = StationConfig.maxWandDistance();
+            if (distanceToSchematicSqr(player.position(), station) > max * max) {
+                player.displayClientMessage(Component.literal("Too far from the linked station.").withStyle(ChatFormatting.RED), true);
                 resync(player, pos);
                 return;
             }
@@ -73,5 +74,25 @@ public record PlaceBlueprintPacket(BlockPos stationPos, BlockPos offset, Rotatio
     /** The client moved its copy ahead of the server: put it back. */
     private static void resync(ServerPlayer player, BlockPos pos) {
         if (player.level().getBlockEntity(pos) instanceof DroneStationBlockEntity station) station.forceSync();
+    }
+
+    private static double distanceToSchematicSqr(Vec3 p, DroneStationBlockEntity station) {
+        var bp = station.getBlueprint();
+        if (bp == null) return p.distanceToSqr(Vec3.atCenterOf(station.getBlockPos()));
+        BlockPos origin = station.getBlockPos().offset(station.getPreviewOffset());
+        BlockPos dims = bp.dimensions();
+        boolean swap = station.getPreviewRotation() == Rotation.CLOCKWISE_90 || station.getPreviewRotation() == Rotation.COUNTERCLOCKWISE_90;
+        int sx = swap ? dims.getZ() : dims.getX();
+        int sz = swap ? dims.getX() : dims.getZ();
+        double minX = Math.min(origin.getX(), station.getBlockPos().getX());
+        double minY = Math.min(origin.getY(), station.getBlockPos().getY());
+        double minZ = Math.min(origin.getZ(), station.getBlockPos().getZ());
+        double maxX = Math.max(origin.getX() + sx, station.getBlockPos().getX() + 1);
+        double maxY = Math.max(origin.getY() + dims.getY(), station.getBlockPos().getY() + 1);
+        double maxZ = Math.max(origin.getZ() + sz, station.getBlockPos().getZ() + 1);
+        double dx = Math.max(0, Math.max(minX - p.x, p.x - maxX));
+        double dy = Math.max(0, Math.max(minY - p.y, p.y - maxY));
+        double dz = Math.max(0, Math.max(minZ - p.z, p.z - maxZ));
+        return dx * dx + dy * dy + dz * dz;
     }
 }

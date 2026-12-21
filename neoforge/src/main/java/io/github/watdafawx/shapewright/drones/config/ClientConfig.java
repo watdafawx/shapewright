@@ -21,6 +21,7 @@ public final class ClientConfig {
     public static final ModConfigSpec.IntValue HOLOGRAM_MAX_LINES;
     public static final ModConfigSpec.BooleanValue HOLOGRAM_GPU_BUFFERS;
     public static final ModConfigSpec.BooleanValue GHOST_BLOCKS;
+    public static final ModConfigSpec.DoubleValue PREVIEW_OPACITY;
     public static final ModConfigSpec.IntValue HOLOGRAM_RANGE;
     public static final ModConfigSpec.IntValue DRONE_RANGE;
     public static final ModConfigSpec.IntValue CARGO_RANGE;
@@ -66,6 +67,9 @@ public final class ClientConfig {
                 "shape is shown; during a build each one disappears as its block is placed. Off: the cyan outline instead.",
                 "Default true.")
             .define("ghostBlocks", true);
+        PREVIEW_OPACITY = b
+            .comment("Opacity of the Drone Station ghost preview (0.10 = faint, 1.0 = solid). Default 1.0.")
+            .defineInRange("previewOpacity", 1.0, 0.10, 1.0);
         HOLOGRAM_RANGE = b
             .comment("A station's preview is drawn up to this many blocks from you (to its nearest edge), or your render",
                 "distance if that is further. Default 512.")
@@ -104,6 +108,7 @@ public final class ClientConfig {
         return hologramGpuBuffers() ? budget : Math.min(budget, 250_000);
     }
     public static boolean ghostBlocks() { return StationConfig.get(GHOST_BLOCKS); }
+    public static float previewOpacity() { return (float) StationConfig.get(PREVIEW_OPACITY).doubleValue(); }
     public static int hologramRange() { return StationConfig.get(HOLOGRAM_RANGE); }
     public static int droneRange() { return StationConfig.get(DRONE_RANGE); }
     public static int cargoRange() { return StationConfig.get(CARGO_RANGE); }
