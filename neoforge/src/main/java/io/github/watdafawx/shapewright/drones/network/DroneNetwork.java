@@ -9,7 +9,8 @@ public class DroneNetwork {
     @SubscribeEvent
     public static void register(final RegisterPayloadHandlersEvent event) {
         // Bump when any payload format changes, so mismatched client/server versions are refused at login.
-        final PayloadRegistrar registrar = event.registrar("14");
+        final PayloadRegistrar registrar = event.registrar("15");
+        registrar.playToServer(CraftMaterialPacket.TYPE, CraftMaterialPacket.CODEC, CraftMaterialPacket::handle);
         registrar.playToClient(ArrayFlightPacket.TYPE, ArrayFlightPacket.CODEC, ArrayFlightPacket::handle);
         registrar.playToServer(RemoteStation.TYPE, RemoteStation.CODEC, RemoteStation::handle);
         registrar.playToClient(RemoteStation.View.TYPE, RemoteStation.View.CODEC, RemoteStation.View::handle);

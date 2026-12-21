@@ -827,23 +827,103 @@ public class DroneStationBlockEntity extends BlockEntity implements IUpgradeable
         if (this.paused) return "This build is paused. Resume it or cancel it first.";
         if (this.pendingUpload != null || this.pendingStart != null) return "The station is busy - try again in a moment.";
         if (block == null) {
-            if (this.replacements.remove(missing) == null) return null;
+            if (missing.isEmpty()) {
+                if (this.replacements.isEmpty()) return null;
+                this.replacements.clear();
+            } else if (this.replacements.remove(missing) == null) return null;
         } else {
             Blueprint blueprint = getBlueprint();
             if (blueprint == null) return "Still reading the schematic - try again in a moment.";
             Integer cells = blueprint.missing().get(missing);
-            if (cells == null) return "The loaded schematic has no block called " + missing + ".";
+            boolean known = false;
+            if (cells == null) {
+                for (BlockState s : blueprint.palette()) {
+                    if (BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString().equals(missing)) {
+                        known = true;
+                        break;
+                    }
+                }
+                if (!known && !this.replacements.containsKey(missing)) {
+                    return "The loaded schematic has no block called " + missing + ".";
+                }
+            }
             if (!this.replacements.containsKey(missing)) {
                 if (this.replacements.size() >= MAX_REPLACEMENTS) return "Too many replaced blocks on this station.";
-                if ((long) blueprint.blockCount() + cells > StationConfig.maxSchematicBlocks()) {
+                if (cells != null && (long) blueprint.blockCount() + cells > StationConfig.maxSchematicBlocks()) {
                     return "That would put the schematic over the server's block limit.";
                 }
             }
-            this.replacements.put(missing, BuiltInRegistries.BLOCK.getKey(block).toString());
+            String target = BuiltInRegistries.BLOCK.getKey(block).toString();
+            if (target.equals(missing)) this.replacements.remove(missing);
+            else this.replacements.put(missing, target);
         }
         forgetParsed();
         forceSync();
         return null;
+    }
+
+    /**
+     * Starts AE2 autocrafting on the station's ME network for one material ({@code key != null})
+     * or every craftable missing material ({@code key == null}).
+     */
+    public void requestManualCraft(ServerPlayer player, @Nullable AEKey key, long amount) {
+        if (!(this.level instanceof ServerLevel serverLevel)) return;
+        IGrid grid = this.mainNode.isActive() ? this.mainNode.getGrid() : null;
+        if (grid == null) {
+            player.sendSystemMessage(Component.literal("Drone Station is not connected to an active ME network.").withStyle(ChatFormatting.RED));
+            return;
+        }
+        var crafting = grid.getCraftingService();
+        List<Map.Entry<AEKey, Long>> orders = new ArrayList<>();
+        if (key != null) {
+            if (amount > 0 && crafting.isCraftable(key)) orders.add(Map.entry(key, amount));
+        } else {
+            for (MaterialsPacket.Entry e : getMaterialsSnapshot()) {
+                long short_ = e.remaining() - e.stored();
+                if (short_ > 0 && e.craftable() && !e.crafting()) orders.add(Map.entry(e.key(), short_));
+            }
+        }
+        if (orders.isEmpty()) {
+            player.sendSystemMessage(Component.literal("Nothing craftable is missing.").withStyle(ChatFormatting.YELLOW));
+            return;
+        }
+        var source = appeng.api.networking.security.IActionSource.ofPlayer(player);
+        var sim = new appeng.api.networking.crafting.ICraftingSimulationRequester() {
+            @Override public appeng.api.networking.security.IActionSource getActionSource() { return source; }
+            @Override public appeng.api.networking.IGridNode getGridNode() { return DroneStationBlockEntity.this.mainNode.getNode(); }
+        };
+        var server = serverLevel.getServer();
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            int started = 0, noCpu = 0, missing = 0, failed = 0;
+            for (var order : orders) {
+                try {
+                    var plan = crafting.beginCraftingCalculation(serverLevel, sim, order.getKey(), order.getValue(),
+                        appeng.api.networking.crafting.CalculationStrategy.REPORT_MISSING_ITEMS).get(10, java.util.concurrent.TimeUnit.SECONDS);
+                    if (plan == null) { failed++; continue; }
+                    if (plan.simulation()) { missing++; continue; }
+                    var fut = new java.util.concurrent.CompletableFuture<appeng.api.networking.crafting.ICraftingSubmitResult>();
+                    server.execute(() -> {
+                        IGrid live = this.mainNode.isActive() ? this.mainNode.getGrid() : null;
+                        fut.complete(live == null ? null : live.getCraftingService().submitJob(plan, null, null, false, source));
+                    });
+                    var res = fut.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                    if (res != null && res.successful()) started++;
+                    else if (res != null && res.errorCode() != null && res.errorCode().name().contains("CPU")) noCpu++;
+                    else failed++;
+                } catch (Exception e) {
+                    failed++;
+                }
+            }
+            int s = started, c = noCpu, m = missing, f = failed;
+            server.execute(() -> {
+                if (s > 0) player.sendSystemMessage(Component.literal("Started " + s + " AE2 crafting job(s).").withStyle(ChatFormatting.GREEN));
+                if (c > 0) player.sendSystemMessage(Component.literal(c + " job(s) skipped: no free or large enough crafting CPU.").withStyle(ChatFormatting.YELLOW));
+                if (m > 0) player.sendSystemMessage(Component.literal(m + " job(s) skipped: missing ingredients.").withStyle(ChatFormatting.YELLOW));
+                if (f > 0 && s == 0 && c == 0 && m == 0) player.sendSystemMessage(Component.literal("Could not start crafting.").withStyle(ChatFormatting.RED));
+                this.materialsCache = null;
+                PacketDistributor.sendToPlayer(player, new MaterialsPacket(this.worldPosition, getMaterialsSnapshot()));
+            });
+        });
     }
 
     /** Drops everything read from the schematic, to be read again (the stand-ins changed). */

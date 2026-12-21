@@ -1,3 +1,12 @@
+## 5.19.62
+
+**Update both client and server.** The Drone Station network protocol changed (`15`).
+
+- **Drone Station Materials tab parity:**
+  - **Swap any block** in the schematic for another block (preserving shared blockstate properties like facing/half/axis) with a **Reset** button to restore originals.
+  - **AE2 autocrafting** directly from the Materials tab: per-row **Craft** button and **Craft (N)** action bar button to start crafting jobs on the station's ME network.
+  - **JEI / EMI bookmarks** (**BM / Unbookmark**) and **Create Clipboard** export for missing materials.
+
 ## 5.19.61
 
 **Update both client and server.** The Drone Station network protocol changed (`14`). The Personal Drone Array requires NeoForge, AE2, and Curios.

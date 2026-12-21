@@ -14,8 +14,15 @@ import io.github.watdafawx.shapewright.screen.ScreenWidgets;
 import net.minecraft.util.FormattedCharSequence;
 import io.github.watdafawx.shapewright.drones.BlueprintParser;
 import io.github.watdafawx.shapewright.drones.schematic.SchematicFormat;
+import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.AEKey;
 import appeng.api.stacks.AmountFormat;
+import io.github.watdafawx.shapewright.compat.create.CreateClipboard;
+import io.github.watdafawx.shapewright.compat.jei.JeiBookmarks;
+import io.github.watdafawx.shapewright.drones.network.CraftMaterialPacket;
+import io.github.watdafawx.shapewright.network.WriteClipboardC2SPacket;
+import io.github.watdafawx.shapewright.platform.Services;
+import net.minecraft.world.item.Item;
 import io.github.watdafawx.shapewright.drones.ae2.StationStatus;
 import io.github.watdafawx.shapewright.drones.block.entity.DroneStationBlockEntity;
 import io.github.watdafawx.shapewright.drones.client.StationStatusText;
@@ -166,6 +173,11 @@ public class DroneStationScreen extends Screen implements KitScaled {
     private final MaterialSearch materialSearch = new MaterialSearch();
     private String search = "";
     @Nullable private EditBox searchBox;
+    @Nullable private Button craftAllButton;
+    @Nullable private Button bookmarkButton;
+    @Nullable private Button clipboardButton;
+    @Nullable private Button resetSwapsButton;
+    private static final int ACTIONS_ROW = 20;
     /** The search or the filter changed: the rows need picking again. */
     private boolean rowsDirty;
     /** The search or the filter left nothing of a list that isn't empty. */
@@ -352,6 +364,10 @@ public class DroneStationScreen extends Screen implements KitScaled {
         this.materialList = null;
         this.chooseButton = null;
         this.searchBox = null;
+        this.craftAllButton = null;
+        this.bookmarkButton = null;
+        this.clipboardButton = null;
+        this.resetSwapsButton = null;
         if (this.tab == Tab.SCHEMATICS) {
             if (this.currentThumb != null) this.currentThumb.close();
             this.currentThumb = new SchematicThumbs();
@@ -361,7 +377,8 @@ public class DroneStationScreen extends Screen implements KitScaled {
                 .build());
         } else {
             addSearchRow(left);
-            this.materialList = new MaterialList(this.minecraft, PANEL_WIDTH, listHeight() - SEARCH_ROW, LIST_TOP + SEARCH_ROW);
+            addMaterialActionsRow(left);
+            this.materialList = new MaterialList(this.minecraft, PANEL_WIDTH, listHeight() - SEARCH_ROW - ACTIONS_ROW, LIST_TOP + SEARCH_ROW + ACTIONS_ROW);
             this.materialList.setX(left);
             this.shownMaterials = null;
             this.shownBlueprint = null;
@@ -850,6 +867,132 @@ public class DroneStationScreen extends Screen implements KitScaled {
         }
         this.allHidden = any && rows.isEmpty();
         this.materialList.replaceEntries(rows);
+        updateMaterialActionButtons();
+    }
+
+    private void addMaterialActionsRow(int left) {
+        int y = LIST_TOP + SEARCH_ROW;
+        int gap = 3;
+        int x = left;
+        int craftW = 76;
+        this.craftAllButton = this.addRenderableWidget(ScreenWidgets.flatBuilder(Component.literal("Craft missing"), b ->
+                PacketDistributor.sendToServer(new CraftMaterialPacket(this.stationPos, null, 0)))
+            .pos(x, y).size(craftW, 16)
+            .tooltip(Tooltip.create(Component.literal("Start AE2 autocrafting on the station's ME network for all craftable missing materials.")))
+            .build());
+        x += craftW + gap;
+
+        if (JeiBookmarks.isAvailable()) {
+            int bmW = 76;
+            this.bookmarkButton = this.addRenderableWidget(ScreenWidgets.flatBuilder(Component.literal("Bookmark"), b -> toggleBookmarks())
+                .pos(x, y).size(bmW, 16).build());
+            x += bmW + gap;
+        }
+        if (CreateClipboard.isAvailable()) {
+            int cbW = 62;
+            this.clipboardButton = this.addRenderableWidget(ScreenWidgets.flatBuilder(Component.literal("Clipboard"), b -> writeClipboard())
+                .pos(x, y).size(cbW, 16)
+                .tooltip(Tooltip.create(Component.literal("Write missing materials to a Create Clipboard in your inventory.")))
+                .build());
+            x += cbW + gap;
+        }
+        int resetW = Math.max(48, left + PANEL_WIDTH - x);
+        this.resetSwapsButton = this.addRenderableWidget(ScreenWidgets.flatBuilder(Component.literal("Reset swaps"), b ->
+                PacketDistributor.sendToServer(new ReplaceBlockPacket(this.stationPos, "", "")))
+            .pos(x, y).size(resetW, 16)
+            .tooltip(Tooltip.create(Component.literal("Restore all swapped blocks back to the schematic's originals.")))
+            .build());
+        updateMaterialActionButtons();
+    }
+
+    private List<CreateClipboard.Line> missingClipboardLines() {
+        List<MaterialsPacket.Entry> latest = MaterialsPacket.CLIENT_CACHE.get(this.stationPos);
+        if (latest == null) return List.of();
+        List<CreateClipboard.Line> lines = new ArrayList<>();
+        for (MaterialsPacket.Entry e : latest) {
+            long short_ = e.remaining() - e.stored();
+            if (short_ > 0 && e.key() instanceof AEItemKey itemKey) {
+                lines.add(new CreateClipboard.Line(itemKey.getItem(), (int) Math.min(Integer.MAX_VALUE, short_)));
+            }
+        }
+        return lines;
+    }
+
+    private List<Item> missingItems() {
+        return missingClipboardLines().stream().map(CreateClipboard.Line::item).toList();
+    }
+
+    private void updateMaterialActionButtons() {
+        DroneStationBlockEntity station = getStation();
+        boolean allowed = canUse();
+        boolean building = station != null && station.isBuilding;
+        boolean paused = station != null && station.isPaused();
+        List<MaterialsPacket.Entry> latest = MaterialsPacket.CLIENT_CACHE.get(this.stationPos);
+
+        if (this.craftAllButton != null) {
+            int craftable = 0;
+            if (latest != null) {
+                for (MaterialsPacket.Entry e : latest) {
+                    if (e.remaining() > e.stored() && e.craftable() && !e.crafting()) craftable++;
+                }
+            }
+            this.craftAllButton.active = allowed && craftable > 0;
+            this.craftAllButton.setMessage(Component.literal(craftable > 0 ? "Craft (" + craftable + ")" : "Craft"));
+        }
+        if (this.clipboardButton != null) {
+            this.clipboardButton.active = !missingClipboardLines().isEmpty();
+        }
+        if (this.bookmarkButton != null) {
+            JeiBookmarks.Change change = JeiBookmarks.pending(missingItems());
+            int added = JeiBookmarks.added().size();
+            boolean remove = change.isEmpty() && added > 0;
+            this.bookmarkButton.active = !change.isEmpty() || remove;
+            this.bookmarkButton.setMessage(Component.literal(remove ? "Unbookmark"
+                : added > 0 ? "Update BM"
+                : change.add().isEmpty() ? "Bookmark"
+                : "BM (" + change.add().size() + ")"));
+            this.bookmarkButton.setTooltip(Tooltip.create(Component.literal(remove
+                ? "Remove the " + added + " bookmarked material(s) from JEI/EMI."
+                : "Bookmark all missing materials in JEI/EMI.")));
+        }
+        if (this.resetSwapsButton != null) {
+            int swaps = station == null ? 0 : station.getReplacements().size();
+            this.resetSwapsButton.active = allowed && !building && !paused && swaps > 0;
+            this.resetSwapsButton.setMessage(Component.literal(swaps > 0 ? "Reset (" + swaps + ")" : "Reset"));
+        }
+    }
+
+    private void toggleBookmarks() {
+        JeiBookmarks.Change change = JeiBookmarks.pending(missingItems());
+        if (change.isEmpty()) change = new JeiBookmarks.Change(List.of(), JeiBookmarks.added());
+        JeiBookmarks.apply(change);
+        sendLocalMessage("JEI/EMI bookmarks updated (+" + change.add().size() + ", -" + change.remove().size() + ").");
+        updateMaterialActionButtons();
+    }
+
+    private void writeClipboard() {
+        if (this.minecraft == null || this.minecraft.player == null) return;
+        List<CreateClipboard.Line> lines = missingClipboardLines();
+        if (lines.isEmpty()) return;
+        if (CreateClipboard.findSlot(this.minecraft.player) < 0) {
+            sendLocalMessage("Carry a Create Clipboard in your inventory to export the material list.");
+            return;
+        }
+        Services.NETWORK.sendPayloadToServer(new WriteClipboardC2SPacket(lines));
+        sendLocalMessage("Wrote " + Math.min(lines.size(), WriteClipboardC2SPacket.MAX_LINES) + " material(s) to Create Clipboard.");
+    }
+
+    private void chooseSwap(AEItemKey itemKey) {
+        if (this.minecraft == null || this.materialList == null || !(itemKey.getItem() instanceof BlockItem blockItem)) return;
+        String id = BuiltInRegistries.BLOCK.getKey(blockItem.getBlock()).toString();
+        this.returnScroll = this.materialList.getScrollAmount();
+        this.minecraft.setScreen(BlockPickerScreen.everyBlock(this,
+            Component.literal("Swap " + itemKey.getDisplayName().getString()),
+            "", picked -> {
+                if (picked != null && !(picked instanceof BlockItem)) return;
+                String block = picked == null ? "" : BuiltInRegistries.BLOCK.getKey(((BlockItem) picked).getBlock()).toString();
+                PacketDistributor.sendToServer(new ReplaceBlockPacket(this.stationPos, id, block));
+            }));
     }
 
     /** Lets the player choose what to build where the schematic wants {@code missing}. */
@@ -1376,13 +1519,19 @@ public class DroneStationScreen extends Screen implements KitScaled {
      */
     private class MaterialEntry extends Row {
         private static final String SKIP_LABEL = "Skip";
+        private static final String SWAP_LABEL = "Swap";
+        private static final String CRAFT_LABEL = "Craft";
 
         private final MaterialsPacket.Entry data;
         private final ItemStack icon;
         private final String name;
-        // Skip button bounds from the last frame (screen coordinates), for click handling.
+        // Row button bounds from the last frame (screen coordinates), for click handling.
         private boolean skipButtonVisible = false;
         private int skipX1, skipY1, skipX2, skipY2;
+        private boolean swapButtonVisible = false;
+        private int swapX1, swapY1, swapX2, swapY2;
+        private boolean craftButtonVisible = false;
+        private int craftX1, craftY1, craftX2, craftY2;
 
         MaterialEntry(MaterialsPacket.Entry data) {
             this.data = data;
@@ -1435,6 +1584,42 @@ public class DroneStationScreen extends Screen implements KitScaled {
                 columnRight = this.skipX1 - 6;
             }
 
+            boolean paused = station != null && station.isPaused();
+            this.swapButtonVisible = !building && !paused && canUse() && key instanceof AEItemKey itemKey && itemKey.getItem() instanceof BlockItem;
+            if (this.swapButtonVisible) {
+                int w = font.width(SWAP_LABEL) + 8;
+                this.swapX1 = columnRight - w;
+                this.swapY1 = contentYMiddle - 7;
+                this.swapX2 = columnRight;
+                this.swapY2 = contentYMiddle + 7;
+                boolean over = mouseX >= this.swapX1 && mouseX < this.swapX2 && mouseY >= this.swapY1 && mouseY < this.swapY2;
+                KitUi.button(graphics, this.swapX1, this.swapY1, w, this.swapY2 - this.swapY1, over ? KitUi.State.HOVER : KitUi.State.NORMAL);
+                kitText(graphics, SWAP_LABEL, this.swapX1 + 4, textY, KitUi.buttonText(over ? KitUi.State.HOVER : KitUi.State.NORMAL));
+                if (over) {
+                    DroneStationScreen.this.setTooltipForNextRenderPass(font.split(Component.literal(
+                        "Swap every block of this type in the schematic for another block."), 200));
+                }
+                columnRight = this.swapX1 - 4;
+            }
+
+            this.craftButtonVisible = !done && !creative && canUse() && this.data.craftable() && !this.data.crafting()
+                && this.data.stored() < this.data.remaining();
+            if (this.craftButtonVisible) {
+                int w = font.width(CRAFT_LABEL) + 8;
+                this.craftX1 = columnRight - w;
+                this.craftY1 = contentYMiddle - 7;
+                this.craftX2 = columnRight;
+                this.craftY2 = contentYMiddle + 7;
+                boolean over = mouseX >= this.craftX1 && mouseX < this.craftX2 && mouseY >= this.craftY1 && mouseY < this.craftY2;
+                KitUi.button(graphics, this.craftX1, this.craftY1, w, this.craftY2 - this.craftY1, over ? KitUi.State.HOVER : KitUi.State.NORMAL);
+                kitText(graphics, CRAFT_LABEL, this.craftX1 + 4, textY, KitUi.buttonText(over ? KitUi.State.HOVER : KitUi.State.NORMAL));
+                if (over) {
+                    DroneStationScreen.this.setTooltipForNextRenderPass(font.split(Component.literal(
+                        "Start AE2 autocrafting for the missing " + key.formatAmount(this.data.remaining() - this.data.stored(), AmountFormat.SLOT) + "."), 200));
+                }
+                columnRight = this.craftX1 - 4;
+            }
+
             String availability;
             int availabilityColor;
             if (done && anySkipped) {
@@ -1472,10 +1657,30 @@ public class DroneStationScreen extends Screen implements KitScaled {
 
         @Override
         public boolean mouseClicked(double mouseX, double mouseY, int button) {
-            if (this.skipButtonVisible && button == 0
+            if (button == 0 && this.skipButtonVisible
                     && mouseX >= this.skipX1 && mouseX < this.skipX2 && mouseY >= this.skipY1 && mouseY < this.skipY2) {
                 PacketDistributor.sendToServer(new SkipMaterialPacket(DroneStationScreen.this.stationPos, this.data.key()));
                 this.skipButtonVisible = false; // no double sends while the server's answer is on its way
+                if (DroneStationScreen.this.minecraft != null) {
+                    DroneStationScreen.this.minecraft.getSoundManager().play(
+                        net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0F));
+                }
+                return true;
+            }
+            if (button == 0 && this.swapButtonVisible && this.data.key() instanceof AEItemKey itemKey
+                    && mouseX >= this.swapX1 && mouseX < this.swapX2 && mouseY >= this.swapY1 && mouseY < this.swapY2) {
+                if (DroneStationScreen.this.minecraft != null) {
+                    DroneStationScreen.this.minecraft.getSoundManager().play(
+                        net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0F));
+                }
+                chooseSwap(itemKey);
+                return true;
+            }
+            if (button == 0 && this.craftButtonVisible
+                    && mouseX >= this.craftX1 && mouseX < this.craftX2 && mouseY >= this.craftY1 && mouseY < this.craftY2) {
+                long need = Math.max(1, this.data.remaining() - this.data.stored());
+                PacketDistributor.sendToServer(new CraftMaterialPacket(DroneStationScreen.this.stationPos, this.data.key(), need));
+                this.craftButtonVisible = false;
                 if (DroneStationScreen.this.minecraft != null) {
                     DroneStationScreen.this.minecraft.getSoundManager().play(
                         net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0F));

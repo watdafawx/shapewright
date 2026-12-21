@@ -234,6 +234,9 @@ public enum SchematicFormat {
             unknown[0] = name;
             block = replacements.get(name);
             if (block == null) return null;
+        } else {
+            Block swapped = replacements.get(name);
+            if (swapped != null) block = swapped;
         }
         BlockState state = block.defaultBlockState();
         if (tag.contains("Properties", Tag.TAG_COMPOUND)) {
