@@ -46,7 +46,7 @@ public final class WandControls implements ExternalAnchor {
     public static final WandControls INSTANCE = new WandControls();
 
     /** The tools, in tool bar order. */
-    public static final List<AnchorTool> TOOLS = List.of(AnchorTool.MOVE, AnchorTool.LIFT, AnchorTool.POSITION, AnchorTool.ROTATE);
+    public static final List<AnchorTool> TOOLS = List.of(AnchorTool.MOVE, AnchorTool.LIFT, AnchorTool.POSITION, AnchorTool.ROTATE, AnchorTool.VIEW);
 
     private static AnchorTool tool = AnchorTool.MOVE;
     /** How far away Position picks a spot in the air (Ctrl held). */
@@ -117,9 +117,14 @@ public final class WandControls implements ExternalAnchor {
         return station != null && station.getBlueprint() != null && !station.isBuilding && !station.isPaused() ? station : null;
     }
 
+    public static boolean stationSelected() {
+        return tool == AnchorTool.VIEW || movableStation() == null;
+    }
+
     @Override
     public boolean active() {
-        return Minecraft.getInstance().screen == null && movableStation() != null;
+        Minecraft mc = Minecraft.getInstance();
+        return mc.screen == null && mc.player != null && ArchitectsWandItem.linkedStation(wand(mc.player)) != null;
     }
 
     // ------------------------------------------------------------------ input
@@ -133,6 +138,7 @@ public final class WandControls implements ExternalAnchor {
         double scroll = event.getScrollDeltaY();
         if ((!menu && !ctrl) || scroll == 0) return;
         int direction = scroll > 0 ? 1 : -1;
+        if (movableStation() == null) return;
         if (menu) cycle(direction);
         else use(direction, Screen.hasShiftDown());
         event.setCanceled(true);
@@ -181,18 +187,37 @@ public final class WandControls implements ExternalAnchor {
      * Right-click with the wand (not sneaking): with Position, the schematic goes where you look; otherwise the
      * linked station's screen opens, wherever it is. Returns whether the click was used.
      */
+    public static boolean openLinked() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null || wand(mc.player).isEmpty()) return false;
+        BlockPos pos = ArchitectsWandItem.linkedStation(wand(mc.player));
+        if (pos == null) return rightClick();
+        if (mc.player.distanceToSqr(Vec3.atCenterOf(pos)) > Math.pow(StationConfig.maxWandDistance(), 2)) {
+            mc.player.displayClientMessage(Component.literal("Station outside wand range (" + (int) StationConfig.maxWandDistance() + " blocks)."), true);
+        } else if (mc.level.isLoaded(pos)) {
+            if (!(mc.level.getBlockEntity(pos) instanceof DroneStationBlockEntity)) return rightClick();
+            mc.setScreen(new DroneStationScreen(pos));
+        } else {
+            DroneStationScreen.openRemote(pos);
+        }
+        return true;
+    }
+
     public static boolean rightClick() {
         Minecraft mc = Minecraft.getInstance();
         Player player = mc.player;
         if (player == null) return false;
         DroneStationBlockEntity station = linkedStation();
         if (station == null) {
-            player.displayClientMessage(Component.literal(ArchitectsWandItem.linkedStation(wand(player)) == null
-                ? "Sneak + right-click a Drone Station to link the wand."
-                : "The linked station is too far away or not loaded.").withStyle(ChatFormatting.YELLOW), true);
+            BlockPos pos = ArchitectsWandItem.linkedStation(wand(player));
+            String reason = pos == null ? "Sneak + right-click a Drone Station to link the wand."
+                : mc.level == null || !mc.level.isLoaded(pos) ? "Station chunk outside view. Move closer to " + pos.toShortString()
+                : !(mc.level.getBlockEntity(pos) instanceof DroneStationBlockEntity) ? "No station at " + pos.toShortString() + " in this dimension."
+                : "Move within " + (int) StationConfig.maxWandDistance() + " blocks of the schematic or empty station.";
+            player.displayClientMessage(Component.literal(reason).withStyle(ChatFormatting.YELLOW), true);
             return true;
         }
-        if (tool == AnchorTool.POSITION && movableStation() != null) {
+        if (!Screen.hasAltDown() && tool == AnchorTool.POSITION && movableStation() != null) {
             BlockPos offset = positionOffset();
             if (offset != null) {
                 place(station, offset, station.getPreviewRotation());
@@ -270,7 +295,15 @@ public final class WandControls implements ExternalAnchor {
     public static void onRenderGui(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.options.hideGui || ExternalAnchor.Holder.active() != INSTANCE) return;
-        boolean focused = isToolMenuHeld();
+        boolean onlyStation = movableStation() == null;
+        boolean focused = !onlyStation && isToolMenuHeld();
+        if (onlyStation || tool == AnchorTool.VIEW) {
+            BuildHud.toolBar(event.getGuiGraphics(), (onlyStation ? List.of(AnchorTool.VIEW) : TOOLS).stream().map(BuildHud::icon).toList(),
+                onlyStation ? 0 : TOOLS.indexOf(tool), focused, Component.literal("Open Station"),
+                Component.literal("Right-click to open the linked Drone Station"),
+                onlyStation ? Component.literal("Alt + right-click opens station") : Component.translatable("shapewright.anchor_tool.hint_focused", KeyBindings.openRadialMenu.getTranslatedKeyMessage()), List.of());
+            return;
+        }
         Component key = KeyBindings.openRadialMenu.getTranslatedKeyMessage();
         Component hint = Component.translatable(focused ? "shapewright.anchor_tool.hint_focused"
             : tool == AnchorTool.POSITION ? "shapewright.drone_wand.hint_position" : "shapewright.drone_wand.hint", key);

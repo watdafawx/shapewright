@@ -16,6 +16,7 @@ public final class ClientConfig {
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.BooleanValue SHOW_DRONES;
     public static final ModConfigSpec.IntValue MAX_VISIBLE_DRONES;
+    public static final ModConfigSpec.IntValue MAX_VISIBLE_CARGO;
     public static final ModConfigSpec.BooleanValue SHOW_STATUS_TEXT;
     public static final ModConfigSpec.IntValue STATUS_TEXT_RANGE;
     public static final ModConfigSpec.IntValue HOLOGRAM_MAX_LINES;
@@ -39,6 +40,9 @@ public final class ClientConfig {
         MAX_VISIBLE_DRONES = b
             .comment("Most drones drawn per station at once; the oldest are dropped first. Default 1024.")
             .defineInRange("maxVisibleDrones", 1024, 16, 16_384);
+        MAX_VISIBLE_CARGO = b
+            .comment("Maximum carried block models per station. Set to 0 for drones only.")
+            .defineInRange("maxVisibleCargo", 32, 0, 16_384);
         DRONE_RANGE = b
             .comment("Drones are drawn up to this many blocks from you (the server sends them to players near the station",
                 "or its build). Default 256.")
@@ -111,6 +115,7 @@ public final class ClientConfig {
     public static float previewOpacity() { return (float) StationConfig.get(PREVIEW_OPACITY).doubleValue(); }
     public static int hologramRange() { return StationConfig.get(HOLOGRAM_RANGE); }
     public static int droneRange() { return StationConfig.get(DRONE_RANGE); }
+    public static int maxVisibleCargo() { return StationConfig.get(MAX_VISIBLE_CARGO); }
     public static int cargoRange() { return StationConfig.get(CARGO_RANGE); }
     public static boolean hologramGpuBuffers() { return StationConfig.get(HOLOGRAM_GPU_BUFFERS); }
 

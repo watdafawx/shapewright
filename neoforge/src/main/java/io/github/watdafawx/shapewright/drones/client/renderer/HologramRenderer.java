@@ -33,6 +33,7 @@ public final class HologramRenderer {
     @SubscribeEvent
     public static void onRenderLevel(RenderLevelStageEvent event) {
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
+            DroneStationRenderer.frustum.set(event.getProjectionMatrix().mul(event.getModelViewMatrix(), DroneStationRenderer.clip));
             renderGhosts(event);
             return;
         }

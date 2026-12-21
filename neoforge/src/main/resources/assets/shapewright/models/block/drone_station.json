@@ -3,7 +3,8 @@
   "render_type": "minecraft:cutout",
   "textures": {
     "all": "shapewright:block/transparent",
-    "particle": "shapewright:block/transparent",
+    "particle": "shapewright:block/drone_station_side",
+    "rear": "shapewright:block/drone_station_rear",
     "side": "shapewright:block/drone_station_side",
     "top": "shapewright:block/drone_station_top",
     "interior": "shapewright:block/drone_station_interior",

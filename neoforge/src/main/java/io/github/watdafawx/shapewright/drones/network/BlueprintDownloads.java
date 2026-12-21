@@ -124,11 +124,14 @@ public final class BlueprintDownloads {
     }
 
     private static void deliver(Level level, Key key, byte[] data) {
+        var remote = io.github.watdafawx.shapewright.drones.client.gui.DroneStationScreen.remoteAt(key.pos());
+        if (remote != null && remote.getLevel() == level) remote.applyServerBlueprint(data);
         if (level.getBlockEntity(key.pos()) instanceof DroneStationBlockEntity station) {
             FINISHED.remove(key);
             station.applyServerBlueprint(data);
             return;
         }
+        if (remote != null) return;
         // Normally the station is already there (its chunk arrives first); keep it briefly just in case.
         long now = System.currentTimeMillis();
         FINISHED.values().removeIf(f -> now - f.receivedAtMillis() > FINISHED_KEEP_MILLIS);

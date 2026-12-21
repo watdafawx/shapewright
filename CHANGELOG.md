@@ -1,3 +1,12 @@
+## 5.19.60
+
+**Update both client and server.** The Drone Station network protocol changed. These features require NeoForge and AE2.
+
+- **Open Station** from the Architect's Wand toolbar, or use Alt + right-click with any tool. Sneak + right-click a station to link it.
+- **Remote access** works beyond view distance, up to 256 blocks from the station by default. The station chunk loads temporarily. If your session expires while the chunk is unloaded, visit the station to renew access.
+- **New textures and animations** give the station a recessed launch bay, vented sides, a rear port and a split hatch. Station lights animate during builds, the wand crystal pulses, and drones have animated thrusters.
+- **Faster drone rendering** skips off-screen drones, reuses lighting and sprite data, and simplifies distant cargo. Visual limits adapt to low FPS without changing build speed. Set `maxVisibleCargo` in `shapewright-drones-client.toml` to adjust the default of 32 carried blocks per station, or use 0 to hide cargo.
+
 ## 5.19.59
 
 Update the client; the server can stay on 5.19.58.

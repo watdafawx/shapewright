@@ -64,7 +64,7 @@ public class ArchitectsWandItem extends Item {
         tooltip.add(Component.literal("Menu key + scroll / Ctrl + scroll: ").withStyle(ChatFormatting.AQUA)
             .append(Component.literal("pick a tool / use it").withStyle(ChatFormatting.GRAY)));
         tooltip.add(Component.literal("Right-click: ").withStyle(ChatFormatting.AQUA)
-            .append(Component.literal("Position puts it there, else opens the station").withStyle(ChatFormatting.GRAY)));
+            .append(Component.literal("Alt + right-click opens station with any tool").withStyle(ChatFormatting.GRAY)));
         tooltip.add(Component.literal(" "));
         BlockPos linked = linkedStation(stack);
         tooltip.add(linked != null

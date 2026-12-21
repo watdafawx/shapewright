@@ -14,7 +14,7 @@
     },
     {
       "type": "patchouli:text",
-      "text": "Hold the radial menu key and scroll to pick $(l)Move$(), $(l)Up/Down$(), $(l)Position$() or $(l)Rotate$(); Ctrl+scroll uses it (Shift too: 5 blocks). With Position, right-click puts the build where you look. Otherwise right-click opens the station from afar.$(br2)By default the wand works from up to 128 blocks away, and a build can sit up to 64 blocks from its station."
+      "text": "Hold the radial menu key and scroll to pick $(l)Move$(), $(l)Up/Down$(), $(l)Position$() $(l)Rotate$() or $(l)Open Station$(); Ctrl+scroll uses it (Shift too: 5 blocks). With Position, right-click puts the build where you look. Alt + right-click opens the station with any tool.$(br2)Remote access reaches 256 blocks by default. If the station is unloaded and access expired, visit it to renew the link."
     }
   ]
 }

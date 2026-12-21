@@ -16,6 +16,17 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 public class ClientInteractionHandler {
 
     @SubscribeEvent
+    public static void onUse(net.neoforged.neoforge.client.event.InputEvent.InteractionKeyMappingTriggered event) {
+        if (event.isUseItem() && !net.minecraft.client.gui.screens.Screen.hasShiftDown()
+                && WandControls.INSTANCE.active()
+                && (net.minecraft.client.gui.screens.Screen.hasAltDown() || WandControls.stationSelected())
+                && WandControls.openLinked()) {
+            event.setSwingHand(false);
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
     public static void onBlockRightClick(PlayerInteractEvent.RightClickBlock event) {
         
         // Check if the block being clicked is our Drone Station

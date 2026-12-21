@@ -38,6 +38,8 @@ import io.github.watdafawx.shapewright.drones.network.StationActionPacket;
 import io.github.watdafawx.shapewright.drones.security.DroneSecurity;
 import io.github.watdafawx.shapewright.drones.security.StationAccess;
 import net.minecraft.client.Minecraft;
+import io.github.watdafawx.shapewright.drones.network.RemoteStation;
+import io.github.watdafawx.shapewright.drones.init.DroneBlocks;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -187,6 +189,36 @@ public class DroneStationScreen extends Screen implements KitScaled {
     @Nullable private Boolean tooltipArmed;
     /** The in-game selftest can't hold real keys: true stands for Ctrl + Shift. */
     private boolean overrideKeysForTest;
+
+    private DroneStationBlockEntity remote;
+    private int revision = -1;
+    private int silentTicks;
+
+    public static void openRemote(BlockPos pos) {
+        Minecraft mc = Minecraft.getInstance();
+        DroneStationScreen screen = new DroneStationScreen(pos);
+        screen.remote = new DroneStationBlockEntity(pos, DroneBlocks.DRONE_STATION.get().defaultBlockState());
+        screen.remote.setLevel(mc.level);
+        mc.setScreen(screen);
+        PacketDistributor.sendToServer(new RemoteStation(pos, -1));
+    }
+
+    public static void receive(RemoteStation.View view) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen instanceof DroneStationScreen screen && screen.remote != null
+                && screen.stationPos.equals(view.pos()) && screen.remote.getLevel() == mc.level) {
+            screen.remote.loadWithComponents(view.tag(), mc.level.registryAccess());
+            boolean first = screen.revision == -1;
+            screen.revision = view.revision();
+            if (first) screen.rebuildWidgets();
+            screen.silentTicks = 0;
+        }
+    }
+
+    public static DroneStationBlockEntity remoteAt(BlockPos pos) {
+        return Minecraft.getInstance().screen instanceof DroneStationScreen screen && screen.stationPos.equals(pos)
+            ? screen.remote : null;
+    }
 
     public DroneStationScreen(BlockPos stationPos) {
         super(Component.literal("Drone Station"));
@@ -664,8 +696,8 @@ public class DroneStationScreen extends Screen implements KitScaled {
                 sendLocalMessage("Couldn't read " + file.getName() + ": " + BlueprintParser.failureMessage(error));
                 return;
             }
-            if (!(minecraft.level != null && minecraft.level.getBlockEntity(pos) instanceof DroneStationBlockEntity target)
-                    || target.isBuilding || target.isPaused()) return;
+            DroneStationBlockEntity target = getStation();
+            if (target == null || target.getLevel() != minecraft.level || target.isBuilding || target.isPaused()) return;
             BlueprintUploader.upload(pos, file.getName(), data); // in pieces, so big files work on any server
             target.setBlueprintDataLocal(file.getName(), data); // instant on this client; the server syncs everyone else
             if (minecraft.screen == this) updateButtons();
@@ -872,6 +904,14 @@ public class DroneStationScreen extends Screen implements KitScaled {
     @Override
     public void tick() {
         super.tick();
+        if (remote != null) {
+            if (remote.getLevel() != minecraft.level || ++silentTicks > 100) {
+                sendLocalMessage("Station unavailable. Check range, access and wand link.");
+                onClose();
+                return;
+            }
+            if (silentTicks % 20 == 0) PacketDistributor.sendToServer(new RemoteStation(stationPos, revision));
+        }
         updateButtons(); // reflect changes made by other players / the server
         if (this.tab == Tab.MATERIALS) {
             refreshMaterials();
@@ -1109,6 +1149,7 @@ public class DroneStationScreen extends Screen implements KitScaled {
 
     @Nullable
     private DroneStationBlockEntity getStation() {
+        if (remote != null) return revision == -1 ? null : remote;
         if (this.minecraft != null && this.minecraft.level != null
                 && this.minecraft.level.getBlockEntity(this.stationPos) instanceof DroneStationBlockEntity station) {
             return station;

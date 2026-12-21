@@ -52,6 +52,9 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
     private static final ResourceLocation DESTRUCTION_TEXTURE =
         ResourceLocation.fromNamespaceAndPath("shapewright", "textures/entities/destruction_drone.png");
 
+    private static final ResourceLocation STATION_LIGHTS =
+        ResourceLocation.fromNamespaceAndPath("shapewright", "textures/entities/station_lights.png");
+
     // --- Look & feel ---
     private static final float DRONE_HALF_SIZE = 0.3f;     // billboard is 0.6 blocks wide
     private static final float CARGO_SCALE = 0.4f;         // mini block edge length
@@ -91,6 +94,10 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
     private final Font font;
     /** Reused every frame (rendering is single-threaded). */
     private final State state = new State();
+    static final org.joml.Matrix4f clip = new org.joml.Matrix4f();
+    static final org.joml.FrustumIntersection frustum = new org.joml.FrustumIntersection();
+    private final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap lights = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+    private final List<Billboard> pool = new ArrayList<>();
 
     public DroneStationRenderer(BlockEntityRendererProvider.Context context) {
         this.font = context.getFont();
@@ -113,9 +120,12 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
     }
 
     /** Drone position relative to the station block, plus packed light. */
-    record Billboard(float x, float y, float z, int light) {}
+    static final class Billboard {
+        float x, y, z;
+        int light;
+    }
 
-    record Cargo(float x, float y, float z, float spinDeg, int light, BlockState block) {}
+    record Cargo(boolean simple, float x, float y, float z, float spinDeg, int light, BlockState block) {}
 
     private void extractRenderState(DroneStationBlockEntity station, State state, float partialTicks, Vec3 cameraPosition,
                                     Vector3f look) {
@@ -141,12 +151,17 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
         double droneRangeSq = droneRange * droneRange, cargoRangeSq = cargoRange * cargoRange;
         double camX = cameraPosition.x - origin.getX(), camY = cameraPosition.y - origin.getY(), camZ = cameraPosition.z - origin.getZ();
 
-        var it = drones.iterator();
-        while (it.hasNext()) {
-            ClientDrone drone = it.next();
-            if (gameTime > drone.endTick()) { it.remove(); continue; }
-            if (!showDrones) continue; // still pruned above, just not drawn
-
+        lights.clear();
+        int fps = Minecraft.getInstance().getFps();
+        int divisor = fps > 0 && fps < 30 ? 4 : fps >= 30 && fps < 45 ? 2 : 1;
+        int cargoLimit = ClientConfig.maxVisibleCargo() / divisor;
+        int budget = ClientConfig.maxVisibleDrones() / divisor;
+        int visible = 0;
+        float spin = (float) ((now * CARGO_SPIN_DEG_PER_TICK) % 360.0);
+        drones.removeIf(drone -> gameTime > drone.endTick());
+        if (!showDrones) return;
+        for (ClientDrone drone : drones) {
+            if (visible >= budget) break;
             double t = Math.max(0.0, (now - drone.startTick()) / drone.travelTicks());
             boolean outbound = t < 1.0;
             double p = outbound ? t : Math.max(0.0, 2.0 - t);
@@ -171,18 +186,28 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
             if (distSq > droneRangeSq) continue;
             if (vx * look.x + vy * look.y + vz * look.z < -1.0) continue; // behind the camera
 
+            if (!frustum.testSphere((float) vx, (float) vy, (float) vz, 1f)) continue;
             lightPos.set(origin.getX() + Math.floor(x), origin.getY() + Math.floor(y), origin.getZ() + Math.floor(z));
-            int light = LevelRenderer.getLightColor(level, lightPos);
+            long cell = lightPos.asLong();
+            int light = lights.getOrDefault(cell, -1);
+            if (light == -1) {
+                light = LevelRenderer.getLightColor(level, lightPos);
+                lights.put(cell, light);
+            }
 
-            Billboard billboard = new Billboard(x, y, z, light);
+            if (pool.size() == visible) pool.add(new Billboard());
+            Billboard billboard = pool.get(visible++);
+            billboard.x = x;
+            billboard.y = y;
+            billboard.z = z;
+            billboard.light = light;
             (drone.destruction() ? state.destruction : state.construction).add(billboard);
 
             // Construction drones carry their block out; destruction drones bring the removed block back.
             boolean carrying = drone.destruction() != outbound;
-            if (carrying && distSq <= cargoRangeSq && !drone.cargo().isAir() && drone.cargo().getRenderShape() != RenderShape.INVISIBLE) {
+            if (carrying && state.cargo.size() < cargoLimit && distSq <= cargoRangeSq && !drone.cargo().isAir() && drone.cargo().getRenderShape() != RenderShape.INVISIBLE) {
                 float cargoCenterY = y - DRONE_HALF_SIZE - CARGO_GAP - CARGO_SCALE * 0.5f;
-                float spin = (float) ((now * CARGO_SPIN_DEG_PER_TICK) % 360.0);
-                state.cargo.add(new Cargo(x, cargoCenterY, z, spin, light, drone.cargo()));
+                state.cargo.add(new Cargo(distSq > 16 * 16, x, cargoCenterY, z, spin, light, drone.cargo()));
             }
         }
     }
@@ -329,20 +354,35 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
         var camera = minecraft.gameRenderer.getMainCamera();
         State state = this.state;
         extractRenderState(station, state, partialTicks, camera.getPosition(), camera.getLookVector());
-        if (state.isEmpty()) return;
+        if (state.isEmpty() && !station.isBuilding) return;
+        long tick = station.getLevel().getGameTime();
+        if (station.isBuilding && camera.getPosition().closerThan(Vec3.atCenterOf(station.getBlockPos()), 64)) {
+            poseStack.pushPose();
+            poseStack.translate(0.5, 0, 0.5);
+            var facing = station.getBlockState().getValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING);
+            poseStack.mulPose(Axis.YP.rotationDegrees(180 - facing.toYRot()));
+            VertexConsumer lights = buffers.getBuffer(RenderType.entityCutoutNoCull(STATION_LIGHTS));
+            // First half of the strip is the front chase, second half the recessed core.
+            lightPanel(lights, poseStack.last(), -0.501f, (int) (tick / 3 % 3));
+            lightPanel(lights, poseStack.last(), -0.3135f, 4 + (int) (tick / 5 % 4));
+            poseStack.popPose();
+        }
 
         if (!state.statusLines.isEmpty()) drawStatus(state, poseStack, buffers);
 
+        if (state.construction.isEmpty() && state.destruction.isEmpty()) return;
+        float frame = (tick / 2 % 4) * 0.25f;
         // Camera-aligned axes: every billboard faces the viewer.
         Quaternionf orientation = camera.rotation();
         Vector3f right = orientation.transform(new Vector3f(DRONE_HALF_SIZE, 0f, 0f));
         Vector3f up = orientation.transform(new Vector3f(0f, DRONE_HALF_SIZE, 0f));
 
-        drawBillboards(poseStack, buffers.getBuffer(RenderType.entityCutout(CONSTRUCTION_TEXTURE)), state.construction, right, up);
-        drawBillboards(poseStack, buffers.getBuffer(RenderType.entityCutout(DESTRUCTION_TEXTURE)), state.destruction, right, up);
+        drawBillboards(poseStack, buffers.getBuffer(RenderType.entityCutout(CONSTRUCTION_TEXTURE)), state.construction, right, up, frame);
+        drawBillboards(poseStack, buffers.getBuffer(RenderType.entityCutout(DESTRUCTION_TEXTURE)), state.destruction, right, up, frame);
 
         var blockRenderer = minecraft.getBlockRenderer();
         for (Cargo cargo : state.cargo) {
+            if (cargo.simple()) continue;
             poseStack.pushPose();
             poseStack.translate(cargo.x(), cargo.y(), cargo.z());
             poseStack.mulPose(Axis.YP.rotationDegrees(cargo.spinDeg()));
@@ -354,6 +394,21 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
                 // a modded block whose model can't be drawn outside the world: the drone just flies without it
             }
             poseStack.popPose();
+        }
+        // Distant cargo shares one atlas batch.
+        VertexConsumer atlas = null;
+        for (Cargo cargo : state.cargo) {
+            if (!cargo.simple()) continue;
+            if (atlas == null) atlas = buffers.getBuffer(RenderType.entityCutout(net.minecraft.world.inventory.InventoryMenu.BLOCK_ATLAS));
+            var sprite = blockRenderer.getBlockModel(cargo.block()).getParticleIcon();
+            float scale = CARGO_SCALE * 0.5f / DRONE_HALF_SIZE;
+            for (int i = 0; i < 4; i++) {
+                float r = i < 2 ? scale : -scale;
+                float u = i == 1 || i == 2 ? scale : -scale;
+                vertex(atlas, poseStack.last(), cargo.x() + r * right.x + u * up.x,
+                    cargo.y() + r * right.y + u * up.y, cargo.z() + r * right.z + u * up.z,
+                    r > 0 ? sprite.getU1() : sprite.getU0(), u > 0 ? sprite.getV0() : sprite.getV1(), cargo.light());
+            }
         }
     }
 
@@ -422,16 +477,25 @@ public class DroneStationRenderer implements BlockEntityRenderer<DroneStationBlo
         buffer.addVertex(pose, x2, y2, z2).setColor(color).setNormal(pose, nx, ny, nz);
     }
 
-    private static void drawBillboards(PoseStack poseStack, VertexConsumer buffer, List<Billboard> billboards, Vector3f right, Vector3f up) {
+    private static void lightPanel(VertexConsumer buffer, PoseStack.Pose pose, float z, int frame) {
+        int light = net.minecraft.client.renderer.LightTexture.FULL_BRIGHT;
+        float top = frame / 8f, bottom = (frame + 1) / 8f;
+        vertex(buffer, pose, 0.5f, 0, z, 0, bottom, light);
+        vertex(buffer, pose, -0.5f, 0, z, 1, bottom, light);
+        vertex(buffer, pose, -0.5f, 1, z, 1, top, light);
+        vertex(buffer, pose, 0.5f, 1, z, 0, top, light);
+    }
+
+    private static void drawBillboards(PoseStack poseStack, VertexConsumer buffer, List<Billboard> billboards, Vector3f right, Vector3f up, float frame) {
         if (billboards.isEmpty()) return;
         PoseStack.Pose pose = poseStack.last();
         final float rx = right.x, ry = right.y, rz = right.z;
         final float ux = up.x, uy = up.y, uz = up.z;
         for (Billboard b : billboards) {
-            vertex(buffer, pose, b.x() + rx - ux, b.y() + ry - uy, b.z() + rz - uz, 1f, 1f, b.light());
-            vertex(buffer, pose, b.x() + rx + ux, b.y() + ry + uy, b.z() + rz + uz, 1f, 0f, b.light());
-            vertex(buffer, pose, b.x() - rx + ux, b.y() - ry + uy, b.z() - rz + uz, 0f, 0f, b.light());
-            vertex(buffer, pose, b.x() - rx - ux, b.y() - ry - uy, b.z() - rz - uz, 0f, 1f, b.light());
+            vertex(buffer, pose, b.x + rx - ux, b.y + ry - uy, b.z + rz - uz, 1f, frame + 0.25f, b.light);
+            vertex(buffer, pose, b.x + rx + ux, b.y + ry + uy, b.z + rz + uz, 1f, frame, b.light);
+            vertex(buffer, pose, b.x - rx + ux, b.y - ry + uy, b.z - rz + uz, 0f, frame, b.light);
+            vertex(buffer, pose, b.x - rx - ux, b.y - ry - uy, b.z - rz - uz, 0f, frame + 0.25f, b.light);
         }
     }
 

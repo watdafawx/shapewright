@@ -10,6 +10,7 @@ import io.github.watdafawx.shapewright.drones.init.DroneItems;
 import io.github.watdafawx.shapewright.drones.security.StationSessions;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import io.github.watdafawx.shapewright.drones.client.gui.DroneStationScreen;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
@@ -50,6 +51,12 @@ final class DroneWandTest {
             if (server.overworld().getBlockEntity(STATION) instanceof DroneStationBlockEntity s) out.set(read.apply(s));
         });
         return out.get();
+    }
+
+    private static boolean unloaded() {
+        Minecraft mc = Minecraft.getInstance();
+        var server = mc.getSingleplayerServer();
+        return !mc.level.isLoaded(STATION) && server.submit(() -> !server.overworld().isLoaded(STATION)).join();
     }
 
     private static void selectTool(AnchorTool wanted) {
@@ -162,6 +169,26 @@ final class DroneWandTest {
                 .waitUntil(() -> before[0].above().equals(onServerStation(DroneStationBlockEntity::getPreviewOffset)), 60,
                         "after the session expired, the wand could not move the schematic")
                 .check("drone-wand-renew", () -> List.of())
+                .run(() -> {
+                    selectTool(AnchorTool.VIEW);
+                    WandControls.openLinked();
+                })
+                .check("drone-wand-open", () -> net.minecraft.client.Minecraft.getInstance().screen instanceof DroneStationScreen
+                        ? List.of() : List.of("Open Station did not open the screen"))
+                .run(() -> {
+                    Minecraft.getInstance().setScreen(null);
+                    before[0] = clientStation().getPreviewOffset();
+                })
+                .onServerRun(p -> p.teleportTo(p.serverLevel(), STATION.getX() + 248.5, STATION.getY() + 4, STATION.getZ() + 0.5, 0, 25))
+                .waitUntil(DroneWandTest::unloaded, 240, "station still loaded before remote open")
+                .run(WandControls::openLinked)
+                .waitUntil(() -> DroneStationScreen.remoteAt(STATION) != null
+                        && DroneStationScreen.remoteAt(STATION).getBlueprint() != null, 100, "remote schematic missing")
+                .check("drone-wand-remote", () -> before[0].equals(DroneStationScreen.remoteAt(STATION).getPreviewOffset())
+                        ? List.of() : List.of("remote station offset mismatch"))
+                .run(() -> net.minecraft.client.Minecraft.getInstance().setScreen(null))
+                .waitUntil(DroneWandTest::unloaded, 240, "station ticket did not expire")
+                .check("drone-wand-release", () -> List.of())
                 // The range counts from the schematic's nearest edge: a 392-wide one may sit centred on its station
                 .check("drone-wand-range", () -> {
                     List<String> f = new ArrayList<>();
