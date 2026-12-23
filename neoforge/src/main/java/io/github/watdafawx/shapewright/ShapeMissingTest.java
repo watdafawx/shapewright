@@ -130,10 +130,10 @@ final class ShapeMissingTest {
                 .check("shape-missing-materials", () -> Minecraft.getInstance().screen instanceof MaterialsScreen
                         ? List.of() : List.of("screen is " + Minecraft.getInstance().screen))
                 .run(() -> {
-                    // Swap on the first row: creative without AE2, so the panel is at most 560 wide
-                    var screen = Minecraft.getInstance().screen;
-                    int w = Math.min(screen.width - 16, 560), h = Math.min(screen.height - 16, 400);
-                    click((screen.width - w) / 2.0 + w - 24, (screen.height - h) / 2.0 + 48 + 8);
+                    // Swap on the first row
+                    var swap = KitScreensTest.node(Minecraft.getInstance().screen, "swap-0");
+                    if (swap == null) SelfTest.fail("shape-missing-picker", "no Swap button on the first row");
+                    else click(swap.x() + swap.width() / 2.0, swap.y() + swap.height() / 2.0);
                 })
                 .waitTicks(10)
                 .check("shape-missing-picker", () -> Minecraft.getInstance().screen instanceof BlockPickerScreen

@@ -2137,12 +2137,16 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
         boolean open = forceOpen || OPEN.getOrDefault(id, openByDefault);
         boolean library = id.startsWith("library.");
         // The count rides in the label: how many entries a library group holds, or (folded) how many settings are changed
-        String label = library ? title + "  " + count
-                : !open && count > 0 ? title + "  " + I18n.get("shapewright.screen.changed_count", count) : title;
+        String suffix = library ? "  " + count
+                : !open && count > 0 ? "  " + I18n.get("shapewright.screen.changed_count", count) : "";
+        // In a narrow library list the title gives way, so the count always shows
+        String shown = library ? fit(title, listW - 24 - font.width(suffix)) : title;
+        String label = shown + suffix;
         KitCollapsibleHeader heading = new KitCollapsibleHeader(KitTheme::get, 0, 0, 60, 14, Component.literal(label), open, now -> {
             OPEN.put(id, !open);
             redraw.run();
         });
+        if (!shown.equals(title)) heading.setTooltip(Tooltip.create(Component.literal(title + suffix)));
         parent.child(LayoutParts.wide(heading).margins(Insets.of(library && parent.children().isEmpty() ? 0 : 4, 1, 0, 0)));
         return open;
     }

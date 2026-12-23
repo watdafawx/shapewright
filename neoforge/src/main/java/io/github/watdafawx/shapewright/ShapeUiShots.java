@@ -252,9 +252,8 @@ final class ShapeUiShots {
         if (clip != null && (c.x() < clip.x() || c.x() + c.width() > clip.x() + clip.width())) {
             issues.add("wider than its scroll area: " + what);
         }
-        // A section heading clips a long title by design
         if (c instanceof Widget<?> w && w.widget() instanceof AbstractButton b && !(b instanceof KitIconButton)
-                && !(b instanceof io.github.watdafawx.foxui.KitCollapsibleHeader) && mc.font.width(b.getMessage()) + 6 > b.getWidth()) {
+                && mc.font.width(b.getMessage()) + 6 > b.getWidth()) {
             issues.add("button text does not fit: " + what);
         }
         if (c instanceof Text && parent != null && c.x() + c.width() > parent.x() + parent.width() + 1) {

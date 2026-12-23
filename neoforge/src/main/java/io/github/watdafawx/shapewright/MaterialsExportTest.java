@@ -112,7 +112,7 @@ final class MaterialsExportTest {
     }
 
     private static void press(String label) {
-        Minecraft.getInstance().screen.children().stream()
+        KitScreensTest.widgets(Minecraft.getInstance().screen).stream()
                 .filter(c -> c instanceof Button b && b.active && b.getMessage().getString().startsWith(label))
                 .map(c -> (Button) c)
                 .findFirst()

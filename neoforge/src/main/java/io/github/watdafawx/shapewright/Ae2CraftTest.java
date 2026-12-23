@@ -121,7 +121,7 @@ final class Ae2CraftTest {
                     Minecraft.getInstance().setScreen(new MaterialsScreen(null, required));
                 })
                 .waitTicks(60)
-                .run(() -> Minecraft.getInstance().screen.children().stream()
+                .run(() -> KitScreensTest.widgets(Minecraft.getInstance().screen).stream()
                         .filter(c -> c instanceof Button b && b.getMessage().getString().startsWith("Craft missing"))
                         .forEach(c -> ((Button) c).onPress()))
                 .waitTicks(100)

@@ -1,9 +1,19 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitText;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScaled;
+import io.github.watdafawx.foxui.KitScrollbar;
+import io.github.watdafawx.foxui.layout.Box;
+import io.github.watdafawx.foxui.layout.CellButton;
+import io.github.watdafawx.foxui.layout.Insets;
+import io.github.watdafawx.foxui.layout.Label;
+import io.github.watdafawx.foxui.layout.Node;
+import io.github.watdafawx.foxui.layout.ResizableBox;
+import io.github.watdafawx.foxui.layout.Scroll;
+import io.github.watdafawx.foxui.layout.Size;
+import io.github.watdafawx.foxui.layout.Widget;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import io.github.watdafawx.shapewright.client.kit.ShapeKit;
@@ -46,7 +56,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -56,11 +66,11 @@ import java.util.function.Supplier;
  */
 public class MaterialsScreen extends Screen implements KitScaled {
 
-    private static final int ROW_H = 20;
+    private static final int ROW_H = 20, COL_W = 58;
     private static final int REFRESH_PER_TICK = 10;
     private static final int CRAFT_BTN_W = 46, SWAP_BTN_W = 36, BTN_H = 14, BTN_GAP = 4;
-    /** Kept free right of the columns, for the scrollbar. */
-    private static final int RIGHT_PAD = 14;
+    /** Kept free right of the headings, where the list has its scrollbar. */
+    private static final int BAR_PAD = KitScrollbar.SMALL_W + 1;
 
     /** Hook into the parent screen for live schematic block substitution. */
     public interface Substitutor {
@@ -81,9 +91,11 @@ public class MaterialsScreen extends Screen implements KitScaled {
     private List<Map.Entry<String, Integer>> shownUnknown = List.of();
     private List<Map.Entry<Item, Integer>> shownRows = List.of();
     private String query = "";
-    private final ScrollBar bar = new ScrollBar();
     private final Set<Item> pendingCrafts = new HashSet<>();
-    private int panelW, panelH, scroll = 0;
+    private Box list;
+    private Scroll listScroll;
+    /** The item under the mouse, for its tooltip. */
+    private @Nullable ItemStack hoveredStack;
     /** Next row to refresh from the network; see {@link #tick()}. */
     private int refreshRow = 0;
     private @Nullable Button craftAllButton;
@@ -130,15 +142,7 @@ public class MaterialsScreen extends Screen implements KitScaled {
         shownUnknown = typed.isEmpty() ? unknown : unknown.stream()
                 .filter(e -> typed.matches(field -> (MissingBlocks.name(e.getKey()) + "\n" + e.getKey())
                         .toLowerCase(Locale.ROOT))).toList();
-        scroll = Math.max(0, Math.min(scroll, rowCount() - visibleRows()));
-    }
-
-    private int rowCount() {
-        return shownUnknown.size() + shownRows.size();
-    }
-
-    private void scrollTo(int row) {
-        scroll = Math.max(0, Math.min(row, rowCount() - visibleRows()));
+        if (list != null) fillList();
     }
 
     private void openReplacePicker(String id) {
@@ -183,79 +187,284 @@ public class MaterialsScreen extends Screen implements KitScaled {
 
     @Override
     protected void init() {
+        list = null; // the layout fills a new one
+        listScroll = null;
+        boolean showCraft = hasAe2() && !isCreative();
+        boolean showSwap = canSwap();
+        int maxW = showCraft && showSwap ? 610 : (showCraft || showSwap ? 560 : 520);
+        ResizableBox box = LayoutParts.window("materials", maxW, 400, 380, 150);
+        box.gap(4).surface(KitUi::panel).padding(Insets.of(5, 6, 6, 6));
+        box.content(this::fill);
+        Box root = Box.column(Size.fill(), Size.fill()).align(Box.Align.CENTER, Box.Align.CENTER);
+        root.surface(KitUi::backdrop);
+        root.child(box);
+        addRenderableWidget(LayoutParts.view(this, root));
+        if (showCraft) queryAllRows();
+        // Their counts depend on what the network holds
+        else if (clipboardButton != null || bookmarkButton != null) queryAllRows();
+        updateResetSwapsButton();
+        updateExportButtons();
+    }
+
+    /** The window's contents, {@code innerW} wide; run again whenever its size changes. */
+    private void fill(Box box, int innerW, int innerH) {
         boolean ae2 = hasAe2(), creative = isCreative();
         boolean showCraft = ae2 && !creative;
         boolean showSwap = canSwap();
-        int maxW = showCraft && showSwap ? 610 : (showCraft || showSwap ? 560 : 520);
-        panelW = Math.min(width - 16, maxW);
-        panelH = Math.min(height - 16, 400);
-        int by = panelY() + panelH - 22;
-        int rightX = panelX() + panelW - 8;
-        addRenderableWidget(KitUi.display(this, SCALE).trigger(panelX() + panelW - 8 - 16, panelY() + 5));
+        double keepScroll = listScroll != null ? listScroll.offset() : 0;
 
-        rightX -= 70;
-        addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("gui.done"), b -> onClose())
-                .bounds(rightX, by, 70, 18).build());
-
-        if (showCraft) {
-            rightX -= 4 + 114;
-            craftAllButton = addRenderableWidget(ScreenWidgets.flatBuilder(
-                            Component.translatable("shapewright.screen.materials_craft_all_empty"),
-                            b -> requestAllMissing())
-                    .bounds(rightX, by, 114, 18).build());
-            craftAllButton.active = false;
-            queryAllRows();
-        } else {
-            craftAllButton = null;
-        }
-
-        if (showSwap) {
-            rightX -= 4 + 92;
-            resetSwapsButton = addRenderableWidget(ScreenWidgets.flatBuilder(
-                            Component.translatable("shapewright.screen.materials_reset_swaps_empty"),
-                            b -> resetSubstitutions())
-                    .bounds(rightX, by, 92, 18).build());
-            updateResetSwapsButton();
-        } else {
-            resetSwapsButton = null;
-        }
-
-        // The list-export buttons sit in the header, where there is room
-        int hx = panelX() + panelW - 8 - 16 - 6;
-        if (CreateClipboard.isAvailable()) {
-            hx -= 80;
-            clipboardButton = addRenderableWidget(ScreenWidgets.flatBuilder(
-                            Component.translatable("shapewright.screen.materials_clipboard"), b -> writeClipboard())
-                    .bounds(hx, panelY() + 5, 80, 16)
-                    .tooltip(Tooltip.create(Component.translatable("shapewright.screen.materials_clipboard_tip")))
-                    .build());
-            hx -= 4;
-        } else {
-            clipboardButton = null;
-        }
+        // Title and search, with the list-export buttons at the right, where there is room
+        Box header = Box.row(Size.fill(), Size.content()).gap(4).align(Box.Align.START, Box.Align.CENTER);
+        header.child(LayoutParts.text(title, Role.TEXT).margins(Insets.horizontal(2)));
+        int used = font.width(title) + 4 + 16 + 4;
+        clipboardButton = null;
+        bookmarkButton = null;
         if (JeiBookmarks.isAvailable()) {
-            hx -= 128;
-            bookmarkButton = addRenderableWidget(ScreenWidgets.flatBuilder(
-                            Component.translatable("shapewright.screen.materials_bookmark_empty"), b -> toggleBookmarks())
-                    .bounds(hx, panelY() + 5, 128, 16).build());
-        } else {
-            bookmarkButton = null;
+            bookmarkButton = LayoutParts.button(Component.translatable("shapewright.screen.materials_bookmark_empty"), 128, 16,
+                    this::toggleBookmarks);
+            used += 128 + 4;
         }
-        // Beside the title, up to whatever the header buttons left
-        int sx = panelX() + 14 + font.width(title);
-        SearchBox search = new SearchBox(font, sx, panelY() + 5, Math.max(60, Math.min(170, hx - sx - 8)), 16,
+        if (CreateClipboard.isAvailable()) {
+            clipboardButton = LayoutParts.button(Component.translatable("shapewright.screen.materials_clipboard"), 80, 16,
+                    this::writeClipboard);
+            clipboardButton.setTooltip(Tooltip.create(Component.translatable("shapewright.screen.materials_clipboard_tip")));
+            used += 80 + 4;
+        }
+        SearchBox search = new SearchBox(font, 0, 0, Math.max(60, Math.min(170, innerW - used - 8)), 16,
                 Component.translatable("shapewright.screen.palette_search")).explainSyntax();
         search.setValue(query);
         search.setResponder(text -> {
             query = text;
-            scroll = 0;
+            if (listScroll != null) listScroll.scrollTo(0);
             filter();
         });
-        addRenderableWidget(search);
-        filter(); // the panel has its size now
-        // Their counts depend on what the network holds
-        if ((clipboardButton != null || bookmarkButton != null) && !showCraft) queryAllRows();
-        updateExportButtons();
+        header.child(new Widget<>(search));
+        header.child(LayoutParts.space());
+        if (bookmarkButton != null) header.child(new Widget<>(bookmarkButton));
+        if (clipboardButton != null) header.child(new Widget<>(clipboardButton));
+        header.child(LayoutParts.cog(this, SCALE));
+        box.child(header);
+
+        Box totals = Box.row(Size.fill(), Size.content()).gap(6);
+        totals.padding(Insets.horizontal(2));
+        String sum = I18n.get("shapewright.screen.materials_total", total, rows.size());
+        totals.child(new Label(Size.fixed(font.width(sum)), () -> sum, KitText::secondary));
+        totals.child(new Label(Size.expand(), this::absentText, () -> KitUi.theme().accentGold));
+        if (creative) {
+            String text = I18n.get("shapewright.screen.materials_creative");
+            totals.child(new Label(Size.fixed(font.width(text)), () -> text, () -> KitUi.theme().accentGreen));
+        } else {
+            Label status = new Label(Size.fill(55), () -> statusText == null ? "" : statusText, () -> KitUi.color(statusRole));
+            totals.child(status);
+        }
+        box.child(totals);
+        Node divider = new Node(Size.fill(), Size.fixed(2));
+        divider.surface((g, x, y, w, h) -> KitUi.divider(g, x, y, w));
+        box.child(divider);
+
+        // Columns: block | needed | carried | AE2 | missing [| swap] [| craft]
+        Box headings = Box.row(Size.fill(), Size.content()).gap(BTN_GAP);
+        headings.padding(Insets.of(0, 0, 4, 4 + BAR_PAD));
+        headings.child(heading(Size.expand(), I18n.get("shapewright.screen.materials_block")));
+        headings.child(heading(Size.fixed(COL_W), I18n.get("shapewright.screen.materials_needed")));
+        headings.child(heading(Size.fixed(COL_W), I18n.get("shapewright.screen.materials_have")));
+        if (ae2) headings.child(heading(Size.fixed(COL_W), "AE2"));
+        headings.child(heading(Size.fixed(COL_W), I18n.get("shapewright.screen.materials_missing")));
+        if (showSwap) headings.child(heading(Size.fixed(SWAP_BTN_W), I18n.get("shapewright.screen.materials_swap")));
+        if (showCraft) headings.child(heading(Size.fixed(CRAFT_BTN_W), I18n.get("shapewright.screen.materials_craft")));
+        box.child(headings);
+
+        list = Box.column(Size.fill(), Size.content());
+        listScroll = LayoutParts.scroll(Size.fill(), Size.fill(), list);
+        listScroll.step(ROW_H * 3);
+        listScroll.id("materials-list");
+        Box well = Box.column(Size.fill(), Size.expand());
+        well.surface(KitUi::inset).padding(Insets.of(2));
+        well.child(listScroll);
+        box.child(well);
+
+        Box bottom = Box.row(Size.fill(), Size.content()).gap(4).align(Box.Align.END, Box.Align.CENTER);
+        craftAllButton = null;
+        resetSwapsButton = null;
+        if (showSwap) {
+            resetSwapsButton = LayoutParts.button(Component.translatable("shapewright.screen.materials_reset_swaps_empty"), 92, 18,
+                    this::resetSubstitutions);
+            bottom.child(new Widget<>(resetSwapsButton));
+        }
+        if (showCraft) {
+            craftAllButton = LayoutParts.button(Component.translatable("shapewright.screen.materials_craft_all_empty"), 114, 18,
+                    this::requestAllMissing);
+            craftAllButton.active = false;
+            bottom.child(new Widget<>(craftAllButton));
+        }
+        bottom.child(LayoutParts.place(Component.translatable("gui.done"), 70, 18, this::onClose));
+        box.child(bottom);
+
+        fillList();
+        listScroll.scrollTo(keepScroll);
+    }
+
+    private Label heading(Size width, String text) {
+        return new Label(width, () -> text, KitText::secondary);
+    }
+
+    private String absentText() {
+        int absent = 0;
+        Map<String, String> chosen = substitutor == null ? Map.of() : substitutor.substitutions();
+        for (var e : unknown) if (!chosen.containsKey(e.getKey())) absent += e.getValue();
+        return absent > 0 ? "·  " + I18n.get("shapewright.screen.missing_blocks", absent) : "";
+    }
+
+    private void fillList() {
+        list.clear();
+        int index = 0;
+        for (var e : shownUnknown) {
+            list.child(unknownRow(index, e.getKey(), e.getValue()));
+            index++;
+        }
+        for (var e : shownRows) {
+            list.child(itemRow(index, e.getKey(), e.getValue()));
+            index++;
+        }
+    }
+
+    private Box row(int index) {
+        Box row = Box.row(Size.fill(), Size.fixed(ROW_H)).gap(BTN_GAP).align(Box.Align.START, Box.Align.CENTER);
+        row.padding(Insets.horizontal(2));
+        row.surface((g, x, y, w, h) -> g.fill(x, y, x + w, y + h, index % 2 == 1 ? KitUi.theme().rowHoverFill : KitUi.theme().rowFill));
+        return row;
+    }
+
+    /** The block's picture and name; hovering the picture shows the item's tooltip. */
+    private Box blockCell(Supplier<ItemStack> stack, Supplier<String> name, IntSupplier color) {
+        Box cell = Box.row(Size.expand(), Size.content()).gap(4).align(Box.Align.START, Box.Align.CENTER);
+        cell.child(new Node(Size.fixed(16), Size.fixed(16)) {
+            @Override
+            protected void draw(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+                ItemStack now = stack.get();
+                g.renderItem(now, x(), y());
+                if (hovered() && mouseX >= 0) hoveredStack = now;
+            }
+        });
+        cell.child(new Label(Size.expand(), name, color));
+        return cell;
+    }
+
+    private Node unknownRow(int index, String id, int count) {
+        boolean showCraft = hasAe2() && !isCreative();
+        Box row = row(index);
+        Supplier<@Nullable Block> chosen = () -> {
+            String to = substitutor == null ? null : substitutor.substitutions().get(id);
+            ResourceLocation key = to == null ? null : ResourceLocation.tryParse(to);
+            return key == null ? null : BuiltInRegistries.BLOCK.getOptional(key).orElse(null);
+        };
+        Block block = chosen.get();
+        ItemStack stack = new ItemStack(block == null || block.asItem() == Items.AIR ? Items.BARRIER : block.asItem());
+        Box cell = blockCell(() -> stack, () -> MissingBlocks.name(id),
+                () -> block == null ? KitUi.theme().rowAccentGold : KitText.rowText());
+        cell.tooltip(Component.translatable("shapewright.screen.materials_not_in_game_tip", id));
+        row.child(cell);
+        row.child(new Label(Size.fixed(COL_W), () -> amount(count), KitText::rowText));
+        // What stands in for it, across the columns that have no number for a block the game lacks
+        String state = block == null ? I18n.get("shapewright.screen.materials_not_in_game") : "-> " + block.getName().getString();
+        int across = (hasAe2() ? 3 : 2) * COL_W + (hasAe2() ? 2 : 1) * BTN_GAP;
+        row.child(new Label(Size.fixed(across), () -> state,
+                () -> block == null ? KitUi.theme().rowAccentGold : KitUi.theme().rowAccentGreen));
+        CellButton swap = new CellButton(KitTheme::get, SWAP_BTN_W, BTN_H, () -> CellButton.Face.button(
+                I18n.get("shapewright.screen.materials_swap"), block != null,
+                Component.translatable("shapewright.screen.materials_not_in_game_tip", id)), () -> openReplacePicker(id));
+        swap.id("swap-" + index);
+        row.child(swap);
+        if (showCraft) row.child(new Node(Size.fixed(CRAFT_BTN_W), Size.fixed(0)));
+        return row;
+    }
+
+    private Node itemRow(int index, Item item, int needed) {
+        boolean ae2 = hasAe2(), creative = isCreative();
+        boolean showCraft = ae2 && !creative;
+        ItemStack stack = new ItemStack(item);
+        IntSupplier have = () -> minecraft != null && minecraft.player != null
+                ? InventoryHelper.findTotalItemsInInventory(minecraft.player, item) : 0;
+        IntSupplier net = () -> ae2 ? Math.max(0, AE2Integration.getCachedCount(item)) : 0;
+        IntSupplier missing = () -> creative ? 0 : Math.max(0, needed - have.getAsInt() - net.getAsInt());
+        Box row = row(index);
+        String name = stack.getHoverName().getString();
+        row.child(blockCell(() -> stack, () -> name, KitText::rowText));
+        row.child(new Label(Size.fixed(COL_W), () -> amount(needed), KitText::rowText));
+        row.child(new Label(Size.fixed(COL_W), () -> amount(have.getAsInt()),
+                () -> have.getAsInt() >= needed ? KitUi.theme().rowAccentGreen : KitText.rowText()));
+        if (ae2) {
+            row.child(new Label(Size.fixed(COL_W), () -> {
+                if (AE2Integration.shouldQueryCount(item)) PacketHandler.sendToServer(new QueryAE2CountC2SPacket(item));
+                return amount(net.getAsInt());
+            }, () -> KitUi.theme().accentBlue));
+        }
+        row.child(new Label(Size.fixed(COL_W), () -> missing.getAsInt() == 0 ? "✔" : amount(missing.getAsInt()),
+                () -> missing.getAsInt() == 0 ? KitUi.theme().rowAccentGreen : KitUi.theme().error));
+        if (canSwap()) {
+            if (item instanceof BlockItem bi) {
+                String blockId = BuiltInRegistries.BLOCK.getKey(bi.getBlock()).toString();
+                CellButton swap = new CellButton(KitTheme::get, SWAP_BTN_W, BTN_H, () -> {
+                    boolean swapped = substitutor.substitutions().containsValue(blockId);
+                    return CellButton.Face.button(I18n.get("shapewright.screen.materials_swap"), swapped,
+                            Component.translatable(swapped ? "shapewright.screen.materials_swap_tip_active"
+                                    : "shapewright.screen.materials_swap_tip"));
+                }, () -> openSwapPicker(item));
+                swap.id("swap-" + index);
+                row.child(swap);
+            } else {
+                row.child(new Node(Size.fixed(SWAP_BTN_W), Size.fixed(0)));
+            }
+        }
+        if (showCraft) {
+            row.child(new CellButton(KitTheme::get, CRAFT_BTN_W, BTN_H, () -> craftFace(item, missing.getAsInt()),
+                    () -> craft(item, needed)));
+        }
+        return row;
+    }
+
+    /** The craft column of a row: a button while something can be ordered, else what is under way. */
+    private CellButton.@Nullable Face craftFace(Item item, int missing) {
+        if (pendingCrafts.contains(item)) return CellButton.Face.note("    ...", KitText.rowMuted(), null);
+        int crafting = AE2Integration.getCachedCrafting(item);
+        if (missing > 0 && AE2Integration.isCachedCraftable(item) && missing > crafting) {
+            int toCraft = missing - crafting;
+            return CellButton.Face.button(I18n.get("shapewright.screen.materials_craft"), false, crafting > 0
+                    ? Component.translatable("shapewright.screen.materials_craft_tip_more", amount(toCraft), amount(crafting))
+                    : Component.translatable("shapewright.screen.materials_craft_tip", amount(toCraft)));
+        }
+        if (crafting > 0) {
+            return CellButton.Face.note(I18n.get("shapewright.screen.materials_crafting"), KitUi.theme().rowAccentGreen,
+                    Component.translatable("shapewright.screen.materials_crafting_tip", amount(crafting)));
+        }
+        return null;
+    }
+
+    private void craft(Item item, int needed) {
+        if (minecraft == null || minecraft.player == null) return;
+        int toCraft = needed - InventoryHelper.findTotalItemsInInventory(minecraft.player, item)
+                - Math.max(0, AE2Integration.getCachedCount(item)) - AE2Integration.getCachedCrafting(item);
+        if (toCraft > 0) sendCraftRequests(List.of(new CraftRequest(item, toCraft)));
+    }
+
+    /** The screen's surfaces are its own; vanilla's blur and dim stay out. */
+    @Override
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        if (craftAllButton != null) {
+            int count = craftableMissing().size();
+            craftAllButton.active = count > 0 && pendingCrafts.isEmpty();
+            craftAllButton.setMessage(count > 0
+                    ? Component.translatable("shapewright.screen.materials_craft_all", count)
+                    : Component.translatable("shapewright.screen.materials_craft_all_empty"));
+        }
+        updateResetSwapsButton();
+        hoveredStack = null;
+        super.render(g, mouseX, mouseY, partialTick);
+        if (hoveredStack != null) g.renderTooltip(font, hoveredStack, mouseX, mouseY);
     }
 
     /** The blocks still to be gathered, biggest first: what the Missing column shows. */
@@ -497,256 +706,11 @@ public class MaterialsScreen extends Screen implements KitScaled {
         };
     }
 
-    @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        int step = BlockGrid.scrollStep(visibleRows());
-        scrollTo(scroll + (scrollY > 0 ? -step : step));
-        return true;
-    }
-
-    @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (super.mouseClicked(mouseX, mouseY, button)) return true;
-        if (button != 0 || minecraft == null || minecraft.player == null) return false;
-        if (bar.press(mouseX, mouseY, barX(), listTop(), listHeight(), rowCount(), visibleRows(), scroll,
-                this::scrollTo)) return true;
-        boolean showCraft = hasAe2() && !isCreative();
-        boolean showSwap = canSwap();
-        int cSwap = swapColX(showCraft);
-        int cCraft = craftColX();
-        for (int r = 0; r < visibleRows(); r++) {
-            int i = r + scroll;
-            if (i >= rowCount()) break;
-            int y = listTop() + r * ROW_H;
-            int by = y + 1;
-            if (mouseY < by || mouseY >= by + BTN_H) continue;
-            if (i < shownUnknown.size()) {
-                if (mouseX < cSwap || mouseX >= cSwap + SWAP_BTN_W) continue;
-                openReplacePicker(shownUnknown.get(i).getKey());
-                return true;
-            }
-            i -= shownUnknown.size();
-            Item item = shownRows.get(i).getKey();
-            if (showSwap && item instanceof BlockItem
-                    && mouseX >= cSwap && mouseX < cSwap + SWAP_BTN_W) {
-                openSwapPicker(item);
-                return true;
-            }
-            if (showCraft && mouseX >= cCraft && mouseX < cCraft + CRAFT_BTN_W) {
-                if (pendingCrafts.contains(item) || !AE2Integration.isCachedCraftable(item)) return false;
-                int needed = shownRows.get(i).getValue();
-                int have = InventoryHelper.findTotalItemsInInventory(minecraft.player, item);
-                int net = Math.max(0, AE2Integration.getCachedCount(item));
-                int crafting = AE2Integration.getCachedCrafting(item);
-                int toCraft = needed - have - net - crafting;
-                if (toCraft > 0) {
-                    sendCraftRequests(List.of(new CraftRequest(item, toCraft)));
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
-        if (bar.drag(mouseY, listTop(), listHeight(), rowCount(), visibleRows(), this::scrollTo)) return true;
-        return super.mouseDragged(mouseX, mouseY, button, dx, dy);
-    }
-
-    @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        bar.release();
-        return super.mouseReleased(mouseX, mouseY, button);
-    }
-
-    @Override
-    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        KitUi.backdrop(g, 0, 0, width, height);
-        KitUi.panel(g, panelX(), panelY(), panelW, panelH);
-        // The list sits in a sunken well, under its column headings
-        KitUi.divider(g, panelX() + 6, panelY() + 31, panelW - 12);
-        KitUi.inset(g, panelX() + 4, listTop() - 3, panelW - 8, listHeight() + 4);
-    }
-
-    @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        boolean creative = isCreative();
-        boolean ae2 = hasAe2();
-        boolean showCraft = ae2 && !creative;
-        boolean showSwap = canSwap();
-        if (craftAllButton != null) {
-            int count = craftableMissing().size();
-            craftAllButton.active = count > 0 && pendingCrafts.isEmpty();
-            craftAllButton.setMessage(count > 0
-                    ? Component.translatable("shapewright.screen.materials_craft_all", count)
-                    : Component.translatable("shapewright.screen.materials_craft_all_empty"));
-        }
-        updateResetSwapsButton();
-
-        super.render(g, mouseX, mouseY, partialTick);
-        int px = panelX(), py = panelY();
-
-        GuiKitTheme t = KitUi.theme();
-        g.drawString(font, title, px + 8, py + 7, KitText.primary(), false);
-        String totals = I18n.get("shapewright.screen.materials_total", total, rows.size());
-        g.drawString(font, totals, px + 8, py + 23, KitText.secondary(), false);
-        int absent = 0;
-        Map<String, String> chosen = substitutor == null ? Map.of() : substitutor.substitutions();
-        for (var e : unknown) if (!chosen.containsKey(e.getKey())) absent += e.getValue();
-        if (absent > 0) {
-            g.drawString(font, "·  " + I18n.get("shapewright.screen.missing_blocks", absent),
-                    px + 16 + font.width(totals), py + 23, t.accentGold, false);
-        }
-        if (creative) {
-            g.drawString(font, I18n.get("shapewright.screen.materials_creative"), px + 200, py + 23, t.accentGreen, false);
-        } else if (statusText != null) {
-            int maxW = Math.max(80, panelW - 200);
-            String shown = font.plainSubstrByWidth(statusText, maxW);
-            g.drawString(font, shown, px + panelW - 8 - font.width(shown), py + 23, KitUi.color(statusRole), false);
-        }
-
-        // Columns: block | needed | carried | AE2 | missing [| swap] [| craft]
-        int cCraft = craftColX();
-        int cSwap = swapColX(showCraft);
-        int rightDataEdge = showSwap ? cSwap - 6 : (showCraft ? cCraft - 6 : px + panelW - RIGHT_PAD);
-        int cMiss = rightDataEdge - 58;
-        int cNet = cMiss - 58, cHave = cNet - 58, cNeed = cHave - 58;
-        int hy = py + 34;
-        int head = KitText.secondary();
-        g.drawString(font, I18n.get("shapewright.screen.materials_block"), px + 8, hy, head, false);
-        g.drawString(font, I18n.get("shapewright.screen.materials_needed"), cNeed, hy, head, false);
-        g.drawString(font, I18n.get("shapewright.screen.materials_have"), cHave, hy, head, false);
-        if (ae2) g.drawString(font, "AE2", cNet, hy, head, false);
-        g.drawString(font, I18n.get("shapewright.screen.materials_missing"), cMiss, hy, head, false);
-        if (showSwap) g.drawString(font, I18n.get("shapewright.screen.materials_swap"), cSwap, hy, head, false);
-        if (showCraft) g.drawString(font, I18n.get("shapewright.screen.materials_craft"), cCraft, hy, head, false);
-
-        Map<String, String> activeSubs = substitutor == null ? Map.of() : substitutor.substitutions();
-        ItemStack hovered = null;
-        Component hoveredTip = null;
-        for (int r = 0; r < visibleRows(); r++) {
-            int i = r + scroll;
-            if (i >= rowCount()) break;
-            int y = listTop() + r * ROW_H;
-            g.fill(px + 5, y - 2, px + panelW - 5, y + ROW_H - 2, r % 2 == 1 ? t.rowHoverFill : t.rowFill);
-            if (i < shownUnknown.size()) {
-                String id = shownUnknown.get(i).getKey();
-                ResourceLocation key = activeSubs.containsKey(id) ? ResourceLocation.tryParse(activeSubs.get(id)) : null;
-                Block block = key == null ? null : BuiltInRegistries.BLOCK.getOptional(key).orElse(null);
-                g.renderItem(new ItemStack(block == null || block.asItem() == Items.AIR ? Items.BARRIER : block.asItem()), px + 6, y);
-                g.drawString(font, font.plainSubstrByWidth(MissingBlocks.name(id), cNeed - px - 34), px + 26, y + 4,
-                        block == null ? t.rowAccentGold : KitText.rowText(), false);
-                g.drawString(font, amount(shownUnknown.get(i).getValue()), cNeed, y + 4, KitText.rowText(), false);
-                String state = block == null ? I18n.get("shapewright.screen.materials_not_in_game") : "-> " + block.getName().getString();
-                g.drawString(font, font.plainSubstrByWidth(state, cSwap - cHave - 6), cHave, y + 4, block == null ? t.rowAccentGold : t.rowAccentGreen, false);
-                int by = y + 1;
-                boolean overSwap = mouseX >= cSwap && mouseX < cSwap + SWAP_BTN_W && mouseY >= by && mouseY < by + BTN_H;
-                rowButton(g, cSwap, by, SWAP_BTN_W, I18n.get("shapewright.screen.materials_swap"),
-                        overSwap ? KitUi.State.HOVER : block != null ? KitUi.State.SELECTED : KitUi.State.NORMAL);
-                if (overSwap || mouseX >= px + 6 && mouseX < cNeed && mouseY >= y && mouseY < y + 16) {
-                    hoveredTip = Component.translatable("shapewright.screen.materials_not_in_game_tip", id);
-                }
-                continue;
-            }
-            Item item = shownRows.get(i - shownUnknown.size()).getKey();
-            int needed = shownRows.get(i - shownUnknown.size()).getValue();
-            ItemStack stack = new ItemStack(item);
-            g.renderItem(stack, px + 6, y);
-            g.drawString(font, font.plainSubstrByWidth(stack.getHoverName().getString(), cNeed - px - 34), px + 26, y + 4, KitText.rowText(), false);
-            if (mouseX >= px + 6 && mouseX < px + 22 && mouseY >= y && mouseY < y + 16) hovered = stack;
-
-            int have = minecraft != null && minecraft.player != null
-                    ? InventoryHelper.findTotalItemsInInventory(minecraft.player, item) : 0;
-            int net = 0;
-            boolean craftable = false;
-            int crafting = 0;
-            if (ae2) {
-                if (AE2Integration.shouldQueryCount(item)) PacketHandler.sendToServer(new QueryAE2CountC2SPacket(item));
-                net = Math.max(0, AE2Integration.getCachedCount(item));
-                craftable = AE2Integration.isCachedCraftable(item);
-                crafting = AE2Integration.getCachedCrafting(item);
-            }
-            int missing = creative ? 0 : Math.max(0, needed - have - net);
-            g.drawString(font, amount(needed), cNeed, y + 4, KitText.rowText(), false);
-            g.drawString(font, amount(have), cHave, y + 4, have >= needed ? t.rowAccentGreen : KitText.rowText(), false);
-            if (ae2) g.drawString(font, amount(net), cNet, y + 4, t.accentBlue, false);
-            g.drawString(font, missing == 0 ? "✔" : amount(missing), cMiss, y + 4, missing == 0 ? t.rowAccentGreen : t.error, false);
-
-            int by = y + 1;
-            if (showSwap && item instanceof BlockItem bi) {
-                String blockId = BuiltInRegistries.BLOCK.getKey(bi.getBlock()).toString();
-                boolean isSwapped = activeSubs.containsValue(blockId);
-                boolean overSwap = mouseX >= cSwap && mouseX < cSwap + SWAP_BTN_W && mouseY >= by && mouseY < by + BTN_H;
-                rowButton(g, cSwap, by, SWAP_BTN_W, I18n.get("shapewright.screen.materials_swap"),
-                        overSwap ? KitUi.State.HOVER : isSwapped ? KitUi.State.SELECTED : KitUi.State.NORMAL);
-                if (overSwap) {
-                    hoveredTip = Component.translatable(isSwapped
-                            ? "shapewright.screen.materials_swap_tip_active"
-                            : "shapewright.screen.materials_swap_tip");
-                }
-            }
-
-            if (showCraft) {
-                boolean overBtn = mouseX >= cCraft && mouseX < cCraft + CRAFT_BTN_W && mouseY >= by && mouseY < by + BTN_H;
-                if (pendingCrafts.contains(item)) {
-                    g.drawString(font, "...", cCraft + 16, y + 4, KitText.rowMuted(), false);
-                } else if (missing > 0 && craftable) {
-                    int toCraft = missing - crafting;
-                    if (toCraft > 0) {
-                        rowButton(g, cCraft, by, CRAFT_BTN_W, I18n.get("shapewright.screen.materials_craft"),
-                                overBtn ? KitUi.State.HOVER : KitUi.State.NORMAL);
-                        if (overBtn) {
-                            hoveredTip = crafting > 0
-                                    ? Component.translatable("shapewright.screen.materials_craft_tip_more", amount(toCraft), amount(crafting))
-                                    : Component.translatable("shapewright.screen.materials_craft_tip", amount(toCraft));
-                        }
-                    } else {
-                        String lbl = I18n.get("shapewright.screen.materials_crafting");
-                        g.drawString(font, lbl, cCraft, y + 4, t.rowAccentGreen, false);
-                        if (overBtn) hoveredTip = Component.translatable("shapewright.screen.materials_crafting_tip", amount(crafting));
-                    }
-                } else if (crafting > 0) {
-                    String lbl = I18n.get("shapewright.screen.materials_crafting");
-                    g.drawString(font, lbl, cCraft, y + 4, t.rowAccentGreen, false);
-                    if (overBtn) hoveredTip = Component.translatable("shapewright.screen.materials_crafting_tip", amount(crafting));
-                }
-            }
-        }
-        bar.render(g, barX(), listTop(), listHeight(), rowCount(), visibleRows(), scroll, mouseX, mouseY);
-        if (rowCount() > visibleRows()) {
-            g.drawString(font, (scroll + 1) + "–" + Math.min(rowCount(), scroll + visibleRows()) + " / " + rowCount()
-                    + "  " + I18n.get("shapewright.screen.scroll_for_more"), px + 8, py + panelH - 17, KitText.secondary(), false);
-        }
-        if (hovered != null) g.renderTooltip(font, hovered, mouseX, mouseY);
-        else if (hoveredTip != null) g.renderTooltip(font, hoveredTip, mouseX, mouseY);
-    }
-
-    /** A button drawn into a list row: the kit face and its contrast-checked label. */
-    private void rowButton(GuiGraphics g, int x, int y, int w, String label, KitUi.State state) {
-        KitUi.button(g, x, y, w, BTN_H, state);
-        GuiKitTheme t = KitUi.theme();
-        boolean hovered = state == KitUi.State.HOVER;
-        g.drawString(font, font.plainSubstrByWidth(label, w - 4), x + Math.max(2, (w - font.width(label)) / 2),
-                t.buttonTextY(y, BTN_H, true, hovered), KitUi.buttonText(state), false);
-    }
-
     /** "130" or "2 st + 2" once it is at least a stack. */
     private static String amount(int n) {
         if (n < 64) return String.valueOf(n);
         int stacks = n / 64, rest = n % 64;
         return rest == 0 ? stacks + " st" : stacks + " st + " + rest;
-    }
-
-    private int panelX() { return (width - panelW) / 2; }
-    private int panelY() { return (height - panelH) / 2; }
-    private int listTop() { return panelY() + 48; }
-    private int visibleRows() { return Math.max(1, (panelH - 48 - 24) / ROW_H); }
-    private int listHeight() { return visibleRows() * ROW_H - 2; }
-    private int barX() { return panelX() + panelW - 5 - ScrollBar.WIDTH; }
-    private int craftColX() { return panelX() + panelW - CRAFT_BTN_W - RIGHT_PAD; }
-    private int swapColX(boolean showCraft) {
-        return showCraft ? craftColX() - BTN_GAP - SWAP_BTN_W : panelX() + panelW - SWAP_BTN_W - RIGHT_PAD;
     }
 
     @Override

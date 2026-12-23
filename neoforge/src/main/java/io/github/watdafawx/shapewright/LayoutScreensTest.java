@@ -370,6 +370,9 @@ final class LayoutScreensTest {
         resize(seq, "equation", () -> new EquationStudioScreen(null, ShapeParams.defaults(ShapeType.EQUATION), p -> {}));
         resize(seq, "palette", () -> new PaletteScreen(null));
         resize(seq, "floor-designer", () -> new FloorDesignerScreen(null, name -> {}));
+        resize(seq, "materials", () -> new io.github.watdafawx.shapewright.screen.MaterialsScreen(null,
+                java.util.Map.of(net.minecraft.world.item.Items.STONE, 640, net.minecraft.world.item.Items.OAK_PLANKS, 12)));
+        resize(seq, "schematic-library", () -> new io.github.watdafawx.shapewright.screen.SchematicLibraryScreen(null, "", n -> {}));
         resize(seq, "shape-generator", io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen::new);
         close(seq, gameScale);
         return seq;

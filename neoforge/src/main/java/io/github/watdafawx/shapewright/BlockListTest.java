@@ -192,13 +192,14 @@ final class BlockListTest {
                 .check("right-click-clears-materials", () -> ((List<?>) field(screen(), "shownRows")).size() == 61
                         ? List.of() : List.of("still narrowed"))
                 .run(() -> {
-                    int panelW = (int) field(screen(), "panelW"), panelH = (int) field(screen(), "panelH");
-                    int x = (screen().width - panelW) / 2 + panelW - 8, top = (screen().height - panelH) / 2 + 48;
-                    screen().mouseClicked(x, top + (panelH - 72) / 20 * 20 - 4, 0);
-                    screen().mouseReleased(x, top + (panelH - 72) / 20 * 20 - 4, 0);
+                    var list = KitScreensTest.node(screen(), "materials-list");
+                    int x = list.x() + list.width() - 2, y = list.y() + list.height() - 4;
+                    screen().mouseClicked(x, y, 0);
+                    screen().mouseReleased(x, y, 0);
                 }).waitTicks(5)
-                .check("materials-scrollbar-jumps", () -> (int) field(screen(), "scroll") > 0 ? List.of()
-                        : List.of("not scrolled"))
+                .check("materials-scrollbar-jumps", () ->
+                        ((io.github.watdafawx.foxui.layout.Scroll) KitScreensTest.node(screen(), "materials-list")).offset() > 0
+                                ? List.of() : List.of("not scrolled"))
                 .run(() -> {
                     mc().setScreen(null);
                     PaletteClientState.setPalette(before[0]);
@@ -225,7 +226,7 @@ final class BlockListTest {
     }
 
     private static SearchBox search() {
-        for (var child : screen().children()) {
+        for (var child : KitScreensTest.widgets(screen())) {
             if (child instanceof SearchBox box) return box;
         }
         throw new IllegalStateException("no search box on " + screen());

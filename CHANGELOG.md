@@ -1,3 +1,10 @@
+## 5.19.73
+
+Update the client.
+
+- The Schematic Library and Materials screens can be resized by their edges and keep the size you choose.
+- A long group title in the Shape Generator's library no longer cuts off its count.
+
 ## 5.19.72
 
 Update the client.

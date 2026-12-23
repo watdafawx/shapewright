@@ -4,7 +4,16 @@ import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitText;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScaled;
-import io.github.watdafawx.foxui.KitScrollbar;
+import io.github.watdafawx.foxui.KitButton;
+import io.github.watdafawx.foxui.layout.Box;
+import io.github.watdafawx.foxui.layout.Insets;
+import io.github.watdafawx.foxui.layout.Label;
+import io.github.watdafawx.foxui.layout.LayoutView;
+import io.github.watdafawx.foxui.layout.Node;
+import io.github.watdafawx.foxui.layout.ResizableBox;
+import io.github.watdafawx.foxui.layout.Scroll;
+import io.github.watdafawx.foxui.layout.Size;
+import io.github.watdafawx.foxui.layout.Widget;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import io.github.watdafawx.shapewright.config.ClientConfig;
@@ -12,8 +21,6 @@ import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary.Entry;
 import io.github.watdafawx.shapewright.screen.SchematicLibraryFilter.FolderCount;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
@@ -42,7 +49,7 @@ public class SchematicLibraryScreen extends Screen implements KitScaled {
     /** Remembered between openings. */
     private static int sizeLevel = 1;
 
-    private static final int GAP = 4, BAR = KitScrollbar.SMALL_W, DOUBLE_CLICK_MS = 400, MENU_ROW = 12, MENU_ROWS = 12;
+    private static final int GAP = 4, DOUBLE_CLICK_MS = 400;
     /** Hover preview: picture resolution, how long the pointer rests on a card before it shows, its largest size on screen. */
     private static final int HOVER_SIDE = 256, HOVER_DELAY_MS = 250, HOVER_MAX = 160;
 
@@ -67,16 +74,16 @@ public class SchematicLibraryScreen extends Screen implements KitScaled {
     private @Nullable String selected;
     private boolean scrollToSelected;
     private boolean loaded;
-    private int scroll;
 
-    private int panelW, panelH;
-    private EditBox search;
-    private Button folderButton, useButton;
+    private LayoutView view;
+    private Box grid;
+    private Scroll gridScroll;
+    private final List<Card> cards = new ArrayList<>();
+    private SearchBox search;
+    private KitButton folderButton, useButton;
+    /** The card under the mouse in this frame. */
+    private @Nullable Entry hovered;
 
-    private boolean draggingBar;
-    private int barGrab;
-    private boolean menuOpen;
-    private int menuScroll;
     private long lastClickAt;
     private @Nullable String lastClickName;
 
@@ -112,19 +119,9 @@ public class SchematicLibraryScreen extends Screen implements KitScaled {
 
     // ---- layout ---------------------------------------------------------------------------------------
 
-    private int panelX() { return (width - panelW) / 2; }
-    private int panelY() { return (height - panelH) / 2; }
-    private int gridX() { return panelX() + 6; }
-    private int gridY() { return panelY() + 46; }
-    private int gridW() { return panelW - 12; }
-    private int gridH() { return panelH - 46 - 46; }
     private int thumbSize() { return THUMB_SIZES[sizeLevel]; }
     private int cardW() { return Math.max(thumbSize() + 8, 84); }
     private int cardH() { return thumbSize() + 8 + 3 * 10 + 2; }
-    private int cols() { return Math.max(1, (gridW() - BAR - 4 + GAP) / (cardW() + GAP)); }
-    private int rowCount() { return (shown.size() + cols() - 1) / cols(); }
-    private int contentH() { return rowCount() * (cardH() + GAP); }
-    private int maxScroll() { return Math.max(0, contentH() - gridH()); }
 
     @Override
     protected void init() {
@@ -138,58 +135,133 @@ public class SchematicLibraryScreen extends Screen implements KitScaled {
                     : SchematicLibraryFilter.ALL;
             shown = SchematicLibraryFilter.filter(all, query, folder);
         }
-        panelW = Math.min(width - 16, 780);
-        panelH = Math.min(height - 16, 500);
-        int px = panelX(), py = panelY();
+        view = null;
+        gridScroll = null;
+        ResizableBox box = LayoutParts.window("schematic-library", 780, 500, 380, 200);
+        box.gap(4).surface(KitUi::panel).padding(Insets.of(5, 6, 6, 6));
+        box.content(this::fill);
+        Box root = Box.column(Size.fill(), Size.fill()).align(Box.Align.CENTER, Box.Align.CENTER);
+        root.surface(KitUi::backdrop);
+        root.child(box);
+        view = LayoutParts.view(this, root);
+        addRenderableWidget(view);
+        setFocused(view);
+        view.setFocused(search);
+        if (scrollToSelected) {
+            scrollToSelected = false;
+            scrollTo(selected);
+        }
+    }
 
-        addRenderableWidget(KitUi.display(this, SCALE).trigger(px + panelW - 6 - 16, py + 4));
-        search = new SearchBox(font, px + 6, py + 22, 150, 18, Component.translatable("shapewright.library.search"));
+    /** The window's contents, {@code innerW} wide; run again whenever its size changes. */
+    private void fill(Box box, int innerW, int innerH) {
+        double keepScroll = gridScroll != null ? gridScroll.offset() : 0;
+
+        Box header = Box.row(Size.fill(), Size.content()).gap(10).align(Box.Align.START, Box.Align.CENTER);
+        header.padding(Insets.horizontal(2));
+        header.child(LayoutParts.text(title, KitUi.Role.TEXT));
+        header.child(new Label(Size.expand(), this::countText, KitText::secondary));
+        header.child(LayoutParts.cog(this, SCALE));
+        box.child(header);
+
+        Box tools = Box.row(Size.fill(), Size.content()).gap(4).align(Box.Align.START, Box.Align.CENTER);
+        int searchW = Math.max(70, Math.min(150, innerW / 4));
+        search = new SearchBox(font, 0, 0, searchW, 18, Component.translatable("shapewright.library.search"));
         search.setValue(query);
         search.setResponder(text -> {
             query = text;
             applyFilter();
         });
-        addRenderableWidget(search);
-        setInitialFocus(search);
-
-        folderButton = addRenderableWidget(ScreenWidgets.flatBuilder(folderLabel(), b -> {
-                    menuOpen = !menuOpen;
-                    menuScroll = 0;
-                })
-                .bounds(px + 160, py + 22, Math.min(190, Math.max(100, panelW - 6 - 160 - 3 * 20 - 80 - 14)), 18).build());
+        tools.child(new Widget<>(search));
+        int folderW = Math.max(90, Math.min(190, innerW - searchW - 3 * 20 - 70 - 16));
+        folderButton = LayoutParts.dropMenu(this, folderLabel(), folderW, 18,
+                () -> menuValues().stream().map(this::menuLabel).toList(), menuLabel(folder),
+                i -> setFolder(menuValues().get(i)));
+        tools.child(new Widget<>(folderButton));
+        Box sizes = Box.row(Size.content(), Size.content());
         String[] sizeKeys = {"small", "medium", "large"};
-        int sx = folderButton.getX() + folderButton.getWidth() + 4;
         for (int i = 0; i < 3; i++) {
             int level = i;
-            Button size = ScreenWidgets.flatBuilder(Component.translatable("shapewright.library.size_" + sizeKeys[i]), b -> setSizeLevel(level))
-                    .bounds(sx + i * 20, py + 22, 20, 18)
-                    .tooltip(Tooltip.create(Component.translatable("shapewright.library.size_" + sizeKeys[i] + ".tooltip"))).build();
-            addRenderableWidget(size);
+            KitButton size = LayoutParts.button(Component.translatable("shapewright.library.size_" + sizeKeys[i]), 20, 18,
+                    () -> setSizeLevel(level));
+            size.setTooltip(Tooltip.create(Component.translatable("shapewright.library.size_" + sizeKeys[i] + ".tooltip")));
+            size.setSelected(sizeLevel == level);
+            sizes.child(new Widget<>(size));
         }
-        addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("shapewright.library.reload"), b -> reload())
-                .bounds(px + panelW - 6 - 70, py + 22, 70, 18)
-                .tooltip(Tooltip.create(Component.translatable("shapewright.library.reload.tooltip"))).build());
+        tools.child(sizes);
+        tools.child(LayoutParts.space());
+        KitButton reload = LayoutParts.button(Component.translatable("shapewright.library.reload"), 70, 18, this::reload);
+        reload.setTooltip(Tooltip.create(Component.translatable("shapewright.library.reload.tooltip")));
+        tools.child(new Widget<>(reload));
+        box.child(tools);
 
-        int by = py + panelH - 30;
-        useButton = addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("shapewright.library.use"), b -> pick())
-                .bounds(px + panelW - 6 - 70 - 4 - 80, by, 80, 20).build());
-        addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("gui.cancel"), b -> onClose())
-                .bounds(px + panelW - 6 - 70, by, 70, 20).build());
+        grid = Box.wrap(Size.fill(), Size.content()).gap(GAP);
+        gridScroll = LayoutParts.scroll(Size.fill(), Size.fill(), grid);
+        gridScroll.step((cardH() + GAP) / 2);
+        gridScroll.id("library-grid");
+        Box well = Box.column(Size.fill(), Size.expand());
+        well.surface(KitUi::inset).padding(Insets.of(2));
+        well.child(gridScroll);
+        box.child(well);
+
+        Box bottom = Box.row(Size.fill(), Size.content()).gap(4).align(Box.Align.START, Box.Align.CENTER);
+        Box info = Box.column(Size.expand(), Size.content()).gap(3);
+        info.padding(Insets.horizontal(2));
+        info.child(new Label(Size.fill(), () -> {
+            Entry entry = selectedEntry();
+            return entry == null ? I18n.get("shapewright.library.hint") : entry.name();
+        }, () -> selectedEntry() == null ? KitUi.muted() : KitUi.text()));
+        info.child(new Label(Size.fill(), this::detailText,
+                () -> selectedEntry() != null && !usable(selectedEntry()) ? KitUi.theme().error : KitUi.muted()));
+        bottom.child(info);
+        useButton = LayoutParts.button(Component.translatable("shapewright.library.use"), 80, 20, this::pick);
         useButton.active = usable(selectedEntry());
+        bottom.child(new Widget<>(useButton));
+        bottom.child(LayoutParts.place(Component.translatable("gui.cancel"), 70, 20, this::onClose));
+        box.child(bottom);
 
-        if (scrollToSelected) {
-            scrollToSelected = false;
-            scrollTo(selected);
+        fillGrid();
+        gridScroll.scrollTo(keepScroll);
+    }
+
+    private void fillGrid() {
+        grid.clear();
+        cards.clear();
+        if (shown.isEmpty()) {
+            List<String> lines = new ArrayList<>();
+            if (all.isEmpty()) {
+                lines.add(I18n.get("shapewright.library.empty_title"));
+                lines.add(I18n.get("shapewright.library.empty_help"));
+                lines.add("  config/shapewright/schematics");
+                lines.add("  schematics");
+                lines.add(I18n.get("shapewright.library.empty_extra"));
+            } else {
+                lines.add(I18n.get("shapewright.library.no_match"));
+            }
+            Box empty = Box.column(Size.fill(), Size.content()).gap(1);
+            empty.padding(Insets.of(4));
+            for (int i = 0; i < lines.size(); i++) {
+                boolean first = i == 0;
+                empty.child(LayoutParts.text(Component.literal(lines.get(i)), () -> first ? KitText.rowText() : KitText.rowMuted())
+                        .margins(Insets.bottom(first ? 4 : 0)));
+            }
+            grid.child(empty);
+            return;
         }
-        scroll = Math.max(0, Math.min(scroll, maxScroll()));
+        for (Entry entry : shown) {
+            Card card = new Card(entry);
+            cards.add(card);
+            grid.child(card);
+        }
     }
 
     // ---- state ----------------------------------------------------------------------------------------
 
     private void applyFilter() {
         shown = SchematicLibraryFilter.filter(all, query, folder);
-        scroll = 0;
-        menuOpen = false;
+        if (gridScroll == null) return;
+        gridScroll.scrollTo(0);
+        fillGrid();
     }
 
     private void reload() {
@@ -203,11 +275,11 @@ public class SchematicLibraryScreen extends Screen implements KitScaled {
         thumbs = new SchematicThumbs();
         large.close();
         large = new SchematicThumbs(HOVER_SIDE);
-        int keep = scroll;
+        double keep = gridScroll.offset();
         applyFilter();
-        scroll = Math.min(keep, maxScroll());
-        if (folderButton != null) folderButton.setMessage(folderLabel());
-        if (useButton != null) useButton.active = usable(selectedEntry());
+        gridScroll.scrollTo(keep);
+        folderButton.setMessage(folderLabel());
+        useButton.active = usable(selectedEntry());
     }
 
     private boolean usable(@Nullable Entry entry) {
@@ -217,6 +289,8 @@ public class SchematicLibraryScreen extends Screen implements KitScaled {
     private void setSizeLevel(int level) {
         if (level == sizeLevel) return;
         sizeLevel = level;
+        // The buttons show which size is on, and the cards change: build the window again
+        rebuildWidgets();
         scrollTo(selected);
     }
 
@@ -224,15 +298,13 @@ public class SchematicLibraryScreen extends Screen implements KitScaled {
         folder = value;
         ClientConfig.INSTANCE.setLastSchematicFolder(value);
         ClientConfig.INSTANCE.save();
-        folderButton.setMessage(folderLabel());
+        // The menu marks the folder picked when it was built
+        rebuildWidgets();
         applyFilter();
     }
 
     private Component folderLabel() {
-        String text;
-        if (folder == SchematicLibraryFilter.ALL) text = menuLabel(SchematicLibraryFilter.ALL);
-        else text = menuLabel(folder);
-        return Component.literal("▼ " + trim(text, folderButton == null ? 150 : folderButton.getWidth() - 24));
+        return Component.literal(menuLabel(folder));
     }
 
     /** Entries of the folder menu: every folder, then each folder, loose files last. */
@@ -259,6 +331,26 @@ public class SchematicLibraryScreen extends Screen implements KitScaled {
         return i < 0 ? null : all.get(i);
     }
 
+    private String countText() {
+        return shown.size() == all.size()
+                ? (all.size() == 1 ? I18n.get("shapewright.library.count_one")
+                        : I18n.get("shapewright.library.count", SchematicLibraryFilter.count(all.size())))
+                : I18n.get("shapewright.library.count_filtered", SchematicLibraryFilter.count(shown.size()),
+                        SchematicLibraryFilter.count(all.size()));
+    }
+
+    private String detailText() {
+        Entry entry = selectedEntry();
+        if (entry == null) return "";
+        String reason = unavailable.apply(entry);
+        return reason != null ? reason : details(entry);
+    }
+
+    private static String details(Entry entry) {
+        String folderText = entry.folder().isEmpty() ? I18n.get("shapewright.library.loose") : entry.folder();
+        return folderText + " · " + entry.ext() + " · " + SchematicLibraryFilter.formatBytes(entry.bytes());
+    }
+
     private void select(Entry entry) {
         selected = entry.name();
         if (useButton != null) useButton.active = usable(entry);
@@ -274,108 +366,16 @@ public class SchematicLibraryScreen extends Screen implements KitScaled {
     /** Scrolls so the named schematic's row is in the middle of the grid (nothing when it is not listed). */
     private void scrollTo(@Nullable String name) {
         int i = SchematicLibraryFilter.indexOf(shown, name);
-        if (i < 0) {
-            scroll = Math.min(scroll, maxScroll());
-            return;
-        }
-        int row = i / cols();
-        scroll = Math.max(0, Math.min(maxScroll(), row * (cardH() + GAP) - (gridH() - cardH()) / 2));
+        if (i < 0 || i >= cards.size()) return;
+        view.layout();
+        Card card = cards.get(i);
+        gridScroll.scrollTo(gridScroll.offset() + card.y() - gridScroll.y() - (gridScroll.height() - card.height()) / 2.0);
     }
 
     // ---- input ----------------------------------------------------------------------------------------
 
-    /** The index in {@link #shown} of the card under the point, or -1. */
-    private int cardAt(double mx, double my) {
-        if (mx < gridX() || mx >= gridX() + gridW() - BAR - 2 || my < gridY() || my >= gridY() + gridH()) return -1;
-        int rowH = cardH() + GAP, colW = cardW() + GAP;
-        double y = my - gridY() + scroll, x = mx - gridX();
-        int row = (int) (y / rowH), col = (int) (x / colW);
-        if (y % rowH >= cardH() || x % colW >= cardW() || col >= cols()) return -1;
-        int i = row * cols() + col;
-        return i < shown.size() ? i : -1;
-    }
-
-    private int menuX() { return folderButton.getX(); }
-    private int menuY() { return folderButton.getY() + folderButton.getHeight(); }
-    private int menuW() { return Math.max(folderButton.getWidth(), 230); }
-    private int menuVisibleRows() { return Math.min(MENU_ROWS, menuValues().size()); }
-    private int menuMaxScroll() { return Math.max(0, menuValues().size() - menuVisibleRows()); }
-
-    private boolean inMenu(double mx, double my) {
-        return mx >= menuX() && mx < menuX() + menuW() && my >= menuY() && my < menuY() + menuVisibleRows() * MENU_ROW;
-    }
-
-    @Override
-    public boolean mouseClicked(double mx, double my, int button) {
-        if (menuOpen) {
-            if (inMenu(mx, my)) {
-                List<String> values = menuValues();
-                int i = menuScroll + (int) ((my - menuY()) / MENU_ROW);
-                if (i >= 0 && i < values.size()) setFolder(values.get(i));
-                menuOpen = false;
-                return true;
-            }
-            if (!folderButton.isMouseOver(mx, my)) {
-                menuOpen = false;
-                return true;
-            }
-        }
-        if (super.mouseClicked(mx, my, button)) return true;
-        if (button != 0) return false;
-        int max = maxScroll();
-        int barX = gridX() + gridW() - BAR;
-        if (max > 0 && mx >= barX && mx < barX + BAR && my >= gridY() && my < gridY() + gridH()) {
-            int thumbH = barThumbH(), thumbY = barThumbY(thumbH);
-            barGrab = my >= thumbY && my < thumbY + thumbH ? (int) my - thumbY : thumbH / 2;
-            draggingBar = true;
-            dragBarTo(my);
-            return true;
-        }
-        int i = cardAt(mx, my);
-        if (i >= 0) {
-            Entry entry = shown.get(i);
-            long now = System.currentTimeMillis();
-            boolean twice = entry.name().equals(lastClickName) && now - lastClickAt <= DOUBLE_CLICK_MS;
-            select(entry);
-            lastClickName = entry.name();
-            lastClickAt = now;
-            if (twice) pick();
-            return true;
-        }
-        return false;
-    }
-
-    @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        if (draggingBar) {
-            dragBarTo(my);
-            return true;
-        }
-        return super.mouseDragged(mx, my, button, dx, dy);
-    }
-
-    @Override
-    public boolean mouseReleased(double mx, double my, int button) {
-        draggingBar = false;
-        return super.mouseReleased(mx, my, button);
-    }
-
-    @Override
-    public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
-        if (menuOpen) {
-            if (inMenu(mx, my)) menuScroll = Math.max(0, Math.min(menuMaxScroll(), menuScroll - (int) Math.signum(scrollY)));
-            return true;
-        }
-        scroll = Math.max(0, Math.min(maxScroll(), scroll - (int) Math.round(scrollY * (cardH() + GAP) / 2.0)));
-        return true;
-    }
-
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
-        if (menuOpen && key == GLFW.GLFW_KEY_ESCAPE) {
-            menuOpen = false;
-            return true;
-        }
         if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
             if (selectedEntry() == null && !shown.isEmpty()) select(shown.getFirst());
             if (selectedEntry() != null) {
@@ -386,78 +386,51 @@ public class SchematicLibraryScreen extends Screen implements KitScaled {
         return super.keyPressed(key, scan, mods);
     }
 
-    private int barThumbH() {
-        return KitScrollbar.THUMB_H;
-    }
-
-    private int barThumbY(int thumbH) {
-        int max = maxScroll();
-        return gridY() + (max == 0 ? 0 : (int) ((long) scroll * (gridH() - thumbH) / max));
-    }
-
-    private void dragBarTo(double my) {
-        int thumbH = barThumbH(), room = gridH() - thumbH;
-        if (room <= 0) return;
-        double fraction = (my - barGrab - gridY()) / room;
-        scroll = Math.max(0, Math.min(maxScroll(), (int) Math.round(fraction * maxScroll())));
-    }
-
     // ---- drawing --------------------------------------------------------------------------------------
 
+    /** One schematic in the grid; drawn (and its picture loaded) only while it is in sight. */
+    private class Card extends Node {
+        private final Entry entry;
+
+        Card(Entry entry) {
+            super(Size.fixed(cardW()), Size.fixed(cardH()));
+            this.entry = entry;
+        }
+
+        @Override
+        protected void draw(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            boolean over = mouseX >= 0 && hovered() && ShapeKit.POPOVERS.open(SchematicLibraryScreen.this) == null;
+            if (over) SchematicLibraryScreen.this.hovered = entry;
+            drawCard(g, entry, x(), y(), over);
+        }
+
+        @Override
+        public boolean mouseClicked(double mouseX, double mouseY, int button) {
+            if (button != 0) return false;
+            long now = System.currentTimeMillis();
+            boolean twice = entry.name().equals(lastClickName) && now - lastClickAt <= DOUBLE_CLICK_MS;
+            select(entry);
+            lastClickName = entry.name();
+            lastClickAt = now;
+            if (twice) pick();
+            return true;
+        }
+    }
+
+    /** The screen's surfaces are its own; vanilla's blur and dim stay out. */
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        KitUi.backdrop(g, 0, 0, width, height);
-        int px = panelX(), py = panelY();
-        KitUi.panel(g, px, py, panelW, panelH);
-        KitUi.divider(g, px + 6, py + panelH - 42, panelW - 12);
-        KitUi.inset(g, gridX() - 1, gridY() - 1, gridW() + 2, gridH() + 2);
     }
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        boolean overMenu = menuOpen && (inMenu(mouseX, mouseY) || folderButton.isMouseOver(mouseX, mouseY));
-        super.render(g, overMenu ? -1 : mouseX, overMenu ? -1 : mouseY, partialTick);
-        int px = panelX(), py = panelY();
-        GuiKitTheme t = KitUi.theme();
-        g.drawString(font, title, px + 8, py + 7, KitText.primary(), false);
-        String count = shown.size() == all.size()
-                ? (all.size() == 1 ? I18n.get("shapewright.library.count_one")
-                        : I18n.get("shapewright.library.count", SchematicLibraryFilter.count(all.size())))
-                : I18n.get("shapewright.library.count_filtered", SchematicLibraryFilter.count(shown.size()),
-                        SchematicLibraryFilter.count(all.size()));
-        g.drawString(font, count, px + 8 + font.width(title) + 10, py + 7, KitText.secondary(), false);
-
-        int hovered = menuOpen ? -1 : cardAt(mouseX, mouseY);
-        renderGrid(g, hovered);
-        renderBottom(g);
-
-        renderHoverPreview(g, hovered < 0 ? null : shown.get(hovered), mouseX, mouseY);
-        if (menuOpen) renderMenu(g, mouseX, mouseY);
-    }
-
-    private void renderGrid(GuiGraphics g, int hovered) {
-        int gx = gridX(), gy = gridY(), gw = gridW(), gh = gridH();
-        if (shown.isEmpty()) {
-            renderEmpty(g, gx + 4, gy + 6, gw - 8);
-            return;
-        }
-        int rowH = cardH() + GAP, cols = cols();
-        int first = scroll / rowH, last = Math.min(rowCount() - 1, (scroll + gh) / rowH);
-        g.enableScissor(gx, gy, gx + gw, gy + gh);
-        for (int r = first; r <= last; r++) {
-            for (int c = 0; c < cols; c++) {
-                int i = r * cols + c;
-                if (i >= shown.size()) break;
-                drawCard(g, shown.get(i), gx + c * (cardW() + GAP), gy + r * rowH - scroll, i == hovered);
-            }
-        }
-        int max = maxScroll();
-        if (max > 0) {
-            int bx = gx + gw - BAR, thumbH = barThumbH();
-            int ty = barThumbY(thumbH);
-            KitScrollbar.paint(g, KitUi.theme(), bx, gy, BAR, gh, ty, true, draggingBar);
-        }
-        g.disableScissor();
+        // A resize builds the window again, and typing goes on in the new search field
+        view.layout();
+        if (getFocused() == null) setFocused(view);
+        if (view.getFocused() == null) view.setFocused(search);
+        hovered = null;
+        super.render(g, mouseX, mouseY, partialTick);
+        renderHoverPreview(g, hovered, mouseX, mouseY);
     }
 
     private void drawCard(GuiGraphics g, Entry entry, int x, int y, boolean hover) {
@@ -555,64 +528,6 @@ public class SchematicLibraryScreen extends Screen implements KitScaled {
         g.pose().popPose();
     }
 
-    private void renderEmpty(GuiGraphics g, int x, int y, int w) {
-        List<String> lines = new ArrayList<>();
-        if (all.isEmpty()) {
-            lines.add(I18n.get("shapewright.library.empty_title"));
-            lines.add(I18n.get("shapewright.library.empty_help"));
-            lines.add("  config/shapewright/schematics");
-            lines.add("  schematics");
-            lines.add(I18n.get("shapewright.library.empty_extra"));
-        } else {
-            lines.add(I18n.get("shapewright.library.no_match"));
-        }
-        int ly = y;
-        for (int i = 0; i < lines.size(); i++) {
-            for (FormattedCharSequence part : font.split(Component.literal(lines.get(i)), w)) {
-                g.drawString(font, part, x, ly, i == 0 ? KitText.rowText() : KitText.rowMuted(), false);
-                ly += 10;
-            }
-            if (i == 0) ly += 4;
-        }
-    }
-
-    private void renderBottom(GuiGraphics g) {
-        int px = panelX(), y = panelY() + panelH - 36;
-        int textW = panelW - 12 - 70 - 80 - 12;
-        Entry entry = selectedEntry();
-        if (entry == null) {
-            g.drawString(font, trim(I18n.get("shapewright.library.hint"), textW), px + 6, y + 8, KitUi.muted(), false);
-            return;
-        }
-        g.drawString(font, trim(entry.name(), textW), px + 6, y + 2, KitUi.text(), false);
-        String reason = unavailable.apply(entry);
-        String folderText = entry.folder().isEmpty() ? I18n.get("shapewright.library.loose") : entry.folder();
-        g.drawString(font, trim(reason != null ? reason
-                        : folderText + " · " + entry.ext() + " · " + SchematicLibraryFilter.formatBytes(entry.bytes()), textW),
-                px + 6, y + 14, reason != null ? KitUi.theme().error : KitUi.muted(), false);
-    }
-
-    private void renderMenu(GuiGraphics g, int mouseX, int mouseY) {
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 400);
-        List<String> values = menuValues();
-        int x = menuX(), y = menuY(), w = menuW(), rows = menuVisibleRows();
-        GuiKitTheme t = KitUi.theme();
-        // It opens over the cards: under glass a row's translucent fill would let them read through
-        if (t.glass) t.drawPopover(g, x - 1, y - 1, w + 2, rows * MENU_ROW + 4);
-        else t.drawInsetFrame(g, x, y, w, rows * MENU_ROW + 2, t.rowBg);
-        for (int r = 0; r < rows; r++) {
-            int i = menuScroll + r;
-            if (i >= values.size()) break;
-            String value = values.get(i);
-            int ry = y + 1 + r * MENU_ROW;
-            boolean current = value == folder || (value != null && value.equals(folder));
-            if (inMenu(mouseX, mouseY) && (mouseY - y) / MENU_ROW == r) g.fill(x + 1, ry, x + w - 1, ry + MENU_ROW, t.rowHoverFill);
-            g.drawString(font, trim(menuLabel(value), w - 10), x + 4, ry + 2, current ? t.rowAccentGold : KitText.rowText(), false);
-        }
-        g.pose().popPose();
-    }
-
     /** The text shortened with an ellipsis to fit {@code width} pixels. */
     private String trim(String text, int width) {
         if (font.width(text) <= width) return text;
@@ -654,10 +569,11 @@ public class SchematicLibraryScreen extends Screen implements KitScaled {
 
     /** Screen position of the middle of the {@code index}th listed card, scrolled into view first. */
     public int[] cardCenter(int index) {
-        int rowH = cardH() + GAP;
-        int top = (index / cols()) * rowH;
-        if (top < scroll || top + cardH() > scroll + gridH()) scroll = Math.max(0, Math.min(maxScroll(), top));
-        return new int[]{gridX() + (index % cols()) * (cardW() + GAP) + cardW() / 2, gridY() + top - scroll + cardH() / 2};
+        view.layout();
+        Card card = cards.get(index);
+        gridScroll.reveal(card.y(), card.height());
+        view.layout();
+        return new int[]{card.x() + card.width() / 2, card.y() + card.height() / 2};
     }
 
     /** Preview pictures loaded as textures now. */

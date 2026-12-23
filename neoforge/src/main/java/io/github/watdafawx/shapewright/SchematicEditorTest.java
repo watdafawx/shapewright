@@ -213,8 +213,8 @@ final class SchematicEditorTest {
         library.mouseClicked(card[0], card[1], 0);
         library.mouseReleased(card[0], card[1], 0);
         String use = Component.translatable("shapewright.library.use").getString();
-        for (var child : library.children()) {
-            if (child instanceof AbstractWidget w && w.getMessage().getString().equals(use)) {
+        for (var w : KitScreensTest.widgets(library)) {
+            if (w.getMessage().getString().equals(use)) {
                 library.mouseClicked(w.getX() + w.getWidth() / 2.0, w.getY() + w.getHeight() / 2.0, 0);
                 return;
             }

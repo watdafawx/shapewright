@@ -565,6 +565,27 @@ final class KitScreensTest {
         return out;
     }
 
+    /** The node of that id in the screen's Fox UI layout, or null. */
+    static Node node(Screen s, String id) {
+        for (GuiEventListener c : s.children()) {
+            if (c instanceof LayoutView v) {
+                v.layout();
+                Node found = find(v.root(), id);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static Node find(Node at, String id) {
+        if (id.equals(at.id())) return at;
+        for (Node child : at.children()) {
+            Node found = find(child, id);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
     /** The widgets in a Fox UI layout. */
     private static void walk(Node at, List<AbstractWidget> out, boolean scrolled) {
         if (at instanceof Widget<?> w) {
