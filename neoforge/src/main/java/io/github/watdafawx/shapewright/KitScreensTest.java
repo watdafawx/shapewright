@@ -9,12 +9,11 @@ import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.GameType;
 import io.github.watdafawx.foxui.KitButton;
-import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitDisplayMenu;
 import io.github.watdafawx.foxui.KitIconButton;
-import io.github.watdafawx.shapewright.client.kit.KitPopovers;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
-import io.github.watdafawx.shapewright.client.kit.KitThemeMode;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import io.github.watdafawx.shapewright.client.kit.KitWorld;
 import io.github.watdafawx.shapewright.screen.AnchorViewScreen;
 import io.github.watdafawx.shapewright.screen.BlockPickerScreen;
@@ -131,7 +130,7 @@ final class KitScreensTest {
             mc().resizeDisplay();
             mc().getToasts().clear();
             mc().gui.getChat().clearMessages(false);
-            KitTheme.setMode(KitThemeMode.LIGHT);
+            KitTheme.setMode(GuiKitTheme.Mode.LIGHT);
         }).waitTicks(10);
 
         // A creative player at the test spot; with AE2, a Drone Station holding a schematic beside them
@@ -183,7 +182,7 @@ final class KitScreensTest {
         seq.run(() -> io.github.watdafawx.shapewright.editor.client.EditorSession.close());
 
         seq.run(() -> {
-            KitTheme.setMode(KitThemeMode.AUTO);
+            KitTheme.setMode(GuiKitTheme.Mode.AUTO);
             RadialMenu.keepOpen = false;
             mc().options.guiScale().set(saved[0]);
             mc().resizeDisplay();
@@ -224,11 +223,11 @@ final class KitScreensTest {
                     }).waitTicks(4)
                     .check(e.name() + "-light-closed", () -> fitProblems(e.name()));
         seq.run(() -> {
-                    KitTheme.setMode(KitThemeMode.LIGHT);
+                    KitTheme.setMode(GuiKitTheme.Mode.LIGHT);
                     KitTheme.setGlass(true);
                 }).waitTicks(6)
                 .check(e.name() + "-light-glass", () -> glassProblems(e.name()))
-                .run(() -> KitTheme.setMode(KitThemeMode.DARK)).waitTicks(6)
+                .run(() -> KitTheme.setMode(GuiKitTheme.Mode.DARK)).waitTicks(6)
                 .check(e.name() + "-dark-glass", () -> glassProblems(e.name()))
                 .run(() -> KitTheme.setGlass(false)).waitTicks(4);
         if (System.getenv("KIT_VARIANTS") != null) {
@@ -392,7 +391,7 @@ final class KitScreensTest {
     // ---- driving ----
 
     private static KitDisplayMenu menu() {
-        return KitDisplayMenu.of(screen());
+        return ShapeKit.POPOVERS.menu(screen());
     }
 
     private static void setScale(int step) {
@@ -402,16 +401,16 @@ final class KitScreensTest {
 
     private static void press(boolean ctrl, boolean shift) {
         KitDisplayMenu m = menu();
-        if (m != null) m.devPress(ctrl, shift);
+        if (m != null) m.press(ctrl, shift);
     }
 
     /** Clicks Light (0) or Dark (1) in the popover with the mouse, as a player would. */
     private static void pickTheme(int which) {
         KitDisplayMenu m = menu();
         if (m == null) return;
-        if (!m.popover.isOpen()) m.devPress(false, false);
+        if (!m.popover.isOpen()) m.press(false, false);
         KitButton b = m.devThemeButtons().get(which);
-        KitPopovers.click(screen(), b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0);
+        ShapeKit.POPOVERS.click(screen(), b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0);
     }
 
     // ---- checks ----
@@ -444,7 +443,7 @@ final class KitScreensTest {
         var p = m.popover;
         if (p.getX() < 0 || p.getY() < 0 || p.getX() + p.getWidth() > s.width || p.getY() + p.getHeight() > s.height)
             f.add("the popover is off the screen");
-        if (KitPopovers.open(s) != p) f.add("KitPopovers does not route to the popover");
+        if (ShapeKit.POPOVERS.open(s) != p) f.add("the popovers do not route to the popover");
         return f;
     }
 

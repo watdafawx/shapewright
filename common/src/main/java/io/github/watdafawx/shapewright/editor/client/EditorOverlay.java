@@ -63,9 +63,9 @@ final class EditorOverlay {
         g.renderOutline(x, y, w, h, selected ? t.rowSelBorder : t.dividerDark);
     }
 
-    /** Text on a block slot's well. */
-    static int wellText() {
-        return KitText.rowText();
+    /** Text on a block slot's {@link #wellFace}. */
+    static int wellText(boolean selected) {
+        return KitText.rowText(selected);
     }
 
     static int wellMuted() {

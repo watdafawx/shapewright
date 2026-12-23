@@ -2,14 +2,14 @@ package io.github.watdafawx.shapewright.drones.client.gui;
 
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
-import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.shapewright.client.kit.KitText;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitScrollbar;
 import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import io.github.watdafawx.shapewright.screen.ScreenWidgets;
 import net.minecraft.util.FormattedCharSequence;
 import io.github.watdafawx.shapewright.drones.BlueprintParser;
@@ -101,8 +101,7 @@ import java.util.List;
  */
 public class DroneStationScreen extends Screen implements KitScaled {
 
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("drone-station", 330, 260);
-    private KitDisplayMenu display;
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "drone-station", 330, 260);
 
     private static final int PANEL_WIDTH = 280;
     private static final int ENTRY_HEIGHT = 20;
@@ -339,8 +338,7 @@ public class DroneStationScreen extends Screen implements KitScaled {
         int left = left();
         DroneStationBlockEntity station = getStation();
 
-        this.display = KitUi.display(this, SCALE);
-        this.addRenderableWidget(this.display.trigger(left + PANEL_WIDTH + 4, 3));
+        this.addRenderableWidget(KitUi.display(this, SCALE).trigger(left + PANEL_WIDTH + 4, 3));
 
         // Access button (owner only), right of the owner line.
         this.accessButton = null;
@@ -1271,7 +1269,7 @@ public class DroneStationScreen extends Screen implements KitScaled {
 
     private static int statusColor(DroneStationBlockEntity station) {
         StationStatus status = station.getStatus();
-        if (status != StationStatus.OK) return StationStatusText.color(status);
+        if (status != StationStatus.OK) return themed(StationStatusText.color(status));
         return dimColor();
     }
 
@@ -1319,7 +1317,6 @@ public class DroneStationScreen extends Screen implements KitScaled {
                 if (overrideArmed()) buildOverride();
                 else buildOrStop();
             });
-            setPrimary(true);
         }
 
         @Override

@@ -1,13 +1,12 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
-import io.github.watdafawx.shapewright.client.kit.KitPopovers;
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.foxui.KitSwitch;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import io.wispforest.owo.ui.base.BaseComponent;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
 import io.wispforest.owo.ui.component.ButtonComponent;
@@ -79,7 +78,7 @@ import static io.github.watdafawx.shapewright.screen.Ui.w;
 public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements KitScaled {
 
     /** Auto keeps room for the library, two columns of settings and a useful preview. */
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("shape-generator", 900, 500);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "shape-generator", 900, 500);
 
     private static final int SIDEBAR_W = 146, GRID_W = 196;
     private boolean gridLibrary, libraryHidden;
@@ -203,7 +202,6 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
     /** The "All" button next to the layer slider: marked while every layer shows. */
     private @Nullable UiParts.Btn allLayers;
     private String shownLayer = "", hint = "";
-    private @Nullable KitDisplayMenu display;
 
     // ---- basic / advanced, variations, resize handles ----
     /** Advanced mode shows every setting; Basic keeps to dimensions, shape choices and blocks. Remembered between sessions. */
@@ -298,8 +296,6 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
             rebuild();
             return;
         }
-        // Coming back from another screen drops the screen's popovers, but the cog kept with the components still opens its own
-        if (display != null) display.popover.attach(this);
         refresh();
     }
 
@@ -310,9 +306,7 @@ public class ShapeGeneratorScreen extends BaseOwoScreen<FlowLayout> implements K
 
     /** The display cog, told where the layout will put it: after a scale change its menu reopens there before owo has laid it out. */
     private io.wispforest.owo.ui.core.Component cog(int x, int y) {
-        KitPopovers.forget(this); // the one of the components just thrown away
-        display = KitUi.display(this, SCALE);
-        return w(display.trigger(x, y)).sizing(Sizing.fixed(COG), Sizing.fixed(COG));
+        return w(KitUi.display(this, SCALE).trigger(x, y)).sizing(Sizing.fixed(COG), Sizing.fixed(COG));
     }
 
     private void rebuild() {

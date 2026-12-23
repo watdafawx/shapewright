@@ -2,6 +2,8 @@ package io.github.watdafawx.shapewright.client.kit;
 
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitBackdrop;
+import io.github.watdafawx.foxui.KitDisplayMenu;
+import io.github.watdafawx.foxui.KitScaleBinding;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -108,7 +110,7 @@ public final class KitUi {
     public static void button(GuiGraphics g, int x, int y, int w, int h, State state) {
         GuiKitTheme t = theme();
         // AE2 marks a picked face by colour alone: the light-blue selection key, never an outline or underline.
-        // Frosted Glass: the translucent selection blue with its accent edge.
+        // Frosted Glass draws the same key with a see-through face.
         t.drawButtonBg(g, x, y, w, h, state != State.DISABLED, state == State.HOVER, state == State.SELECTED);
     }
 
@@ -149,7 +151,7 @@ public final class KitUi {
 
     /** The cog's menu for a screen: theme (Light / Dark) and this screen's GUI scale, kept under {@code binding}. */
     public static KitDisplayMenu display(Screen screen, KitScaleBinding binding) {
-        return new KitDisplayMenu(screen, KitTheme::get, KitTheme::setMode, binding);
+        return new KitDisplayMenu(ShapeKit.POPOVERS, ShapeKit.PREFS, screen, KitTheme::get, KitTheme::setMode, binding);
     }
 
     /** Builds the cog, adds it to the screen and returns the menu. */

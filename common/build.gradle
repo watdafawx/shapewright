@@ -46,6 +46,8 @@ dependencies {
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    // FrostedGlassTest records what a theme paints on a GuiGraphics
+    testImplementation 'org.mockito:mockito-core:5.14.2'
     // Gson is bundled with Minecraft at runtime; tests need it directly
     testImplementation 'com.google.code.gson:gson:2.10.1'
     // The network codec test needs FriendlyByteBuf (and netty, brigadier, ...) from Minecraft itself

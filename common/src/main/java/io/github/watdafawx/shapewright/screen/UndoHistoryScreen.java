@@ -1,9 +1,10 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
 import io.wispforest.owo.ui.component.Components;
 import io.wispforest.owo.ui.container.Containers;
@@ -39,7 +40,7 @@ public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> implements KitS
     private static final int ROW_H = 20;
     private static final int PANEL_W = 440;
     private static final int PANEL_H = 380;
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("undo-history", PANEL_W + 20, PANEL_H + 20);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "undo-history", PANEL_W + 20, PANEL_H + 20);
     /** The tints of the rows a click on the hovered row would undo (red) or redo (green); alpha keeps the theme's row readable. */
     private static final int UNDO_TINT = 0x45C03030, REDO_TINT = 0x452E9E48;
 

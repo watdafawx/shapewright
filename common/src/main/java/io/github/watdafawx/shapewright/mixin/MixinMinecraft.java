@@ -19,16 +19,19 @@ public class MixinMinecraft {
     /** startUseItem repeats while the button is held; the hammer acts once per press. */
     @Unique private boolean shapewright$hammerUseHeld;
 
-    /** Gui kit: a screen's own GUI scale is in place before it lays itself out. */
+    /** Gui kit: the popovers of the screen that goes away are dropped, and the next screen's own GUI scale is in place before it lays itself out. */
     @Inject(method = "setScreen", at = @At("HEAD"))
     private void shapewright$kitScale(net.minecraft.client.gui.screens.Screen next, CallbackInfo ci) {
-        io.github.watdafawx.shapewright.client.kit.KitScale.onOpening(next);
+        Minecraft mc = (Minecraft) (Object) this;
+        // A cog that is still on the screen (owo keeps its widgets) registers again when it is next drawn
+        if (mc.screen != null) io.github.watdafawx.shapewright.client.kit.ShapeKit.POPOVERS.forget(mc.screen);
+        io.github.watdafawx.foxui.KitScale.onOpening(next);
     }
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void shapewright$livingTick(CallbackInfo ci) {
         Minecraft mc = (Minecraft) (Object) this;
-        io.github.watdafawx.shapewright.client.kit.KitScale.onTick();
+        io.github.watdafawx.foxui.KitScale.onTick();
         if (!mc.options.keyUse.isDown()) shapewright$hammerUseHeld = false;
         if (mc.player != null && mc.level != null) LivingClient.tick();
     }

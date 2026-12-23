@@ -1,9 +1,10 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import io.wispforest.owo.ui.base.BaseComponent;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
 import io.wispforest.owo.ui.component.ButtonComponent;
@@ -52,7 +53,7 @@ public class AnchorViewScreen extends BaseOwoScreen<FlowLayout> implements KitSc
     private static final int BTN_H = 18;
     /** Text on the view's fixed dark cutout, which stays dark on both skins. */
     private static final int CUTOUT_TEXT = 0xFFA8ADBB;
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("anchor-view", 540, 340);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "anchor-view", 540, 340);
 
     private final VoxelView view = new VoxelView();
     private boolean showTerrain = true;

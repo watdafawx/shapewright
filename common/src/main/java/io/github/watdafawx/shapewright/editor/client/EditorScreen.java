@@ -23,11 +23,13 @@ import io.github.watdafawx.shapewright.editor.brush.Stroke;
 import io.github.watdafawx.shapewright.hud.HudModel;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitEditBox;
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
+import io.github.watdafawx.shapewright.client.kit.KitText;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import io.github.watdafawx.shapewright.editor.client.EditorOverlay.Tone;
 import io.github.watdafawx.shapewright.mixin.KeyMappingAccessor;
 import io.github.watdafawx.shapewright.network.EditorGotoC2SPacket;
@@ -88,7 +90,7 @@ public final class EditorScreen extends Screen implements KitScaled {
 
     private static final int TOP_H = 22, BOTTOM_H = 20, SIDE_W = 170;
     /** The tool bar, the panels and the bottom bar over the world need about this much room (GUI pixels) for Auto. */
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("world-editor", 410, 240);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "world-editor", 410, 240);
     /** Blocks looked at per frame for the counts on the buttons. */
     private static final int COUNT_PER_FRAME = 40_000;
     /** Flying speed in blocks a second, before the speed slider. */
@@ -2162,7 +2164,7 @@ public final class EditorScreen extends Screen implements KitScaled {
                 name = text("slot." + index + ".value", shown.getName());
             }
             g.drawString(font, font.plainSubstrByWidth(name.getString(), getWidth() - 26), getX() + 22, getY() + 4,
-                    EditorOverlay.wellText(), false);
+                    EditorOverlay.wellText(slot == index), false);
             EditorOverlay.wellEdge(g, getX(), getY(), getWidth(), getHeight(), slot == index);
         }
 
@@ -2203,14 +2205,15 @@ public final class EditorScreen extends Screen implements KitScaled {
             EditorOverlay.wellFace(g, getX(), getY(), getWidth(), getHeight(), isHovered(), paintSlot == index);
             BlockState state = EditorSession.paint[index];
             Component name = text("paint.empty");
-            int colour = EditorOverlay.wellText();
+            int colour = EditorOverlay.wellText(paintSlot == index);
             if (state != null) {
                 ItemStack stack = new ItemStack(state.getBlock());
                 if (!stack.isEmpty()) g.renderItem(stack, getX() + 2, getY());
                 name = state.getBlock().getName();
                 if (picking(EditorSession.Pick.PATH) && EditorSession.pathMode == PathSettings.Mode.ROAD
                         && EditorSession.pathSteps && !StepMaterial.of(state.getBlock()).hasAny()) {
-                    colour = KitUi.theme().rowAccentGold;
+                    int gold = KitUi.theme().rowAccentGold;
+                    colour = paintSlot == index ? KitText.onSelection(gold) : gold;
                 }
             }
             g.drawString(font, font.plainSubstrByWidth(name.getString(), getWidth() - 26), getX() + 22, getY() + 4, colour, false);
@@ -2272,7 +2275,7 @@ public final class EditorScreen extends Screen implements KitScaled {
             if (!stack.isEmpty()) g.renderItem(stack, getX() + 2, getY());
             StepMaterial mat = StepMaterial.of(block);
             Component label = mat.hasAny() ? block.getName() : text("steps.missing_short", block.getName());
-            int colour = mat.hasAny() ? EditorOverlay.wellText() : KitUi.theme().rowAccentGold;
+            int colour = mat.hasAny() ? EditorOverlay.wellText(false) : KitUi.theme().rowAccentGold;
             g.drawString(font, font.plainSubstrByWidth(label.getString(), getWidth() - 26), getX() + 22, getY() + 4, colour, false);
             EditorOverlay.wellEdge(g, getX(), getY(), getWidth(), getHeight(), false);
         }

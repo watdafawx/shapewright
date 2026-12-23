@@ -1,3 +1,13 @@
+## Unreleased
+
+Update the client. Your theme, Frosted Glass and GUI scale choices are kept.
+
+- **New Frosted Glass look:** buttons, fields and lists keep AE2's own shapes under glass, with see-through faces and the light-blue selection with dark text. Secondary text stays readable over a bright world, as do the picked block slot in the World Editor and the Drone Station's status line.
+- **Display menu (the cog):**
+  - Dragging the GUI scale slider works; it only took clicks before.
+  - The click that closes the menu no longer reaches the screen underneath, so it can't drop a stack you are holding.
+- **Fox UI 1.4.0:** the display menu, popovers and per-screen GUI scale now come from the bundled Fox UI, shared with Fox's Tweaks and Botany Gardens.
+
 ## 5.19.62
 
 **Update both client and server.** The Drone Station network protocol changed (`15`).

@@ -1,9 +1,10 @@
 package io.github.watdafawx.shapewright.editor.client;
 
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import io.github.watdafawx.shapewright.screen.ScreenWidgets;
 import io.github.watdafawx.shapewright.screen.ScrollBar;
 import io.github.watdafawx.shapewright.screen.SearchBox;
@@ -20,7 +21,7 @@ abstract class ListScreen extends Screen implements KitScaled {
     static final int W = 260, ROW_H = 18;
     private static final int FOOTER_H = 26, SEARCH_H = 20;
     /** The same scale for every list window: they are one kind of screen, and are 260 wide and as tall as they can be. */
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("editor-list", W + 40, 300);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "editor-list", W + 40, 300);
 
     private final Screen back;
     /** Height above the rows: title, line under it, and whatever a screen adds. */

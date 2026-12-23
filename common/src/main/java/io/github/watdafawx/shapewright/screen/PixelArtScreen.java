@@ -1,12 +1,13 @@
 package io.github.watdafawx.shapewright.screen;
 
 import io.github.watdafawx.foxui.KitButton;
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitSwitch;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
@@ -43,7 +44,7 @@ public class PixelArtScreen extends Screen implements KitScaled {
 
     public static final Path FOLDER = Path.of("config", Constants.MOD_ID, "images");
 
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("pixel-art", 420, 300);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "pixel-art", 420, 300);
     /** Text on the fixed dark preview cutout (not themed). */
     private static final int CUTOUT_ERROR = 0xFFFF8888;
 

@@ -3,12 +3,13 @@ package io.github.watdafawx.shapewright.screen;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import io.wispforest.owo.ui.base.BaseComponent;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
 import io.wispforest.owo.ui.component.ButtonComponent;
@@ -74,7 +75,7 @@ public class PaletteScreen extends BaseOwoScreen<FlowLayout> implements KitScale
     private static final int CUTOUT_WARN = 0xFFFF9A8A;
     /** The tint over a hotbar slot that is part of the palette (the alpha; the colour is the theme's OK colour). */
     private static final int ON_SLOT_ALPHA = 0x50000000;
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("palette", 600, 360);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "palette", 600, 360);
 
     private enum Tab { ALL, FAVORITES, PRESETS }
 

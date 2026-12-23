@@ -1,13 +1,14 @@
 package io.github.watdafawx.shapewright.screen;
 
 import io.github.watdafawx.foxui.KitEditBox;
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitSwitch;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.foxui.KitTrackSlider;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -36,7 +37,7 @@ public class ClientConfigScreen extends Screen implements KitScaled {
     private static final int SIZE_MIN_PCT = Math.round(ClientConfig.MIN_PREVIEW_BLOCK_SIZE * 100);
     private static final int SIZE_MAX_PCT = Math.round(ClientConfig.MAX_PREVIEW_BLOCK_SIZE * 100);
 
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("client-config", PANEL_W + 40, 294 + 30);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "client-config", PANEL_W + 40, 294 + 30);
 
     private int cardH() { return HEADER_H + PAD_Y * 2 + LABEL_KEYS.length * ROW_H + TOKEN_BLOCK_H + FOOTER_H; }
     private int cardLeft() { return (width - PANEL_W) / 2; }

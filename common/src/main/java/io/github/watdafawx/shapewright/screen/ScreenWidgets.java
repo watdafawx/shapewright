@@ -65,27 +65,25 @@ public class ScreenWidgets {
         return new KitButton(KitTheme::get, x, y, w, h, label, onPress);
     }
 
-    /** The screen's main action: a kit button with the green accent. */
+    /** The screen's main action. AE2 marks no button as primary, so it looks like any other kit button. */
     public static KitButton primaryButton(int x, int y, int w, int h, Component label, Button.OnPress onPress) {
-        return flatButton(x, y, w, h, label, onPress).setPrimary(true);
+        return flatButton(x, y, w, h, label, onPress);
     }
 
     /** Drop-in replacement for {@link Button#builder} that produces a kit button. */
     public static FlatBuilder flatBuilder(Component label, Button.OnPress onPress) {
-        return new FlatBuilder(label, onPress, false);
+        return new FlatBuilder(label, onPress);
     }
 
     public static final class FlatBuilder {
         private final Component label;
         private final Button.OnPress onPress;
-        private final boolean primary;
         private int x, y, w = 150, h = 20;
         private Tooltip tooltip;
 
-        FlatBuilder(Component label, Button.OnPress onPress, boolean primary) {
+        FlatBuilder(Component label, Button.OnPress onPress) {
             this.label = label;
             this.onPress = onPress;
-            this.primary = primary;
         }
 
         public FlatBuilder bounds(int x, int y, int w, int h) {
@@ -109,7 +107,7 @@ public class ScreenWidgets {
         }
 
         public KitButton build() {
-            KitButton b = new KitButton(KitTheme::get, x, y, w, h, label, onPress).setPrimary(primary);
+            KitButton b = new KitButton(KitTheme::get, x, y, w, h, label, onPress);
             if (tooltip != null) b.setTooltip(tooltip);
             return b;
         }

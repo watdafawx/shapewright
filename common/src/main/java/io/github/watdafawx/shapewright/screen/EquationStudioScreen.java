@@ -1,12 +1,11 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
-import io.github.watdafawx.shapewright.client.kit.KitPopovers;
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.foxui.KitTrackSlider;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import io.wispforest.owo.ui.base.BaseComponent;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
 import io.wispforest.owo.ui.component.ButtonComponent;
@@ -54,7 +53,7 @@ import static io.github.watdafawx.shapewright.screen.Ui.w;
 public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements KitScaled {
 
     /** Auto keeps two columns of presets and the whole control deck under a useful preview. */
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("equation-studio", 620, 340);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "equation-studio", 620, 340);
 
     private enum Filter { ALL, CURVES_2D, SURFACES_3D }
 
@@ -98,7 +97,6 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
     private @Nullable LabelComponent errorLabel;
     private @Nullable KeepScroll galleryScroll, deckScroll;
     private double savedGalleryScroll;
-    private @Nullable KitDisplayMenu display;
     private int builtW, builtH, errorMaxW = 40;
 
     public EquationStudioScreen(Screen parent, ShapeParams initial, Consumer<ShapeParams> onApply) {
@@ -126,7 +124,6 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
         if (!reopened) return;
         // owo keeps the old components on a resize (or a new GUI scale), and their widths were worked out for the old size
         if (width != builtW || height != builtH) rebuildUi();
-        else if (display != null) display.popover.attach(this);
     }
 
     @Override
@@ -199,9 +196,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
         top.child(w(apply));
 
         // Told where the layout will put it: after a scale change its menu reopens there before owo has laid it out
-        KitPopovers.forget(this);
-        display = KitUi.display(this, SCALE);
-        top.child(w(display.trigger(width - EDGE - COG, EDGE + (HEADER_H - COG) / 2)).sizing(Sizing.fixed(COG), Sizing.fixed(COG)));
+        top.child(w(KitUi.display(this, SCALE).trigger(width - EDGE - COG, EDGE + (HEADER_H - COG) / 2)).sizing(Sizing.fixed(COG), Sizing.fixed(COG)));
         return top;
     }
 

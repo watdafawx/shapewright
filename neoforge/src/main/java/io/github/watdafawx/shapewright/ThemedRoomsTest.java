@@ -8,7 +8,7 @@ import io.github.watdafawx.shapewright.buildmode.BuildModes;
 import io.github.watdafawx.shapewright.buildmode.BuildSettings;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
-import io.github.watdafawx.shapewright.client.kit.KitThemeMode;
+import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.network.PacketHandler;
 import io.github.watdafawx.shapewright.network.UndoPacket;
@@ -376,7 +376,7 @@ final class ThemedRoomsTest {
             mc().getToasts().clear();
             mc().gui.getChat().clearMessages(false);
             BuildSettings.CLIENT.setReplaceMode(BuildSettings.ReplaceMode.ONLY_AIR);
-            KitTheme.setMode(KitThemeMode.DARK);
+            KitTheme.setMode(GuiKitTheme.Mode.DARK);
         }).onServerRun(p -> {
             var rules = p.serverLevel().getGameRules();
             rules.getRule(GameRules.RULE_DAYLIGHT).set(false, p.server);
@@ -749,7 +749,7 @@ final class ThemedRoomsTest {
                     mc().options.guiScale().set(scale[0]);
                     mc().options.renderDistance().set(distance[0]);
                     mc().resizeDisplay();
-                    KitTheme.setMode(KitThemeMode.AUTO);
+                    KitTheme.setMode(GuiKitTheme.Mode.AUTO);
                 });
     }
 }

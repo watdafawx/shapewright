@@ -40,7 +40,7 @@ final class UiParts {
     static final class Btn extends ButtonComponent {
         /** Room the dropdown chevron takes at the right; the message carries trailing spaces this wide so owo sizes the button for it. */
         private static final String CHEVRON_ROOM = "    ";
-        private boolean selected, primary;
+        private boolean selected;
         /** Set for a dropdown button: the label shown left of the chevron. */
         private Component dropdown;
 
@@ -50,11 +50,6 @@ final class UiParts {
 
         Btn selected(boolean selected) {
             this.selected = selected;
-            return this;
-        }
-
-        Btn primary(boolean primary) {
-            this.primary = primary;
             return this;
         }
 
@@ -68,7 +63,7 @@ final class UiParts {
         @Override
         public void renderWidget(net.minecraft.client.gui.GuiGraphics gg, int mouseX, int mouseY, float delta) {
             GuiKitTheme t = KitTheme.get();
-            KitButton.paintFace(gg, t, this, selected, primary);
+            KitButton.paintFace(gg, t, this, selected);
             if (dropdown == null) {
                 KitButton.paintLabel(gg, t, this, getMessage(), selected);
                 return;
@@ -78,7 +73,7 @@ final class UiParts {
             var font = Minecraft.getInstance().font;
             int right = getX() + width - 14;
             int startX = getX() + Math.max(4, (right - getX() - font.width(dropdown)) / 2);
-            GuiKitTheme.drawClippedText(gg, font, dropdown, startX, right, getY() + (height - 7) / 2 + yOff, color, t.btnShadow);
+            GuiKitTheme.drawClippedText(gg, font, dropdown, startX, right, getY() + (height - 7) / 2 + yOff, color, false);
             KitSprites.drawIcon(gg, t, KitSprites.Icon.CHEVRON_DOWN, getX() + width - 16, getY() + (height - 16) / 2 + yOff, color);
         }
     }
@@ -101,7 +96,7 @@ final class UiParts {
         @Override
         public void renderWidget(net.minecraft.client.gui.GuiGraphics gg, int mouseX, int mouseY, float delta) {
             GuiKitTheme t = KitTheme.get();
-            KitButton.paintFace(gg, t, this, selected, false);
+            KitButton.paintFace(gg, t, this, selected);
             int color = KitButton.labelColor(t, this, selected);
             KitSprites.drawIcon(gg, t, icon, getX() + (width - 16) / 2,
                     getY() + (height - 16) / 2 + t.buttonTextYOffset(active, KitButton.isHot(this)), color);

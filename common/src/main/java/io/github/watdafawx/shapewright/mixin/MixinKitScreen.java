@@ -1,7 +1,7 @@
 package io.github.watdafawx.shapewright.mixin;
 
-import io.github.watdafawx.shapewright.client.kit.KitPopovers;
 import io.github.watdafawx.shapewright.client.kit.KitWorld;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import org.spongepowered.asm.mixin.Mixin;
@@ -30,11 +30,11 @@ public class MixinKitScreen {
 
     @Inject(method = "renderWithTooltip", at = @At("TAIL"))
     private void shapewright$kitPopovers(GuiGraphics g, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
-        KitPopovers.render((Screen) (Object) this, g, mouseX, mouseY, partialTick);
+        ShapeKit.POPOVERS.render((Screen) (Object) this, g, mouseX, mouseY, partialTick);
     }
 
     @Inject(method = "clearWidgets", at = @At("HEAD"))
     private void shapewright$kitForget(CallbackInfo ci) {
-        KitPopovers.forget((Screen) (Object) this);
+        ShapeKit.POPOVERS.forget((Screen) (Object) this);
     }
 }

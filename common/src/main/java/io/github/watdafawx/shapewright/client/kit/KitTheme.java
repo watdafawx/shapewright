@@ -13,7 +13,7 @@ import net.minecraft.client.Minecraft;
  */
 public final class KitTheme {
     private static GuiKitTheme cached;
-    private static KitThemeMode cachedMode;
+    private static GuiKitTheme.Mode cachedMode;
     private static boolean cachedGlass;
     private static List<String> cachedPacks;
 
@@ -22,11 +22,11 @@ public final class KitTheme {
 
     public static GuiKitTheme get() {
         Minecraft mc = Minecraft.getInstance();
-        KitThemeMode mode = KitPreferences.savedMode();
-        boolean glass = KitPreferences.savedGlass();
+        GuiKitTheme.Mode mode = ShapeKit.PREFS.themeMode();
+        boolean glass = ShapeKit.PREFS.glass();
         List<String> packs = mc.getResourcePackRepository().getSelectedIds().stream().toList();
         if (cached == null || cachedMode != mode || cachedGlass != glass || !packs.equals(cachedPacks)) {
-            cached = KitPreferences.load(mode, glass);
+            cached = ShapeKit.PREFS.loadTheme();
             cachedMode = mode;
             cachedGlass = glass;
             cachedPacks = packs;
@@ -35,13 +35,13 @@ public final class KitTheme {
     }
 
     /** Saves the mode; the next {@link #get()} loads the matching theme. */
-    public static void setMode(KitThemeMode mode) {
-        KitPreferences.saveMode(mode);
+    public static void setMode(GuiKitTheme.Mode mode) {
+        ShapeKit.PREFS.saveThemeMode(mode);
     }
 
     /** Saves Frosted Glass on or off; the next {@link #get()} loads the matching theme. */
     public static void setGlass(boolean glass) {
-        KitPreferences.saveGlass(glass);
+        ShapeKit.PREFS.saveGlass(glass);
     }
 
     public static boolean glass() {

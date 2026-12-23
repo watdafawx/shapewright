@@ -2,12 +2,13 @@ package io.github.watdafawx.shapewright.screen;
 
 import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.foxui.KitIconButton;
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitSwitch;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
@@ -36,7 +37,7 @@ public class ServerConfigScreen extends Screen implements KitScaled {
     private static final int CARD_MARGIN_Y = 12;
     private static final int FIELD_H = 16;
 
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("server-config", PANEL_W + 40, 340);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "server-config", PANEL_W + 40, 340);
 
     /** Tooltip keys for survival rows (in order). */
     private static final String[] SURVIVAL_TOOLTIP_KEYS = {

@@ -3,12 +3,13 @@ package io.github.watdafawx.shapewright.screen;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitSwitch;
 import io.github.watdafawx.shapewright.buildmode.BuildSettings;
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.shapewright.client.kit.KitText;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import io.github.watdafawx.shapewright.config.ClientConfig;
 import io.github.watdafawx.shapewright.config.ServerConfig;
 import io.github.watdafawx.shapewright.platform.Services;
@@ -47,7 +48,7 @@ import java.util.function.BiConsumer;
  */
 public class ThemedRoomsScreen extends Screen implements KitScaled {
 
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("themed-rooms", 620, 360);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "themed-rooms", 620, 360);
     private static final int LIST_W = 178, ROW = 18, HEAD = 13, ABOUT_H = 112;
 
     /** The halls are long and low: they fit the view closer up than most shapes. */

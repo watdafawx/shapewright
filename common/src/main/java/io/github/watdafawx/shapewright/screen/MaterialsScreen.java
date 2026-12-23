@@ -2,11 +2,11 @@ package io.github.watdafawx.shapewright.screen;
 
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitText;
-import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -93,8 +93,7 @@ public class MaterialsScreen extends Screen implements KitScaled {
     private int ticks = 0;
     private @Nullable String statusText;
     private Role statusRole = Role.OK;
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("materials", 660, 420);
-    private KitDisplayMenu display;
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "materials", 660, 420);
 
     /** @param required block item → count; blocks without a known item are passed as null keys and skipped */
     public MaterialsScreen(Screen parent, Map<Item, Integer> required) {
@@ -192,8 +191,7 @@ public class MaterialsScreen extends Screen implements KitScaled {
         panelH = Math.min(height - 16, 400);
         int by = panelY() + panelH - 22;
         int rightX = panelX() + panelW - 8;
-        display = KitUi.display(this, SCALE);
-        addRenderableWidget(display.trigger(panelX() + panelW - 8 - 16, panelY() + 5));
+        addRenderableWidget(KitUi.display(this, SCALE).trigger(panelX() + panelW - 8 - 16, panelY() + 5));
 
         rightX -= 70;
         addRenderableWidget(ScreenWidgets.flatBuilder(Component.translatable("gui.done"), b -> onClose())

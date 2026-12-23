@@ -79,7 +79,7 @@ public final class Ui {
 
     /** The screen's main action. */
     public static ButtonComponent primaryBtn(Component text, java.util.function.Consumer<ButtonComponent> onPress) {
-        return new UiParts.Btn(text, onPress).primary(true);
+        return new UiParts.Btn(text, onPress);
     }
 
     /** A button that shows as the picked one of a group. */
@@ -352,13 +352,13 @@ public final class Ui {
      * a {@code KitScaled}).
      */
     public static io.wispforest.owo.ui.core.Component cog(net.minecraft.client.gui.screens.Screen screen,
-            io.github.watdafawx.shapewright.client.kit.KitScaleBinding binding) {
+            io.github.watdafawx.foxui.KitScaleBinding binding) {
         return cog(screen, binding, 16);
     }
 
     /** The cog at the height of the header's other controls (they all share one height, so the row lines up). */
     public static io.wispforest.owo.ui.core.Component cog(net.minecraft.client.gui.screens.Screen screen,
-            io.github.watdafawx.shapewright.client.kit.KitScaleBinding binding, int size) {
+            io.github.watdafawx.foxui.KitScaleBinding binding, int size) {
         return w(KitUi.display(screen, binding).trigger(0, 0, size)).sizing(Sizing.fixed(size), Sizing.fixed(size));
     }
 

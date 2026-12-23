@@ -1,11 +1,11 @@
 package io.github.watdafawx.shapewright.screen;
 
 import io.github.watdafawx.shapewright.client.kit.KitText;
-import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -43,8 +43,7 @@ public class ModifiersScreen extends Screen implements KitScaled {
     private List<Integer> filteredToReal = new ArrayList<>();
 
     // ---- helpers ----
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("modifiers", PANEL_W + 40, PANEL_H + 30);
-    private KitDisplayMenu display;
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "modifiers", PANEL_W + 40, PANEL_H + 30);
     private ScreenWidgets widgets;
     private ModifierSettingsPanel settingsPanel;
 
@@ -69,8 +68,7 @@ public class ModifiersScreen extends Screen implements KitScaled {
         rebuildFilteredList();
 
         int px = panelX(), py = panelY();
-        display = KitUi.display(this, SCALE);
-        addRenderableWidget(display.trigger(px + PANEL_W - PAD - 16, py + 4));
+        addRenderableWidget(KitUi.display(this, SCALE).trigger(px + PANEL_W - PAD - 16, py + 4));
         buildListWidgets(px, py);
 
         // Right-side settings

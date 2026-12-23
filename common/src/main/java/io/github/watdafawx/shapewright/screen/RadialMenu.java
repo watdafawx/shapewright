@@ -22,10 +22,10 @@ import net.minecraft.sounds.SoundEvents;
 import io.github.watdafawx.shapewright.AllIcons;
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
-import io.github.watdafawx.shapewright.client.kit.KitPopovers;
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient;
 import io.github.watdafawx.shapewright.palette.PaletteClientState;
 import io.github.watdafawx.shapewright.buildmode.BuildModeEnum;
@@ -55,7 +55,7 @@ public class RadialMenu extends Screen implements KitScaled {
 	 * The ring and the side buttons use the geometry of the game's GUI scale, so this screen keeps that scale unless the
 	 * player picks another in the cog (the binding defaults to Game).
 	 */
-	private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("radial-menu", 440, 280);
+	private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "radial-menu", 440, 280);
 
 	/** Far enough from everything that no region or button is under it (the pointer is on the cog or its menu). */
 	private static final double FAR = 1.0e6;
@@ -105,7 +105,7 @@ public class RadialMenu extends Screen implements KitScaled {
 
 	/** The pointer is on the cog or its menu: it is not pointing at the ring, so nothing there lights up or gets chosen. */
 	private boolean pointerOnControls(double mouseX, double mouseY) {
-		return KitPopovers.open(this) != null || cog != null && cog.isMouseOver(mouseX, mouseY);
+		return ShapeKit.POPOVERS.open(this) != null || cog != null && cog.isMouseOver(mouseX, mouseY);
 	}
 
 	@Override

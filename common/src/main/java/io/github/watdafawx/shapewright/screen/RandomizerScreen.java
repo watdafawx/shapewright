@@ -1,10 +1,11 @@
 package io.github.watdafawx.shapewright.screen;
 
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.Minecraft;
@@ -20,7 +21,7 @@ public class RandomizerScreen extends AbstractContainerScreen<RandomizerMenu> im
     private static final int RATIO_WIDTH = 16;
     private static final int RATIO_HEIGHT = 14;
     /** The slot positions are fixed by the menu in vanilla GUI pixels, so this screen keeps the game's scale (the default). */
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("randomizer", 176 + 40, 150 + 30);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "randomizer", 176 + 40, 150 + 30);
     /** The little up/down arrows that say a ratio can be scrolled. */
     private static final String[] ARROW_UP = {".#.", "###"};
     private static final String[] ARROW_DOWN = {"###", ".#."};

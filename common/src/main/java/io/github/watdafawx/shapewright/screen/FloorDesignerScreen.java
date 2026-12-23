@@ -4,11 +4,12 @@ import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.foxui.KitTrackSlider;
 import io.github.watdafawx.shapewright.Constants;
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import io.github.watdafawx.shapewright.palette.BlockColorCache;
 import io.github.watdafawx.shapewright.palette.BlockPool;
 import io.github.watdafawx.shapewright.palette.SurfacePaletteGenerator;
@@ -113,7 +114,7 @@ public class FloorDesignerScreen extends BaseOwoScreen<FlowLayout> implements Ki
     /** Steps of one control (typing a size, dragging a slider) within this time are one undo step. */
     private static final long UNDO_MERGE_MS = 1200;
     private static final int MAX_HISTORY = 12, SWAPS = 7;
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("floor-designer", 560, 340);
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "floor-designer", 560, 340);
     /** Colours inside the canvas and the tiles, which sit on fixed dark cutouts (the art itself, not chrome). */
     private static final int CANVAS_BG = 0xFF181C24, CANVAS_CHECK = 0xFF1D222C, CANVAS_RIM = 0xFFC0C0C0, CANVAS_HOVER = 0xCCFFFFFF;
     /** Text drawn on the canvas cutout. */

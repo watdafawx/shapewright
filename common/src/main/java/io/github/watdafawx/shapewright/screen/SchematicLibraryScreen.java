@@ -2,11 +2,11 @@ package io.github.watdafawx.shapewright.screen;
 
 import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitText;
-import io.github.watdafawx.shapewright.client.kit.KitDisplayMenu;
-import io.github.watdafawx.shapewright.client.kit.KitScaleBinding;
-import io.github.watdafawx.shapewright.client.kit.KitScaled;
+import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitScaled;
 import io.github.watdafawx.foxui.KitScrollbar;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import io.github.watdafawx.shapewright.config.ClientConfig;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary.Entry;
@@ -48,8 +48,7 @@ public class SchematicLibraryScreen extends Screen implements KitScaled {
 
     /** Text on the fixed dark picture cutout. */
     private static final int ON_DARK = 0xFFB8BECD;
-    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen("schematic-library", 800, 520);
-    private KitDisplayMenu display;
+    private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "schematic-library", 800, 520);
     private final Screen parent;
     private final Consumer<String> onPick;
     private final Supplier<List<Entry>> source;
@@ -143,8 +142,7 @@ public class SchematicLibraryScreen extends Screen implements KitScaled {
         panelH = Math.min(height - 16, 500);
         int px = panelX(), py = panelY();
 
-        display = KitUi.display(this, SCALE);
-        addRenderableWidget(display.trigger(px + panelW - 6 - 16, py + 4));
+        addRenderableWidget(KitUi.display(this, SCALE).trigger(px + panelW - 6 - 16, py + 4));
         search = new SearchBox(font, px + 6, py + 22, 150, 18, Component.translatable("shapewright.library.search"));
         search.setValue(query);
         search.setResponder(text -> {

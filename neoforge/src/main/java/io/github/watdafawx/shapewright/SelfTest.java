@@ -175,6 +175,7 @@ public final class SelfTest {
         // Long: only when asked for by name
         if (System.getProperty("eb.selftest.only", "").contains("themed-gallery")) out.add(ThemedRoomsTest.gallery());
         out.add(KitScreensTest.scenario());
+        out.add(KitInputTest.scenario());
         out.add(EditorGotoTest.scenario());
         out.add(SculptEditorTest.scenario());
         out.add(EntitiesEditorTest.scenario());

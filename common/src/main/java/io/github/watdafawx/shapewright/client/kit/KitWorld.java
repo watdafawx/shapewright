@@ -1,5 +1,7 @@
 package io.github.watdafawx.shapewright.client.kit;
 
+import io.github.watdafawx.foxui.KitScaled;
+
 import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.client.Minecraft;
