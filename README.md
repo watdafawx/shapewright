@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/banner.png" alt="Shapewright" width="840"></p>
 <p align="center"><img src="docs/icon.gif" alt="Shapewright Icon" width="96"></p>
 
-Shapewright is a building mod for Minecraft 1.21.1 (NeoForge and Fabric). Pick a shape, deform it, preview it in the world and place it in one click. It also has mirrors, arrays, build modes, architectural palettes, a layered room floor designer and a block randomizer. Works in survival mode too.
+Shapewright is a building mod for Minecraft 1.21.1 (NeoForge). Pick a shape, deform it, preview it in the world and place it in one click. It also has mirrors, arrays, build modes, architectural palettes, a layered room floor designer and a block randomizer. Works in survival mode too.
 
 > **Based on [Effortless Building](https://github.com/Requios/effortless-building-multi) by Requios** (LGPLv3). Shapewright is a fork that has grown into its own mod, with a new id, so it does not replace or conflict with the original.
 

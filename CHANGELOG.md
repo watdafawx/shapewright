@@ -1,3 +1,9 @@
+## 5.19.71
+
+Update the client and the server.
+
+- Shapewright is now NeoForge only. There is no Fabric download any more.
+
 ## 5.19.70
 
 Update the client.

@@ -25,7 +25,7 @@ neoForge {
     }
     runs {
         configureEach {
-            ideName = "NeoForge ${it.name.capitalize()} (${project.path})" // Unify the run config names with fabric
+            ideName = "NeoForge ${it.name.capitalize()} (${project.path})"
         }
         client {
             client()
@@ -108,7 +108,7 @@ repositories {
 repositories {
     exclusiveContent {
         forRepository { maven { url = rootProject.file('gradle/fox-ui') } }
-        filter { includeModule 'io.github.watdafawx', 'fox-ui-neoforge'; includeModule 'io.github.watdafawx', 'fox-ui-fabric' }
+        filter { includeModule 'io.github.watdafawx', 'fox-ui-neoforge' }
     }
 }
 

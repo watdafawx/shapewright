@@ -1,14 +1,13 @@
 # AGENTS.md
 
 ## Quick Orientation
-- Target: Minecraft `1.21.1`, Java `21`, primary loaders are `fabric` and `neoforge`.
+- Target: Minecraft `1.21.1`, Java `21`, the only loader is `neoforge` (Fabric was dropped in 5.19.71).
 - Put shared gameplay logic in `common/`; loader projects should only contain bootstrap/events/platform glue.
 - Read first: `BuildPipeline.java`, `BuildPipelineClient.java`, `PacketHandler.java`.
 
 ## Project Structure
-- `common/` — shared code compiled into all loaders
+- `common/` — shared code compiled into the NeoForge jar
 - `neoforge/` — NeoForge-specific entry points and event handlers
-- `fabric/` — Fabric-specific entry points
 
 ## How It Works
 
@@ -132,8 +131,7 @@ dimension in `server/LivingData`. Blocks are always regenerated from the spec: `
 ## Gradle Commands
 ```powershell
 .\gradlew.bat :common:compileJava
-.\gradlew.bat :fabric:compileJava :neoforge:compileJava
-.\gradlew.bat :fabric:runClient
+.\gradlew.bat :neoforge:compileJava
 .\gradlew.bat :neoforge:runClient
 ```
 
