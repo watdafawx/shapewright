@@ -1,4 +1,5 @@
 {
+  "shapewright.screen.resize_hint": "Drag to resize, right-click to reset",
   "key.shapewright.open_world_editor": "World Editor",
   "shapewright.editor.view": "View",
   "shapewright.editor.view.tooltip": "Ruler, markers for unseen blocks, full brightness and block info",

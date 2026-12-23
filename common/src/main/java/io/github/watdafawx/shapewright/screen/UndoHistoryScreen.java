@@ -8,6 +8,7 @@ import io.github.watdafawx.foxui.layout.Box.Align;
 import io.github.watdafawx.foxui.layout.Insets;
 import io.github.watdafawx.foxui.layout.LayoutView;
 import io.github.watdafawx.foxui.layout.Node;
+import io.github.watdafawx.foxui.layout.ResizableBox;
 import io.github.watdafawx.foxui.layout.Scroll;
 import io.github.watdafawx.foxui.layout.Size;
 import io.github.watdafawx.foxui.layout.Text;
@@ -57,6 +58,7 @@ public class UndoHistoryScreen extends Screen implements KitScaled {
     private int hovered = -1;
     private Box list;
     private Scroll listScroll;
+    private Node cog;
 
     /** Opened from the world editor: its history, not the building one. */
     private final boolean editor;
@@ -83,16 +85,26 @@ public class UndoHistoryScreen extends Screen implements KitScaled {
 
     @Override
     protected void init() {
-        int boxW = Math.min(width - 16, PANEL_W), boxH = Math.min(height - 16, PANEL_H);
-        Box box = Box.column(Size.fixed(boxW), Size.fixed(boxH)).gap(4);
-        box.surface(KitUi::panel).padding(Insets.of(4, 10, 10, 10));
+        cog = LayoutParts.cog(this, SCALE);
+        ResizableBox box = LayoutParts.window("undo-history", PANEL_W, PANEL_H, 240, 150);
+        box.gap(4).surface(KitUi::panel).padding(Insets.of(4, 10, 10, 10));
+        box.content(this::fill);
 
+        Box root = Box.column(Size.fill(), Size.fill()).align(Align.CENTER, Align.CENTER);
+        root.surface(KitUi::backdrop);
+        root.child(box);
+        addRenderableWidget(new LayoutView(this, root));
+        if (!loaded && minecraft != null && minecraft.getConnection() != null) PacketHandler.sendToServer(new UndoHistoryC2SPacket(editor));
+    }
+
+    /** The window's contents, {@code innerW} wide; run again whenever its size changes. */
+    private void fill(Box box, int innerW, int innerH) {
         Box header = Box.row(Size.fill(), Size.content()).align(Align.START, Align.CENTER);
         header.child(text(title, Role.TEXT));
         header.child(new Node(Size.expand(), Size.fixed(0)));
-        header.child(new Widget<>(KitUi.display(this, SCALE).trigger(0, 0, 16)));
+        header.child(cog);
         box.child(header);
-        box.child(text(Component.translatable("shapewright.screen.undo_history.hint"), Role.MUTED).maxWidth(boxW - 20));
+        box.child(text(Component.translatable("shapewright.screen.undo_history.hint"), Role.MUTED).maxWidth(innerW));
 
         double keepScroll = listScroll != null ? listScroll.offset() : 0;
         list = Box.column(Size.fill(), Size.content()).gap(1);
@@ -106,16 +118,9 @@ public class UndoHistoryScreen extends Screen implements KitScaled {
         bottom.child(new Widget<>(new KitButton(KitTheme::get, 0, 0, 70, 18, Component.translatable("gui.done"), x -> onClose())));
         box.child(bottom);
 
-        Box root = Box.column(Size.fill(), Size.fill()).align(Align.CENTER, Align.CENTER);
-        root.surface(KitUi::backdrop);
-        root.child(box);
-
         fillList();
-        LayoutView view = new LayoutView(this, root);
-        // A rebuild (another GUI scale) keeps the place in the list
+        // A rebuild (another size or GUI scale) keeps the place in the list
         listScroll.scrollTo(keepScroll);
-        addRenderableWidget(view);
-        if (!loaded && minecraft != null && minecraft.getConnection() != null) PacketHandler.sendToServer(new UndoHistoryC2SPacket(editor));
     }
 
     /** The screen's surfaces are its own; vanilla's blur and dim stay out. */

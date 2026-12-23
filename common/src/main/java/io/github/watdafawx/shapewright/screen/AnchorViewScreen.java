@@ -8,6 +8,7 @@ import io.github.watdafawx.foxui.layout.Box.Align;
 import io.github.watdafawx.foxui.layout.Insets;
 import io.github.watdafawx.foxui.layout.LayoutView;
 import io.github.watdafawx.foxui.layout.Node;
+import io.github.watdafawx.foxui.layout.ResizableBox;
 import io.github.watdafawx.foxui.layout.Size;
 import io.github.watdafawx.foxui.layout.Text;
 import io.github.watdafawx.foxui.layout.Widget;
@@ -60,6 +61,7 @@ public class AnchorViewScreen extends Screen implements KitScaled {
     private Object cellsKey;
     private Text info, noteLabel;
     private KitButton terrainButton;
+    private Node cog;
     private String shownInfo = "", shownNote = "";
 
     public AnchorViewScreen() {
@@ -73,15 +75,25 @@ public class AnchorViewScreen extends Screen implements KitScaled {
 
     @Override
     protected void init() {
-        // Nearly the whole screen: the view is for builds too big to see from where you stand
-        Box win = Box.column(Size.fixed(Math.max(100, width - 16)), Size.fixed(Math.max(100, height - 16))).gap(4);
-        win.surface(KitUi::panel).padding(Insets.of(4, 8, 10, 10));
+        cog = LayoutParts.cog(this, SCALE);
+        // Nearly the whole screen unless made smaller: the view is for builds too big to see from where you stand
+        ResizableBox win = LayoutParts.window("anchor-view", ResizableBox.MAX, ResizableBox.MAX, 260, 180);
+        win.gap(4).surface(KitUi::panel).padding(Insets.of(4, 8, 10, 10));
+        win.content(this::fill);
 
+        Box root = Box.column(Size.fill(), Size.fill()).align(Align.CENTER, Align.CENTER);
+        root.surface(KitUi::backdrop);
+        root.child(win);
+        addRenderableWidget(new LayoutView(this, root));
+    }
+
+    /** The window's contents, {@code innerW} wide; run again whenever its size changes. */
+    private void fill(Box win, int innerW, int innerH) {
         // Header: the title at the left, the display cog at the top right
         Box top = Box.row(Size.fill(), Size.content()).align(Align.START, Align.CENTER);
         top.child(LayoutParts.text(title, Role.TEXT));
         top.child(LayoutParts.space());
-        top.child(LayoutParts.cog(this, SCALE));
+        top.child(cog);
         win.child(top);
         info = LayoutParts.text(Component.literal(shownInfo), Role.MUTED);
         info.sizing(Size.fill(), Size.content());
@@ -94,8 +106,8 @@ public class AnchorViewScreen extends Screen implements KitScaled {
         body.child(new ViewNode());
         win.child(body);
 
-        // The buttons: one row when the window is wide enough, else the moves above the actions
-        Box moveRow = Box.row(Size.content(), Size.content()).gap(4).align(Align.START, Align.CENTER);
+        // The buttons: one row when the window is wide enough, else the moves above the actions, on two lines if need be
+        Box moveRow = Box.wrap(Size.content(), Size.content()).gap(4).align(Align.START, Align.CENTER);
         String[][] moves = {{"West", "-1,0,0"}, {"East", "1,0,0"}, {"North", "0,0,-1"}, {"South", "0,0,1"}, {"Down", "0,-1,0"}, {"Up", "0,1,0"}};
         for (String[] m : moves) {
             String[] d = m[1].split(",");
@@ -130,17 +142,11 @@ public class AnchorViewScreen extends Screen implements KitScaled {
         actions.child(LayoutParts.place(Component.translatable("gui.done"), actionW("gui.done", 70), BTN_H, this::onClose));
 
         Box bottom = Box.row(Size.fill(), Size.content()).align(Align.START, Align.CENTER);
-        int rowW = width - 16 - 20;
-        if (moveRowWidth(terrainW) + 8 + actionsWidth() <= rowW) bottom.child(moveRow);
+        if (moveRowWidth(terrainW) + 8 + actionsWidth() <= innerW) bottom.child(moveRow);
         else win.child(moveRow);
         bottom.child(LayoutParts.space());
         bottom.child(actions);
         win.child(bottom);
-
-        Box root = Box.column(Size.fill(), Size.fill()).align(Align.CENTER, Align.CENTER);
-        root.surface(KitUi::backdrop);
-        root.child(win);
-        addRenderableWidget(new LayoutView(this, root));
     }
 
     /** The screen's surfaces are its own; vanilla's blur and dim stay out. */

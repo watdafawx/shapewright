@@ -1,3 +1,7 @@
+## 5.19.66
+
+Update the client. The Undo History, Anchored Preview and Equation Studio windows can be resized: drag an edge or the bottom right corner, right-click an edge to go back. Each screen remembers its size, separately from its GUI scale.
+
 ## 5.19.65
 
 Update the client. The Anchored Preview and Equation Studio screens are now drawn with Fox UI's own layout.

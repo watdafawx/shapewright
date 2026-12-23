@@ -4,6 +4,7 @@ import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitPopovers;
 import io.github.watdafawx.foxui.KitPreferences;
 import io.github.watdafawx.foxui.KitScalePrefs;
+import io.github.watdafawx.foxui.layout.ResizableBox;
 import io.github.watdafawx.shapewright.config.ClientConfig;
 
 import java.nio.file.Path;
@@ -17,7 +18,7 @@ public final class ShapeKit {
     public static final KitPopovers POPOVERS = new KitPopovers();
 
     private static final KitScalePrefs SCALES = new KitScalePrefs(Path.of("config", "shapewright-screen-scale.properties"),
-            "Shapewright: GUI scale per screen (0 = game, -1 = auto, n = fixed)");
+            "Shapewright: GUI scale per screen (0 = game, -1 = auto, n = fixed) and window sizes (window.<screen>)");
 
     /** Theme and glass live in the client config. It is also loaded on a server, so it keeps {@link KitThemeMode}, not Fox UI's type. */
     public static final KitPreferences PREFS = new KitPreferences() {
@@ -53,6 +54,11 @@ public final class ShapeKit {
             SCALES.set(key, saved);
         }
     };
+
+    /** Where a screen's resizable window keeps its size. */
+    public static ResizableBox.Memory windowSize(String key) {
+        return ResizableBox.Memory.of(SCALES, key);
+    }
 
     private ShapeKit() {
     }

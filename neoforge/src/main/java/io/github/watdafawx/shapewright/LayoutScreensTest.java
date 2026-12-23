@@ -3,6 +3,7 @@ package io.github.watdafawx.shapewright;
 import io.github.watdafawx.foxui.KitTrackSlider;
 import io.github.watdafawx.foxui.layout.LayoutView;
 import io.github.watdafawx.foxui.layout.Node;
+import io.github.watdafawx.foxui.layout.ResizableBox;
 import io.github.watdafawx.foxui.layout.Scroll;
 import io.github.watdafawx.foxui.layout.Widget;
 import io.github.watdafawx.shapewright.buildmode.BuildModeEnum;
@@ -32,7 +33,7 @@ import static io.github.watdafawx.shapewright.WorldEditorTest.screen;
 
 /**
  * The Equation Studio and the Anchor View on Fox UI's layout, under real mouse input: what a press, a drag or the wheel changes.
- * {@code -Pebonly=layout-equation,layout-anchor} runs them.
+ * {@code -Pebonly=layout-equation,layout-anchor,layout-resize} runs them.
  */
 final class LayoutScreensTest {
     private LayoutScreensTest() {}
@@ -178,6 +179,77 @@ final class LayoutScreensTest {
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    // ---- resizing ----
+
+    static SelfTest.Seq resize() {
+        SelfTest.Seq seq = new SelfTest.Seq("layout-resize");
+        int[] gameScale = {0};
+        open(seq, gameScale);
+        resize(seq, "undo", io.github.watdafawx.shapewright.screen.UndoHistoryScreen::new);
+        resize(seq, "anchor", AnchorViewScreen::new);
+        resize(seq, "equation", () -> new EquationStudioScreen(null, ShapeParams.defaults(ShapeType.EQUATION), p -> {}));
+        close(seq, gameScale);
+        return seq;
+    }
+
+    /** Drags a screen's window by its edges and corner, reopens it, and puts it back. */
+    private static void resize(SelfTest.Seq seq, String name, java.util.function.Supplier<net.minecraft.client.gui.screens.Screen> make) {
+        int[] was = new int[2], want = new int[2];
+        seq.run(() -> mc().setScreen(make.get())).waitTicks(10);
+        seq.run(() -> {
+            Node w = window();
+            was[0] = w.width();
+            was[1] = w.height();
+            double y = w.y() + w.height() / 2.0;
+            drag(w.x() + w.width() - 1, y, w.x() + w.width() - 31, y);
+        }).waitTicks(4).check(name + "-right-edge", () -> expect(window().width() == was[0] - 60 && window().height() == was[1],
+                "from " + was[0] + "x" + was[1] + " to " + window().width() + "x" + window().height()));
+        seq.run(() -> {
+            Node w = window();
+            double x = w.x() + w.width() / 2.0;
+            drag(x, w.y(), x, w.y() + 20);
+        }).waitTicks(4).check(name + "-top-edge", () -> {
+            want[0] = was[0] - 60;
+            want[1] = was[1] - 40;
+            return expect(window().width() == want[0] && window().height() == want[1],
+                    "it is " + window().width() + "x" + window().height() + ", not " + want[0] + "x" + want[1]);
+        });
+        seq.run(() -> mc().setScreen(null)).waitTicks(4).run(() -> mc().setScreen(make.get())).waitTicks(10)
+           .check(name + "-reopened", () -> expect(window().width() == want[0] && window().height() == want[1],
+                   "reopened at " + window().width() + "x" + window().height()));
+        // All the way in: it stops at its smallest, and the screenshot shows what is left of the layout
+        seq.run(() -> {
+            Node w = window();
+            drag(w.x() + w.width() - 2, w.y() + w.height() - 2, screen().width / 2.0, screen().height / 2.0);
+        }).waitTicks(8).check(name + "-smallest", () -> {
+            Node w = window();
+            List<String> f = new ArrayList<>();
+            if (w.width() >= want[0] || w.height() >= want[1]) f.add("it stayed " + w.width() + "x" + w.height());
+            for (AbstractWidget b : widgets(AbstractWidget.class))
+                if (b.getX() < w.x() || b.getRight() > w.x() + w.width())
+                    f.add(b.getMessage().getString() + " sticks out of the window");
+            return f;
+        });
+        seq.run(() -> {
+            Node w = window();
+            double x = w.x() + w.width() - 2, y = w.y() + w.height() - 2;
+            KitInputTest.button(x, y, 1, 1);
+            KitInputTest.button(x, y, 1, 0);
+        }).waitTicks(4).check(name + "-reset", () -> expect(window().width() == was[0] && window().height() == was[1],
+                "after a right click " + window().width() + "x" + window().height()));
+        seq.run(() -> mc().setScreen(null)).waitTicks(4);
+    }
+
+    private static Node window() {
+        return nodes().stream().filter(n -> n instanceof ResizableBox).findFirst().orElseThrow();
+    }
+
+    private static void drag(double x, double y, double toX, double toY) {
+        KitInputTest.button(x, y, 0, 1);
+        KitInputTest.move(toX, toY);
+        KitInputTest.button(toX, toY, 0, 0);
     }
 
     // ---- shared ----

@@ -11,6 +11,7 @@ import io.github.watdafawx.foxui.layout.Box.Align;
 import io.github.watdafawx.foxui.layout.Insets;
 import io.github.watdafawx.foxui.layout.LayoutView;
 import io.github.watdafawx.foxui.layout.Node;
+import io.github.watdafawx.foxui.layout.ResizableBox;
 import io.github.watdafawx.foxui.layout.Size;
 import io.github.watdafawx.foxui.layout.Text;
 import io.github.watdafawx.foxui.layout.Widget;
@@ -95,8 +96,11 @@ public class EquationStudioScreen extends Screen implements KitScaled {
     private @Nullable Scroll galleryScroll, deckScroll;
     private double savedGalleryScroll, savedDeckScroll;
     private int errorMaxW = 40;
-    private Box root;
+    private ResizableBox window;
     private LayoutView view;
+    private Node cog;
+    /** The room inside the window, set each time it is filled. */
+    private int innerWidth, innerHeight;
 
     public EquationStudioScreen(Screen parent, ShapeParams initial, Consumer<ShapeParams> onApply) {
         super(Component.translatable("shapewright.equation.studio.title"));
@@ -120,13 +124,19 @@ public class EquationStudioScreen extends Screen implements KitScaled {
     @Override
     protected void init() {
         BlockColorCache.ensureReady();
-        keepScroll();
-        root = Box.column(Size.fill(), Size.fill()).gap(GAP);
-        root.padding(Insets.of(EDGE)).surface((g, x, y, w, h) -> {
-            KitUi.backdrop(g, x, y, w, h);
-            KitUi.panel(g, x + 2, y + 2, w - 4, h - 4);
+        cog = LayoutParts.cog(this, SCALE);
+        window = LayoutParts.window("equation-studio", ResizableBox.MAX, ResizableBox.MAX, 360, 230);
+        // The panel sits 2 px in from the screen, its contents EDGE
+        window.keepClear(2).gap(GAP).padding(Insets.of(EDGE - 2)).surface(KitUi::panel);
+        window.content((box, w, h) -> {
+            keepScroll();
+            innerWidth = w;
+            innerHeight = h;
+            buildContent();
         });
-        buildContent();
+        Box root = Box.column(Size.fill(), Size.fill()).align(Align.CENTER, Align.CENTER);
+        root.surface(KitUi::backdrop);
+        root.child(window);
         view = new LayoutView(this, root);
         addRenderableWidget(view);
     }
@@ -144,22 +154,19 @@ public class EquationStudioScreen extends Screen implements KitScaled {
     private void buildContent() {
         galleryScroll = null;
         deckScroll = null;
-        int innerW = Math.max(320, width - 2 * EDGE);
+        int innerW = Math.max(320, innerWidth);
         int galleryW = Math.max(176, Math.min(238, innerW * 35 / 100));
         int rightW = Math.max(160, innerW - galleryW - GAP);
 
-        root.child(buildHeader());
+        window.child(buildHeader());
         Box body = Box.row(Size.fill(), Size.expand()).gap(GAP);
         body.child(buildGallery(galleryW));
         body.child(buildRightColumn(rightW));
-        root.child(body);
+        window.child(body);
     }
 
     private void rebuildUi() {
-        if (root == null) return;
-        keepScroll();
-        root.clear();
-        buildContent();
+        if (window != null) window.rebuild();
     }
 
     // =========================================================================
@@ -177,7 +184,7 @@ public class EquationStudioScreen extends Screen implements KitScaled {
         int cancelW = Math.max(48, font.width(I18n.get("gui.cancel")) + 12);
         int applyW = Math.max(54, font.width(applyText) + 16);
         // Title (and its margin), name, spacer, buttons and cog: five gaps
-        int subMax = Math.max(40, width - 2 * EDGE - font.width(titleText) - 4 - cancelW - applyW - COG - 5 * 4);
+        int subMax = Math.max(40, innerWidth - font.width(titleText) - 4 - cancelW - applyW - COG - 5 * 4);
         top.child(LayoutParts.text(Component.literal(fit(sub, subMax)), KitUi.Role.ACCENT));
         top.child(LayoutParts.space());
 
@@ -186,7 +193,7 @@ public class EquationStudioScreen extends Screen implements KitScaled {
             onApply.accept(working);
             onClose();
         }));
-        top.child(LayoutParts.cog(this, SCALE));
+        top.child(cog);
         return top;
     }
 
@@ -287,8 +294,8 @@ public class EquationStudioScreen extends Screen implements KitScaled {
         Box col = Box.column(Size.expand(), Size.fill()).gap(GAP);
 
         // Live 3D preview card; on a short screen it keeps half the column and the deck under it scrolls
-        boolean shortScreen = height < SHORT_H;
-        int columnH = height - 2 * EDGE - HEADER_H - GAP;
+        boolean shortScreen = innerHeight + 2 * EDGE < SHORT_H;
+        int columnH = innerHeight - HEADER_H - GAP;
         Box previewCard = LayoutParts.panel(Box.column(Size.fill(), shortScreen ? Size.fixed(columnH / 2) : Size.expand())).gap(3);
         previewCard.child(new StudioPreview());
 

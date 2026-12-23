@@ -5,11 +5,13 @@ import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.layout.Box;
 import io.github.watdafawx.foxui.layout.Insets;
 import io.github.watdafawx.foxui.layout.Node;
+import io.github.watdafawx.foxui.layout.ResizableBox;
 import io.github.watdafawx.foxui.layout.Size;
 import io.github.watdafawx.foxui.layout.Text;
 import io.github.watdafawx.foxui.layout.Widget;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -49,5 +51,11 @@ final class LayoutParts {
         box.surface(KitUi::inset);
         box.padding(Insets.of(6));
         return box;
+    }
+
+    /** A screen's window, resized by its edges and remembered under {@code key}. */
+    static ResizableBox window(String key, int defaultW, int defaultH, int minW, int minH) {
+        return new ResizableBox(KitTheme::get, ShapeKit.windowSize(key), defaultW, defaultH, minW, minH)
+                .hint(Component.translatable("shapewright.screen.resize_hint"));
     }
 }
