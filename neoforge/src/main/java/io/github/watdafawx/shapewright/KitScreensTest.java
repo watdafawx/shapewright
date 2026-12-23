@@ -29,6 +29,10 @@ import io.github.watdafawx.shapewright.screen.SchematicLibraryScreen;
 import io.github.watdafawx.shapewright.screen.ServerConfigScreen;
 import io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen;
 import io.github.watdafawx.shapewright.screen.UndoHistoryScreen;
+import io.github.watdafawx.foxui.layout.LayoutView;
+import io.github.watdafawx.foxui.layout.Node;
+import io.github.watdafawx.foxui.layout.Scroll;
+import io.github.watdafawx.foxui.layout.Widget;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
 import io.wispforest.owo.ui.core.OwoUIAdapter;
 import io.wispforest.owo.ui.core.ParentComponent;
@@ -557,6 +561,7 @@ final class KitScreensTest {
         List<AbstractWidget> out = new ArrayList<>();
         for (GuiEventListener c : s.children()) {
             if (c instanceof AbstractWidget w) out.add(w);
+            if (c instanceof LayoutView v) walk(v.root(), out, false);
         }
         if (s instanceof BaseOwoScreen<?>) {
             try {
@@ -568,6 +573,15 @@ final class KitScreensTest {
             }
         }
         return out;
+    }
+
+    /** The widgets in a Fox UI layout. */
+    private static void walk(Node at, List<AbstractWidget> out, boolean scrolled) {
+        if (at instanceof Widget<?> w) {
+            out.add(w.widget());
+            if (scrolled) SKIP.put(w.widget(), true);
+        }
+        for (Node child : at.children()) walk(child, out, scrolled || at instanceof Scroll);
     }
 
     private static void walk(io.wispforest.owo.ui.core.Component at, List<AbstractWidget> out, boolean scrolled) {

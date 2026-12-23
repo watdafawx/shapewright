@@ -1,21 +1,24 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.KitScaled;
+import io.github.watdafawx.foxui.layout.Box;
+import io.github.watdafawx.foxui.layout.Box.Align;
+import io.github.watdafawx.foxui.layout.Insets;
+import io.github.watdafawx.foxui.layout.LayoutView;
+import io.github.watdafawx.foxui.layout.Node;
+import io.github.watdafawx.foxui.layout.Scroll;
+import io.github.watdafawx.foxui.layout.Size;
+import io.github.watdafawx.foxui.layout.Text;
+import io.github.watdafawx.foxui.layout.Widget;
+import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import io.github.watdafawx.shapewright.client.kit.ShapeKit;
-import io.wispforest.owo.ui.base.BaseOwoScreen;
-import io.wispforest.owo.ui.component.Components;
-import io.wispforest.owo.ui.container.Containers;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.core.HorizontalAlignment;
-import io.wispforest.owo.ui.core.Insets;
-import io.wispforest.owo.ui.core.OwoUIAdapter;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.Surface;
-import io.wispforest.owo.ui.core.VerticalAlignment;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -35,7 +38,7 @@ import java.util.List;
  * undone one redoes up to it. Hovering shows everything a click would change. The lists come from
  * the server and refresh after every step.
  */
-public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> implements KitScaled {
+public class UndoHistoryScreen extends Screen implements KitScaled {
 
     private static final int ROW_H = 20;
     private static final int PANEL_W = 440;
@@ -52,8 +55,8 @@ public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> implements KitS
     private final List<Row> rows = new ArrayList<>();
     private boolean loaded = false;
     private int hovered = -1;
-    private FlowLayout list;
-    private KeepScroll listScroll;
+    private Box list;
+    private Scroll listScroll;
 
     /** Opened from the world editor: its history, not the building one. */
     private final boolean editor;
@@ -79,44 +82,49 @@ public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> implements KitS
     }
 
     @Override
-    protected OwoUIAdapter<FlowLayout> createAdapter() {
-        return OwoUIAdapter.create(this, Containers::verticalFlow);
-    }
-
-    @Override
-    protected void build(FlowLayout root) {
-        root.surface(Ui.backdrop());
-        root.horizontalAlignment(HorizontalAlignment.CENTER).verticalAlignment(VerticalAlignment.CENTER);
-
+    protected void init() {
         int boxW = Math.min(width - 16, PANEL_W), boxH = Math.min(height - 16, PANEL_H);
-        FlowLayout box = Containers.verticalFlow(Sizing.fixed(boxW), Sizing.fixed(boxH));
-        box.surface(Ui.window()).padding(Insets.of(4, 10, 10, 10));
-        box.gap(4);
+        Box box = Box.column(Size.fixed(boxW), Size.fixed(boxH)).gap(4);
+        box.surface(KitUi::panel).padding(Insets.of(4, 10, 10, 10));
 
-        FlowLayout header = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        header.verticalAlignment(VerticalAlignment.CENTER);
-        header.child(Ui.label(title, Role.TEXT));
-        header.child(Ui.hspace());
-        header.child(Ui.cog(this, SCALE));
+        Box header = Box.row(Size.fill(), Size.content()).align(Align.START, Align.CENTER);
+        header.child(text(title, Role.TEXT));
+        header.child(new Node(Size.expand(), Size.fixed(0)));
+        header.child(new Widget<>(KitUi.display(this, SCALE).trigger(0, 0, 16)));
         box.child(header);
-        box.child(Ui.muted(Component.translatable("shapewright.screen.undo_history.hint")).maxWidth(boxW - 20));
+        box.child(text(Component.translatable("shapewright.screen.undo_history.hint"), Role.MUTED).maxWidth(boxW - 20));
 
-        list = Containers.verticalFlow(Sizing.fill(100), Sizing.content());
-        list.gap(1);
-        listScroll = new KeepScroll(Sizing.fill(100), Sizing.fill(100), list);
-        FlowLayout well = Containers.verticalFlow(Sizing.fill(100), Sizing.expand());
-        well.surface(Ui.inset()).padding(Insets.of(3));
+        double keepScroll = listScroll != null ? listScroll.offset() : 0;
+        list = Box.column(Size.fill(), Size.content()).gap(1);
+        listScroll = new Scroll(KitTheme::get, Size.fill(), Size.fill(), list);
+        Box well = Box.column(Size.fill(), Size.expand());
+        well.surface(KitUi::inset).padding(Insets.of(3));
         well.child(listScroll);
         box.child(well);
 
-        FlowLayout bottom = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        bottom.child(Ui.hspace());
-        bottom.child(Ui.w(Ui.primaryBtn(Component.translatable("gui.done"), b -> onClose())).sizing(Sizing.fixed(70), Sizing.fixed(18)));
+        Box bottom = Box.row(Size.fill(), Size.content()).align(Align.END, Align.START);
+        bottom.child(new Widget<>(new KitButton(KitTheme::get, 0, 0, 70, 18, Component.translatable("gui.done"), x -> onClose())));
         box.child(bottom);
+
+        Box root = Box.column(Size.fill(), Size.fill()).align(Align.CENTER, Align.CENTER);
+        root.surface(KitUi::backdrop);
         root.child(box);
 
         fillList();
+        LayoutView view = new LayoutView(this, root);
+        // A rebuild (another GUI scale) keeps the place in the list
+        listScroll.scrollTo(keepScroll);
+        addRenderableWidget(view);
         if (!loaded && minecraft != null && minecraft.getConnection() != null) PacketHandler.sendToServer(new UndoHistoryC2SPacket(editor));
+    }
+
+    /** The screen's surfaces are its own; vanilla's blur and dim stay out. */
+    @Override
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    }
+
+    private static Text text(Component text, Role role) {
+        return new Text(text, () -> KitUi.color(role));
     }
 
     private void refresh() {
@@ -131,45 +139,43 @@ public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> implements KitS
     }
 
     private void fillList() {
-        double keepScroll = listScroll != null ? listScroll.offset() : 0;
-        list.clearChildren();
+        list.clear();
         hovered = -1;
         if (!loaded || rows.isEmpty()) {
-            list.child(Ui.muted(Component.translatable(loaded ? "shapewright.screen.undo_history.empty"
-                    : "shapewright.screen.undo_history.loading")).margins(Insets.of(12, 0, 4, 0)));
+            list.child(text(Component.translatable(loaded ? "shapewright.screen.undo_history.empty"
+                    : "shapewright.screen.undo_history.loading"), Role.MUTED).margins(Insets.of(12, 0, 4, 0)));
             return;
         }
         for (int i = 0; i < rows.size(); i++) {
             // The line between undone and done operations
             if (i > 0 && rows.get(i - 1).undone() && !rows.get(i).undone()) {
-                FlowLayout line = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(2));
-                line.surface((ctx, c) -> KitUi.divider(ctx, c.x(), c.y(), c.width()));
+                Node line = new Node(Size.fill(), Size.fixed(2));
+                line.surface((g, x, y, w, h) -> KitUi.divider(g, x, y, w));
                 list.child(line);
             }
             list.child(row(i));
         }
-        if (listScroll != null) listScroll.restore(keepScroll);
     }
 
-    private FlowLayout row(int index) {
+    private Node row(int index) {
         Row row = rows.get(index);
         Summary s = row.summary();
-        FlowLayout line = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(ROW_H));
-        line.gap(6).verticalAlignment(VerticalAlignment.CENTER).padding(Insets.horizontal(4));
-        line.surface((ctx, c) -> paintRow(ctx, c.x(), c.y(), c.width(), c.height(), index));
-        line.child(Components.item(new ItemStack(s.item())));
+        Box line = Box.row(Size.fill(), Size.fixed(ROW_H)).gap(6).align(Align.START, Align.CENTER);
+        line.padding(Insets.horizontal(4));
+        line.surface((g, x, y, w, h) -> paintRow(g, x, y, w, h, index));
+        ItemStack icon = new ItemStack(s.item());
+        line.child(new Node(Size.fixed(16), Size.fixed(16)).surface((g, x, y, w, h) -> g.renderItem(icon, x, y)));
         String what = I18n.get("shapewright.screen.undo_history." + s.kind().name().toLowerCase(),
                 s.blocks(), new ItemStack(s.item()).getHoverName().getString());
-        line.child(Ui.label(Component.literal(what), row.undone() ? Role.MUTED : Role.TEXT));
-        line.child(Ui.hspace());
+        line.child(text(Component.literal(what), row.undone() ? Role.MUTED : Role.TEXT));
+        line.child(new Node(Size.expand(), Size.fixed(0)));
         String when = age(s.ageSeconds()) + (s.free() ? " · " + I18n.get("shapewright.screen.undo_history.free") : "");
-        line.child(Ui.muted(Component.literal(when)));
+        line.child(text(Component.literal(when), Role.MUTED));
         line.tooltip(Component.translatable(row.undone() ? "shapewright.screen.undo_history.redo_to"
                 : "shapewright.screen.undo_history.undo_to", row.steps()));
 
-        line.mouseEnter().subscribe(() -> hovered = index);
-        line.mouseLeave().subscribe(() -> { if (hovered == index) hovered = -1; });
-        line.mouseDown().subscribe((x, y, button) -> {
+        line.onHover(() -> hovered = index, () -> { if (hovered == index) hovered = -1; });
+        line.onClick((x, y, button) -> {
             if (button != 0) return false;
             if (row.undone()) PacketHandler.sendToServer(new RedoPacket(row.steps(), editor));
             else PacketHandler.sendToServer(new UndoPacket(row.steps(), editor));
@@ -184,7 +190,7 @@ public class UndoHistoryScreen extends BaseOwoScreen<FlowLayout> implements KitS
      * Draws a row: the kit's list row, and for those a click on the hovered row would change a tint (red undo, green redo) with a
      * bar of the theme's error / ok colour at the left, which reads on the light and the dark skin alike.
      */
-    private void paintRow(net.minecraft.client.gui.GuiGraphics g, int x, int y, int w, int h, int i) {
+    private void paintRow(GuiGraphics g, int x, int y, int w, int h, int i) {
         if (i >= rows.size()) return;
         Row row = rows.get(i);
         boolean affected = hovered >= 0 && hovered < rows.size() && rows.get(hovered).undone() == row.undone()

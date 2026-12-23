@@ -333,24 +333,24 @@ final class KitInputTest {
 
     // ---- input, in GUI pixels, as GLFW would deliver it ----
 
-    private static void click(AbstractWidget w) {
+    static void click(AbstractWidget w) {
         double x = w.getX() + w.getWidth() / 2.0, y = w.getY() + w.getHeight() / 2.0;
         button(x, y, 0, 1);
         button(x, y, 0, 0);
     }
 
-    private static void button(double x, double y, int button, int action) {
+    static void button(double x, double y, int button, int action) {
         place(x, y);
         call("onPress", new Class<?>[]{long.class, int.class, int.class, int.class}, mc().getWindow().getWindow(), button, action, 0);
     }
 
-    private static void scroll(double x, double y, double amount) {
+    static void scroll(double x, double y, double amount) {
         place(x, y);
         call("onScroll", new Class<?>[]{long.class, double.class, double.class}, mc().getWindow().getWindow(), 0.0, amount);
     }
 
     /** Moves the cursor with whatever button is down, and lets the game deliver it as the next frame would. */
-    private static void move(double x, double y) {
+    static void move(double x, double y) {
         var w = mc().getWindow();
         mc().setWindowActive(true); // an unattended window rarely has the focus, and vanilla ignores moves without it
         call("onMove", new Class<?>[]{long.class, double.class, double.class}, w.getWindow(),

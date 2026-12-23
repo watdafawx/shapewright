@@ -1,3 +1,7 @@
+## 5.19.64
+
+Update the client. The Undo History screen is now drawn with Fox UI's own layout, the first step towards no longer needing owo-lib.
+
 ## 5.19.63
 
 Update the client. Your theme, Frosted Glass and GUI scale choices are kept.

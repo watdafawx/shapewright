@@ -176,6 +176,7 @@ public final class SelfTest {
         if (System.getProperty("eb.selftest.only", "").contains("themed-gallery")) out.add(ThemedRoomsTest.gallery());
         out.add(KitScreensTest.scenario());
         out.add(KitInputTest.scenario());
+        out.add(UndoHistoryTest.scenario());
         out.add(EditorGotoTest.scenario());
         out.add(SculptEditorTest.scenario());
         out.add(EntitiesEditorTest.scenario());
