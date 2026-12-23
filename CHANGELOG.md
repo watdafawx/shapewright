@@ -1,3 +1,10 @@
+## 5.19.68
+
+Update the client.
+
+- The Surface Designer (Floor, Wall, Ceiling) is on Fox UI's layout and can be resized by its edges and corner.
+- Long dropdown lists, such as styles and saved designs, scroll.
+
 ## 5.19.67
 
 Update the client. The Block Palette is drawn with Fox UI's own layout, and its window can be resized like the others.

@@ -1,8 +1,10 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitDropdown;
 import io.github.watdafawx.foxui.KitIconButton;
+import io.github.watdafawx.foxui.KitSegmentedControl;
 import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.layout.Box;
@@ -18,14 +20,18 @@ import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
 
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
 /** What the screens on Fox UI's layout share: kit-coloured text, buttons, the display cog and panels. */
@@ -83,6 +89,31 @@ final class LayoutParts {
         KitIconButton button = new KitIconButton(KitTheme::get, 0, 0, size, icon, tooltip, b -> action.run());
         button.setTooltip(Tooltip.create(tooltip));
         return button;
+    }
+
+    /** A button that opens something: its label, then a down chevron at its right edge. */
+    static KitButton menuButton(Component label, int w, int h, Runnable action) {
+        return new KitButton(KitTheme::get, 0, 0, w, h, label, b -> action.run()) {
+            @Override
+            protected void renderLabel(GuiGraphics gg, int color, int yOff) {
+                var font = Minecraft.getInstance().font;
+                int right = getX() + width - 14;
+                int start = getX() + Math.max(4, (right - getX() - font.width(getMessage())) / 2);
+                GuiKitTheme.drawClippedText(gg, font, getMessage(), start, right, getY() + (height - 7) / 2 + yOff, color, false);
+                KitSprites.drawIcon(gg, KitTheme.get(), KitSprites.Icon.CHEVRON_DOWN, getX() + width - 16, getY() + (height - 16) / 2 + yOff, color);
+            }
+        };
+    }
+
+    /** A strip of choices, one picked, as wide as its labels ask. */
+    static Node segmented(List<Component> labels, int height, int selected, IntConsumer onSelect) {
+        int width = KitSegmentedControl.preferredWidth(Minecraft.getInstance().font, labels, null);
+        return new Widget<>(new KitSegmentedControl(KitTheme::get, 0, 0, width, height, labels, selected, onSelect));
+    }
+
+    /** The vanilla button click, for drawn things that are pressed like one. */
+    static void click() {
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
     }
 
     /** A dropdown of {@code options}; {@code pick} runs when one is chosen. */

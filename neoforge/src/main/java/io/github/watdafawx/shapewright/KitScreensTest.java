@@ -291,7 +291,9 @@ final class KitScreensTest {
                         .waitTicks(10).check("palette-to-designer", () ->
                                 mc().screen instanceof FloorDesignerScreen f && java.util.Arrays.equals(expected[0], f.currentSlotBlocks())
                                         ? fitProblems("floor-designer") : List.of("Designer did not receive the five mapped blocks"))
-                        .run(() -> ShapeUiShots.clickById("surface-use"))
+                        .run(() -> KitInputTest.click(widgets(mc().screen).stream().filter(w -> w.getMessage().getString().equals(
+                                net.minecraft.network.chat.Component.translatable("shapewright.floor_designer.use").getString()))
+                                .findFirst().orElseThrow()))
                         .waitTicks(10).check("palette-designer-use", () -> {
                             var active = io.github.watdafawx.shapewright.shape.ShapeClientState.getActive();
                             List<String> bad = new ArrayList<>();

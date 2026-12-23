@@ -1,5 +1,7 @@
 package io.github.watdafawx.shapewright;
 
+import io.github.watdafawx.foxui.KitDropdown;
+import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.foxui.KitSegmentedControl;
 import io.github.watdafawx.foxui.KitTrackSlider;
 import io.github.watdafawx.foxui.layout.LayoutView;
@@ -13,6 +15,8 @@ import io.github.watdafawx.shapewright.modifier.ModifierSystem;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient;
 import io.github.watdafawx.shapewright.screen.AnchorViewScreen;
 import io.github.watdafawx.shapewright.screen.EquationStudioScreen;
+import io.github.watdafawx.shapewright.screen.FloorDesignerScreen;
+import io.github.watdafawx.shapewright.shape.FloorDesigner;
 import io.github.watdafawx.shapewright.screen.PaletteScreen;
 import io.github.watdafawx.shapewright.screen.SearchBox;
 import io.github.watdafawx.shapewright.client.kit.ShapeKit;
@@ -42,7 +46,7 @@ import static io.github.watdafawx.shapewright.WorldEditorTest.screen;
 
 /**
  * The Equation Studio and the Anchor View on Fox UI's layout, under real mouse input: what a press, a drag or the wheel changes.
- * {@code -Pebonly=layout-equation,layout-anchor,layout-resize,layout-palette} runs them.
+ * {@code -Pebonly=layout-equation,layout-anchor,layout-resize,layout-palette,layout-floor} runs them.
  */
 final class LayoutScreensTest {
     private LayoutScreensTest() {}
@@ -254,6 +258,103 @@ final class LayoutScreensTest {
         return seq;
     }
 
+    // ---- Surface Designer ----
+
+    static SelfTest.Seq floor() {
+        SelfTest.Seq seq = new SelfTest.Seq("layout-floor");
+        int[] gameScale = {0};
+        int[] count = {0};
+        open(seq, gameScale);
+        seq.run(() -> mc().setScreen(new FloorDesignerScreen(null, name -> {})))
+           .waitUntil(() -> !BlockColorCache.isScanning() && !BlockColorCache.colors().isEmpty(), 1200, "the block colors were never read")
+           .waitTicks(20);
+
+        // The style list is longer than a popover: it scrolls, and its last entry can be picked
+        seq.run(() -> KitInputTest.click(styleChoice())).waitTicks(6).check("floor-style-opens", () -> {
+            var pop = ShapeKit.POPOVERS.open(screen());
+            if (pop == null) return List.of("no list opened");
+            return expect(pop.childWidgets().size() == FloorDesigner.Style.values().length && pop.maxScrollOffset() > 0
+                    && pop.getY() >= 0 && pop.getY() + pop.getHeight() <= screen().height,
+                    pop.childWidgets().size() + " entries, scroll " + pop.maxScrollOffset());
+        });
+        seq.run(() -> {
+            var pop = ShapeKit.POPOVERS.open(screen());
+            for (int i = 0; i < 20; i++) KitInputTest.scroll(pop.getX() + pop.getWidth() / 2.0, pop.getY() + pop.getHeight() / 2.0, -1);
+        }).waitTicks(4).check("floor-style-scrolls", () -> {
+            var pop = ShapeKit.POPOVERS.open(screen());
+            return expect(pop != null && pop.scrollOffset() == pop.maxScrollOffset(), "not at the end of the list");
+        });
+        seq.run(() -> KitInputTest.click(ShapeKit.POPOVERS.open(screen()).childWidgets().getLast())).waitTicks(6).check("floor-style-picks",
+                () -> expect(ShapeKit.POPOVERS.open(screen()) == null
+                        && styleChoice().value() == FloorDesigner.Style.values()[FloorDesigner.Style.values().length - 1],
+                        "style " + styleChoice().value()));
+
+        // A swatch opens the blocks to swap its slot for
+        seq.run(() -> {
+            count[0] = swatches().size();
+            press(swatches().getFirst());
+        }).waitTicks(6).check("floor-swatch-opens-swaps",
+                () -> expect(swatches().size() > count[0], "still " + swatches().size() + " swatches"));
+
+        // Typing a width is taken as it is typed; a press on the canvas leaves the field
+        seq.run(() -> {
+            EditBox width = widgets(KitEditBox.class).getFirst();
+            KitInputTest.click(width);
+            width.setValue("");
+            screen().charTyped('2', 0);
+            screen().charTyped('1', 0);
+        }).waitTicks(6).check("floor-width-typed", () -> {
+            var cells = ((FloorDesignerScreen) screen()).designBlocks().keySet();
+            int wide = cells.stream().mapToInt(c -> c.x()).max().orElse(0) - cells.stream().mapToInt(c -> c.x()).min().orElse(0) + 1;
+            return expect(wide == 21, "the floor is " + wide + " wide");
+        });
+        seq.run(() -> press(node("CanvasNode"))).waitTicks(4).check("floor-field-left",
+                () -> expect(layout().getFocused() == null, "still focused: " + layout().getFocused()));
+
+        // Paint: a press on the canvas is one stroke, and Undo can take it back
+        seq.run(() -> {
+            KitSegmentedControl modes = widgets(KitSegmentedControl.class).get(1);
+            double x = modes.getX() + modes.getWidth() * 3 / 4.0, y = modes.getY() + modes.getHeight() / 2.0;
+            KitInputTest.button(x, y, 0, 1);
+            KitInputTest.button(x, y, 0, 0);
+        }).waitTicks(6).run(() -> {
+            screen().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_4, 0, 0);
+        }).waitTicks(6).run(() -> {
+            Node canvas = node("CanvasNode");
+            double x = canvas.x() + canvas.width() / 2.0, y = canvas.y() + canvas.height() / 2.0;
+            count[0] = ((FloorDesignerScreen) screen()).designBlocks().hashCode();
+            KitInputTest.button(x, y, 0, 1);
+            KitInputTest.move(x + 30, y);
+            KitInputTest.button(x + 30, y, 0, 0);
+        }).waitTicks(6).check("floor-paint", () -> expect(((FloorDesignerScreen) screen()).designBlocks().hashCode() != count[0],
+                "the design did not change"));
+        seq.run(() -> screen().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_Z, 0, org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL)).waitTicks(6)
+           .check("floor-paint-undone", () -> expect(((FloorDesignerScreen) screen()).designBlocks().hashCode() == count[0],
+                   "undo did not take the stroke back"))
+           .screenshotStep("floor-paint");
+
+        // The wheel zooms the canvas
+        seq.run(() -> {
+            Node canvas = node("CanvasNode");
+            for (int i = 0; i < 4; i++) KitInputTest.scroll(canvas.x() + canvas.width() / 2.0, canvas.y() + canvas.height() / 2.0, 1);
+        }).waitTicks(6).screenshotStep("floor-zoomed");
+
+        close(seq, gameScale);
+        return seq;
+    }
+
+    private static KitDropdown<?> styleChoice() {
+        return widgets(KitDropdown.class).stream().filter(d -> d.value() instanceof FloorDesigner.Style).findFirst().orElseThrow();
+    }
+
+    private static List<Node> swatches() {
+        return nodes().stream().filter(n -> n.getClass().getSimpleName().equals("SwatchNode")).toList();
+    }
+
+    private static LayoutView layout() {
+        return (LayoutView) screen().children().stream().filter(c -> c instanceof LayoutView).findFirst().orElseThrow();
+    }
+
     private static Node node(String type) {
         return nodes().stream().filter(n -> n.getClass().getSimpleName().equals(type)).findFirst().orElseThrow();
     }
@@ -268,6 +369,7 @@ final class LayoutScreensTest {
         resize(seq, "anchor", AnchorViewScreen::new);
         resize(seq, "equation", () -> new EquationStudioScreen(null, ShapeParams.defaults(ShapeType.EQUATION), p -> {}));
         resize(seq, "palette", () -> new PaletteScreen(null));
+        resize(seq, "floor-designer", () -> new FloorDesignerScreen(null, name -> {}));
         close(seq, gameScale);
         return seq;
     }

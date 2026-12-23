@@ -13,7 +13,6 @@ import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import io.github.watdafawx.foxui.KitCheckbox;
 import io.github.watdafawx.foxui.KitNumericStepper;
-import io.github.watdafawx.foxui.KitSegmentedControl;
 import io.github.watdafawx.foxui.KitSwitch;
 import io.github.watdafawx.foxui.layout.Box;
 import io.github.watdafawx.foxui.layout.Box.Align;
@@ -224,7 +223,7 @@ public class PaletteScreen extends Screen implements KitScaled {
         top.child(LayoutParts.text(title, Role.TEXT));
         List<Component> views = List.of(Component.translatable("shapewright.palette.gen.mode.basic"),
                 Component.translatable("shapewright.palette.gen.mode.advanced"));
-        top.child(segmented(views, BTN_H, view.ordinal(), i -> {
+        top.child(LayoutParts.segmented(views, BTN_H, view.ordinal(), i -> {
             View picked = View.values()[i];
             if (picked != view) setView(picked);
         }).margins(Insets.left(8)).tooltip(Component.translatable("shapewright.palette.gen.mode.description")));
@@ -274,11 +273,6 @@ public class PaletteScreen extends Screen implements KitScaled {
         win.child(bottom);
 
         if (view == View.ADVANCED) refresh();
-    }
-
-    private Node segmented(List<Component> labels, int height, int selected, IntConsumer onSelect) {
-        return new Widget<>(new KitSegmentedControl(KitTheme::get, 0, 0, KitSegmentedControl.preferredWidth(font, labels, null), height,
-                labels, selected, onSelect));
     }
 
     public void showAdvanced() {
@@ -617,7 +611,7 @@ public class PaletteScreen extends Screen implements KitScaled {
             if (t == Tab.PRESETS) text += " (" + PalettePresets.get().size() + ")";
             labels.add(Component.literal(text));
         }
-        tabs.child(segmented(labels, 16, tab.ordinal(), i -> {
+        tabs.child(LayoutParts.segmented(labels, 16, tab.ordinal(), i -> {
             Tab picked = Tab.values()[i];
             if (tab != picked) { tab = picked; refresh(); }
         }));
