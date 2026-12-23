@@ -1,4 +1,4 @@
-## Unreleased
+## 5.19.63
 
 Update the client. Your theme, Frosted Glass and GUI scale choices are kept.
 
