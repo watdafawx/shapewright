@@ -2,56 +2,11 @@
 
 Update the client.
 
-- The Schematic Library and Materials screens can be resized by their edges and keep the size you choose.
+- **Resizable windows:** drag an edge or the bottom right corner of the Shape Generator, Block Palette, Surface Designer, Equation Studio, Anchored Preview, Undo History, Schematic Library and Materials screens. Right-click an edge to go back to the default. Each screen remembers its size, separately from its GUI scale.
+- **owo-lib is no longer needed.** Every screen is drawn with the bundled Fox UI. You can remove owo-lib if no other mod uses it.
+- **NeoForge only** from now on: there is no Fabric download any more.
+- Long menus and dropdown lists, such as styles and saved designs, scroll instead of spreading into columns.
 - A long group title in the Shape Generator's library no longer cuts off its count.
-
-## 5.19.72
-
-Update the client.
-
-- Nothing changes on screen: the parts the screens share now live in the bundled Fox UI.
-
-## 5.19.71
-
-Update the client and the server.
-
-- Shapewright is now NeoForge only. There is no Fabric download any more.
-
-## 5.19.70
-
-Update the client.
-
-- owo-lib is no longer needed: every screen is drawn with the bundled Fox UI. You can remove owo-lib if no other mod uses it.
-
-## 5.19.69
-
-Update the client.
-
-- The Shape Generator is rebuilt on Fox UI's layout. Its window can be resized by its edges and keeps the size you choose.
-- Its menus scroll instead of spreading into columns.
-
-## 5.19.68
-
-Update the client.
-
-- The Surface Designer (Floor, Wall, Ceiling) is on Fox UI's layout and can be resized by its edges and corner.
-- Long dropdown lists, such as styles and saved designs, scroll.
-
-## 5.19.67
-
-Update the client. The Block Palette is drawn with Fox UI's own layout, and its window can be resized like the others.
-
-## 5.19.66
-
-Update the client. The Undo History, Anchored Preview and Equation Studio windows can be resized: drag an edge or the bottom right corner, right-click an edge to go back. Each screen remembers its size, separately from its GUI scale.
-
-## 5.19.65
-
-Update the client. The Anchored Preview and Equation Studio screens are now drawn with Fox UI's own layout.
-
-## 5.19.64
-
-Update the client. The Undo History screen is now drawn with Fox UI's own layout, the first step towards no longer needing owo-lib.
 
 ## 5.19.63
 
