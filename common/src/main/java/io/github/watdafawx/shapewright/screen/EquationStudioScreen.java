@@ -467,11 +467,11 @@ public class EquationStudioScreen extends Screen implements KitScaled {
         if (formulaBox == null || errorLabel == null) return;
         try {
             Expr.parse(text, working.getInt("eq_mode") >= 3 && working.getInt("eq_mode") != 5);
-            formulaBox.invalid = false;
+            formulaBox.setInvalid(false);
             errorLabel.text(Component.empty());
             errorLabel.tooltip(null);
         } catch (Expr.ParseException e) {
-            formulaBox.invalid = true;
+            formulaBox.setInvalid(true);
             String msg = e.getMessage() != null ? e.getMessage() : "invalid";
             errorLabel.text(Component.literal(fit(msg, errorMaxW)));
             errorLabel.tooltip(Component.literal(I18n.get("shapewright.equation.error", msg)), TOOLTIP_W);

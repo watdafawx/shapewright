@@ -1,3 +1,9 @@
+## 5.19.72
+
+Update the client.
+
+- Nothing changes on screen: the parts the screens share now live in the bundled Fox UI.
+
 ## 5.19.71
 
 Update the client and the server.

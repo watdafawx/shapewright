@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright.screen;
 
+import io.github.watdafawx.foxui.KitEditBox;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitCollapsibleHeader;
 import io.github.watdafawx.foxui.KitIconButton;
@@ -25,7 +26,6 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
-import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -47,7 +47,6 @@ import io.github.watdafawx.shapewright.palette.BlockColorCache;
 import io.github.watdafawx.shapewright.palette.BlockPalette;
 import io.github.watdafawx.shapewright.palette.PaletteClientState;
 import io.github.watdafawx.shapewright.config.ClientConfig;
-import io.github.watdafawx.shapewright.mixin.GuiGraphicsInvoker;
 import io.github.watdafawx.shapewright.shape.*;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
 import io.github.watdafawx.shapewright.utilities.ShareCode;
@@ -60,7 +59,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.WeakHashMap;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 import java.util.function.Function;
@@ -200,7 +198,6 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
     private @Nullable ResizableBox window;
     private @Nullable Node cog;
     /** Hover help with pictures, by the node it belongs to. */
-    private final Map<Node, List<ClientTooltipComponent>> hoverHelp = new WeakHashMap<>();
     /** The library list, settings, view tabs and gizmo tab while each is shown, else null. */
     private @Nullable Box sidebarList, settings, viewTabs, gizmoTab, librarySections;
     private LibrarySection librarySection = LibrarySection.SHAPES;
@@ -208,7 +205,7 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
     private static final int SIDEBAR_SCROLL_STEP = 48;
     private @Nullable Text header, layerLabel;
     private int headerW, listW;
-    private @Nullable WellParts.Field nameBox, search;
+    private @Nullable KitEditBox nameBox, search;
     private @Nullable KitButton undoButton, redoButton;
     /** The "All" button next to the layer slider: marked while every layer shows. */
     private @Nullable KitButton allLayers;
@@ -563,7 +560,7 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
         // Name box, save, palette, spacer, build, done: five gaps, plus palette's margin and some air
         int others = buttonW("shapewright.screen.save_template") + buttonW("shapewright.screen.palette_button")
                 + buildW + doneW + 5 * 4 + 4 + 8;
-        nameBox = new WellParts.Field(font, Math.max(40, Math.min(180, inner - others)), 20);
+        nameBox = WellParts.field(font, Math.max(40, Math.min(180, inner - others)), 20);
         nameBox.setMaxLength(100);
         nameBox.setHint(Component.translatable("shapewright.screen.template_name"));
         nameBox.setValue(nameDraft != null ? nameDraft : templateName != null ? templateName : defaultName());
@@ -713,9 +710,9 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
     // =========================================================================
 
     private void fillLibrary(Box panel, int width) {
-        search = new WellParts.Field(font, width, CONTROL_H);
+        search = WellParts.field(font, width, CONTROL_H);
         search.setHint(Component.translatable("shapewright.screen.search"));
-        search.clearOnRightClick = true;
+        search.clearOnRightClick();
         search.setValue(filter);
         search.setResponder(text -> {
             filter = text;
@@ -1108,8 +1105,8 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
                 : Box.column(Size.fixed(w), Size.fixed(CARD_THUMB + 9 + ROW_ICON));
         card.padding(gridLibrary ? Insets.of(3) : Insets.of(1, 1, 2, 2));
         card.gap(2);
-        WellParts.row(card, entry.selected(), entry.select());
-        hoverHelp.put(card, entry.help());
+        LayoutParts.row(card, entry.selected(), entry.select());
+        card.help(entry.help());
         if (entry.key() != null) card.id(entry.key());
 
         Box tools = Box.row(Size.content(), Size.content()).gap(1).align(Box.Align.START, Box.Align.CENTER);
@@ -1285,7 +1282,7 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
                         ShapeParams thumbnail, int rowW) {
         Box row = Box.row(Size.fill(), Size.fixed(ROW_H)).align(Box.Align.START, Box.Align.CENTER);
         row.padding(Insets.horizontal(2));
-        WellParts.row(row, selected, select);
+        LayoutParts.row(row, selected, select);
         row.child(new ThumbnailNode(thumbnail).margins(Insets.right(4)));
         row.child(fittedLabel(text, WellParts.onRow(selected, color), rowW - THUMB - 10 - (delete != null ? ROW_ICON + 2 : 0)));
         if (delete != null) {
@@ -1378,7 +1375,7 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
         for (ShapeParams variation : variations) {
             Box cell = Box.column(Size.fixed(n + 8), Size.fixed(n + 8));
             cell.padding(Insets.of(4));
-            WellParts.row(cell, false, () -> {
+            LayoutParts.row(cell, false, () -> {
                 params = variation.withSizing(params.sizing());
                 preview.layer = -1;
                 refresh();
@@ -1460,7 +1457,7 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
         Box row = Box.row(Size.fill(), Size.fixed(ROW_H)).align(Box.Align.START, Box.Align.CENTER);
         row.padding(Insets.horizontal(2));
         boolean selected = index == editing;
-        WellParts.row(row, selected, () -> {
+        LayoutParts.row(row, selected, () -> {
             editing = index;
             refresh();
         });
@@ -1523,7 +1520,7 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
             List<ShapeThumbs.ExampleStrip.Item> items = exampleItems(row.exampleKey());
             if (items.size() >= 2) help.add(new ShapeThumbs.ExampleStrip(items, 44));
         }
-        if (!help.isEmpty()) hoverHelp.put(label, help);
+        if (!help.isEmpty()) label.help(help);
         line.child(label);
         line.child(row.control().get());
         return line;
@@ -1664,7 +1661,7 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
                         () -> number(current().size(), 1, true, v -> setCurrent(current().withSize((int) v)))));
             } else if (type == ShapeType.TEXT) {
                 list.add(new Row(Section.DESIGN, I18n.get("shapewright.shape.param.text"), "shapewright.shape.param.text.description", () -> {
-                    WellParts.Field box = new WellParts.Field(font, fieldW, CONTROL_H);
+                    KitEditBox box = WellParts.field(font, fieldW, CONTROL_H);
                     box.setMaxLength(200);
                     box.setValue(current().text());
                     box.setResponder(text -> setCurrent(current().withSchematic(text)));
@@ -1980,7 +1977,7 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
         Box head = Box.row(Size.fixed(fullW), Size.fixed(14)).gap(4).align(Box.Align.START, Box.Align.CENTER);
         String formulaLabel = I18n.get("shapewright.shape.param.equation");
         Text title = LayoutParts.text(Component.literal(formulaLabel), WellParts.TEXT);
-        hoverHelp.put(title, wrapped(I18n.get("shapewright.shape.param.equation.description")));
+        title.help(wrapped(I18n.get("shapewright.shape.param.equation.description")));
         head.child(title);
 
         int errMaxW = Math.max(24, fullW - font.width(formulaLabel) - 14 - 3 * 4 - 2);
@@ -1991,24 +1988,24 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
         KitIconButton badge = new KitIconButton(KitTheme::get, 0, 0, 14, KitSprites.Icon.HELP, Component.literal(formulaLabel), b -> {});
         badge.setTooltip(null);
         Node help = new Widget<>(badge);
-        hoverHelp.put(help, wrapped(I18n.get("shapewright.equation.help.description")));
+        help.help(wrapped(I18n.get("shapewright.equation.help.description")));
         head.child(help);
         wrap.child(head);
 
-        WellParts.Field box = new WellParts.Field(font, fullW, CONTROL_H);
+        KitEditBox box = WellParts.field(font, fullW, CONTROL_H);
         box.setMaxLength(120);
         box.setValue(current().text());
         Consumer<String> validate = text -> {
             try {
                 Expr.parse(text, current().getInt("eq_mode") >= 3 && current().getInt("eq_mode") != 5);
-                box.invalid = false;
+                box.setInvalid(false);
                 errLabel.text(Component.empty());
-                hoverHelp.remove(errLabel);
+                errLabel.help(null);
             } catch (Expr.ParseException e) {
-                box.invalid = true;
+                box.setInvalid(true);
                 String msg = e.getMessage() != null ? e.getMessage() : "invalid";
                 errLabel.text(Component.literal(fit(msg, errMaxW)));
-                hoverHelp.put(errLabel, wrapped(I18n.get("shapewright.equation.error", msg)));
+                errLabel.help(wrapped(I18n.get("shapewright.equation.error", msg)));
             }
         };
         validate.accept(current().text());
@@ -2021,12 +2018,12 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
     }
 
     /** A number field: the wheel over it steps the number (Alt: 5 steps); over labels it scrolls the settings. */
-    private class NumberBox extends WellParts.Field {
+    private class NumberBox extends KitEditBox {
         private final double step;
         private final boolean integer;
 
         NumberBox(int width, double step, boolean integer) {
-            super(ShapeGeneratorScreen.this.font, width, CONTROL_H);
+            super(KitTheme::get, ShapeGeneratorScreen.this.font, 0, 0, width, CONTROL_H);
             this.step = step;
             this.integer = integer;
         }
@@ -2675,22 +2672,6 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
             }
         }
         super.render(g, mouseX, mouseY, partialTick);
-        renderHelp(g, mouseX, mouseY);
-    }
-
-    /** The hover help with pictures of whatever is under the mouse, unless something nearer has a tooltip of its own. */
-    private void renderHelp(GuiGraphics g, int mouseX, int mouseY) {
-        if (view == null || ShapeKit.POPOVERS.open(this) != null) return;
-        List<Node> path = view.nodesAt(mouseX, mouseY);
-        for (int i = path.size() - 1; i >= 0; i--) {
-            Node node = path.get(i);
-            List<ClientTooltipComponent> lines = hoverHelp.get(node);
-            if (lines != null && !lines.isEmpty()) {
-                ((GuiGraphicsInvoker) g).shapewright$renderTooltip(font, lines, mouseX, mouseY, DefaultTooltipPositioner.INSTANCE);
-                return;
-            }
-            if (node.tooltip() != null || node instanceof Widget<?> w && w.widget().getTooltip() != null) return;
-        }
     }
 
     /**
