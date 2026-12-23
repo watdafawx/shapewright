@@ -16,7 +16,8 @@
     "MixinGui",
     "MixinMouseHandler",
     "MixinMinecraft",
-    "MixinKitScreen"
+    "MixinKitScreen",
+    "GuiGraphicsInvoker"
   ],
   "server": [],
   "injectors": {

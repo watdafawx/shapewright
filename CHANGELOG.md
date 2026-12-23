@@ -1,3 +1,10 @@
+## 5.19.69
+
+Update the client.
+
+- The Shape Generator is rebuilt on Fox UI's layout. Its window can be resized by its edges and keeps the size you choose.
+- Its menus scroll instead of spreading into columns.
+
 ## 5.19.68
 
 Update the client.

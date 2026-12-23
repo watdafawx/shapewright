@@ -4,6 +4,7 @@ import io.github.watdafawx.foxui.GuiKitTheme;
 import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitDropdown;
 import io.github.watdafawx.foxui.KitIconButton;
+import io.github.watdafawx.foxui.KitPopover;
 import io.github.watdafawx.foxui.KitSegmentedControl;
 import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.foxui.KitScaleBinding;
@@ -33,6 +34,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 /** What the screens on Fox UI's layout share: kit-coloured text, buttons, the display cog and panels. */
 final class LayoutParts {
@@ -103,6 +105,42 @@ final class LayoutParts {
                 KitSprites.drawIcon(gg, KitTheme.get(), KitSprites.Icon.CHEVRON_DOWN, getX() + width - 16, getY() + (height - 16) / 2 + yOff, color);
             }
         };
+    }
+
+    /** How tall an opened menu gets before it scrolls. */
+    private static final int MENU_H = 198;
+
+    /**
+     * A {@link #menuButton} whose press lists {@code labels} under it, {@code current} marked; {@code pick} gets the index chosen.
+     * The labels are asked for on every press.
+     */
+    static KitButton dropMenu(Screen screen, Component label, int w, int h, Supplier<List<String>> labels, String current,
+            IntConsumer pick) {
+        KitButton[] button = new KitButton[1];
+        button[0] = menuButton(label, w, h, () -> openMenu(screen, button[0], labels.get(), current, pick));
+        return button[0];
+    }
+
+    /** Lists {@code labels} in a popover under {@code anchor} (above it when there is no room below), scrolling when long. */
+    static void openMenu(Screen screen, AbstractWidget anchor, List<String> labels, String current, IntConsumer pick) {
+        var font = Minecraft.getInstance().font;
+        int room = Math.max(160, screen.width / 2);
+        int width = anchor.getWidth();
+        for (String label : labels) width = Math.max(width, Math.min(room, font.width(label) + 14));
+        KitPopover menu = new KitPopover(KitTheme::get, width, 0).maxContentHeight(MENU_H).attach(ShapeKit.POPOVERS, screen);
+        KitButton picked = null;
+        for (int i = 0; i < labels.size(); i++) {
+            int index = i;
+            String text = labels.get(i);
+            // Too long: keep the end, which is the file name of a schematic path
+            boolean cut = font.width(text) > width - 10;
+            String shown = cut ? "…" + font.plainSubstrByWidth(text, width - 10 - font.width("…"), true) : text;
+            KitButton item = menu.addMenuItem(Component.literal(shown), () -> pick.accept(index));
+            if (cut) item.setTooltip(Tooltip.create(Component.literal(text)));
+            if (picked == null && text.equals(current)) picked = item.setSelected(true);
+        }
+        menu.open(anchor, KitPopover.Side.BELOW, screen.width, screen.height);
+        if (picked != null) menu.reveal(picked);
     }
 
     /** A strip of choices, one picked, as wide as its labels ask. */

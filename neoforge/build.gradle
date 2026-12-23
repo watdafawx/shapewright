@@ -69,12 +69,7 @@ neoForge {
         uiTest {
             client()
             systemProperty('shapewright.uitest', project.findProperty('uitest') ?: 'shape')
-            systemProperty('shapewright.uitest.menu', project.findProperty('uimenu') ?: 'false')
             systemProperty('shapewright.uitest.scroll', project.findProperty('uiscroll') ?: 'false')
-            systemProperty('shapewright.uitest.addpart', project.findProperty('uiaddpart') ?: 'false')
-            systemProperty('shapewright.uitest.drag', project.findProperty('uidrag') ?: 'false')
-            systemProperty('shapewright.uitest.undo', project.findProperty('uiundo') ?: 'false')
-            systemProperty('shapewright.uitest.save', project.findProperty('uisave') ?: 'false')
             systemProperty('shapewright.uitest.type', project.findProperty('uitype') ?: '')
             def size = (project.findProperty('uisize') ?: '2000x1107').split('x')
             programArguments.addAll('--width', size[0], '--height', size[1])

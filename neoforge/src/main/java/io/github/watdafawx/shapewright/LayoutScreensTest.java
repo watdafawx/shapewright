@@ -370,6 +370,7 @@ final class LayoutScreensTest {
         resize(seq, "equation", () -> new EquationStudioScreen(null, ShapeParams.defaults(ShapeType.EQUATION), p -> {}));
         resize(seq, "palette", () -> new PaletteScreen(null));
         resize(seq, "floor-designer", () -> new FloorDesignerScreen(null, name -> {}));
+        resize(seq, "shape-generator", io.github.watdafawx.shapewright.screen.ShapeGeneratorScreen::new);
         close(seq, gameScale);
         return seq;
     }

@@ -1,13 +1,17 @@
 package io.github.watdafawx.shapewright;
 
-import io.wispforest.owo.ui.base.BaseOwoScreen;
-import io.wispforest.owo.ui.component.LabelComponent;
-import io.wispforest.owo.ui.component.TextBoxComponent;
-import io.wispforest.owo.ui.container.ScrollContainer;
-import io.wispforest.owo.ui.core.OwoUIAdapter;
-import io.wispforest.owo.ui.core.ParentComponent;
 import net.minecraft.client.Minecraft;
+import io.github.watdafawx.foxui.KitIconButton;
+import io.github.watdafawx.foxui.KitPopover;
+import io.github.watdafawx.foxui.layout.LayoutView;
+import io.github.watdafawx.foxui.layout.Node;
+import io.github.watdafawx.foxui.layout.Scroll;
+import io.github.watdafawx.foxui.layout.Text;
+import io.github.watdafawx.foxui.layout.Widget;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
 import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -86,7 +90,7 @@ final class ShapeUiShots {
                 // Ctrl+F opens the library (its tab on narrow screens) and focuses the search box
                 new Design("search", gear, -1, screen -> {
                     screen.keyPressed(GLFW.GLFW_KEY_F, 0, GLFW.GLFW_MOD_CONTROL);
-                    if (adapter(screen).rootComponent.focusHandler().focused() instanceof TextBoxComponent box) box.text("o");
+                    if (view(screen).getFocused() instanceof EditBox box) box.setValue("o");
                 }));
         List<Window> windows = List.of(new Window(1920, 1080), new Window(1280, 720), new Window(854, 480));
 
@@ -168,7 +172,7 @@ final class ShapeUiShots {
                 Minecraft mc = Minecraft.getInstance();
                 if (!(mc.screen instanceof ShapeGeneratorScreen s)) return List.of("screen not open");
                 List<String> issues = new ArrayList<>();
-                sidebarEnd(adapter(s).rootComponent, issues);
+                sidebarEnd(view(s).root(), issues);
                 return issues;
             });
         }
@@ -231,15 +235,15 @@ final class ShapeUiShots {
         Minecraft mc = Minecraft.getInstance();
         List<String> issues = new ArrayList<>();
         if (!(mc.screen instanceof ShapeGeneratorScreen screen)) return List.of("screen not open");
-        walk(adapter(screen).rootComponent, null, mc, screen.width, screen.height, issues);
-        if (design.name().equals("search") && !(adapter(screen).rootComponent.focusHandler().focused() instanceof TextBoxComponent)) {
+        walk(view(screen).root(), null, null, mc, screen.width, screen.height, issues);
+        if (design.name().equals("search") && !(view(screen).getFocused() instanceof EditBox)) {
             issues.add("Ctrl+F did not focus the search box");
         }
         return issues;
     }
 
     /** {@code clip}: the nearest scroll area, whose content may run past the screen. */
-    private static void walk(io.wispforest.owo.ui.core.Component c, ScrollContainer<?> clip, Minecraft mc, int sw, int sh, List<String> issues) {
+    private static void walk(Node c, Node parent, Scroll clip, Minecraft mc, int sw, int sh, List<String> issues) {
         if (c.width() <= 0 || c.height() <= 0) return;
         String what = describe(c);
         if (clip == null && (c.x() < 0 || c.y() < 0 || c.x() + c.width() > sw || c.y() + c.height() > sh)) {
@@ -248,51 +252,33 @@ final class ShapeUiShots {
         if (clip != null && (c.x() < clip.x() || c.x() + c.width() > clip.x() + clip.width())) {
             issues.add("wider than its scroll area: " + what);
         }
-        if (c instanceof AbstractButton b && !io.github.watdafawx.shapewright.screen.Ui.iconOnly(b)
-                && mc.font.width(b.getMessage()) + 6 > b.getWidth()) {
+        // A section heading clips a long title by design
+        if (c instanceof Widget<?> w && w.widget() instanceof AbstractButton b && !(b instanceof KitIconButton)
+                && !(b instanceof io.github.watdafawx.foxui.KitCollapsibleHeader) && mc.font.width(b.getMessage()) + 6 > b.getWidth()) {
             issues.add("button text does not fit: " + what);
         }
-        if (c instanceof LabelComponent && c.parent() != null) {
-            var p = c.parent();
-            if (c.x() + c.width() > p.x() + p.width() + 1) issues.add("label runs out of its row: " + what);
+        if (c instanceof Text && parent != null && c.x() + c.width() > parent.x() + parent.width() + 1) {
+            issues.add("label runs out of its row: " + what);
         }
-        if (c instanceof ParentComponent parent) {
-            ScrollContainer<?> inner = c instanceof ScrollContainer<?> s ? s : clip;
-            for (var child : parent.children()) walk(child, inner, mc, sw, sh, issues);
-        }
+        Scroll inner = c instanceof Scroll s ? s : clip;
+        for (Node child : c.children()) walk(child, c, inner, mc, sw, sh, issues);
     }
 
     /** The leftmost scroll area is the shape list: its last row has to end inside it. */
-    private static boolean sidebarEnd(io.wispforest.owo.ui.core.Component c, List<String> issues) {
-        if (c instanceof ScrollContainer<?> sc && sc.x() < 200 && sc.children().size() == 1
-                && sc.children().get(0) instanceof ParentComponent list && !list.children().isEmpty()) {
-            var last = list.children().get(list.children().size() - 1);
+    private static boolean sidebarEnd(Node c, List<String> issues) {
+        if (c instanceof Scroll sc && sc.x() < 200 && !sc.children().getFirst().children().isEmpty()) {
+            Node list = sc.children().getFirst();
+            Node last = list.children().getLast();
             int bottom = last.y() + last.height(), clipBottom = sc.y() + sc.height();
-            issues.add((bottom <= clipBottom ? "info: " : "cut off: ") + "last row " + describe(last) + " bottom " + bottom
-                    + ", scroll area " + sc.y() + ".." + clipBottom + ", rows " + list.children().size()
-                    + ", list " + list.y() + " h" + list.height() + " bottom " + (list.y() + list.height())
-                    + ", padding " + sc.padding().get().vertical() + ", " + scrollState(sc));
-            if (bottom <= clipBottom) issues.clear();
+            if (bottom > clipBottom) {
+                issues.add("cut off: last row " + describe(last) + " bottom " + bottom + ", scroll area " + sc.y() + ".." + clipBottom
+                        + ", offset " + sc.offset() + " of " + sc.maxOffset());
+            }
             return true;
         }
-        if (c instanceof ParentComponent p) for (var child : p.children()) if (sidebarEnd(child, issues)) return true;
+        for (Node child : c.children()) if (sidebarEnd(child, issues)) return true;
         return false;
     }
-
-    private static String scrollState(ScrollContainer<?> sc) {
-        try {
-            StringBuilder sb = new StringBuilder();
-            for (String f : new String[] {"scrollOffset", "currentScrollPosition", "maxScroll", "scrollStep", "childSize"}) {
-                var field = ScrollContainer.class.getDeclaredField(f);
-                field.setAccessible(true);
-                sb.append(f).append('=').append(field.get(sc)).append(' ');
-            }
-            return sb.toString().trim();
-        } catch (ReflectiveOperationException e) {
-            return "state unreadable: " + e;
-        }
-    }
-
 
     // ---- gizmo, centering and Add-part menu ----
 
@@ -362,59 +348,56 @@ final class ShapeUiShots {
             });
         }
         // Center in main
-        seq.run(() -> pressButton(adapter((ShapeGeneratorScreen) Minecraft.getInstance().screen).rootComponent,
-                I18n.get("shapewright.screen.center_all"))).waitTicks(8).check("center-in-main", () -> {
+        seq.run(() -> pressButton(Minecraft.getInstance().screen, I18n.get("shapewright.screen.center_all"))).waitTicks(8).check("center-in-main", () -> {
             ShapeGeneratorScreen screen = (ShapeGeneratorScreen) Minecraft.getInstance().screen;
             int[] now = partOffset(screen, 0);
             ShapeParams params = (ShapeParams) field(screen, "params");
             int[] want = io.github.watdafawx.shapewright.shape.ShapeGenerator.centeredOffset(params, 0, SchematicLibrary::cells);
             return java.util.Arrays.equals(now, want) ? List.of() : List.of("offset " + java.util.Arrays.toString(now) + " is not centered " + java.util.Arrays.toString(want));
         });
-        // Add-part menu: every entry must be on screen
-        seq.run(() -> {
-            ShapeGeneratorScreen screen = (ShapeGeneratorScreen) Minecraft.getInstance().screen;
-            var add = adapter(screen).rootComponent.childById(io.wispforest.owo.ui.core.Component.class, "shape-add-part");
-            if (add == null) return;
-            int x = add.x() + add.width() / 2, y = add.y() + add.height() / 2;
-            screen.mouseClicked(x, y, 0);
-            screen.mouseReleased(x, y, 0);
-            SelfTest.log("add-part clicked, root children now " + adapter(screen).rootComponent.children().size());
-        }).waitTicks(8).check("add-part-menu", () -> {
-            ShapeGeneratorScreen screen = (ShapeGeneratorScreen) Minecraft.getInstance().screen;
-            List<String> issues = new ArrayList<>();
-            var root = adapter(screen).rootComponent;
-            int rootKids = root.children().size();
-            boolean opened = false;
-            for (var kid : root.children()) {
-                SelfTest.log("add-part-menu: root child " + describe(kid) + " z=" + kid.zIndex());
-                if (kid.zIndex() >= 299) opened = true;
-            }
-            if (!opened) issues.add("the Add-part menu did not open (root has " + rootKids + " children)");
-            menuOnScreen(root, screen.width, screen.height, issues);
-            return issues;
+        // Add-part menu: it opens on screen
+        seq.run(() -> clickById("shape-add-part")).waitTicks(8).check("add-part-menu", () -> {
+            var screen = Minecraft.getInstance().screen;
+            KitPopover menu = ShapeKit.POPOVERS.open(screen);
+            if (menu == null) return List.of("the Add-part menu did not open");
+            return menu.getX() >= 0 && menu.getY() >= 0 && menu.getRight() <= screen.width && menu.getBottom() <= screen.height
+                    ? List.of() : List.of("the Add-part menu leaves the screen: " + menu.getX() + "," + menu.getY() + " "
+                            + menu.getWidth() + "x" + menu.getHeight() + " on " + screen.width + "x" + screen.height);
         });
         return seq.run(() -> Minecraft.getInstance().setScreen(null));
     }
 
-    /** Clicks the component with this id on the screen that is open. */
+    private static LayoutView view(net.minecraft.client.gui.screens.Screen screen) {
+        return (LayoutView) screen.children().stream().filter(c -> c instanceof LayoutView).findFirst().orElseThrow();
+    }
+
+    private static Node byId(Node at, String id) {
+        if (id.equals(at.id())) return at;
+        for (Node child : at.children()) {
+            Node found = byId(child, id);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static Node require(String id) {
+        Node node = byId(view(Minecraft.getInstance().screen).root(), id);
+        if (node == null) throw new IllegalStateException("No " + id);
+        return node;
+    }
+
+    /** Clicks the node with this id on the screen that is open. */
     static void clickById(String id) {
-        var screen = (io.wispforest.owo.ui.base.BaseOwoScreen<?>) Minecraft.getInstance().screen;
-        var control = adapter(screen).rootComponent.childById(io.wispforest.owo.ui.core.Component.class, id);
-        if (control == null) throw new IllegalStateException("No " + id);
-        int x = control.x() + control.width() / 2, y = control.y() + control.height() / 2;
-        screen.mouseClicked(x, y, 0);
-        screen.mouseReleased(x, y, 0);
+        libraryControl(id, true);
     }
 
     static void libraryControl(String id, boolean click) {
         var mc = Minecraft.getInstance();
-        var screen = (ShapeGeneratorScreen) mc.screen;
-        var control = adapter(screen).rootComponent.childById(io.wispforest.owo.ui.core.Component.class, id);
-        if (control == null) throw new IllegalStateException("Library control missing: " + id);
-        int x = control.x() + control.width() / 2, y = control.y() + control.height() / 2;
+        Node node = require(id);
+        int x = node.x() + node.width() / 2, y = node.y() + node.height() / 2;
         if (click) {
-            screen.mouseClicked(x, y, 0);
-            screen.mouseReleased(x, y, 0);
+            mc.screen.mouseClicked(x, y, 0);
+            mc.screen.mouseReleased(x, y, 0);
         } else {
             double scale = mc.getWindow().getGuiScale();
             GLFW.glfwSetCursorPos(mc.getWindow().getWindow(), x * scale, y * scale);
@@ -422,8 +405,7 @@ final class ShapeUiShots {
     }
 
     static List<String> librarySearchProblems() {
-        var screen = (ShapeGeneratorScreen) Minecraft.getInstance().screen;
-        return adapter(screen).rootComponent.focusHandler().focused() instanceof TextBoxComponent
+        return view(Minecraft.getInstance().screen).getFocused() instanceof EditBox
                 ? List.of() : List.of("Ctrl+F did not reopen and focus library search");
     }
 
@@ -453,43 +435,17 @@ final class ShapeUiShots {
                         ? List.of() : List.of("One undo did not restore the tower"));
     }
 
-    private static void logButtons(io.wispforest.owo.ui.core.Component c, String filter) {
-        if (c instanceof AbstractButton b && b.getMessage().getString().toLowerCase().contains(filter))
-            SelfTest.log("button \"" + b.getMessage().getString() + "\" at " + b.getX() + "," + b.getY() + " active=" + b.active);
-        if (c instanceof ParentComponent p) for (var child : p.children()) logButtons(child, filter);
-    }
-
-    /** Any floating menu (a dropdown or the column menu) whose box leaves the screen. */
-    private static void menuOnScreen(io.wispforest.owo.ui.core.Component c, int sw, int sh, List<String> issues) {
-        if (c instanceof io.wispforest.owo.ui.component.DropdownComponent d
-                && (d.y() < 0 || d.y() + d.height() > sh || d.x() < 0 || d.x() + d.width() > sw)) {
-            issues.add("menu leaves the screen: " + describe(d) + " screen " + sw + "x" + sh);
-        }
-        if (c instanceof AbstractButton b && b.getMessage().getString().equals(I18n.get(ShapeType.EQUATION.getNameKey()))
-                && (b.getY() + b.getHeight() > sh)) {
-            issues.add("last menu entry below the screen: " + describe((io.wispforest.owo.ui.core.Component) (Object) b));
-        }
-        if (c instanceof ParentComponent p) for (var child : p.children()) menuOnScreen(child, sw, sh, issues);
-    }
-
-    private static String describe(io.wispforest.owo.ui.core.Component c) {
-        String text = c instanceof AbstractButton b ? " \"" + b.getMessage().getString() + "\""
-                : c instanceof LabelComponent l ? " \"" + l.text().getString() + "\"" : "";
+    private static String describe(Node c) {
+        String text = c instanceof Widget<?> w ? " " + w.widget().getClass().getSimpleName() + " \"" + w.widget().getMessage().getString() + "\"" : "";
         return c.getClass().getSimpleName() + text + " at " + c.x() + "," + c.y() + " " + c.width() + "x" + c.height();
     }
 
-    private static void pressButton(io.wispforest.owo.ui.core.Component c, String text) {
-        if (c instanceof AbstractButton b && b.getMessage().getString().equals(text)) { b.onPress(); return; }
-        if (c instanceof ParentComponent p) for (var child : List.copyOf(p.children())) pressButton(child, text);
-    }
-
-    private static OwoUIAdapter<?> adapter(BaseOwoScreen<?> screen) {
-        try {
-            var field = BaseOwoScreen.class.getDeclaredField("uiAdapter");
-            field.setAccessible(true);
-            return (OwoUIAdapter<?>) field.get(screen);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
+    private static void pressButton(net.minecraft.client.gui.screens.Screen screen, String text) {
+        for (AbstractWidget w : KitScreensTest.widgets(screen)) {
+            if (w instanceof AbstractButton b && b.getMessage().getString().equals(text)) {
+                b.onPress();
+                return;
+            }
         }
     }
 }

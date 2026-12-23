@@ -2,17 +2,17 @@ package io.github.watdafawx.shapewright.screen;
 
 import io.github.watdafawx.foxui.KitIconButton;
 import io.github.watdafawx.foxui.KitSprites;
+import io.github.watdafawx.foxui.layout.Node;
+import io.github.watdafawx.foxui.layout.Size;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.palette.BlockColorCache;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator;
 import io.github.watdafawx.shapewright.shape.ShapeGenerator.Cell;
 import io.github.watdafawx.shapewright.shape.ShapeParams;
-import io.wispforest.owo.ui.base.BaseComponent;
-import io.wispforest.owo.ui.core.OwoUIDrawContext;
-import io.wispforest.owo.ui.core.Sizing;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -232,28 +232,28 @@ final class ShapeThumbs {
         for (int i = 0; i < r.length; i += 5) g.fill(x + r[i], y + r[i + 1], x + r[i] + r[i + 2], y + r[i + 1] + r[i + 3], r[i + 4]);
     }
 
-    /** A picture as an owo component: made on a later frame if this one has used up its share. */
-    static final class Thumb extends BaseComponent {
+    /** A picture as a layout node: made on a later frame if this one has used up its share. */
+    static final class Thumb extends Node {
         private final ShapeParams params;
         private final int n;
         private @Nullable Tile tile;
 
         Thumb(ShapeParams params, int n) {
+            super(Size.fixed(n), Size.fixed(n));
             this.params = params;
             this.n = n;
-            sizing(Sizing.fixed(n), Sizing.fixed(n));
         }
 
         @Override
-        public void draw(OwoUIDrawContext context, int mouseX, int mouseY, float partialTicks, float delta) {
+        protected void draw(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             if (tile == null) tile = cached(params, n);
             if (tile == null) {
-                context.fill(x, y, x + n, y + n, WellParts.CUTOUT_BG);
+                g.fill(x(), y(), x() + n, y() + n, WellParts.CUTOUT_BG);
                 if (budget <= 0) return;
                 budget--;
                 tile = tile(params, n);
             }
-            paint(context, tile, x, y);
+            paint(g, tile, x(), y());
         }
     }
 
@@ -318,7 +318,7 @@ final class ShapeThumbs {
             ".#..#..#.", ".##...##."};
 
     /** A small star button: filled in the theme's accent colour while the entry is a favourite, an outline otherwise. */
-    static io.wispforest.owo.ui.core.Component star(boolean on, int size, String tooltip, Runnable action) {
+    static KitIconButton star(boolean on, int size, String tooltip, Runnable action) {
         KitIconButton button = new KitIconButton(KitTheme::get, 0, 0, size, KitSprites.Icon.HELP, Component.literal(tooltip), b -> action.run()) {
             @Override
             protected void renderLabel(GuiGraphics gg, int color, int yOff) {
@@ -327,6 +327,7 @@ final class ShapeThumbs {
                         on ? WellParts.ACCENT.getAsInt() : color);
             }
         };
-        return Ui.w(button).sizing(Sizing.fixed(size), Sizing.fixed(size));
+        button.setTooltip(Tooltip.create(Component.literal(tooltip)));
+        return button;
     }
 }

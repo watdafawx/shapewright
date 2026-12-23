@@ -7,28 +7,18 @@ import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.shapewright.client.kit.KitText;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
-import io.wispforest.owo.ui.component.LabelComponent;
-import io.wispforest.owo.ui.component.TextBoxComponent;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.core.CursorStyle;
-import io.wispforest.owo.ui.core.OwoUIDrawContext;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.Surface;
-import net.minecraft.Util;
-import net.minecraft.client.Minecraft;
+import io.github.watdafawx.foxui.layout.Node;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.function.IntSupplier;
 
 /**
- * What the Shape Generator and the Equation Studio need from the gui kit beyond {@link Ui}: text colours that are readable inside
+ * What the Shape Generator and the Equation Studio need from the gui kit beyond the plain kit widgets: text colours that are readable inside
  * a sunken well (the theme's own text colours are only checked against the panel, which is lighter than the light theme's well),
  * list rows, small icon buttons, a text field with a hint and an error state, and text over a dark preview.
  */
@@ -87,15 +77,6 @@ final class WellParts {
         };
     }
 
-    static LabelComponent label(String text, IntSupplier color) {
-        return Ui.label(Component.literal(text), color);
-    }
-
-    /** A bold heading inside a well. */
-    static LabelComponent heading(String text) {
-        return Ui.label(Component.literal(text).withStyle(s -> s.withBold(true)), TEXT);
-    }
-
     // ---- text over a preview: KitUi.cutout is the same dark colour in both themes ----
 
     static final int CUTOUT_BG = 0xFF151822, CUTOUT_TEXT = 0xFFEDF0F7, CUTOUT_MUTED = 0xFFB8BECD;
@@ -107,49 +88,17 @@ final class WellParts {
         g.drawString(font, text, x, y, color, false);
     }
 
-    // ---- surfaces ----
+    // ---- rows ----
 
-    /** Behind a screen that fills the window: the backdrop, and the kit's panel just inside the window's edge. */
-    static Surface fullScreen() {
-        return (ctx, c) -> {
-            KitUi.backdrop(ctx, c.x(), c.y(), c.width(), c.height());
-            KitUi.panel(ctx, c.x() + 2, c.y() + 2, c.width() - 4, c.height() - 4);
-        };
-    }
-
-    /** An 18x18 item slot. */
-    static Surface slot() {
-        return (ctx, c) -> KitSprites.drawSlot(ctx, KitTheme.get(), c.x(), c.y());
-    }
-
-    /** Makes {@code flow} a list row that can be clicked (left button). */
-    static void row(FlowLayout flow, boolean selected, Runnable action) {
-        clickable(flow, (ctx, c, over) -> KitUi.row(ctx, c.x(), c.y(), c.width(), c.height(), over, selected), action);
-    }
-
-    /** Makes {@code flow} a clickable heading: a groove under it, lit while the mouse is on it. */
-    static void headingRow(FlowLayout flow, Runnable action) {
-        clickable(flow, (ctx, c, over) -> {
-            if (over) ctx.fill(c.x(), c.y(), c.x() + c.width(), c.y() + c.height() - 2, KitUi.theme().rowHoverFill);
-            KitUi.divider(ctx, c.x(), c.y() + c.height() - 2, c.width());
-        }, action);
-    }
-
-    private interface HoverSurface {
-        void draw(OwoUIDrawContext ctx, io.wispforest.owo.ui.core.Component c, boolean over);
-    }
-
-    private static void clickable(FlowLayout flow, HoverSurface surface, Runnable action) {
-        boolean[] over = {false};
-        flow.surface((ctx, c) -> surface.draw(ctx, c, over[0]));
-        flow.cursorStyle(CursorStyle.HAND);
-        flow.mouseEnter().subscribe(() -> over[0] = true);
-        flow.mouseLeave().subscribe(() -> over[0] = false);
-        flow.mouseDown().subscribe((x, y, button) -> {
+    /** Makes {@code box} a list row that can be clicked (left button). */
+    static <T extends Node> T row(T box, boolean selected, Runnable action) {
+        box.surface((g, x, y, w, h) -> KitUi.row(g, x, y, w, h, box.hovered(), selected));
+        box.onClick((mouseX, mouseY, button) -> {
             if (button != 0) return false;
             action.run();
             return true;
         });
+        return box;
     }
 
     // ---- icon buttons ----
@@ -159,77 +108,42 @@ final class WellParts {
     /** A closed eye: the shape is hidden. */
     static final String[] EYE_CLOSED = {".........", "#.......#", ".##...##.", "#..###..#", "..#...#.."};
 
-    /** A kit icon button as an owo component; the tooltip says what it does. */
-    static io.wispforest.owo.ui.core.Component icon(KitSprites.Icon icon, int size, String tooltip, Runnable action) {
-        return sized(new KitIconButton(KitTheme::get, 0, 0, size, icon, Component.literal(tooltip), b -> action.run()), size);
-    }
-
-    /** The same with a pixel mask of our own, for a picture the kit has no icon for. */
-    static io.wispforest.owo.ui.core.Component maskIcon(String[] mask, int size, String tooltip, Runnable action) {
-        return maskIcon(mask, size, tooltip, action, false);
-    }
-
-    static io.wispforest.owo.ui.core.Component maskIcon(String[] mask, int size, String tooltip, Runnable action, boolean selected) {
+    /** A square button with a pixel mask of our own, for a picture the kit has no icon for; the tooltip says what it does. */
+    static KitIconButton maskIcon(String[] mask, int size, String tooltip, Runnable action) {
         KitIconButton button = new KitIconButton(KitTheme::get, 0, 0, size, KitSprites.Icon.HELP, Component.literal(tooltip), b -> action.run()) {
             @Override
             protected void renderLabel(GuiGraphics gg, int color, int yOff) {
                 KitSprites.drawMask(gg, mask, getX() + (width - mask[0].length()) / 2, getY() + (height - mask.length) / 2 + yOff, color);
             }
         };
-        button.setSelected(selected);
-        return sized(button, size);
-    }
-
-    /** A "?" that explains something on hover. {@code lines} are already wrapped (the vanilla tooltip would wrap narrower). */
-    static io.wispforest.owo.ui.core.Component help(int size, String narration, List<ClientTooltipComponent> lines) {
-        KitIconButton badge = new KitIconButton(KitTheme::get, 0, 0, size, KitSprites.Icon.HELP, Component.literal(narration), b -> {});
-        badge.setTooltip(null);
-        Ui.w(badge).tooltip(lines);
-        return sized(badge, size);
-    }
-
-    private static io.wispforest.owo.ui.core.Component sized(KitIconButton button, int size) {
-        return Ui.w(button).sizing(Sizing.fixed(size), Sizing.fixed(size));
+        button.setTooltip(Tooltip.create(Component.literal(tooltip)));
+        return button;
     }
 
     // ---- text fields ----
 
-    /** {@link Ui#textBox} that also shows its hint while empty, and a red frame while what is typed is wrong. */
-    static final class Field extends TextBoxComponent {
-        private long since = Util.getMillis();
-        private boolean editable = true;
-        private @Nullable Component hint;
+    /** A kit text field with a red frame while what is typed is wrong; a right click clears it when asked to. */
+    static class Field extends KitEditBox {
         boolean invalid;
+        boolean clearOnRightClick;
 
-        Field(Sizing horizontal) {
-            super(horizontal);
+        Field(Font font, int width, int height) {
+            super(KitTheme::get, font, 0, 0, width, height);
         }
 
         @Override
-        public void setHint(Component hint) {
-            super.setHint(hint);
-            this.hint = hint;
-        }
-
-        @Override
-        public void setEditable(boolean editable) {
-            this.editable = editable;
-            super.setEditable(editable);
-        }
-
-        @Override
-        public void setFocused(boolean focused) {
-            if (focused && !isFocused()) since = Util.getMillis();
-            super.setFocused(focused);
+        public boolean mouseClicked(double mouseX, double mouseY, int button) {
+            if (clearOnRightClick && button == 1 && isMouseOver(mouseX, mouseY)) {
+                setValue("");
+                return true;
+            }
+            return super.mouseClicked(mouseX, mouseY, button);
         }
 
         @Override
         public void renderWidget(GuiGraphics gg, int mouseX, int mouseY, float delta) {
-            GuiKitTheme t = KitTheme.get();
-            boolean ownHint = KitText.ownsPlaceholder(this, t, hint);
-            KitEditBox.paint(this, gg, Minecraft.getInstance().font, t, editable && this.active, ownHint ? null : hint, since);
-            if (ownHint) KitText.drawPlaceholder(this, gg, Minecraft.getInstance().font, hint);
-            if (invalid) gg.renderOutline(getX(), getY(), getWidth(), getHeight(), t.error);
+            super.renderWidget(gg, mouseX, mouseY, delta);
+            if (invalid) gg.renderOutline(getX(), getY(), getWidth(), getHeight(), KitTheme.get().error);
         }
     }
 }

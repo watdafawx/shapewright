@@ -11,12 +11,9 @@ import io.github.watdafawx.shapewright.shape.ShapeClientState;
 import io.github.watdafawx.shapewright.shape.ShapeParams;
 import io.github.watdafawx.shapewright.shape.ShapeType;
 import io.github.watdafawx.shapewright.utilities.BlockEntry;
-import io.wispforest.owo.ui.component.ButtonComponent;
-import io.wispforest.owo.ui.core.Component;
-import io.wispforest.owo.ui.core.OwoUIAdapter;
-import io.wispforest.owo.ui.core.ParentComponent;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -67,15 +64,10 @@ final class ShapeMissingTest {
         }
     }
 
-    private static ButtonComponent button(ParentComponent parent, String label) {
-        for (Component child : parent.children()) {
-            if (child instanceof ButtonComponent b && b.getMessage().getString().equals(label)) return b;
-            if (child instanceof ParentComponent p) {
-                ButtonComponent found = button(p, label);
-                if (found != null) return found;
-            }
-        }
-        return null;
+    private static AbstractButton button(String label) {
+        return KitScreensTest.widgets(Minecraft.getInstance().screen).stream()
+                .filter(w -> w instanceof AbstractButton && w.getMessage().getString().equals(label))
+                .map(w -> (AbstractButton) w).findFirst().orElse(null);
     }
 
     private static void click(double x, double y) {
@@ -130,8 +122,7 @@ final class ShapeMissingTest {
                 .waitTicks(40)
                 .screenshotStep("shape-missing-generator")
                 .run(() -> {
-                    var adapter = (OwoUIAdapter<?>) Minecraft.getInstance().screen.children().getFirst();
-                    ButtonComponent materials = button(adapter.rootComponent, I18n.get("shapewright.screen.materials"));
+                    AbstractButton materials = button(I18n.get("shapewright.screen.materials"));
                     if (materials == null) SelfTest.fail("shape-missing-open", "no Materials button");
                     else materials.onPress();
                 })
@@ -158,8 +149,7 @@ final class ShapeMissingTest {
                 .run(() -> Minecraft.getInstance().screen.onClose())
                 .waitTicks(10)
                 .run(() -> {
-                    var adapter = (OwoUIAdapter<?>) Minecraft.getInstance().screen.children().getFirst();
-                    ButtonComponent use = button(adapter.rootComponent, I18n.get("shapewright.screen.use_shape"));
+                    AbstractButton use = button(I18n.get("shapewright.screen.use_shape"));
                     if (use == null) SelfTest.fail("shape-missing-use", "no Use shape button");
                     else use.onPress();
                     var swaps = ShapeClientState.getActive().substitutions();

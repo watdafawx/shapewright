@@ -33,9 +33,6 @@ import io.github.watdafawx.foxui.layout.LayoutView;
 import io.github.watdafawx.foxui.layout.Node;
 import io.github.watdafawx.foxui.layout.Scroll;
 import io.github.watdafawx.foxui.layout.Widget;
-import io.wispforest.owo.ui.base.BaseOwoScreen;
-import io.wispforest.owo.ui.core.OwoUIAdapter;
-import io.wispforest.owo.ui.core.ParentComponent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -557,22 +554,13 @@ final class KitScreensTest {
     /** Widgets under a scroll container are laid out past its edge on purpose. */
     private static final Map<AbstractWidget, Boolean> SKIP = new IdentityHashMap<>();
 
-    /** Every widget on the screen: the plain children and, for an owo screen, everything in its component tree. */
+    /** Every widget on the screen: the plain children and everything in its layout. */
     static List<AbstractWidget> widgets(Screen s) {
         SKIP.clear();
         List<AbstractWidget> out = new ArrayList<>();
         for (GuiEventListener c : s.children()) {
             if (c instanceof AbstractWidget w) out.add(w);
             if (c instanceof LayoutView v) walk(v.root(), out, false);
-        }
-        if (s instanceof BaseOwoScreen<?>) {
-            try {
-                var adapter = BaseOwoScreen.class.getDeclaredField("uiAdapter");
-                adapter.setAccessible(true);
-                walk(((OwoUIAdapter<?>) adapter.get(s)).rootComponent, out, false);
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException(e);
-            }
         }
         return out;
     }
@@ -584,27 +572,5 @@ final class KitScreensTest {
             if (scrolled) SKIP.put(w.widget(), true);
         }
         for (Node child : at.children()) walk(child, out, scrolled || at instanceof Scroll);
-    }
-
-    private static void walk(io.wispforest.owo.ui.core.Component at, List<AbstractWidget> out, boolean scrolled) {
-        boolean inScroll = scrolled || at instanceof io.wispforest.owo.ui.container.ScrollContainer<?>;
-        if (at instanceof AbstractWidget w) {
-            out.add(w);
-            if (inScroll) SKIP.put(w, true);
-        }
-        if (at instanceof io.wispforest.owo.ui.component.VanillaWidgetComponent v) {
-            try {
-                var f = io.wispforest.owo.ui.component.VanillaWidgetComponent.class.getDeclaredField("widget");
-                f.setAccessible(true);
-                AbstractWidget w = (AbstractWidget) f.get(v);
-                out.add(w);
-                if (inScroll) SKIP.put(w, true);
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException(e);
-            }
-        }
-        if (at instanceof ParentComponent parent) {
-            for (var child : parent.children()) walk(child, out, inScroll);
-        }
     }
 }

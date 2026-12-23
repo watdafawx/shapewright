@@ -193,7 +193,7 @@ final class KitInputTest {
             want(found, screen() == null, "the second Esc did not close the screen");
         });
 
-        // owo keeps its widgets when a screen is shown again, others are rebuilt: the cog must work after a sub-screen in both
+        // A screen shown again rebuilds its widgets: the cog must work after a sub-screen
         for (Supplier<Screen> make : List.<Supplier<Screen>>of(ShapeGeneratorScreen::new, UndoHistoryScreen::new, ModifiersScreen::new)) {
             Screen[] first = {null};
             String[] name = {""};
