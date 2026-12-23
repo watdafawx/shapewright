@@ -1,22 +1,21 @@
 package io.github.watdafawx.shapewright.screen;
 
 import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitButton;
 import io.github.watdafawx.foxui.KitScaled;
+import io.github.watdafawx.foxui.layout.Box;
+import io.github.watdafawx.foxui.layout.Box.Align;
+import io.github.watdafawx.foxui.layout.Insets;
+import io.github.watdafawx.foxui.layout.LayoutView;
+import io.github.watdafawx.foxui.layout.Node;
+import io.github.watdafawx.foxui.layout.Size;
+import io.github.watdafawx.foxui.layout.Text;
+import io.github.watdafawx.foxui.layout.Widget;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.KitUi.Role;
 import io.github.watdafawx.shapewright.client.kit.ShapeKit;
-import io.wispforest.owo.ui.base.BaseComponent;
-import io.wispforest.owo.ui.base.BaseOwoScreen;
-import io.wispforest.owo.ui.component.ButtonComponent;
-import io.wispforest.owo.ui.component.LabelComponent;
-import io.wispforest.owo.ui.container.Containers;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.core.HorizontalAlignment;
-import io.wispforest.owo.ui.core.Insets;
-import io.wispforest.owo.ui.core.OwoUIAdapter;
-import io.wispforest.owo.ui.core.OwoUIDrawContext;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.VerticalAlignment;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
@@ -44,7 +43,7 @@ import java.util.Set;
  * it, for builds too big to see from where you stand. Buttons move the anchor a block at a time
  * (5 with Shift), build it, or release it.
  */
-public class AnchorViewScreen extends BaseOwoScreen<FlowLayout> implements KitScaled {
+public class AnchorViewScreen extends Screen implements KitScaled {
 
     /** Terrain shown around the build, in blocks. */
     private static final int MARGIN = 6;
@@ -59,17 +58,12 @@ public class AnchorViewScreen extends BaseOwoScreen<FlowLayout> implements KitSc
     private boolean showTerrain = true;
     private String note = "";
     private Object cellsKey;
-    private LabelComponent info, noteLabel;
-    private ButtonComponent terrainButton;
+    private Text info, noteLabel;
+    private KitButton terrainButton;
     private String shownInfo = "", shownNote = "";
 
     public AnchorViewScreen() {
         super(Component.translatable("shapewright.screen.anchor_view"));
-    }
-
-    @Override
-    protected OwoUIAdapter<FlowLayout> createAdapter() {
-        return OwoUIAdapter.create(this, Containers::verticalFlow);
     }
 
     @Override
@@ -78,84 +72,80 @@ public class AnchorViewScreen extends BaseOwoScreen<FlowLayout> implements KitSc
     }
 
     @Override
-    protected void build(FlowLayout root) {
-        root.surface(Ui.backdrop());
-        root.horizontalAlignment(HorizontalAlignment.CENTER).verticalAlignment(VerticalAlignment.CENTER);
-
+    protected void init() {
         // Nearly the whole screen: the view is for builds too big to see from where you stand
-        FlowLayout win = Containers.verticalFlow(Sizing.fixed(Math.max(100, width - 16)), Sizing.fixed(Math.max(100, height - 16)));
-        win.surface(Ui.window()).padding(Insets.of(4, 8, 10, 10));
-        win.gap(4);
+        Box win = Box.column(Size.fixed(Math.max(100, width - 16)), Size.fixed(Math.max(100, height - 16))).gap(4);
+        win.surface(KitUi::panel).padding(Insets.of(4, 8, 10, 10));
 
         // Header: the title at the left, the display cog at the top right
-        FlowLayout top = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        top.verticalAlignment(VerticalAlignment.CENTER);
-        top.child(Ui.label(title, Role.TEXT));
-        top.child(Ui.hspace());
-        top.child(Ui.cog(this, SCALE));
+        Box top = Box.row(Size.fill(), Size.content()).align(Align.START, Align.CENTER);
+        top.child(LayoutParts.text(title, Role.TEXT));
+        top.child(LayoutParts.space());
+        top.child(LayoutParts.cog(this, SCALE));
         win.child(top);
-        info = Ui.muted(Component.empty());
-        info.horizontalSizing(Sizing.fill(100));
+        info = LayoutParts.text(Component.literal(shownInfo), Role.MUTED);
+        info.sizing(Size.fill(), Size.content());
         win.child(info);
 
-        FlowLayout body = Ui.panel(Containers.verticalFlow(Sizing.fill(100), Sizing.expand()));
-        noteLabel = Ui.label(Component.empty(), Role.ACCENT);
-        noteLabel.horizontalSizing(Sizing.fill(100));
+        Box body = LayoutParts.panel(Box.column(Size.fill(), Size.expand()));
+        noteLabel = LayoutParts.text(Component.literal(shownNote), Role.ACCENT);
+        noteLabel.sizing(Size.fill(), Size.content());
         body.child(noteLabel);
-        body.child(new ViewComponent().sizing(Sizing.fill(100), Sizing.expand()));
+        body.child(new ViewNode());
         win.child(body);
 
         // The buttons: one row when the window is wide enough, else the moves above the actions
-        FlowLayout moveRow = Containers.horizontalFlow(Sizing.content(), Sizing.content());
-        moveRow.gap(4).verticalAlignment(VerticalAlignment.CENTER);
+        Box moveRow = Box.row(Size.content(), Size.content()).gap(4).align(Align.START, Align.CENTER);
         String[][] moves = {{"West", "-1,0,0"}, {"East", "1,0,0"}, {"North", "0,0,-1"}, {"South", "0,0,1"}, {"Down", "0,-1,0"}, {"Up", "0,1,0"}};
         for (String[] m : moves) {
             String[] d = m[1].split(",");
-            moveRow.child(Ui.w(Ui.flatBtn(Component.literal(m[0]), b -> {
-                        int step = Screen.hasShiftDown() ? 5 : 1;
-                        BuildPipelineClient.nudgeAnchor(Integer.parseInt(d[0]) * step, Integer.parseInt(d[1]) * step,
-                                Integer.parseInt(d[2]) * step);
-                    })).sizing(Sizing.fixed(Math.max(36, font.width(m[0]) + 12)), Sizing.fixed(BTN_H))
-                    .tooltip(Component.translatable("shapewright.screen.anchor_move.description")));
+            KitButton move = LayoutParts.button(Component.literal(m[0]), Math.max(36, font.width(m[0]) + 12), BTN_H, () -> {
+                int step = Screen.hasShiftDown() ? 5 : 1;
+                BuildPipelineClient.nudgeAnchor(Integer.parseInt(d[0]) * step, Integer.parseInt(d[1]) * step,
+                        Integer.parseInt(d[2]) * step);
+            });
+            move.setTooltip(Tooltip.create(Component.translatable("shapewright.screen.anchor_move.description")));
+            moveRow.child(new Widget<>(move));
         }
-        terrainButton = Ui.flatBtn(Component.empty(), b -> {
+        int terrainW = Math.max(96, Math.max(font.width(Component.translatable("shapewright.screen.anchor_terrain_on")),
+                font.width(Component.translatable("shapewright.screen.anchor_terrain_off"))) + 12);
+        terrainButton = LayoutParts.button(Component.empty(), terrainW, BTN_H, () -> {
             showTerrain = !showTerrain;
             updateTerrainButton();
         });
         updateTerrainButton();
-        int terrainW = Math.max(96, Math.max(font.width(Component.translatable("shapewright.screen.anchor_terrain_on")),
-                font.width(Component.translatable("shapewright.screen.anchor_terrain_off"))) + 12);
-        moveRow.child(Ui.w(terrainButton).sizing(Sizing.fixed(terrainW), Sizing.fixed(BTN_H)).margins(Insets.left(8)));
+        moveRow.child(new Widget<>(terrainButton).margins(Insets.left(8)));
 
-        FlowLayout actions = Containers.horizontalFlow(Sizing.content(), Sizing.content());
-        actions.gap(4).verticalAlignment(VerticalAlignment.CENTER);
-        actions.child(Ui.w(Ui.primaryBtn(Component.translatable("shapewright.screen.use_shape"), b -> {
-            BuildPipelineClient.buildAnchor();
-            onClose();
-        })).sizing(Sizing.fixed(actionW("shapewright.screen.use_shape", 80)), Sizing.fixed(BTN_H)));
-        actions.child(Ui.w(Ui.flatBtn(Component.translatable("shapewright.screen.anchor_release"), b -> {
-            BuildPipelineClient.clearAnchor();
-            onClose();
-        })).sizing(Sizing.fixed(actionW("shapewright.screen.anchor_release", 80)), Sizing.fixed(BTN_H)));
-        actions.child(Ui.w(Ui.flatBtn(Component.translatable("gui.done"), b -> onClose()))
-                .sizing(Sizing.fixed(actionW("gui.done", 70)), Sizing.fixed(BTN_H)));
+        Box actions = Box.row(Size.content(), Size.content()).gap(4).align(Align.START, Align.CENTER);
+        actions.child(LayoutParts.place(Component.translatable("shapewright.screen.use_shape"),
+                actionW("shapewright.screen.use_shape", 80), BTN_H, () -> {
+                    BuildPipelineClient.buildAnchor();
+                    onClose();
+                }));
+        actions.child(LayoutParts.place(Component.translatable("shapewright.screen.anchor_release"),
+                actionW("shapewright.screen.anchor_release", 80), BTN_H, () -> {
+                    BuildPipelineClient.clearAnchor();
+                    onClose();
+                }));
+        actions.child(LayoutParts.place(Component.translatable("gui.done"), actionW("gui.done", 70), BTN_H, this::onClose));
 
+        Box bottom = Box.row(Size.fill(), Size.content()).align(Align.START, Align.CENTER);
         int rowW = width - 16 - 20;
-        if (moveRowWidth(terrainW) + 8 + actionsWidth() <= rowW) {
-            FlowLayout bottom = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-            bottom.verticalAlignment(VerticalAlignment.CENTER);
-            bottom.child(moveRow);
-            bottom.child(Ui.hspace());
-            bottom.child(actions);
-            win.child(bottom);
-        } else {
-            win.child(moveRow);
-            FlowLayout bottom = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-            bottom.child(Ui.hspace());
-            bottom.child(actions);
-            win.child(bottom);
-        }
+        if (moveRowWidth(terrainW) + 8 + actionsWidth() <= rowW) bottom.child(moveRow);
+        else win.child(moveRow);
+        bottom.child(LayoutParts.space());
+        bottom.child(actions);
+        win.child(bottom);
+
+        Box root = Box.column(Size.fill(), Size.fill()).align(Align.CENTER, Align.CENTER);
+        root.surface(KitUi::backdrop);
         root.child(win);
+        addRenderableWidget(new LayoutView(this, root));
+    }
+
+    /** The screen's surfaces are its own; vanilla's blur and dim stay out. */
+    @Override
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
     }
 
     private int actionW(String key, int min) {
@@ -232,7 +222,7 @@ public class AnchorViewScreen extends BaseOwoScreen<FlowLayout> implements KitSc
     }
 
     @Override
-    public void render(net.minecraft.client.gui.GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         // Only touch the labels when their text changes (each change re-lays out the screen)
         BlockSet blocks = BuildPipelineClient.getAnchorBlocks();
         String text = "";
@@ -248,50 +238,48 @@ public class AnchorViewScreen extends BaseOwoScreen<FlowLayout> implements KitSc
     }
 
     /** The 3D view of the build and its surroundings: drag to turn, scroll to zoom. */
-    private class ViewComponent extends BaseComponent {
+    private class ViewNode extends Node {
+
+        ViewNode() {
+            super(Size.fill(), Size.expand());
+        }
 
         @Override
-        public void draw(OwoUIDrawContext context, int mouseX, int mouseY, float partialTicks, float delta) {
-            KitUi.cutout(context, x, y, width, height);
+        protected void draw(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            int x = x(), y = y(), width = width(), height = height();
+            KitUi.cutout(g, x, y, width, height);
             BlockSet blocks = BuildPipelineClient.getAnchorBlocks();
             if (blocks == null || blocks.isEmpty()) {
                 String none = I18n.get("shapewright.screen.anchor_none");
                 int ty = y + height / 2 - font.split(Component.literal(none), width - 12).size() * 5;
                 for (var line : font.split(Component.literal(none), width - 12)) {
-                    context.drawString(font, line, x + (width - font.width(line)) / 2, ty, CUTOUT_TEXT, false);
+                    g.drawString(font, line, x + (width - font.width(line)) / 2, ty, CUTOUT_TEXT, false);
                     ty += 10;
                 }
                 return;
             }
             updateCells(blocks);
-            view.render(context, x, y, width, height);
+            view.render(g, x, y, width, height);
         }
 
         @Override
-        public boolean canFocus(FocusSource source) {
-            return source == FocusSource.MOUSE_CLICK;
+        public boolean mouseClicked(double mouseX, double mouseY, int button) {
+            return view.mouseClicked(mouseX, mouseY, x(), y(), width(), height()); // the click is on this view; start turning
         }
 
         @Override
-        public boolean onMouseDown(double mouseX, double mouseY, int button) {
-            super.onMouseDown(mouseX, mouseY, button);
-            return view.mouseClicked(x + 1, y + 1, x, y, width, height); // the click is on this view; start turning
+        public void mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+            view.mouseDragged(dragX, dragY);
         }
 
         @Override
-        public boolean onMouseDrag(double mouseX, double mouseY, double deltaX, double deltaY, int button) {
-            return view.mouseDragged(deltaX, deltaY);
-        }
-
-        @Override
-        public boolean onMouseUp(double mouseX, double mouseY, int button) {
+        public void mouseReleased(double mouseX, double mouseY, int button) {
             view.mouseReleased();
-            return super.onMouseUp(mouseX, mouseY, button);
         }
 
         @Override
-        public boolean onMouseScroll(double mouseX, double mouseY, double amount) {
-            view.zoom(amount);
+        public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+            view.zoom(scrollY);
             return true;
         }
     }

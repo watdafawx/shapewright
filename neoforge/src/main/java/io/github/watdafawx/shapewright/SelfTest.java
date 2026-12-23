@@ -177,6 +177,8 @@ public final class SelfTest {
         out.add(KitScreensTest.scenario());
         out.add(KitInputTest.scenario());
         out.add(UndoHistoryTest.scenario());
+        out.add(LayoutScreensTest.equation());
+        out.add(LayoutScreensTest.anchor());
         out.add(EditorGotoTest.scenario());
         out.add(SculptEditorTest.scenario());
         out.add(EntitiesEditorTest.scenario());

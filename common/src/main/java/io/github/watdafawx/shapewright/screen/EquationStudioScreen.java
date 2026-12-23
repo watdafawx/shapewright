@@ -1,30 +1,29 @@
 package io.github.watdafawx.shapewright.screen;
 
 import io.github.watdafawx.foxui.KitScaleBinding;
+import io.github.watdafawx.foxui.KitButton;
+import io.github.watdafawx.foxui.KitEditBox;
+import io.github.watdafawx.foxui.KitIconButton;
 import io.github.watdafawx.foxui.KitScaled;
+import io.github.watdafawx.foxui.KitSprites;
+import io.github.watdafawx.foxui.layout.Box;
+import io.github.watdafawx.foxui.layout.Box.Align;
+import io.github.watdafawx.foxui.layout.Insets;
+import io.github.watdafawx.foxui.layout.LayoutView;
+import io.github.watdafawx.foxui.layout.Node;
+import io.github.watdafawx.foxui.layout.Size;
+import io.github.watdafawx.foxui.layout.Text;
+import io.github.watdafawx.foxui.layout.Widget;
+import io.github.watdafawx.foxui.layout.Scroll;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.foxui.KitTrackSlider;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.ShapeKit;
-import io.wispforest.owo.ui.base.BaseComponent;
-import io.wispforest.owo.ui.base.BaseOwoScreen;
-import io.wispforest.owo.ui.component.ButtonComponent;
-import io.wispforest.owo.ui.component.LabelComponent;
-import io.wispforest.owo.ui.container.Containers;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.core.Insets;
-import io.wispforest.owo.ui.core.OwoUIAdapter;
-import io.wispforest.owo.ui.core.OwoUIDrawContext;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.VerticalAlignment;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
 import io.github.watdafawx.shapewright.palette.BlockColorCache;
 import io.github.watdafawx.shapewright.shape.EquationPresets;
 import io.github.watdafawx.shapewright.shape.EquationPresets.Preset;
@@ -42,15 +41,13 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 
-import static io.github.watdafawx.shapewright.screen.Ui.w;
-
 /**
  * Visual "Equation Studio" sub-screen for {@link ShapeType#EQUATION}:
  * visual preset gallery (2D curves and 3D surfaces), interactive 3D preview, Desmos-style tweak sliders,
  * clickable math token chips, and live syntax validation. Returns {@link ShapeParams} back to the
  * Shape Generator without baking to a schematic.
  */
-public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements KitScaled {
+public class EquationStudioScreen extends Screen implements KitScaled {
 
     /** Auto keeps two columns of presets and the whole control deck under a useful preview. */
     private static final KitScaleBinding SCALE = KitScaleBinding.forScreen(ShapeKit.PREFS, "equation-studio", 620, 340);
@@ -93,13 +90,16 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
     private double valA = 1, valB = 1;
     private boolean updatingBox;
 
-    private @Nullable WellParts.Field formulaBox;
-    private @Nullable LabelComponent errorLabel;
-    private @Nullable KeepScroll galleryScroll, deckScroll;
-    private double savedGalleryScroll;
-    private int builtW, builtH, errorMaxW = 40;
+    private @Nullable FormulaBox formulaBox;
+    private @Nullable Text errorLabel;
+    private @Nullable Scroll galleryScroll, deckScroll;
+    private double savedGalleryScroll, savedDeckScroll;
+    private int errorMaxW = 40;
+    private Box root;
+    private LayoutView view;
 
     public EquationStudioScreen(Screen parent, ShapeParams initial, Consumer<ShapeParams> onApply) {
+        super(Component.translatable("shapewright.equation.studio.title"));
         this.parent = parent;
         this.onApply = onApply;
         this.working = initial.type() == ShapeType.EQUATION ? initial : ShapeParams.defaults(ShapeType.EQUATION);
@@ -113,67 +113,64 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
     }
 
     @Override
-    protected @NotNull OwoUIAdapter<FlowLayout> createAdapter() {
-        return OwoUIAdapter.create(this, Containers::verticalFlow);
-    }
-
-    @Override
-    protected void init() {
-        boolean reopened = uiAdapter != null;
-        super.init();
-        if (!reopened) return;
-        // owo keeps the old components on a resize (or a new GUI scale), and their widths were worked out for the old size
-        if (width != builtW || height != builtH) rebuildUi();
-    }
-
-    @Override
     public KitScaleBinding scaleBinding() {
         return SCALE;
     }
 
     @Override
-    protected void build(FlowLayout root) {
+    protected void init() {
         BlockColorCache.ensureReady();
-        builtW = width;
-        builtH = height;
-        deckScroll = null;
-        root.surface(WellParts.fullScreen());
-        root.padding(Insets.of(EDGE));
-        root.gap(GAP);
+        keepScroll();
+        root = Box.column(Size.fill(), Size.fill()).gap(GAP);
+        root.padding(Insets.of(EDGE)).surface((g, x, y, w, h) -> {
+            KitUi.backdrop(g, x, y, w, h);
+            KitUi.panel(g, x + 2, y + 2, w - 4, h - 4);
+        });
+        buildContent();
+        view = new LayoutView(this, root);
+        addRenderableWidget(view);
+    }
 
+    /** The screen's surfaces are its own; vanilla's blur and dim stay out. */
+    @Override
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    }
+
+    private void keepScroll() {
+        if (galleryScroll != null) savedGalleryScroll = galleryScroll.offset();
+        if (deckScroll != null) savedDeckScroll = deckScroll.offset();
+    }
+
+    private void buildContent() {
+        galleryScroll = null;
+        deckScroll = null;
         int innerW = Math.max(320, width - 2 * EDGE);
         int galleryW = Math.max(176, Math.min(238, innerW * 35 / 100));
         int rightW = Math.max(160, innerW - galleryW - GAP);
 
         root.child(buildHeader());
-
-        FlowLayout body = Containers.horizontalFlow(Sizing.fill(100), Sizing.expand());
-        body.gap(GAP);
+        Box body = Box.row(Size.fill(), Size.expand()).gap(GAP);
         body.child(buildGallery(galleryW));
         body.child(buildRightColumn(rightW));
         root.child(body);
     }
 
     private void rebuildUi() {
-        if (galleryScroll != null) savedGalleryScroll = galleryScroll.offset();
-        if (uiAdapter == null) return;
-        double deckAt = deckScroll != null ? deckScroll.offset() : 0;
-        uiAdapter.rootComponent.clearChildren();
-        build(uiAdapter.rootComponent);
-        if (galleryScroll != null) galleryScroll.restore(savedGalleryScroll);
-        if (deckScroll != null) deckScroll.restore(deckAt);
+        if (root == null) return;
+        keepScroll();
+        root.clear();
+        buildContent();
     }
 
     // =========================================================================
     // Header
     // =========================================================================
 
-    private FlowLayout buildHeader() {
-        FlowLayout top = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(HEADER_H));
-        top.gap(4).verticalAlignment(VerticalAlignment.CENTER);
+    private Box buildHeader() {
+        Box top = Box.row(Size.fill(), Size.fixed(HEADER_H)).gap(4).align(Align.START, Align.CENTER);
 
         Component titleText = Component.translatable("shapewright.equation.studio.title").withStyle(s -> s.withBold(true));
-        top.child(Ui.label(titleText).margins(Insets.right(4)));
+        top.child(LayoutParts.text(titleText, KitUi.Role.TEXT).margins(Insets.right(4)));
 
         String sub = activePreset != null ? I18n.get(activePreset.nameKey()) : I18n.get("shapewright.equation.custom");
         String applyText = I18n.get("shapewright.equation.studio.apply");
@@ -181,49 +178,41 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
         int applyW = Math.max(54, font.width(applyText) + 16);
         // Title (and its margin), name, spacer, buttons and cog: five gaps
         int subMax = Math.max(40, width - 2 * EDGE - font.width(titleText) - 4 - cancelW - applyW - COG - 5 * 4);
-        top.child(Ui.label(Component.literal(fit(sub, subMax)), KitUi.Role.ACCENT));
-        top.child(Ui.hspace());
+        top.child(LayoutParts.text(Component.literal(fit(sub, subMax)), KitUi.Role.ACCENT));
+        top.child(LayoutParts.space());
 
-        ButtonComponent cancel = Ui.flatBtn(Component.translatable("gui.cancel"), b -> onClose());
-        w(cancel).sizing(Sizing.fixed(cancelW), Sizing.fixed(COG));
-        top.child(w(cancel));
-
-        ButtonComponent apply = Ui.primaryBtn(Component.literal(applyText), b -> {
+        top.child(LayoutParts.place(Component.translatable("gui.cancel"), cancelW, COG, this::onClose));
+        top.child(LayoutParts.place(Component.literal(applyText), applyW, COG, () -> {
             onApply.accept(working);
             onClose();
-        });
-        w(apply).sizing(Sizing.fixed(applyW), Sizing.fixed(COG));
-        top.child(w(apply));
-
-        // Told where the layout will put it: after a scale change its menu reopens there before owo has laid it out
-        top.child(w(KitUi.display(this, SCALE).trigger(width - EDGE - COG, EDGE + (HEADER_H - COG) / 2)).sizing(Sizing.fixed(COG), Sizing.fixed(COG)));
+        }));
+        top.child(LayoutParts.cog(this, SCALE));
         return top;
     }
 
-    private io.wispforest.owo.ui.core.Component filterTab(Filter target, String key) {
+    private Node filterTab(Filter target, String key) {
         String text = I18n.get(key);
-        ButtonComponent btn = Ui.pillTab(Component.literal(text), filter == target, b -> {
+        KitButton tab = LayoutParts.button(Component.literal(text), font.width(text) + 10, SMALL_H, () -> {
             if (filter != target) {
                 filter = target;
+                galleryScroll = null; // a new list starts at the top
                 savedGalleryScroll = 0;
                 rebuildUi();
             }
         });
-        return w(btn).sizing(Sizing.fixed(font.width(text) + 10), Sizing.fixed(SMALL_H));
+        return new Widget<>(tab.setSelected(filter == target));
     }
 
     // =========================================================================
     // Left column: visual preset gallery
     // =========================================================================
 
-    private FlowLayout buildGallery(int galleryW) {
-        FlowLayout panel = Ui.panel(Containers.verticalFlow(Sizing.fixed(galleryW), Sizing.fill(100)));
-        panel.gap(4);
+    private Box buildGallery(int galleryW) {
+        Box panel = LayoutParts.panel(Box.column(Size.fixed(galleryW), Size.fill())).gap(4);
 
-        FlowLayout head = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(14));
-        head.gap(2).verticalAlignment(VerticalAlignment.CENTER);
-        head.child(WellParts.heading(I18n.get("shapewright.equation.studio.gallery")));
-        head.child(Ui.hspace());
+        Box head = Box.row(Size.fill(), Size.fixed(14)).gap(2).align(Align.START, Align.CENTER);
+        head.child(heading(I18n.get("shapewright.equation.studio.gallery")));
+        head.child(LayoutParts.space());
         head.child(filterTab(Filter.ALL, "shapewright.equation.studio.filter.all"));
         head.child(filterTab(Filter.CURVES_2D, "shapewright.equation.studio.filter.2d"));
         head.child(filterTab(Filter.SURFACES_3D, "shapewright.equation.studio.filter.3d"));
@@ -234,21 +223,17 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
         int cols = innerW >= MIN_CARD_W * 2 + 4 ? 2 : 1;
         int cardW = (innerW - (cols - 1) * 4) / cols;
 
-        FlowLayout grid = Containers.verticalFlow(Sizing.fixed(innerW), Sizing.content());
-        grid.gap(4);
-
+        Box grid = Box.column(Size.fixed(innerW), Size.content()).gap(4);
         for (int i = 0; i < shown.size(); i += cols) {
-            FlowLayout row = Containers.horizontalFlow(Sizing.fixed(innerW), Sizing.fixed(CARD_H));
-            row.gap(4);
+            Box row = Box.row(Size.fixed(innerW), Size.fixed(CARD_H)).gap(4);
             for (int c = 0; c < cols && i + c < shown.size(); c++) {
                 row.child(presetCard(shown.get(i + c), cardW));
             }
             grid.child(row);
         }
 
-        galleryScroll = new KeepScroll(Sizing.fill(100), Sizing.expand(), grid);
-        galleryScroll.wheelPixels(40);
-        galleryScroll.restore(savedGalleryScroll);
+        galleryScroll = new Scroll(KitTheme::get, Size.fill(), Size.expand(), grid).step(40);
+        galleryScroll.scrollTo(savedGalleryScroll);
         panel.child(galleryScroll);
         return panel;
     }
@@ -263,21 +248,25 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
         return out;
     }
 
-    private FlowLayout presetCard(Preset preset, int cardW) {
+    private Node presetCard(Preset preset, int cardW) {
         boolean selected = activePreset == preset;
-        FlowLayout card = Containers.verticalFlow(Sizing.fixed(cardW), Sizing.fixed(CARD_H));
-        card.gap(2).padding(Insets.of(3));
-        WellParts.row(card, selected, () -> selectPreset(preset));
+        Box card = Box.column(Size.fixed(cardW), Size.fixed(CARD_H)).gap(2);
+        card.padding(Insets.of(3));
+        card.surface((g, x, y, w, h) -> KitUi.row(g, x, y, w, h, card.hovered(), selected));
+        card.onClick((x, y, button) -> {
+            if (button != 0) return false;
+            selectPreset(preset);
+            return true;
+        });
 
         card.child(new PresetThumb(preset, cardW - 6, THUMB_H));
 
         String rawName = I18n.get(preset.nameKey()).replace(" (2D)", "").replace(" (3D)", "");
-        FlowLayout footer = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(11));
-        footer.verticalAlignment(VerticalAlignment.CENTER);
-        footer.child(WellParts.label(fit(rawName, cardW - 6), WellParts.onRow(selected, WellParts.TEXT)));
+        Box footer = Box.row(Size.fill(), Size.fixed(11)).align(Align.START, Align.CENTER);
+        footer.child(LayoutParts.text(Component.literal(fit(rawName, cardW - 6)), WellParts.onRow(selected, WellParts.TEXT)));
         card.child(footer);
 
-        card.tooltip(wrapped(I18n.get(preset.nameKey()) + "\n" + preset.formula()));
+        card.tooltip(Component.literal(I18n.get(preset.nameKey()) + "\n" + preset.formula()), TOOLTIP_W);
         return card;
     }
 
@@ -294,46 +283,46 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
     // Right column: 3D preview + control deck
     // =========================================================================
 
-    private FlowLayout buildRightColumn(int rightW) {
-        FlowLayout col = Containers.verticalFlow(Sizing.expand(), Sizing.fill(100));
-        col.gap(GAP);
+    private Box buildRightColumn(int rightW) {
+        Box col = Box.column(Size.expand(), Size.fill()).gap(GAP);
 
         // Live 3D preview card; on a short screen it keeps half the column and the deck under it scrolls
         boolean shortScreen = height < SHORT_H;
         int columnH = height - 2 * EDGE - HEADER_H - GAP;
-        FlowLayout previewCard = Ui.panel(Containers.verticalFlow(Sizing.fill(100), shortScreen ? Sizing.fixed(columnH / 2) : Sizing.expand()));
-        previewCard.gap(3);
-        previewCard.child(new StudioPreview().sizing(Sizing.fill(100), Sizing.expand()));
+        Box previewCard = LayoutParts.panel(Box.column(Size.fill(), shortScreen ? Size.fixed(columnH / 2) : Size.expand())).gap(3);
+        previewCard.child(new StudioPreview());
 
-        FlowLayout viewRow = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(SMALL_H));
-        viewRow.gap(3).verticalAlignment(VerticalAlignment.CENTER);
+        Box viewRow = Box.row(Size.fill(), Size.fixed(SMALL_H)).gap(3).align(Align.START, Align.CENTER);
         ShapePreview.View[] views = {ShapePreview.View.THREE_D, ShapePreview.View.TOP, ShapePreview.View.SIDE};
         int tabsW = 0;
         for (ShapePreview.View v : views) tabsW += font.width(viewName(v)) + 10 + 3;
         String dragHint = I18n.get("shapewright.screen.drag_to_rotate");
-        if (font.width(dragHint) + 3 + tabsW <= rightW - 12) viewRow.child(WellParts.label(dragHint, WellParts.MUTED));
-        viewRow.child(Ui.hspace());
+        if (font.width(dragHint) + 3 + tabsW <= rightW - 12) {
+            viewRow.child(LayoutParts.text(Component.literal(dragHint), WellParts.MUTED));
+        }
+        viewRow.child(LayoutParts.space());
         for (ShapePreview.View v : views) {
             String lbl = viewName(v);
-            ButtonComponent tab = Ui.pillTab(Component.literal(lbl), preview.view == v, b -> {
+            KitButton tab = LayoutParts.button(Component.literal(lbl), font.width(lbl) + 10, SMALL_H, () -> {
                 preview.view = v;
                 rebuildUi();
             });
-            viewRow.child(w(tab).sizing(Sizing.fixed(font.width(lbl) + 10), Sizing.fixed(SMALL_H)));
+            viewRow.child(new Widget<>(tab.setSelected(preview.view == v)));
         }
         previewCard.child(viewRow);
         col.child(previewCard);
 
         // Control deck card
         if (shortScreen) {
-            FlowLayout card = Ui.panel(Containers.verticalFlow(Sizing.fill(100), Sizing.expand()));
+            Box card = LayoutParts.panel(Box.column(Size.fill(), Size.expand()));
             int deckW = Math.max(140, rightW - 12 - SCROLLBAR_ROOM);
-            deckScroll = new KeepScroll(Sizing.fill(100), Sizing.expand(),
-                    buildControlDeck(Containers.verticalFlow(Sizing.fixed(deckW), Sizing.content()), deckW));
+            deckScroll = new Scroll(KitTheme::get, Size.fill(), Size.expand(),
+                    buildControlDeck(Box.column(Size.fixed(deckW), Size.content()), deckW));
+            deckScroll.scrollTo(savedDeckScroll);
             card.child(deckScroll);
             col.child(card);
         } else {
-            col.child(buildControlDeck(Ui.panel(Containers.verticalFlow(Sizing.fill(100), Sizing.content())), Math.max(140, rightW - 12)));
+            col.child(buildControlDeck(LayoutParts.panel(Box.column(Size.fill(), Size.content())), Math.max(140, rightW - 12)));
         }
         return col;
     }
@@ -343,22 +332,21 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
     }
 
     /** Fills {@code deck} with the controls, {@code innerW} wide. */
-    private FlowLayout buildControlDeck(FlowLayout deck, int innerW) {
+    private Box buildControlDeck(Box deck, int innerW) {
         deck.gap(3);
 
         // 1. Mode pills + quick Size / Scale steppers
-        FlowLayout modeRow = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
-        modeRow.gap(3);
+        Box modeRow = Box.wrap(Size.fill(), Size.content()).gap(3);
         int curMode = working.getInt("eq_mode");
         for (int i = 0; i < MODE_KEYS.length; i++) {
             int modeIdx = i;
             String lbl = I18n.get("shapewright.shape.param.eq_mode." + MODE_KEYS[i]);
-            ButtonComponent pill = Ui.pillTab(Component.literal(lbl), curMode == modeIdx, b -> {
+            KitButton pill = LayoutParts.button(Component.literal(lbl), font.width(lbl) + 9, SMALL_H, () -> {
                 working = working.with("eq_mode", modeIdx);
                 activePreset = EquationPresets.match(working).orElse(null);
                 rebuildUi();
             });
-            modeRow.child(w(pill).sizing(Sizing.fixed(font.width(lbl) + 9), Sizing.fixed(SMALL_H)).margins(Insets.bottom(2)));
+            modeRow.child(new Widget<>(pill.setSelected(curMode == modeIdx)).margins(Insets.bottom(2)));
         }
         modeRow.child(miniStepper(I18n.get("shapewright.equation.studio.size"), working.size(), 1, true, 2, 64,
                 v -> working = working.withSize((int) v).with("length", (int) v)));
@@ -373,8 +361,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
             // Side by side, or one under the other when that would leave no track to drag on
             boolean stacked = eachW < MIN_SLIDER_W;
             if (stacked) eachW = innerW;
-            FlowLayout sliders = stacked ? Containers.verticalFlow(Sizing.fill(100), Sizing.content())
-                    : Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+            Box sliders = stacked ? Box.column(Size.fill(), Size.content()) : Box.row(Size.fill(), Size.content());
             sliders.gap(stacked ? 2 : 6);
             if (activePreset.paramA() != null) {
                 sliders.child(slider(activePreset.paramA(), valA, eachW, v -> {
@@ -392,58 +379,53 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
         }
 
         // 3. Formula header + full-width input box (inset by 4px so all borders stay crisp inside panel)
-        FlowLayout formulaHead = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(SMALL_H));
-        formulaHead.gap(4).verticalAlignment(VerticalAlignment.CENTER);
+        Box formulaHead = Box.row(Size.fill(), Size.fixed(SMALL_H)).gap(4).align(Align.START, Align.CENTER);
         String formulaTitle = I18n.get("shapewright.shape.param.equation");
-        formulaHead.child(WellParts.heading(formulaTitle));
-        errorLabel = Ui.label(Component.empty(), WellParts.RED);
+        formulaHead.child(heading(formulaTitle));
+        errorLabel = LayoutParts.text(Component.empty(), WellParts.RED);
         formulaHead.child(errorLabel);
-        formulaHead.child(Ui.hspace());
-        formulaHead.child(WellParts.help(Math.max(15, SMALL_H), formulaTitle, wrapped(I18n.get("shapewright.equation.help.description"))));
+        formulaHead.child(LayoutParts.space());
+        KitIconButton help = new KitIconButton(KitTheme::get, 0, 0, Math.max(15, SMALL_H), KitSprites.Icon.HELP,
+                Component.literal(formulaTitle), b -> {});
+        help.setTooltip(null); // the node's is wider than vanilla's
+        formulaHead.child(new Widget<>(help).tooltip(Component.translatable("shapewright.equation.help.description"), TOOLTIP_W));
         deck.child(formulaHead);
 
-        formulaBox = new WellParts.Field(Sizing.fixed(innerW - 2));
-        w(formulaBox).verticalSizing(Sizing.fixed(CONTROL_H - 2));
+        formulaBox = new FormulaBox(innerW - 2, CONTROL_H - 2);
         formulaBox.setMaxLength(120);
-        updatingBox = true;
-        formulaBox.text(working.text());
-        updatingBox = false;
+        formulaBox.setValue(working.text());
         // Title (bold), error, spacer and help badge: three gaps
         errorMaxW = Math.max(40, innerW - font.width(formulaTitle) - formulaTitle.length() - SMALL_H - 3 * 4 - 2);
         validateFormula(working.text());
-        formulaBox.onChanged().subscribe(text -> {
+        formulaBox.setResponder(text -> {
             if (updatingBox) return;
             working = working.withSchematic(text);
             activePreset = EquationPresets.match(working).orElse(null);
             validateFormula(text);
         });
-        deck.child(w(formulaBox));
+        deck.child(new Widget<>(formulaBox));
 
         // 4. Clickable math chips
-        FlowLayout chips = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
-        chips.gap(2);
+        Box chips = Box.wrap(Size.fill(), Size.content()).gap(2);
         for (String token : MATH_CHIPS) {
-            ButtonComponent chip = Ui.flatBtn(Component.literal(token), b -> insertToken(token));
-            w(chip).sizing(Sizing.fixed(Math.max(16, font.width(token) + 8)), Sizing.fixed(SMALL_H));
-            chips.child(w(chip).margins(Insets.bottom(2)));
+            chips.child(LayoutParts.place(Component.literal(token), Math.max(16, font.width(token) + 8), SMALL_H,
+                    () -> insertToken(token)).margins(Insets.bottom(2)));
         }
         String clearLbl = I18n.get("shapewright.equation.studio.clear");
-        ButtonComponent clearBtn = Ui.flatBtn(Component.literal(clearLbl), b -> {
+        chips.child(LayoutParts.place(Component.literal(clearLbl), font.width(clearLbl) + 8, SMALL_H, () -> {
             if (formulaBox != null) {
                 int clearMode = working.getInt("eq_mode");
-                formulaBox.text(clearMode == 5 ? "" : clearMode >= 3 ? "z = " : "y = ");
+                formulaBox.setValue(clearMode == 5 ? "" : clearMode >= 3 ? "z = " : "y = ");
                 formulaBox.moveCursorToEnd(false);
             }
-        });
-        w(clearBtn).sizing(Sizing.fixed(font.width(clearLbl) + 8), Sizing.fixed(SMALL_H));
-        chips.child(w(clearBtn).margins(Insets.bottom(2)));
+        }).margins(Insets.bottom(2)));
         deck.child(chips);
 
         return deck;
     }
 
     /** The kit's slider over a preset parameter's steps: name, track with a handle, value. Drag, click, wheel or arrow keys. */
-    private io.wispforest.owo.ui.core.Component slider(Slider spec, double initial, int sliderW, DoubleConsumer onChange) {
+    private Node slider(Slider spec, double initial, int sliderW, DoubleConsumer onChange) {
         java.util.function.IntToDoubleFunction valueAt = i ->
                 Math.min(spec.max(), Math.round((spec.min() + i * spec.step()) * 1000.0) / 1000.0);
         int steps = (int) Math.round((spec.max() - spec.min()) / spec.step());
@@ -452,7 +434,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
         KitTrackSlider slider = new KitTrackSlider(KitTheme::get, 0, 0, sliderW, CONTROL_H, Component.literal(name), font.width(name),
                 0, steps, start, "", i -> onChange.accept(valueAt.applyAsDouble(i)))
                 .formatter(i -> EquationPresets.formatNum(valueAt.applyAsDouble(i)));
-        return w(slider).sizing(Sizing.fixed(sliderW), Sizing.fixed(CONTROL_H));
+        return new Widget<>(slider);
     }
 
     private void applySliderValues() {
@@ -461,7 +443,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
         working = working.withSchematic(text);
         if (formulaBox != null) {
             updatingBox = true;
-            formulaBox.text(text);
+            formulaBox.setValue(text);
             updatingBox = false;
             validateFormula(text);
         }
@@ -470,9 +452,8 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
     private void insertToken(String token) {
         if (formulaBox == null) return;
         formulaBox.insertText(token);
-        if (uiAdapter != null && uiAdapter.rootComponent.focusHandler() != null) {
-            uiAdapter.rootComponent.focusHandler().focus(w(formulaBox), io.wispforest.owo.ui.core.Component.FocusSource.MOUSE_CLICK);
-        }
+        view.setFocused(formulaBox);
+        setFocused(view);
     }
 
     private void validateFormula(String text) {
@@ -481,20 +462,21 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
             Expr.parse(text, working.getInt("eq_mode") >= 3 && working.getInt("eq_mode") != 5);
             formulaBox.invalid = false;
             errorLabel.text(Component.empty());
-            errorLabel.tooltip(List.<ClientTooltipComponent>of());
+            errorLabel.tooltip(null);
         } catch (Expr.ParseException e) {
             formulaBox.invalid = true;
             String msg = e.getMessage() != null ? e.getMessage() : "invalid";
             errorLabel.text(Component.literal(fit(msg, errorMaxW)));
-            errorLabel.tooltip(wrapped(I18n.get("shapewright.equation.error", msg)));
+            errorLabel.tooltip(Component.literal(I18n.get("shapewright.equation.error", msg)), TOOLTIP_W);
         }
     }
 
-    private FlowLayout miniStepper(String label, double value, double step, boolean integer, double min, double max, DoubleConsumer set) {
-        FlowLayout row = Containers.horizontalFlow(Sizing.content(), Sizing.fixed(15));
-        row.gap(2).verticalAlignment(VerticalAlignment.CENTER).margins(Insets.of(0, 2, 4, 0));
-        row.child(WellParts.label(label, WellParts.MUTED));
-        LabelComponent valLabel = WellParts.label(EquationPresets.formatNum(value), WellParts.TEXT);
+    private Node miniStepper(String label, double value, double step, boolean integer, double min, double max, DoubleConsumer set) {
+        Box row = Box.row(Size.content(), Size.fixed(15)).gap(2).align(Align.START, Align.CENTER);
+        row.margins(Insets.of(0, 2, 4, 0));
+        row.child(LayoutParts.text(Component.literal(label), WellParts.MUTED));
+        Text valLabel = LayoutParts.text(Component.literal(EquationPresets.formatNum(value)), WellParts.TEXT);
+        valLabel.margins(Insets.horizontal(2));
         double[] cur = {value};
         Runnable apply = () -> {
             cur[0] = Math.max(min, Math.min(max, Math.round(cur[0] * 100.0) / 100.0));
@@ -502,18 +484,16 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
             valLabel.text(Component.literal(EquationPresets.formatNum(cur[0])));
             set.accept(cur[0]);
         };
-        ButtonComponent minus = Ui.flatBtn(Component.literal("−"), b -> {
+        row.child(LayoutParts.place(Component.literal("−"), 13, 15, () -> {
             cur[0] -= step * (Screen.hasShiftDown() ? 5 : 1);
             apply.run();
-        });
-        ButtonComponent plus = Ui.flatBtn(Component.literal("+"), b -> {
+        }));
+        row.child(valLabel);
+        row.child(LayoutParts.place(Component.literal("+"), 13, 15, () -> {
             cur[0] += step * (Screen.hasShiftDown() ? 5 : 1);
             apply.run();
-        });
-        row.child(w(minus).sizing(Sizing.fixed(13), Sizing.fixed(15)));
-        row.child(valLabel.margins(Insets.horizontal(2)));
-        row.child(w(plus).sizing(Sizing.fixed(13), Sizing.fixed(15)));
-        row.mouseScroll().subscribe((mx, my, amount) -> {
+        }));
+        row.onScroll(amount -> {
             double mult = (Screen.hasShiftDown() || Screen.hasAltDown()) ? 5 : 1;
             cur[0] += (amount > 0 ? step : -step) * mult;
             apply.run();
@@ -527,7 +507,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
     // =========================================================================
 
     /** Cached miniature visual preview of an equation preset (top-down for 2D, isometric height-shaded for 3D). */
-    private static final class PresetThumb extends BaseComponent {
+    private static final class PresetThumb extends Node {
         /** The 2D / 3D tag, in the picture's own colours: the picture is dark in both themes. */
         private static final int TAG_2D = 0xFFF0B04C, TAG_3D = 0xFF8AC4EA;
         private final Preset preset;
@@ -538,7 +518,7 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
             this.preset = preset;
             this.thumbW = thumbW;
             this.thumbH = thumbH;
-            sizing(Sizing.fixed(thumbW), Sizing.fixed(thumbH));
+            sizing(Size.fixed(thumbW), Size.fixed(thumbH));
         }
 
         private int[] ensurePixels() {
@@ -627,7 +607,8 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
         }
 
         @Override
-        public void draw(OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
+        protected void draw(GuiGraphics ctx, int mouseX, int mouseY, float partialTick) {
+            int x = x(), y = y();
             ctx.fill(x, y, x + thumbW, y + thumbH, WellParts.CUTOUT_BG);
             int[] px = ensurePixels();
             // Draw merged horizontal spans so rendering stays cheap
@@ -650,43 +631,56 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
     }
 
     /** Interactive 3D/slice preview using {@link ShapePreview}. */
-    private final class StudioPreview extends BaseComponent {
+    private final class StudioPreview extends Node {
+
+        StudioPreview() {
+            super(Size.fill(), Size.expand());
+        }
+
         @Override
-        public void draw(OwoUIDrawContext ctx, int mouseX, int mouseY, float partialTicks, float delta) {
+        protected void draw(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            int x = x(), y = y();
             // One pixel in: the cutout's frame goes around the preview
-            preview.render(ctx, font, x + 1, y + 1, width - 2, height - 2, working);
+            preview.render(g, font, x + 1, y + 1, width() - 2, height() - 2, working);
             String size = preview.sizeText(working);
             if (!size.isEmpty()) {
                 int lineY = y + 4;
                 for (String line : size.split(" {2}· {2}")) { // one fact per line
-                    WellParts.overPreview(ctx, font, Component.literal(line).getVisualOrderText(), x + 5, lineY, WellParts.CUTOUT_TEXT);
+                    WellParts.overPreview(g, font, Component.literal(line).getVisualOrderText(), x + 5, lineY, WellParts.CUTOUT_TEXT);
                     lineY += 10;
                 }
             }
         }
 
         @Override
-        public boolean canFocus(FocusSource source) {
-            return source == FocusSource.MOUSE_CLICK;
-        }
-
-        @Override
-        public boolean onMouseDown(double mouseX, double mouseY, int button) {
-            super.onMouseDown(mouseX, mouseY, button);
+        public boolean mouseClicked(double mouseX, double mouseY, int button) {
             return button == 0 && preview.view == ShapePreview.View.THREE_D;
         }
 
         @Override
-        public boolean onMouseDrag(double mouseX, double mouseY, double deltaX, double deltaY, int button) {
-            if (button != 0 || preview.view != ShapePreview.View.THREE_D) return false;
-            preview.drag(deltaX, deltaY);
-            return true;
+        public void mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+            preview.drag(dragX, dragY);
         }
 
         @Override
-        public boolean onMouseScroll(double mouseX, double mouseY, double amount) {
-            preview.scroll(working, amount);
+        public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+            preview.scroll(working, scrollY);
             return true;
+        }
+    }
+
+    /** The formula field, with a red frame while what is typed does not parse. */
+    private final class FormulaBox extends KitEditBox {
+        boolean invalid;
+
+        FormulaBox(int w, int h) {
+            super(KitTheme::get, EquationStudioScreen.this.font, 0, 0, w, h);
+        }
+
+        @Override
+        public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            super.renderWidget(g, mouseX, mouseY, partialTick);
+            if (invalid) g.renderOutline(getX(), getY(), getWidth(), getHeight(), KitTheme.get().error);
         }
     }
 
@@ -703,23 +697,8 @@ public class EquationStudioScreen extends BaseOwoScreen<FlowLayout> implements K
         return text.substring(0, cut) + dots;
     }
 
-    private List<ClientTooltipComponent> wrapped(String text) {
-        List<ClientTooltipComponent> lines = new ArrayList<>();
-        for (String para : text.split("\n")) {
-            for (FormattedCharSequence line : font.split(Component.literal(para), TOOLTIP_W)) {
-                lines.add(ClientTooltipComponent.create(line));
-            }
-        }
-        return lines;
-    }
-
-    @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-            onClose();
-            return true;
-        }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+    private static Text heading(String text) {
+        return LayoutParts.text(Component.literal(text).withStyle(s -> s.withBold(true)), WellParts.TEXT);
     }
 
     @Override
