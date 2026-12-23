@@ -192,7 +192,7 @@ The functional settings can be found in the radial menu. On a server, you can on
 ![Functional settings: reach, limits, breaking and tool rules](docs/server-config.png)
 
 ## Installing
-Needs to be installed on both server and client. Requires owo-lib on the client. Optional: Applied Energistics 2 (pull materials from an ME network).
+Needs to be installed on both server and client. Optional: Applied Energistics 2 (pull materials from an ME network).
 
 Saved data from the old Effortless Building ids (client config, palettes, shape templates, per-world settings) is moved to the new names the first time you start.
 

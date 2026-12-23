@@ -1,3 +1,9 @@
+## 5.19.70
+
+Update the client.
+
+- owo-lib is no longer needed: every screen is drawn with the bundled Fox UI. You can remove owo-lib if no other mod uses it.
+
 ## 5.19.69
 
 Update the client.

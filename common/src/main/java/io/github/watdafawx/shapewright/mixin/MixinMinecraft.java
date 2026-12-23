@@ -23,7 +23,7 @@ public class MixinMinecraft {
     @Inject(method = "setScreen", at = @At("HEAD"))
     private void shapewright$kitScale(net.minecraft.client.gui.screens.Screen next, CallbackInfo ci) {
         Minecraft mc = (Minecraft) (Object) this;
-        // A cog that is still on the screen (owo keeps its widgets) registers again when it is next drawn
+        // A cog that is still on the screen (a screen that keeps its widgets) registers again when it is next drawn
         if (mc.screen != null) io.github.watdafawx.shapewright.client.kit.ShapeKit.POPOVERS.forget(mc.screen);
         io.github.watdafawx.foxui.KitScale.onOpening(next);
     }

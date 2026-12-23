@@ -39,9 +39,6 @@ dependencies {
     // JEI — optional, for bookmarking the blocks a build is missing
     compileOnly("mezz.jei:jei-1.21.1-common-api:${jei_version}") { transitive = false }
 
-    // owo-ui for screens; each loader adds its own owo-lib build
-    compileOnly("io.wispforest:owo-lib-neoforge:${owo_neoforge_version}") { transitive = false }
-
     // Unit tests for pure logic (shape generation) — no Minecraft classes on the test path
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
