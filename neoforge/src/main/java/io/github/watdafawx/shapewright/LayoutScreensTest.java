@@ -1,5 +1,6 @@
 package io.github.watdafawx.shapewright;
 
+import io.github.watdafawx.foxui.KitSegmentedControl;
 import io.github.watdafawx.foxui.KitTrackSlider;
 import io.github.watdafawx.foxui.layout.LayoutView;
 import io.github.watdafawx.foxui.layout.Node;
@@ -12,6 +13,14 @@ import io.github.watdafawx.shapewright.modifier.ModifierSystem;
 import io.github.watdafawx.shapewright.buildpipeline.BuildPipelineClient;
 import io.github.watdafawx.shapewright.screen.AnchorViewScreen;
 import io.github.watdafawx.shapewright.screen.EquationStudioScreen;
+import io.github.watdafawx.shapewright.screen.PaletteScreen;
+import io.github.watdafawx.shapewright.screen.SearchBox;
+import io.github.watdafawx.shapewright.client.kit.ShapeKit;
+import io.github.watdafawx.shapewright.palette.BlockColorCache;
+import io.github.watdafawx.shapewright.palette.BlockPalette;
+import io.github.watdafawx.shapewright.palette.PaletteClientState;
+import io.github.watdafawx.shapewright.palette.PaletteGeneratorStore;
+import io.github.watdafawx.shapewright.palette.PalettePattern;
 import io.github.watdafawx.shapewright.shape.EquationPresets;
 import io.github.watdafawx.shapewright.shape.ShapeClientState;
 import io.github.watdafawx.shapewright.shape.ShapeParams;
@@ -33,7 +42,7 @@ import static io.github.watdafawx.shapewright.WorldEditorTest.screen;
 
 /**
  * The Equation Studio and the Anchor View on Fox UI's layout, under real mouse input: what a press, a drag or the wheel changes.
- * {@code -Pebonly=layout-equation,layout-anchor,layout-resize} runs them.
+ * {@code -Pebonly=layout-equation,layout-anchor,layout-resize,layout-palette} runs them.
  */
 final class LayoutScreensTest {
     private LayoutScreensTest() {}
@@ -181,6 +190,74 @@ final class LayoutScreensTest {
         }
     }
 
+    // ---- Block Palette ----
+
+    static SelfTest.Seq palette() {
+        SelfTest.Seq seq = new SelfTest.Seq("layout-palette");
+        int[] gameScale = {0};
+        BlockPalette[] before = {null};
+        boolean[] advancedBefore = {false};
+
+        open(seq, gameScale);
+        seq.run(() -> {
+            before[0] = PaletteClientState.getPalette();
+            advancedBefore[0] = PaletteGeneratorStore.get().advanced();
+            PaletteClientState.setPalette(BlockPalette.defaults().withSource(BlockPalette.Source.CUSTOM)
+                    .withCustom(List.of(Items.STONE_BRICKS, Items.OAK_PLANKS)));
+            PaletteGeneratorStore.get().setAdvanced(false);
+            mc().setScreen(new PaletteScreen(null));
+        }).waitUntil(() -> !BlockColorCache.isScanning() && !BlockColorCache.colors().isEmpty(), 1200, "the block colors were never read")
+          .waitTicks(30);
+
+        // Basic: the first card's Use button makes it the building palette
+        seq.run(() -> KitInputTest.click(button(tr("shapewright.palette.gen.card.use")))).waitTicks(6).check("palette-use-card",
+                () -> expect(!PaletteClientState.getPalette().custom().equals(List.of(Items.STONE_BRICKS, Items.OAK_PLANKS)),
+                        "the palette is still " + PaletteClientState.getPalette().custom()));
+
+        seq.run(() -> {
+            KitSegmentedControl views = widgets(KitSegmentedControl.class).getFirst();
+            double x = views.getX() + views.getWidth() * 3 / 4.0, y = views.getY() + views.getHeight() / 2.0;
+            KitInputTest.button(x, y, 0, 1);
+            KitInputTest.button(x, y, 0, 0);
+        }).waitTicks(6).check("palette-advanced", () -> expect(widgets(SearchBox.class).size() == 1, "no search field"));
+
+        seq.run(() -> ((PaletteScreen) screen()).devSlotControls()).waitTicks(4)
+           .check("palette-slot-controls", () -> ((PaletteScreen) screen()).devSlotControls());
+
+        // A dropdown opens a list over the screen, and a press in it picks
+        seq.run(() -> mc().setScreen(new PaletteScreen(null))).waitTicks(10)
+           .run(() -> KitInputTest.click(button(tr(PaletteClientState.getPalette().pattern().getNameKey()))))
+           .waitTicks(6).check("palette-dropdown-opens",
+                () -> expect(ShapeKit.POPOVERS.open(screen()) != null, "no list opened"));
+        seq.run(() -> {
+            var items = ShapeKit.POPOVERS.open(screen()).childWidgets();
+            KitInputTest.click(items.get(PalettePattern.CHECKER.ordinal()));
+        }).waitTicks(6).check("palette-dropdown-picks", () -> expect(
+                PaletteClientState.getPalette().pattern() == PalettePattern.CHECKER && ShapeKit.POPOVERS.open(screen()) == null,
+                "pattern " + PaletteClientState.getPalette().pattern()));
+
+        // A block in the grid is added to the picked ones
+        int[] count = {0};
+        seq.run(() -> {
+            count[0] = PaletteClientState.getPalette().custom().size();
+            Node grid = node("GridNode");
+            KitInputTest.button(grid.x() + 8, grid.y() + 8, 0, 1);
+            KitInputTest.button(grid.x() + 8, grid.y() + 8, 0, 0);
+        }).waitTicks(6).check("palette-grid-adds", () -> expect(PaletteClientState.getPalette().custom().size() == count[0] + 1,
+                "picked " + PaletteClientState.getPalette().custom()));
+
+        seq.run(() -> {
+            PaletteClientState.setPalette(before[0]);
+            PaletteGeneratorStore.get().setAdvanced(advancedBefore[0]);
+        });
+        close(seq, gameScale);
+        return seq;
+    }
+
+    private static Node node(String type) {
+        return nodes().stream().filter(n -> n.getClass().getSimpleName().equals(type)).findFirst().orElseThrow();
+    }
+
     // ---- resizing ----
 
     static SelfTest.Seq resize() {
@@ -190,6 +267,7 @@ final class LayoutScreensTest {
         resize(seq, "undo", io.github.watdafawx.shapewright.screen.UndoHistoryScreen::new);
         resize(seq, "anchor", AnchorViewScreen::new);
         resize(seq, "equation", () -> new EquationStudioScreen(null, ShapeParams.defaults(ShapeType.EQUATION), p -> {}));
+        resize(seq, "palette", () -> new PaletteScreen(null));
         close(seq, gameScale);
         return seq;
     }

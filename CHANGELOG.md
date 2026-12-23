@@ -1,3 +1,7 @@
+## 5.19.67
+
+Update the client. The Block Palette is drawn with Fox UI's own layout, and its window can be resized like the others.
+
 ## 5.19.66
 
 Update the client. The Undo History, Anchored Preview and Equation Studio windows can be resized: drag an edge or the bottom right corner, right-click an edge to go back. Each screen remembers its size, separately from its GUI scale.

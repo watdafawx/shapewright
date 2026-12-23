@@ -139,11 +139,17 @@ final class ShapeUiShots {
             var screen = new io.github.watdafawx.shapewright.screen.PaletteScreen(null);
             mc.setScreen(screen);
             screen.showAdvanced();
-            pressButton(adapter(screen).rootComponent, I18n.get("shapewright.screen.palette_scene_room"));
+            for (var w : KitScreensTest.widgets(screen)) {
+                if (w instanceof AbstractButton b && b.getMessage().getString().equals(I18n.get("shapewright.screen.palette_scene_room"))) {
+                    b.onPress();
+                    break;
+                }
+            }
         }).waitTicks(10).check("palette-screen-shape-1920x1080", () -> {
             Minecraft mc = Minecraft.getInstance();
             if (!(mc.screen instanceof io.github.watdafawx.shapewright.screen.PaletteScreen screen)) return List.of("palette screen closed");
-            return hasButton(adapter(screen).rootComponent, I18n.get("shapewright.screen.palette_scene_shape"))
+            return KitScreensTest.widgets(screen).stream()
+                    .anyMatch(w -> w.getMessage().getString().equals(I18n.get("shapewright.screen.palette_scene_shape")))
                     ? List.of() : List.of("preview did not switch to the selected shape");
         });
         // The shape list scrolled to its end must show its last row whole
@@ -470,12 +476,6 @@ final class ShapeUiShots {
         String text = c instanceof AbstractButton b ? " \"" + b.getMessage().getString() + "\""
                 : c instanceof LabelComponent l ? " \"" + l.text().getString() + "\"" : "";
         return c.getClass().getSimpleName() + text + " at " + c.x() + "," + c.y() + " " + c.width() + "x" + c.height();
-    }
-
-    private static boolean hasButton(io.wispforest.owo.ui.core.Component c, String text) {
-        if (c instanceof AbstractButton b && b.getMessage().getString().equals(text)) return true;
-        if (c instanceof ParentComponent p) for (var child : p.children()) if (hasButton(child, text)) return true;
-        return false;
     }
 
     private static void pressButton(io.wispforest.owo.ui.core.Component c, String text) {

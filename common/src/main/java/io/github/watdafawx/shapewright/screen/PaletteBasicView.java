@@ -1,6 +1,20 @@
 package io.github.watdafawx.shapewright.screen;
 
 import io.github.watdafawx.foxui.GuiKitTheme;
+import io.github.watdafawx.foxui.KitButton;
+import io.github.watdafawx.foxui.KitCheckbox;
+import io.github.watdafawx.foxui.KitEditBox;
+import io.github.watdafawx.foxui.KitNumericStepper;
+import io.github.watdafawx.foxui.KitSegmentedControl;
+import io.github.watdafawx.foxui.KitSwitch;
+import io.github.watdafawx.foxui.layout.Box;
+import io.github.watdafawx.foxui.layout.Box.Align;
+import io.github.watdafawx.foxui.layout.Insets;
+import io.github.watdafawx.foxui.layout.Node;
+import io.github.watdafawx.foxui.layout.Scroll;
+import io.github.watdafawx.foxui.layout.Size;
+import io.github.watdafawx.foxui.layout.Text;
+import io.github.watdafawx.foxui.layout.Widget;
 import io.github.watdafawx.foxui.KitScrollbar;
 import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
@@ -16,18 +30,10 @@ import io.github.watdafawx.shapewright.palette.PalettePurpose;
 import io.github.watdafawx.shapewright.palette.PaletteSuggester.Swatch;
 import io.github.watdafawx.shapewright.palette.PaletteWorkbench;
 import io.github.watdafawx.shapewright.palette.PaletteWorkbench.Card;
-import io.wispforest.owo.ui.base.BaseComponent;
-import io.wispforest.owo.ui.component.ButtonComponent;
-import io.wispforest.owo.ui.component.TextBoxComponent;
-import io.wispforest.owo.ui.container.Containers;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.core.Insets;
-import io.wispforest.owo.ui.core.OwoUIDrawContext;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.VerticalAlignment;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -46,10 +52,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
-
-import static io.github.watdafawx.shapewright.screen.Ui.choice;
-import static io.github.watdafawx.shapewright.screen.Ui.w;
 
 /**
  * The Basic view of the Block Palette: pick what you are building (Castle, Modern, Medieval, Industrial, Fantasy,
@@ -66,11 +70,13 @@ final class PaletteBasicView {
     /** What the screen offers the view. */
     interface Host {
         Screen screen();
-        FlowLayout root();
         Minecraft mc();
         Font font();
-        int screenWidth();
-        int screenHeight();
+        /** The room inside the screen's window. */
+        int innerWidth();
+        int innerHeight();
+        /** Draws a tooltip over everything, asked for while drawing. */
+        void tooltip(Consumer<GuiGraphics> draw);
         /** The palette now in use (or being picked). */
         BlockPalette palette();
         /** Makes this the palette: the building palette, or the one handed to the caller on Use. */
@@ -119,8 +125,8 @@ final class PaletteBasicView {
     private boolean selectionChanged;
     private boolean wasScanning = BlockColorCache.isScanning();
 
-    private FlowLayout left, cardsHost, shelfTabs, shelfList;
-    private KeepScroll leftScroll, cardsScroll, shelfScroll;
+    private Box left, cardsHost, shelfTabs, shelfList;
+    private Scroll leftScroll, cardsScroll, shelfScroll;
 
     PaletteBasicView(Host host) {
         this.host = host;
@@ -131,40 +137,39 @@ final class PaletteBasicView {
     // Layout
     // =========================================================================
 
-    /** Fills the body row (a horizontal flow that fills the window under the header): the controls at the left, the cards at the right. */
-    void build(FlowLayout body) {
+    /** Fills the body row (which fills the window under the header): the controls at the left, the cards at the right. */
+    void build(Box body) {
         // The window's inner width, less the left column, the gaps and paddings, and the scrollbar the cards leave room for
-        int rightW = host.screenWidth() - 16 - 20 - (LEFT_W + 12) - 6 - 12 - (KitScrollbar.SMALL_W + 2);
+        int rightW = host.innerWidth() - (LEFT_W + 12) - 6 - 12 - (KitScrollbar.SMALL_W + 2);
         cols = rightW >= 3 * 118 + 2 * GAP ? 3 : 2;
         cardW = Math.max(100, (rightW - (cols - 1) * GAP) / cols);
-        // The window's height less its header, bottom bar, paddings and the shelf under the cards
-        int bodyH = host.screenHeight() - 16 - 12 - BTN_H - BTN_H - 8;
+        // The window's height less its header, bottom bar and the shelf under the cards
+        int bodyH = host.innerHeight() - BTN_H - BTN_H - 8;
         int viewport = bodyH - 12 - (BTN_H + SHELF_H) - 2 * 5;
         int rows = (PaletteWorkbench.CARDS + cols - 1) / cols;
         cardH = Math.max(MIN_CARD_H, Math.min(MAX_CARD_H, (viewport - (rows - 1) * GAP) / rows));
 
-        left = Containers.verticalFlow(Sizing.fill(100), Sizing.content());
-        left.gap(4);
-        left.padding(Insets.right(KitScrollbar.SMALL_W + 2));
-        leftScroll = new KeepScroll(Sizing.fill(100), Sizing.fill(100), left);
-        FlowLayout leftPanel = Ui.panel(Containers.verticalFlow(Sizing.fixed(LEFT_W + 12), Sizing.fill(100)));
+        double keepLeft = leftScroll != null ? leftScroll.offset() : 0;
+        double keepCards = cardsScroll != null ? cardsScroll.offset() : 0;
+        double keepShelf = shelfScroll != null ? shelfScroll.offset() : 0;
+
+        left = Box.column(Size.fill(), Size.content()).gap(4);
+        leftScroll = LayoutParts.scroll(Size.fill(), Size.fill(), left);
+        leftScroll.scrollTo(keepLeft);
+        Box leftPanel = LayoutParts.panel(Box.column(Size.fixed(LEFT_W + 12), Size.fill()));
         leftPanel.child(leftScroll);
         body.child(leftPanel);
 
-        FlowLayout right = Ui.panel(Containers.verticalFlow(Sizing.expand(), Sizing.fill(100)));
-        right.gap(5);
-        cardsHost = Containers.verticalFlow(Sizing.fill(100), Sizing.content());
-        cardsHost.gap(GAP);
-        cardsHost.padding(Insets.right(KitScrollbar.SMALL_W + 2));
-        cardsScroll = new KeepScroll(Sizing.fill(100), Sizing.expand(), cardsHost);
+        Box right = LayoutParts.panel(Box.column(Size.expand(), Size.fill())).gap(5);
+        cardsHost = Box.column(Size.fill(), Size.content()).gap(GAP);
+        cardsScroll = LayoutParts.scroll(Size.fill(), Size.expand(), cardsHost);
+        cardsScroll.scrollTo(keepCards);
         right.child(cardsScroll);
-        shelfTabs = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        shelfTabs.gap(3).verticalAlignment(VerticalAlignment.CENTER);
+        shelfTabs = Box.row(Size.fill(), Size.content()).gap(3).align(Align.START, Align.CENTER);
         right.child(shelfTabs);
-        shelfList = Containers.ltrTextFlow(Sizing.fill(100), Sizing.content());
-        shelfList.gap(3);
-        shelfList.padding(Insets.right(KitScrollbar.SMALL_W + 2));
-        shelfScroll = new KeepScroll(Sizing.fill(100), Sizing.fixed(SHELF_H), shelfList);
+        shelfList = Box.wrap(Size.fill(), Size.content()).gap(3);
+        shelfScroll = LayoutParts.scroll(Size.fill(), Size.fixed(SHELF_H), shelfList);
+        shelfScroll.scrollTo(keepShelf);
         right.child(shelfScroll);
         body.child(right);
 
@@ -458,113 +463,114 @@ final class PaletteBasicView {
     // Left column
     // =========================================================================
 
-    private static ButtonComponent btn(Component text, java.util.function.Consumer<ButtonComponent> press) {
-        ButtonComponent b = Ui.flatBtn(text, press);
-        w(b).verticalSizing(Sizing.fixed(BTN_H));
-        return b;
+    private KitButton button(String key, Runnable action) {
+        return LayoutParts.button(Component.translatable(key), BTN_H, action);
+    }
+
+    private Text muted(Component text, int maxWidth) {
+        return LayoutParts.text(text, Role.MUTED).maxWidth(maxWidth);
+    }
+
+    private Text heading(String key, int top) {
+        Text heading = LayoutParts.heading(I18n.get(key));
+        heading.margins(Insets.of(top, 2, 0, 0));
+        return heading;
     }
 
     private void fillLeft() {
-        double keep = leftScroll.offset();
-        left.clearChildren();
+        left.clear();
         int inner = LEFT_W - KitScrollbar.SMALL_W - 4;
 
-        left.child(Ui.heading(I18n.get("shapewright.palette.gen.purposes")));
+        left.child(heading("shapewright.palette.gen.purposes", 0));
         PalettePurpose[] all = PalettePurpose.values();
-        FlowLayout grid = Containers.verticalFlow(Sizing.fill(100), Sizing.content());
-        grid.gap(3);
+        Box grid = Box.column(Size.fill(), Size.content()).gap(3);
         for (int i = 0; i < all.length; i += 2) {
-            FlowLayout line = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-            line.gap(3);
+            Box line = Box.row(Size.fill(), Size.content()).gap(3);
             for (int j = i; j < Math.min(i + 2, all.length); j++) {
                 PalettePurpose p = all[j];
-                ButtonComponent b = Ui.selectedBtn(Component.translatable(p.nameKey()), p == bench.purpose(), x -> choosePurpose(p));
-                w(b).sizing(Sizing.fill(49), Sizing.fixed(BTN_H)).tooltip(Component.translatable(p.descKey()));
-                line.child(w(b));
+                KitButton b = LayoutParts.button(Component.translatable(p.nameKey()), BTN_H, () -> choosePurpose(p))
+                        .setSelected(p == bench.purpose());
+                line.child(new Widget<>(b, Size.expand(), Size.fixed(BTN_H)).tooltip(Component.translatable(p.descKey())));
             }
             grid.child(line);
         }
         left.child(grid);
-        left.child(Ui.muted(Component.translatable(bench.purpose().descKey())).maxWidth(inner));
+        left.child(muted(Component.translatable(bench.purpose().descKey()), inner));
 
         // Reroll everything, undo, redo
-        FlowLayout actions = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        actions.gap(3).verticalAlignment(VerticalAlignment.CENTER);
-        ButtonComponent reroll = Ui.primaryBtn(Component.translatable("shapewright.palette.gen.reroll_all"), b -> rerollAll());
-        w(reroll).sizing(Sizing.expand(), Sizing.fixed(BTN_H)).tooltip(Component.translatable("shapewright.palette.gen.reroll_all.description"));
-        actions.child(w(reroll));
-        ButtonComponent undo = Ui.iconBtn(KitSprites.Icon.UNDO, Component.translatable("shapewright.palette.gen.undo"), BTN_H, b -> undo());
-        undo.active(bench.canUndo());
-        ButtonComponent redo = Ui.iconBtn(KitSprites.Icon.REDO, Component.translatable("shapewright.palette.gen.redo"), BTN_H, b -> redo());
-        redo.active(bench.canRedo());
-        actions.child(w(undo));
-        actions.child(w(redo));
+        Box actions = Box.row(Size.fill(), Size.content()).gap(3).align(Align.START, Align.CENTER);
+        actions.child(new Widget<>(button("shapewright.palette.gen.reroll_all", this::rerollAll), Size.expand(), Size.fixed(BTN_H))
+                .tooltip(Component.translatable("shapewright.palette.gen.reroll_all.description")));
+        KitButton undo = LayoutParts.icon(KitSprites.Icon.UNDO, Component.translatable("shapewright.palette.gen.undo"), BTN_H, this::undo);
+        undo.active = bench.canUndo();
+        KitButton redo = LayoutParts.icon(KitSprites.Icon.REDO, Component.translatable("shapewright.palette.gen.redo"), BTN_H, this::redo);
+        redo.active = bench.canRedo();
+        actions.child(new Widget<>(undo));
+        actions.child(new Widget<>(redo));
         left.child(actions);
 
         // Locks
         int locks = bench.lockCount();
-        FlowLayout lockRow = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        lockRow.gap(3).verticalAlignment(VerticalAlignment.CENTER);
-        lockRow.child(Ui.muted(locks == 0 ? Component.translatable("shapewright.palette.gen.no_locks")
-                : Component.translatable("shapewright.palette.gen.locks", locks)).maxWidth(locks == 0 ? inner : inner - 60).tooltip(Component.translatable("shapewright.palette.gen.locks.description")));
-        lockRow.child(Ui.hspace());
-        if (locks > 0) lockRow.child(w(btn(Component.translatable("shapewright.palette.gen.clear_locks"), b -> clearLocks())));
+        Box lockRow = Box.row(Size.fill(), Size.content()).gap(3).align(Align.START, Align.CENTER);
+        lockRow.child(muted(locks == 0 ? Component.translatable("shapewright.palette.gen.no_locks")
+                : Component.translatable("shapewright.palette.gen.locks", locks), locks == 0 ? inner : inner - 60)
+                .tooltip(Component.translatable("shapewright.palette.gen.locks.description")));
+        lockRow.child(LayoutParts.space());
+        if (locks > 0) lockRow.child(new Widget<>(button("shapewright.palette.gen.clear_locks", this::clearLocks)));
         left.child(lockRow);
 
         // Where blocks come from, survival
-        left.child(row("shapewright.palette.gen.source", w(choice(host.screen(), host.root(), I18n.get(sourceKey(source)),
-                List.of(PaletteGeneratorStore.Source.values()), s -> I18n.get(sourceKey(s)), this::setSource, () -> {}))
-                .sizing(Sizing.fixed(76), Sizing.fixed(FIELD_H))
+        left.child(LayoutParts.setting("shapewright.palette.gen.source", new Widget<>(LayoutParts.dropdown(76, FIELD_H,
+                PaletteGeneratorStore.Source.values(), source, s -> I18n.get(sourceKey(s)), this::setSource))
                 .tooltip(Component.translatable("shapewright.palette.gen.source.description"))));
-        left.child(row("shapewright.palette.gen.survival", w(Ui.toggleSwitch(survival, () -> setSurvival(!survival)))
-                .tooltip(Component.translatable("shapewright.palette.gen.survival.description"))));
+        left.child(LayoutParts.setting("shapewright.palette.gen.survival",
+                new Widget<>(new KitSwitch(KitTheme::get, 0, 0, Component.empty(), survival, this::setSurvival))
+                        .tooltip(Component.translatable("shapewright.palette.gen.survival.description"))));
         if (survival) {
-            left.child(row("shapewright.palette.gen.need", w(Ui.stepper(need, 16, 64, 1, 2048, v -> {
-                if (v != need) setNeed(v);
-            })).tooltip(Component.translatable("shapewright.palette.gen.need.description"))));
-            ButtonComponent swap = btn(Component.translatable("shapewright.palette.gen.swap_missing"), b -> swapMissing());
-            w(swap).horizontalSizing(Sizing.fill(100)).tooltip(Component.translatable("shapewright.palette.gen.swap_missing.description"));
-            left.child(w(swap));
+            left.child(LayoutParts.setting("shapewright.palette.gen.need", new Widget<>(new KitNumericStepper(KitTheme::get, 0, 0,
+                    64, 16, need, 1, 2048, 16, 64, v -> {
+                        if (v != need) setNeed(v);
+                    })).tooltip(Component.translatable("shapewright.palette.gen.need.description"))));
+            left.child(LayoutParts.wide(button("shapewright.palette.gen.swap_missing", this::swapMissing))
+                    .tooltip(Component.translatable("shapewright.palette.gen.swap_missing.description")));
         }
-        left.child(row("shapewright.palette.gen.mix_lights", w(Ui.tickBox(mixLights, () -> {
-            mixLights = !mixLights;
-            fillLeft();
-        }))
-                .tooltip(Component.translatable("shapewright.palette.gen.mix_lights.description"))));
+        left.child(LayoutParts.setting("shapewright.palette.gen.mix_lights",
+                new Widget<>(new KitCheckbox(KitTheme::get, 0, 0, Component.empty(), mixLights, on -> mixLights = on))
+                        .tooltip(Component.translatable("shapewright.palette.gen.mix_lights.description"))));
 
         // What the roles are
-        left.child(Ui.heading(I18n.get("shapewright.palette.gen.roles")).margins(Insets.top(4)));
+        left.child(heading("shapewright.palette.gen.roles", 4));
         for (GenRole r : GenRole.values()) {
-            io.wispforest.owo.ui.core.Component line = Ui.label(Component.translatable("shapewright.palette.gen.role_line",
-                    I18n.get(r.shortKey()), I18n.get(r.nameKey())), Role.TEXT).maxWidth(inner)
-                    .tooltip(roleTip(r));
-            left.child(line);
+            left.child(LayoutParts.text(Component.translatable("shapewright.palette.gen.role_line",
+                    I18n.get(r.shortKey()), I18n.get(r.nameKey())), Role.TEXT).maxWidth(inner).tooltip(roleTip(r)));
         }
 
         // What is in use now, and saving
-        left.child(Ui.heading(I18n.get("shapewright.palette.gen.in_use")).margins(Insets.top(4)));
+        left.child(heading("shapewright.palette.gen.in_use", 4));
         List<Item> inUse = new ArrayList<>();
         Player player = player();
         for (Item item : player != null ? host.palette().resolve(player) : host.palette().custom()) if (!inUse.contains(item)) inUse.add(item);
-        if (inUse.isEmpty()) left.child(Ui.muted(Component.translatable("shapewright.palette.gen.in_use.none")).maxWidth(inner));
+        if (inUse.isEmpty()) left.child(muted(Component.translatable("shapewright.palette.gen.in_use.none"), inner));
         else left.child(new BlockStrip(inUse.subList(0, Math.min(inUse.size(), 6))));
 
-        left.child(Ui.heading(I18n.get("shapewright.palette.gen.save_heading")).margins(Insets.top(4)));
-        TextBoxComponent name = Ui.textBox(Sizing.fill(100));
-        w(name).verticalSizing(Sizing.fixed(FIELD_H));
-        name.setHint(Component.translatable("shapewright.palette.gen.preset_name"));
+        left.child(heading("shapewright.palette.gen.save_heading", 4));
+        SearchBox name = new SearchBox(host.font(), 0, 0, inner, FIELD_H, Component.translatable("shapewright.palette.gen.preset_name"));
         name.setMaxLength(40);
-        Ui.clearOnRightClick(name);
-        name.text(presetName);
-        name.onChanged().subscribe(s -> presetName = s);
-        left.child(w(name));
-        ButtonComponent save = btn(Component.translatable("shapewright.palette.gen.save_preset", selectedCard + 1), b -> savePreset());
-        w(save).horizontalSizing(Sizing.fill(100)).tooltip(Component.translatable("shapewright.palette.gen.save_preset.description"));
-        left.child(w(save));
+        name.setValue(presetName);
+        name.setResponder(s -> presetName = s);
+        left.child(LayoutParts.wide(name));
+        left.child(LayoutParts.wide(LayoutParts.button(
+                Component.translatable("shapewright.palette.gen.save_preset", selectedCard + 1), BTN_H, this::savePreset))
+                .tooltip(Component.translatable("shapewright.palette.gen.save_preset.description")));
 
-        if (BlockColorCache.isScanning()) left.child(Ui.label(Component.translatable("shapewright.screen.palette_scanning"), Role.ACCENT).maxWidth(inner));
-        if (!note.isEmpty()) left.child(Ui.label(Component.literal(note), Role.OK).maxWidth(inner).margins(Insets.top(2)));
-        leftScroll.restore(keep);
+        if (BlockColorCache.isScanning()) {
+            left.child(LayoutParts.text(Component.translatable("shapewright.screen.palette_scanning"), Role.ACCENT).maxWidth(inner));
+        }
+        if (!note.isEmpty()) {
+            Text line = LayoutParts.text(Component.literal(note), Role.OK).maxWidth(inner);
+            line.margins(Insets.top(2));
+            left.child(line);
+        }
     }
 
     private static String sourceKey(PaletteGeneratorStore.Source s) {
@@ -573,14 +579,6 @@ final class PaletteBasicView {
             case CRAFTABLE -> "shapewright.palette.source.craftable";
             case INVENTORY -> "shapewright.palette.source.available";
         };
-    }
-
-    private FlowLayout row(String labelKey, io.wispforest.owo.ui.core.Component control) {
-        FlowLayout row = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        row.verticalAlignment(VerticalAlignment.CENTER);
-        row.child(Ui.label(Component.translatable(labelKey), Role.TEXT).horizontalSizing(Sizing.expand()).margins(Insets.right(4)));
-        row.child(control);
-        return row;
     }
 
     /** The role's name, what it is and an example, for tooltips. */
@@ -595,47 +593,49 @@ final class PaletteBasicView {
     // =========================================================================
 
     private void fillCards() {
-        double keep = cardsScroll.offset();
-        cardsHost.clearChildren();
+        cardsHost.clear();
         if (!bench.hasCards()) {
             String text = BlockColorCache.isScanning() ? I18n.get("shapewright.screen.palette_scanning")
                     : bench.ready() ? "" : I18n.get("shapewright.palette.gen.note.empty_pool");
-            cardsHost.child(Ui.muted(Component.literal(text)).maxWidth(300).margins(Insets.of(8)));
+            Text line = muted(Component.literal(text), 300);
+            line.margins(Insets.of(8));
+            cardsHost.child(line);
         } else {
             for (int start = 0; start < PaletteWorkbench.CARDS; start += cols) {
-                FlowLayout line = Containers.horizontalFlow(Sizing.content(), Sizing.content());
-                line.gap(GAP);
+                Box line = Box.row(Size.content(), Size.content()).gap(GAP);
                 for (int i = start; i < Math.min(start + cols, PaletteWorkbench.CARDS); i++) line.child(card(i));
                 cardsHost.child(line);
             }
         }
-        cardsScroll.restore(keep);
     }
 
-    private FlowLayout card(int i) {
-        FlowLayout card = Containers.verticalFlow(Sizing.fixed(cardW), Sizing.fixed(cardH));
-        card.gap(2).padding(Insets.of(3));
-        card.surface((ctx, c) -> {
-            KitUi.inset(ctx, c.x(), c.y(), c.width(), c.height());
-            if (i == selectedCard) KitUi.tileRing(ctx, c.x(), c.y(), c.width(), c.height(), true, false);
+    private Box card(int i) {
+        Box card = Box.column(Size.fixed(cardW), Size.fixed(cardH)).gap(2);
+        card.padding(Insets.of(3));
+        card.surface((g, x, y, w, h) -> {
+            KitUi.inset(g, x, y, w, h);
+            if (i == selectedCard) KitUi.tileRing(g, x, y, w, h, true, false);
         });
         int previewH = cardH - 6 - 2 * 2 - SLOT_ROW_H - ACTION_H;
-        card.child(new CardPreview(i).sizing(Sizing.fill(100), Sizing.fixed(previewH)));
-        card.child(new CardSlots(i).sizing(Sizing.fill(100), Sizing.fixed(SLOT_ROW_H)));
+        card.child(new CardPreview(i, previewH));
+        card.child(new CardSlots(i));
 
-        FlowLayout actions = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(ACTION_H));
-        actions.gap(2).verticalAlignment(VerticalAlignment.CENTER);
-        ButtonComponent use = Ui.primaryBtn(Component.translatable("shapewright.palette.gen.card.use"), b -> useCard(i));
-        w(use).sizing(Sizing.expand(), Sizing.fixed(ACTION_H)).tooltip(Component.translatable("shapewright.palette.gen.card.use.description"));
-        actions.child(w(use));
-        actions.child(w(Ui.iconBtn(KitSprites.Icon.DICE, Component.translatable("shapewright.palette.gen.card.reroll"), ACTION_H, b -> rerollCard(i))));
+        Box actions = Box.row(Size.fill(), Size.fixed(ACTION_H)).gap(2).align(Align.START, Align.CENTER);
+        actions.child(new Widget<>(LayoutParts.button(Component.translatable("shapewright.palette.gen.card.use"), ACTION_H,
+                () -> useCard(i)), Size.expand(), Size.fixed(ACTION_H))
+                .tooltip(Component.translatable("shapewright.palette.gen.card.use.description")));
+        actions.child(icon(KitSprites.Icon.DICE, "shapewright.palette.gen.card.reroll", () -> rerollCard(i)));
         boolean fav = store.isFavorite(bench.card(i).blocks());
-        actions.child(w(Ui.iconBtn(fav ? KitSprites.Icon.STAR : KitSprites.Icon.STAR_OUTLINE,
-                Component.translatable(fav ? "shapewright.palette.gen.card.unfavorite" : "shapewright.palette.gen.card.favorite"), ACTION_H, b -> toggleFavorite(i))));
-        actions.child(w(Ui.iconBtn(KitSprites.Icon.SLIDERS, Component.translatable("shapewright.palette.gen.card.variations"), ACTION_H, b -> variations(i))));
-        actions.child(w(Ui.iconBtn(KitSprites.Icon.ARROW_RIGHT, Component.translatable("shapewright.palette.gen.card.designer"), ACTION_H, b -> sendToDesigner(i))));
+        actions.child(icon(fav ? KitSprites.Icon.STAR : KitSprites.Icon.STAR_OUTLINE,
+                fav ? "shapewright.palette.gen.card.unfavorite" : "shapewright.palette.gen.card.favorite", () -> toggleFavorite(i)));
+        actions.child(icon(KitSprites.Icon.SLIDERS, "shapewright.palette.gen.card.variations", () -> variations(i)));
+        actions.child(icon(KitSprites.Icon.ARROW_RIGHT, "shapewright.palette.gen.card.designer", () -> sendToDesigner(i)));
         card.child(actions);
         return card;
+    }
+
+    private Node icon(KitSprites.Icon icon, String key, Runnable action) {
+        return new Widget<>(LayoutParts.icon(icon, Component.translatable(key), ACTION_H, action));
     }
 
     /** The block state a role is drawn with: its block, else the role's stand-in (no light: the accent, then the main block). */
@@ -686,89 +686,81 @@ final class PaletteBasicView {
     }
 
     /** One card's miniature wall and floor. Click selects the card; drag turns all six. */
-    private final class CardPreview extends BaseComponent {
+    private final class CardPreview extends Node {
         private final int card;
 
-        CardPreview(int card) {
+        CardPreview(int card, int height) {
+            super(Size.fill(), Size.fixed(height));
             this.card = card;
         }
 
         @Override
-        public void draw(OwoUIDrawContext g, int mouseX, int mouseY, float partialTicks, float delta) {
-            KitUi.cutout(g, x, y, width, height);
+        protected void draw(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            KitUi.cutout(g, x(), y(), width(), height());
             Card c = bench.card(card);
             if (c.isEmpty()) return;
-            PaletteScenePreview.render(g, states(c), x + 1, y + 1, width - 2, height - 2, yaw, pitch);
+            PaletteScenePreview.render(g, states(c), x() + 1, y() + 1, width() - 2, height() - 2, yaw, pitch);
             Font font = host.font();
-            g.drawString(font, Integer.toString(card + 1), x + 3, y + 3, CUTOUT_TEXT, false);
+            g.drawString(font, Integer.toString(card + 1), x() + 3, y() + 3, CUTOUT_TEXT, false);
             if (card == appliedCard) {
                 String text = I18n.get("shapewright.palette.gen.card.in_use");
-                g.drawString(font, text, x + width - font.width(text) - 3, y + 3, CUTOUT_OK, false);
+                g.drawString(font, text, x() + width() - font.width(text) - 3, y() + 3, CUTOUT_OK, false);
             }
         }
 
         @Override
-        public boolean canFocus(FocusSource source) {
-            return source == FocusSource.MOUSE_CLICK;
-        }
-
-        @Override
-        public boolean onMouseDown(double mouseX, double mouseY, int button) {
-            super.onMouseDown(mouseX, mouseY, button);
+        public boolean mouseClicked(double mouseX, double mouseY, int button) {
             if (selectedCard != card) {
                 selectedCard = card;
-                // Only the controls that name the selected palette: the cards stay, so a drag keeps its component
+                // Only the controls that name the selected palette: the cards stay, so a drag keeps its node
                 selectionChanged = true;
             }
             return true;
         }
 
         @Override
-        public boolean onMouseUp(double mouseX, double mouseY, int button) {
+        public void mouseReleased(double mouseX, double mouseY, int button) {
             if (selectionChanged) {
                 selectionChanged = false;
                 fillLeft();
                 fillShelf();
             }
-            return true;
         }
 
         @Override
-        public boolean onMouseDrag(double mouseX, double mouseY, double deltaX, double deltaY, int button) {
-            yaw += (float) deltaX * 0.9f;
-            pitch = Math.max(-10, Math.min(80, pitch + (float) deltaY * 0.6f));
-            return true;
+        public void mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+            yaw += (float) dragX * 0.9f;
+            pitch = Math.max(-10, Math.min(80, pitch + (float) dragY * 0.6f));
         }
     }
 
     /** The six blocks of a card in slots: click swaps for a similar one, the lock corner (or a right click) locks. */
-    private final class CardSlots extends BaseComponent {
+    private final class CardSlots extends Node {
         private final int card;
-        private @Nullable List<Component> tip;
 
         CardSlots(int card) {
+            super(Size.fill(), Size.fixed(SLOT_ROW_H));
             this.card = card;
         }
 
         private int gap() {
-            return Math.max(1, Math.min(6, (width - GenRole.COUNT * SLOT) / (GenRole.COUNT - 1)));
+            return Math.max(1, Math.min(6, (width() - GenRole.COUNT * SLOT) / (GenRole.COUNT - 1)));
         }
 
         private int offset() {
             int total = GenRole.COUNT * SLOT + (GenRole.COUNT - 1) * gap();
-            return Math.max(0, (width - total) / 2);
+            return Math.max(0, (width() - total) / 2);
         }
 
         @Override
-        public void draw(OwoUIDrawContext g, int mouseX, int mouseY, float partialTicks, float delta) {
-            tip = null;
+        protected void draw(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             GuiKitTheme theme = KitTheme.get();
             Font font = host.font();
             Card c = bench.card(card);
             PaletteWorkbench.Context ctx = bench.context();
             int step = SLOT + gap();
             for (GenRole r : GenRole.values()) {
-                int sx = x + offset() + r.ordinal() * step, sy = y + 1;
+                int sx = x() + offset() + r.ordinal() * step, sy = y() + 1;
                 String id = c.block(r);
                 boolean locked = c.locked(r);
                 boolean hovered = mouseX >= sx && mouseX < sx + SLOT && mouseY >= sy && mouseY < sy + SLOT;
@@ -798,7 +790,10 @@ final class PaletteBasicView {
                             locked ? theme.text : (0x90 << 24) | (theme.text & 0xFFFFFF));
                 }
                 pose.popPose();
-                if (hovered) tip = slotTip(card, r);
+                if (hovered && hovered()) {
+                    List<Component> tip = slotTip(card, r);
+                    host.tooltip(gg -> gg.renderComponentTooltip(host.font(), tip, mouseX, mouseY));
+                }
             }
         }
 
@@ -811,26 +806,17 @@ final class PaletteBasicView {
         }
 
         @Override
-        public boolean onMouseDown(double mouseX, double mouseY, int button) {
-            int i = slotAt(mouseX);
-            if (i < 0 || mouseY < 1 || mouseY >= 1 + SLOT) return false;
+        public boolean mouseClicked(double mouseX, double mouseY, int button) {
+            double px = mouseX - x(), py = mouseY - y();
+            int i = slotAt(px);
+            if (i < 0 || py < 1 || py >= 1 + SLOT) return false;
             GenRole r = GenRole.values()[i];
-            double inSlotX = mouseX - offset() - (double) i * (SLOT + gap());
-            boolean lockCorner = inSlotX >= SLOT - 9 && mouseY - 1 < 9;
+            double inSlotX = px - offset() - (double) i * (SLOT + gap());
+            boolean lockCorner = inSlotX >= SLOT - 9 && py - 1 < 9;
             if (button == 1 || lockCorner) toggleLock(card, r);
             else if (button == 0) similar(card, r);
             else return false;
             return true;
-        }
-
-        @Override
-        public boolean shouldDrawTooltip(double mouseX, double mouseY) {
-            return tip != null && isInBoundingBox(mouseX, mouseY);
-        }
-
-        @Override
-        public void drawTooltip(OwoUIDrawContext context, int mouseX, int mouseY, float partialTicks, float delta) {
-            if (tip != null) context.renderComponentTooltip(host.font(), tip, mouseX, mouseY);
         }
     }
 
@@ -839,25 +825,25 @@ final class PaletteBasicView {
     // =========================================================================
 
     private void fillShelf() {
-        double keep = shelfScroll.offset();
-        shelfTabs.clearChildren();
+        shelfTabs.clear();
         List<Component> labels = List.of(
                 Component.translatable("shapewright.palette.gen.shelf.history", bench.history().size()),
                 Component.translatable("shapewright.palette.gen.shelf.favorites", store.favorites().size()),
                 Component.translatable("shapewright.palette.gen.shelf.presets", store.presets().size()));
-        shelfTabs.child(Ui.segmented(labels, shelf.ordinal(), i -> {
-            Shelf picked = Shelf.values()[i];
-            if (picked != shelf) {
-                shelf = picked;
-                fillShelf();
-            }
-        }));
+        shelfTabs.child(new Widget<>(new KitSegmentedControl(KitTheme::get, 0, 0,
+                KitSegmentedControl.preferredWidth(host.font(), labels, null), 16, labels, shelf.ordinal(), i -> {
+                    Shelf picked = Shelf.values()[i];
+                    if (picked != shelf) {
+                        shelf = picked;
+                        fillShelf();
+                    }
+                })));
 
-        shelfList.clearChildren();
+        shelfList.clear();
         switch (shelf) {
             case HISTORY -> {
                 List<PaletteWorkbench.Snapshot> history = bench.history();
-                if (history.isEmpty()) shelfList.child(Ui.muted(Component.translatable("shapewright.palette.gen.shelf.history.empty")));
+                if (history.isEmpty()) shelfList.child(LayoutParts.text(Component.translatable("shapewright.palette.gen.shelf.history.empty"), Role.MUTED));
                 for (int i = history.size() - 1; i >= 0; i--) {
                     PaletteWorkbench.Snapshot s = history.get(i);
                     List<String> mains = new ArrayList<>();
@@ -871,7 +857,7 @@ final class PaletteBasicView {
             }
             case FAVORITES -> {
                 List<PaletteGeneratorStore.Entry> favorites = store.favorites();
-                if (favorites.isEmpty()) shelfList.child(Ui.muted(Component.translatable("shapewright.palette.gen.shelf.favorites.empty")));
+                if (favorites.isEmpty()) shelfList.child(LayoutParts.text(Component.translatable("shapewright.palette.gen.shelf.favorites.empty"), Role.MUTED));
                 for (int i = 0; i < favorites.size(); i++) {
                     int index = i;
                     PaletteGeneratorStore.Entry e = favorites.get(i);
@@ -883,7 +869,7 @@ final class PaletteBasicView {
             }
             case PRESETS -> {
                 List<PaletteGeneratorStore.Entry> presets = store.presets();
-                if (presets.isEmpty()) shelfList.child(Ui.muted(Component.translatable("shapewright.palette.gen.shelf.presets.empty")));
+                if (presets.isEmpty()) shelfList.child(LayoutParts.text(Component.translatable("shapewright.palette.gen.shelf.presets.empty"), Role.MUTED));
                 for (int i = 0; i < presets.size(); i++) {
                     int index = i;
                     PaletteGeneratorStore.Entry e = presets.get(i);
@@ -894,7 +880,6 @@ final class PaletteBasicView {
                 }
             }
         }
-        shelfScroll.restore(keep);
     }
 
     private Chip entryChip(PaletteGeneratorStore.Entry e, Runnable load, Runnable delete) {
@@ -931,7 +916,7 @@ final class PaletteBasicView {
     }
 
     /** A saved palette or history step: its colours, a name; left click loads, right click deletes (favorites and presets). */
-    private final class Chip extends BaseComponent {
+    private final class Chip extends Node {
         private final List<String> ids;
         private final String label;
         private final List<Component> tip;
@@ -947,13 +932,13 @@ final class PaletteBasicView {
             this.marked = marked;
             this.click = click;
             this.delete = delete;
-            sizing(Sizing.fixed(CHIP_W), Sizing.fixed(CHIP_H));
+            sizing(Size.fixed(CHIP_W), Size.fixed(CHIP_H));
         }
 
         @Override
-        public void draw(OwoUIDrawContext g, int mouseX, int mouseY, float partialTicks, float delta) {
-            boolean hovered = isInBoundingBox(mouseX, mouseY);
-            KitUi.row(g, x, y, width, height, hovered && enabled, marked);
+        protected void draw(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            int x = x(), y = y(), width = width(), height = height();
+            KitUi.row(g, x, y, width, height, hovered() && enabled, marked);
             int sx = x + 3;
             for (String id : ids) {
                 if (id.isEmpty()) continue;
@@ -964,10 +949,11 @@ final class PaletteBasicView {
             int textX = x + 3 + GenRole.COUNT * 7 + 3;
             String shown = font.plainSubstrByWidth(label, x + width - 3 - textX);
             g.drawString(font, shown, textX, y + (height - 8) / 2, enabled ? KitText.rowText(marked) : KitText.rowMuted(marked), false);
+            if (hovered()) host.tooltip(gg -> gg.renderComponentTooltip(host.font(), tip, mouseX, mouseY));
         }
 
         @Override
-        public boolean onMouseDown(double mouseX, double mouseY, int button) {
+        public boolean mouseClicked(double mouseX, double mouseY, int button) {
             if (button == 0) {
                 click.run();
                 return true;
@@ -978,47 +964,28 @@ final class PaletteBasicView {
             }
             return false;
         }
-
-        @Override
-        public boolean shouldDrawTooltip(double mouseX, double mouseY) {
-            return isInBoundingBox(mouseX, mouseY);
-        }
-
-        @Override
-        public void drawTooltip(OwoUIDrawContext context, int mouseX, int mouseY, float partialTicks, float delta) {
-            context.renderComponentTooltip(host.font(), tip, mouseX, mouseY);
-        }
     }
 
     /** A few blocks in slots, with the item tooltip of the one under the mouse. */
-    private final class BlockStrip extends BaseComponent {
+    private final class BlockStrip extends Node {
         private final List<Item> blocks;
-        private @Nullable Item hovered;
 
         BlockStrip(List<Item> blocks) {
+            super(Size.fixed(Math.max(1, blocks.size()) * (SLOT + 1)), Size.fixed(SLOT + 1));
             this.blocks = blocks;
-            sizing(Sizing.fixed(Math.max(1, blocks.size()) * (SLOT + 1)), Sizing.fixed(SLOT + 1));
         }
 
         @Override
-        public void draw(OwoUIDrawContext g, int mouseX, int mouseY, float partialTicks, float delta) {
-            hovered = null;
+        protected void draw(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             for (int i = 0; i < blocks.size(); i++) {
-                int sx = x + i * (SLOT + 1);
+                int sx = x() + i * (SLOT + 1), y = y();
                 KitSprites.drawSlot(g, KitTheme.get(), sx, y);
-                g.renderItem(new ItemStack(blocks.get(i)), sx + 1, y + 1);
-                if (mouseX >= sx && mouseX < sx + SLOT && mouseY >= y && mouseY < y + SLOT) hovered = blocks.get(i);
+                Item item = blocks.get(i);
+                g.renderItem(new ItemStack(item), sx + 1, y + 1);
+                if (hovered() && mouseX >= sx && mouseX < sx + SLOT && mouseY >= y && mouseY < y + SLOT) {
+                    host.tooltip(gg -> gg.renderTooltip(host.font(), new ItemStack(item), mouseX, mouseY));
+                }
             }
-        }
-
-        @Override
-        public boolean shouldDrawTooltip(double mouseX, double mouseY) {
-            return hovered != null && isInBoundingBox(mouseX, mouseY);
-        }
-
-        @Override
-        public void drawTooltip(OwoUIDrawContext context, int mouseX, int mouseY, float partialTicks, float delta) {
-            if (hovered != null) context.renderTooltip(host.font(), new ItemStack(hovered), mouseX, mouseY);
         }
     }
 

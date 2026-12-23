@@ -137,7 +137,7 @@ public class EquationStudioScreen extends Screen implements KitScaled {
         Box root = Box.column(Size.fill(), Size.fill()).align(Align.CENTER, Align.CENTER);
         root.surface(KitUi::backdrop);
         root.child(window);
-        view = new LayoutView(this, root);
+        view = LayoutParts.view(this, root);
         addRenderableWidget(view);
     }
 

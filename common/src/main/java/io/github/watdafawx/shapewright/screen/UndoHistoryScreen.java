@@ -93,7 +93,7 @@ public class UndoHistoryScreen extends Screen implements KitScaled {
         Box root = Box.column(Size.fill(), Size.fill()).align(Align.CENTER, Align.CENTER);
         root.surface(KitUi::backdrop);
         root.child(box);
-        addRenderableWidget(new LayoutView(this, root));
+        addRenderableWidget(LayoutParts.view(this, root));
         if (!loaded && minecraft != null && minecraft.getConnection() != null) PacketHandler.sendToServer(new UndoHistoryC2SPacket(editor));
     }
 

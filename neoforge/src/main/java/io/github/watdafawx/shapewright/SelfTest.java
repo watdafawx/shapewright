@@ -180,6 +180,7 @@ public final class SelfTest {
         out.add(LayoutScreensTest.equation());
         out.add(LayoutScreensTest.anchor());
         out.add(LayoutScreensTest.resize());
+        out.add(LayoutScreensTest.palette());
         out.add(EditorGotoTest.scenario());
         out.add(SculptEditorTest.scenario());
         out.add(EntitiesEditorTest.scenario());

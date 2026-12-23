@@ -6,7 +6,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import io.github.watdafawx.shapewright.palette.GenRole;
 import io.github.watdafawx.shapewright.palette.PaletteScene;
-import io.wispforest.owo.ui.core.OwoUIDrawContext;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
@@ -28,7 +28,7 @@ final class PaletteScenePreview {
      * @param yaw    degrees around the vertical axis
      * @param pitch  degrees of tilt
      */
-    static void render(OwoUIDrawContext g, @Nullable BlockState[] byRole, int x, int y, int w, int h, float yaw, float pitch) {
+    static void render(GuiGraphics g, @Nullable BlockState[] byRole, int x, int y, int w, int h, float yaw, float pitch) {
         if (w < 8 || h < 8) return;
         // The scene turned 35 degrees and tilted 25 spans about 8.6 blocks across and 7.9 up; leave a margin
         float scale = Math.min(w / 8.6f, h / 7.9f) * 0.92f;

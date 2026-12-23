@@ -84,7 +84,7 @@ public class AnchorViewScreen extends Screen implements KitScaled {
         Box root = Box.column(Size.fill(), Size.fill()).align(Align.CENTER, Align.CENTER);
         root.surface(KitUi::backdrop);
         root.child(win);
-        addRenderableWidget(new LayoutView(this, root));
+        addRenderableWidget(LayoutParts.view(this, root));
     }
 
     /** The window's contents, {@code innerW} wide; run again whenever its size changes. */

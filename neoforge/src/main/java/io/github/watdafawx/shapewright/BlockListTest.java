@@ -11,12 +11,9 @@ import io.github.watdafawx.shapewright.screen.PaletteScreen;
 import io.github.watdafawx.shapewright.screen.SearchBox;
 import io.github.watdafawx.shapewright.utilities.KeyBindings;
 import io.github.watdafawx.shapewright.utilities.QuietBlocks;
-import io.wispforest.owo.ui.base.BaseOwoScreen;
-import io.wispforest.owo.ui.component.ButtonComponent;
-import io.wispforest.owo.ui.component.TextBoxComponent;
-import io.wispforest.owo.ui.core.Component;
-import io.wispforest.owo.ui.core.OwoUIAdapter;
-import io.wispforest.owo.ui.core.ParentComponent;
+import io.github.watdafawx.foxui.layout.LayoutView;
+import io.github.watdafawx.foxui.layout.Node;
+import io.github.watdafawx.foxui.layout.Widget;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -106,24 +103,21 @@ final class BlockListTest {
                         : List.of("screen is " + screen()))
                 .run(() -> ((PaletteScreen) screen()).showAdvanced()).waitTicks(5)
                 .run(() -> {
-                    var grid = find(c -> c.getClass().getSimpleName().equals("GridComponent"));
+                    var grid = paletteGrid();
                     screen().mouseClicked(grid.x() + grid.width() - 3, grid.y() + grid.height() / 20 * 20 - 2, 0);
                 }).waitTicks(5)
                 .check("palette-scrollbar-jumps", () -> offset("grid") > 0 ? List.of() : List.of("offset " + offset("grid")))
                 .run(() -> {
-                    var grid = find(c -> c.getClass().getSimpleName().equals("GridComponent"));
+                    var grid = paletteGrid();
                     screen().mouseDragged(grid.x() + grid.width() - 3, grid.y() - 30, 0, 0, -30);
                     screen().mouseReleased(grid.x() + grid.width() - 3, grid.y() - 30, 0);
                 }).waitTicks(5)
                 .check("palette-scrollbar-drags", () -> offset("grid") == 0 ? List.of() : List.of("offset " + offset("grid")))
-                .run(() -> owoSearch().text("gold")).waitTicks(5)
-                .run(() -> {
-                    var box = (Component) owoSearch();
-                    screen().mouseClicked(box.x() + box.width() / 2.0, box.y() + box.height() / 2.0, 1);
-                }).waitTicks(5)
-                .check("right-click-clears-the-palette-search", () -> ((net.minecraft.client.gui.components.EditBox)
-                        (Object) owoSearch()).getValue().isEmpty() ? List.of() : List.of("still typed"))
-                .run(() -> pressOwo("shapewright.screen.palette_use")).waitTicks(10)
+                .run(() -> paletteSearch().setValue("gold")).waitTicks(5)
+                .run(() -> rightClick(paletteSearch())).waitTicks(5)
+                .check("right-click-clears-the-palette-search", () -> paletteSearch().getValue().isEmpty()
+                        ? List.of() : List.of("still typed"))
+                .run(() -> pressInLayout("shapewright.screen.palette_use")).waitTicks(10)
                 .check("slot-names-the-palette", () -> EditorSession.isOpen() && screen() != null
                         && !(screen() instanceof PaletteScreen) ? List.of() : List.of("screen is " + screen()))
                 .run(() -> press("fill")).waitTicks(30)
@@ -144,7 +138,7 @@ final class BlockListTest {
                 .run(BlockListTest::clickFirstCell).waitTicks(5)
                 .run(() -> clickSlot(2)).waitTicks(5)
                 .run(() -> pressPlain("shapewright.screen.picker_palette")).waitTicks(10)
-                .run(() -> pressOwo("shapewright.screen.palette_use")).waitTicks(10)
+                .run(() -> pressInLayout("shapewright.screen.palette_use")).waitTicks(10)
                 .run(() -> press("replace")).waitTicks(30)
                 .check("replace-uses-the-hotbar-palette", () -> {
                     List<String> fails = new ArrayList<>(expectCount(layer(0), Blocks.OAK_PLANKS, 13));
@@ -306,37 +300,38 @@ final class BlockListTest {
         throw new IllegalStateException("no field " + name + " in " + target.getClass());
     }
 
-    private static Component find(Predicate<Component> wanted) {
-        try {
-            var adapter = BaseOwoScreen.class.getDeclaredField("uiAdapter");
-            adapter.setAccessible(true);
-            Component found = walk(((OwoUIAdapter<?>) adapter.get(screen())).rootComponent, wanted);
-            if (found == null) throw new IllegalStateException("component not found on " + screen());
-            return found;
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
+    /** Every node of the screen's Fox UI layout. */
+    private static List<Node> nodes() {
+        List<Node> out = new ArrayList<>();
+        for (var child : screen().children()) {
+            if (child instanceof LayoutView view) walk(view.root(), out);
         }
+        return out;
     }
 
-    private static Component walk(Component at, Predicate<Component> wanted) {
-        if (wanted.test(at)) return at;
-        if (at instanceof ParentComponent parent) {
-            for (Component child : parent.children()) {
-                Component found = walk(child, wanted);
-                if (found != null) return found;
-            }
-        }
-        return null;
+    private static void walk(Node node, List<Node> out) {
+        out.add(node);
+        node.children().forEach(c -> walk(c, out));
     }
 
-    private static TextBoxComponent owoSearch() {
-        // The narrow one on the left is the band width
-        return (TextBoxComponent) find(c -> c instanceof TextBoxComponent && c.width() > 100);
+    private static Node paletteGrid() {
+        return nodes().stream().filter(n -> n.getClass().getSimpleName().equals("GridNode")).findFirst()
+                .orElseThrow(() -> new IllegalStateException("no block grid on " + screen()));
     }
 
-    private static void pressOwo(String key) {
+    private static <T> T widget(Class<T> type, Predicate<T> wanted) {
+        return nodes().stream().filter(n -> n instanceof Widget<?> w && type.isInstance(w.widget()))
+                .map(n -> type.cast(((Widget<?>) n).widget())).filter(wanted).findFirst()
+                .orElseThrow(() -> new IllegalStateException("no such " + type.getSimpleName() + " on " + screen()));
+    }
+
+    private static SearchBox paletteSearch() {
+        return widget(SearchBox.class, w -> true);
+    }
+
+    private static void pressInLayout(String key) {
         String label = net.minecraft.network.chat.Component.translatable(key).getString();
-        Component button = find(c -> c instanceof ButtonComponent b && b.getMessage().getString().equals(label));
-        screen().mouseClicked(button.x() + button.width() / 2.0, button.y() + button.height() / 2.0, 0);
+        AbstractWidget button = widget(AbstractWidget.class, w -> w.getMessage().getString().equals(label));
+        screen().mouseClicked(button.getX() + button.getWidth() / 2.0, button.getY() + button.getHeight() / 2.0, 0);
     }
 }

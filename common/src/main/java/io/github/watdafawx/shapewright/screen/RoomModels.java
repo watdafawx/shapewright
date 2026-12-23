@@ -4,7 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.github.watdafawx.shapewright.render.BlockModels;
 import io.github.watdafawx.shapewright.render.PreviewLevel;
-import io.wispforest.owo.ui.core.OwoUIDrawContext;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ItemBlockRenderTypes;
 import net.minecraft.client.renderer.LightTexture;
@@ -27,7 +27,7 @@ final class RoomModels {
     private RoomModels() {}
 
     /** Draws the blocks at their positions under the current pose: see-through ones last, so the rest shows behind them. */
-    static void draw(OwoUIDrawContext g, Map<BlockPos, BlockState> blocks) {
+    static void draw(GuiGraphics g, Map<BlockPos, BlockState> blocks) {
         Minecraft mc = Minecraft.getInstance();
         PreviewLevel level = new PreviewLevel(mc.level, blocks::get);
         Map<BlockState, float[]> tints = new HashMap<>();

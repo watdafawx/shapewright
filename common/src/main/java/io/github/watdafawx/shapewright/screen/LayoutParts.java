@@ -1,25 +1,41 @@
 package io.github.watdafawx.shapewright.screen;
 
 import io.github.watdafawx.foxui.KitButton;
+import io.github.watdafawx.foxui.KitDropdown;
+import io.github.watdafawx.foxui.KitIconButton;
+import io.github.watdafawx.foxui.KitSprites;
 import io.github.watdafawx.foxui.KitScaleBinding;
 import io.github.watdafawx.foxui.layout.Box;
 import io.github.watdafawx.foxui.layout.Insets;
+import io.github.watdafawx.foxui.layout.LayoutView;
 import io.github.watdafawx.foxui.layout.Node;
 import io.github.watdafawx.foxui.layout.ResizableBox;
+import io.github.watdafawx.foxui.layout.Scroll;
 import io.github.watdafawx.foxui.layout.Size;
 import io.github.watdafawx.foxui.layout.Text;
 import io.github.watdafawx.foxui.layout.Widget;
 import io.github.watdafawx.shapewright.client.kit.KitTheme;
 import io.github.watdafawx.shapewright.client.kit.KitUi;
 import io.github.watdafawx.shapewright.client.kit.ShapeKit;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.IntSupplier;
 
 /** What the screens on Fox UI's layout share: kit-coloured text, buttons, the display cog and panels. */
 final class LayoutParts {
     private LayoutParts() {}
+
+    /** The layout on a screen; it keeps its tooltips to itself while a popover (display menu, dropdown) is open. */
+    static LayoutView view(Screen screen, Node root) {
+        return new LayoutView(screen, root).quietWhile(() -> ShapeKit.POPOVERS.open(screen) != null);
+    }
 
     static Text text(Component text, IntSupplier color) {
         return new Text(text, color);
@@ -43,7 +59,53 @@ final class LayoutParts {
     }
 
     static Node cog(Screen screen, KitScaleBinding binding) {
-        return new Widget<>(KitUi.display(screen, binding).trigger(0, 0, 16));
+        return cog(screen, binding, 16);
+    }
+
+    static Node cog(Screen screen, KitScaleBinding binding, int size) {
+        return new Widget<>(KitUi.display(screen, binding).trigger(0, 0, size));
+    }
+
+    /** A bold heading. */
+    static Text heading(String text) {
+        Text heading = text(Component.literal(text).withStyle(x -> x.withBold(true)), KitUi.Role.TEXT);
+        heading.margins(Insets.bottom(2));
+        return heading;
+    }
+
+    /** A button as wide as its label asks. */
+    static KitButton button(Component label, int h, Runnable action) {
+        return button(label, Minecraft.getInstance().font.width(label) + 12, h, action);
+    }
+
+    /** A square icon button; the tooltip also narrates it. */
+    static KitIconButton icon(KitSprites.Icon icon, Component tooltip, int size, Runnable action) {
+        KitIconButton button = new KitIconButton(KitTheme::get, 0, 0, size, icon, tooltip, b -> action.run());
+        button.setTooltip(Tooltip.create(tooltip));
+        return button;
+    }
+
+    /** A dropdown of {@code options}; {@code pick} runs when one is chosen. */
+    static <T> KitDropdown<T> dropdown(int w, int h, T[] options, T value, Function<T, String> name, Consumer<T> pick) {
+        return new KitDropdown<>(KitTheme::get, ShapeKit.POPOVERS, w, h, List.of(options), value,
+                o -> Component.literal(name.apply(o)), pick);
+    }
+
+    /** A widget as wide as the room it is in. */
+    static Widget<?> wide(AbstractWidget widget) {
+        return new Widget<>(widget, Size.fill(), Size.fixed(widget.getHeight()));
+    }
+
+    /** A label at the left, the control at the right; a long label wraps instead of being cut. */
+    static Box setting(String labelKey, Node control) {
+        Box row = Box.row(Size.fill(), Size.content()).align(Box.Align.START, Box.Align.CENTER);
+        Text label = text(Component.translatable(labelKey), KitUi.Role.TEXT);
+        label.sizing(Size.expand(), Size.content()).margins(Insets.right(4));
+        return row.child(label).child(control);
+    }
+
+    static Scroll scroll(Size horizontal, Size vertical, Node content) {
+        return new Scroll(KitTheme::get, horizontal, vertical, content);
     }
 
     /** A sunken panel with padding. */
