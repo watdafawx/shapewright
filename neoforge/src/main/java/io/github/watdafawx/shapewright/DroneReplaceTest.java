@@ -103,7 +103,7 @@ final class DroneReplaceTest {
                 ? List.of() : List.of("expected " + rows + " '" + part + "' rows, got " + shown);
     }
 
-    // The station screen's layout: a 280 wide panel, the list from y = 56 down to the footer
+    // The station screen's layout: a 280 wide panel, from y = 56 (search, actions, then the list) down to the footer
     private static int left() { return (Minecraft.getInstance().screen.width - 280) / 2; }
     private static int listBottom() { return 56 + Minecraft.getInstance().screen.height - 56 - 128; }
 
@@ -205,7 +205,7 @@ final class DroneReplaceTest {
                 .check("drone-show-craftable", () -> nextShow(station[0], 0))
                 .check("drone-show-no-pattern", () -> nextShow(station[0], KNOWN))
                 .check("drone-show-all", () -> nextShow(station[0], KNOWN + 2))
-                .run(() -> click(left() + 100, 90)) // the first row: the trapdoor
+                .run(() -> click(left() + 100, 108)) // the first row, under the search and action rows: the trapdoor
                 .waitTicks(10)
                 .check("drone-replace-picker", () -> Minecraft.getInstance().screen instanceof BlockPickerScreen
                         ? List.of() : List.of("no block picker, screen is " + Minecraft.getInstance().screen))
@@ -247,6 +247,29 @@ final class DroneReplaceTest {
                     mc.options.guiScale().set(savedScale[0]);
                     mc.resizeDisplay();
                 })
-                .onServerRun(p -> p.serverLevel().removeBlock(STATION, false));
+                // Far away the station's chunk leaves the client, and the preview stays
+                .onServerRun(p -> p.teleportTo(p.serverLevel(), STATION.getX() + 600.5, STATION.getY() + 1, STATION.getZ(), 0, 0))
+                .waitUntil(() -> clientStation() == null, 200, "the station's chunk never left the client")
+                .waitTicks(10)
+                .check("drone-ghost-far", () -> StationGhosts.cached(STATION) ? List.of() : List.of("the preview was dropped"))
+                // Broken while nobody had it loaded: the preview goes when the chunk comes back
+                .onServerRun(p -> {
+                    p.serverLevel().removeBlock(STATION, false);
+                    p.teleportTo(p.serverLevel(), STATION.getX() + 3.5, STATION.getY() + 2, STATION.getZ() - 2.5, 0, -5);
+                })
+                .waitUntil(() -> !StationGhosts.cached(STATION), 100, "a station broken while away kept its preview")
+                // And broken in front of the player
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    level.setBlockAndUpdate(STATION, DroneBlocks.DRONE_STATION.get().defaultBlockState());
+                    var again = (DroneStationBlockEntity) level.getBlockEntity(STATION);
+                    again.replaceBlueprint("Pale.schem", schematic());
+                    again.setPreviewing(true);
+                })
+                .waitUntil(() -> StationGhosts.cached(STATION), 200, "the new station never previewed")
+                .waitTicks(20)
+                .onServerRun(p -> p.serverLevel().removeBlock(STATION, false))
+                .waitUntil(() -> !StationGhosts.cached(STATION), 100, "breaking the station kept its preview")
+                .check("drone-ghost-broken", List::of);
     }
 }

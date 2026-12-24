@@ -118,6 +118,15 @@ public final class StationGhosts {
         return out;
     }
 
+    /** What a loaded station shows now, so a preview kept after its chunk unloads doesn't show what it used to. */
+    public static void sync(DroneStationBlockEntity station, boolean hidden) {
+        Entry e = ENTRIES.get(station.getBlockPos());
+        if (e == null) return;
+        e.offset = station.getPreviewOffset();
+        e.building = !hidden && (station.isBuilding || station.isPaused());
+        e.previewing = !hidden && station.isPreviewing;
+    }
+
     /** Mark a cached entry as drawn this frame so it isn't evicted while the player inspects it from afar. */
     public static void touch(Entry e, long now) {
         e.lastDrawn = now;
@@ -141,12 +150,31 @@ public final class StationGhosts {
         while (it.hasNext()) {
             var en = it.next();
             if (now - en.getValue().lastDrawn > idleMillis) {
-                Entry e = en.getValue();
-                if (e.pending != null) e.pending.cancel(false);
-                e.preview.close();
+                free(en.getValue());
                 it.remove();
             }
         }
+    }
+
+    /** Drops this station's preview: the station is gone. */
+    public static void remove(Entry e) {
+        if (ENTRIES.remove(e.stationPos, e)) free(e);
+    }
+
+    /** Drops every preview (leaving the world). */
+    public static void clear() {
+        ENTRIES.values().forEach(StationGhosts::free);
+        ENTRIES.clear();
+    }
+
+    /** Whether a preview is kept for a station at {@code pos} (for tests). */
+    public static boolean cached(BlockPos pos) {
+        return ENTRIES.containsKey(pos);
+    }
+
+    private static void free(Entry e) {
+        if (e.pending != null) e.pending.cancel(false);
+        e.preview.close();
     }
 
     private static int quarterTurns(Rotation from, Rotation to) {

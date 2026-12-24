@@ -91,29 +91,8 @@ public final class WandControls implements ExternalAnchor {
         if (pos == null || !mc.level.isLoaded(pos)) return null;
         if (!(mc.level.getBlockEntity(pos) instanceof DroneStationBlockEntity station)) return null;
         double max = StationConfig.maxWandDistance();
-        if (distanceToSchematicSqr(player.position(), station) > max * max) return null;
+        if (station.distanceToSchematicSqr(player.position()) > max * max) return null;
         return station;
-    }
-
-    /** Squared distance from {@code p} to the nearest edge of the station's schematic (or station block if none). */
-    public static double distanceToSchematicSqr(Vec3 p, DroneStationBlockEntity station) {
-        var bp = station.getBlueprint();
-        if (bp == null) return p.distanceToSqr(Vec3.atCenterOf(station.getBlockPos()));
-        BlockPos origin = station.getBlockPos().offset(station.getPreviewOffset());
-        BlockPos dims = bp.dimensions();
-        boolean swap = station.getPreviewRotation() == Rotation.CLOCKWISE_90 || station.getPreviewRotation() == Rotation.COUNTERCLOCKWISE_90;
-        int sx = swap ? dims.getZ() : dims.getX();
-        int sz = swap ? dims.getX() : dims.getZ();
-        double minX = Math.min(origin.getX(), station.getBlockPos().getX());
-        double minY = Math.min(origin.getY(), station.getBlockPos().getY());
-        double minZ = Math.min(origin.getZ(), station.getBlockPos().getZ());
-        double maxX = Math.max(origin.getX() + sx, station.getBlockPos().getX() + 1);
-        double maxY = Math.max(origin.getY() + dims.getY(), station.getBlockPos().getY() + 1);
-        double maxZ = Math.max(origin.getZ() + sz, station.getBlockPos().getZ() + 1);
-        double dx = Math.max(0, Math.max(minX - p.x, p.x - maxX));
-        double dy = Math.max(0, Math.max(minY - p.y, p.y - maxY));
-        double dz = Math.max(0, Math.max(minZ - p.z, p.z - maxZ));
-        return dx * dx + dy * dy + dz * dz;
     }
 
     /** The linked station when its schematic can be moved now, else null. */
@@ -205,7 +184,8 @@ public final class WandControls implements ExternalAnchor {
         if (mc.player == null || mc.level == null || wand(mc.player).isEmpty()) return false;
         BlockPos pos = ArchitectsWandItem.linkedStation(wand(mc.player));
         if (pos == null) return rightClick();
-        if (mc.player.distanceToSqr(Vec3.atCenterOf(pos)) > Math.pow(StationConfig.maxWandDistance(), 2)) {
+        // Near a big schematic counts too, not only near its station
+        if (linkedStation() == null && mc.player.distanceToSqr(Vec3.atCenterOf(pos)) > Math.pow(StationConfig.maxWandDistance(), 2)) {
             mc.player.displayClientMessage(Component.literal("Station outside wand range (" + (int) StationConfig.maxWandDistance() + " blocks)."), true);
         } else if (mc.level.isLoaded(pos)) {
             if (!(mc.level.getBlockEntity(pos) instanceof DroneStationBlockEntity)) return rightClick();

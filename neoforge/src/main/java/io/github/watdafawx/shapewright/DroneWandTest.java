@@ -210,6 +210,30 @@ final class DroneWandTest {
                         }
                     }
                 })
+                // Far from the station but near a schematic moved away from it: the wand still works there
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    level.setChunkForced(STATION.getX() >> 4, STATION.getZ() >> 4, true);
+                    var be = (DroneStationBlockEntity) level.getBlockEntity(STATION);
+                    be.setPreviewOffset(new BlockPos(0, 1, io.github.watdafawx.shapewright.drones.config.StationConfig.maxOffsetHorizontal()));
+                    double range = io.github.watdafawx.shapewright.drones.config.StationConfig.maxWandDistance();
+                    p.teleportTo(level, STATION.getX() + 0.5, STATION.getY() + 4,
+                            STATION.getZ() + be.getPreviewOffset().getZ() + range - 20, 0, 25);
+                })
+                .waitTicks(20)
+                .onServerRun(p -> {
+                    double range = io.github.watdafawx.shapewright.drones.config.StationConfig.maxWandDistance();
+                    if (p.distanceToSqr(STATION.getCenter()) <= range * range) SelfTest.fail("drone-wand-far", "the player is not beyond the station's range");
+                    else if (!io.github.watdafawx.shapewright.drones.security.DroneSecurity.canUseStation(p, STATION))
+                        SelfTest.fail("drone-wand-far", "refused near the schematic, far from the station");
+                    ItemStack wand = p.getMainHandItem();
+                    p.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                    if (io.github.watdafawx.shapewright.drones.security.DroneSecurity.canUseStation(p, STATION))
+                        SelfTest.fail("drone-wand-far", "allowed without the wand, out of reach");
+                    p.setItemInHand(InteractionHand.MAIN_HAND, wand);
+                    p.serverLevel().setChunkForced(STATION.getX() >> 4, STATION.getZ() >> 4, false);
+                })
+                .check("drone-wand-far", List::of)
                 .onServerRun(p -> {
                     p.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
                     p.serverLevel().removeBlock(STATION, false);

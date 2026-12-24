@@ -19,5 +19,6 @@ public final class ClientSessionCleanup {
         BlueprintDownloads.clearSession();
         io.github.watdafawx.shapewright.drones.client.renderer.HologramMesh.clear();
         MaterialsPacket.CLIENT_CACHE.clear();
+        io.github.watdafawx.shapewright.drones.client.renderer.StationGhosts.clear();
     }
 }

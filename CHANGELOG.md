@@ -1,3 +1,10 @@
+## 5.19.74
+
+Update the server and the client.
+
+- A Drone Station's preview no longer stays on screen after the station is broken, or comes back after you switch the preview off and walk away.
+- The Architect's Wand works anywhere within wand range of the schematic, not only of the station. Before, moving a big schematic from more than that range away from its station was silently put back.
+
 ## 5.19.73
 
 Update the client.

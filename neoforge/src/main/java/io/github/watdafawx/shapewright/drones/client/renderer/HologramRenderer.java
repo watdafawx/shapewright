@@ -1,6 +1,7 @@
 package io.github.watdafawx.shapewright.drones.client.renderer;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.watdafawx.shapewright.drones.block.DroneStationBlock;
 import io.github.watdafawx.shapewright.drones.block.entity.DroneStationBlockEntity;
 import io.github.watdafawx.shapewright.drones.construction.Hologram;
 import io.github.watdafawx.shapewright.drones.client.WandControls;
@@ -97,7 +98,9 @@ public final class HologramRenderer {
             seenLoaded.add(station.getBlockPos());
             boolean building = station.isBuilding || station.isPaused();
             // During a build it stays up (unless hidden from the station screen), the real blocks filling it in
-            if (building ? hiddenDuringBuild(station) : !station.isPreviewing && station != wanded) continue;
+            boolean hidden = building && hiddenDuringBuild(station);
+            StationGhosts.sync(station, hidden);
+            if (building ? hidden : !station.isPreviewing && station != wanded) continue;
             var blueprint = station.getBlueprint();
             if (blueprint == null) continue;
             GhostPreview ghost = StationGhosts.get(station, blueprint, now);
@@ -122,7 +125,14 @@ public final class HologramRenderer {
 
         // Keep rendering previews whose station chunk unloaded on the client while the player inspects a huge build
         for (StationGhosts.Entry cached : StationGhosts.cachedIn(minecraft.level.dimension())) {
-            if (seenLoaded.contains(cached.stationPos) || (!cached.previewing && !cached.building)) continue;
+            if (seenLoaded.contains(cached.stationPos)) continue;
+            // The chunk is here and the station is not: it was broken (the block, as the entity can load a tick later)
+            if (minecraft.level.isLoaded(cached.stationPos)
+                    && !(minecraft.level.getBlockState(cached.stationPos).getBlock() instanceof DroneStationBlock)) {
+                StationGhosts.remove(cached);
+                continue;
+            }
+            if (!cached.previewing && !cached.building) continue;
             var model = cached.preview.model();
             if (model == null || model.count() + model.missingCount() == 0) continue;
             BlockPos origin = cached.stationPos.offset(cached.offset);

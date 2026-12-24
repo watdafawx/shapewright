@@ -134,15 +134,22 @@ public final class DroneSecurity {
 
     /**
      * Whether a player may operate a station from a network packet: station chunk loaded, player close,
-     * not a spectator / adventure-mode player, and allowed to interact there (spawn protection etc.).
+     * not a spectator / adventure-mode player, and allowed to interact there (spawn protection etc.). Holding the
+     * station's wand, close means within wand range of the station or its schematic, as the client offers it.
      */
     public static boolean canUseStation(ServerPlayer player, BlockPos stationPos) {
         Level level = player.level();
         if (!level.isLoaded(stationPos)) return false;
         if (player.isSpectator() || !player.getAbilities().mayBuild) return false;
         double reach = StationConfig.maxInteractDistance();
-        if (wandHand(player, stationPos) != null) reach = Math.max(reach, StationConfig.maxWandDistance());
-        if (player.distanceToSqr(stationPos.getX() + 0.5, stationPos.getY() + 0.5, stationPos.getZ() + 0.5) > reach * reach) return false;
+        double distance = player.distanceToSqr(stationPos.getX() + 0.5, stationPos.getY() + 0.5, stationPos.getZ() + 0.5);
+        if (wandHand(player, stationPos) != null) {
+            reach = Math.max(reach, StationConfig.maxWandDistance());
+            if (level.getBlockEntity(stationPos) instanceof DroneStationBlockEntity station) {
+                distance = station.distanceToSchematicSqr(player.position());
+            }
+        }
+        if (distance > reach * reach) return false;
         return level.mayInteract(player, stationPos);
     }
 

@@ -75,6 +75,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.GameRules;
@@ -1081,6 +1082,28 @@ public class DroneStationBlockEntity extends BlockEntity implements IUpgradeable
     }
 
     // ---------------------------------------------------------------- blueprint / placement
+
+    /**
+     * Squared distance from {@code p} to the nearest edge of the box holding this station and its schematic (the
+     * station alone with none). The wand's range: a big schematic is worked on far from its station.
+     */
+    public double distanceToSchematicSqr(Vec3 p) {
+        Blueprint bp = getBlueprint();
+        if (bp == null) return p.distanceToSqr(Vec3.atCenterOf(this.worldPosition));
+        BlockPos origin = this.worldPosition.offset(this.previewOffset);
+        BlockPos dims = bp.dimensions();
+        boolean swap = this.previewRotation == Rotation.CLOCKWISE_90 || this.previewRotation == Rotation.COUNTERCLOCKWISE_90;
+        int sx = swap ? dims.getZ() : dims.getX();
+        int sz = swap ? dims.getX() : dims.getZ();
+        double dx = gap(p.x, Math.min(origin.getX(), this.worldPosition.getX()), Math.max(origin.getX() + sx, this.worldPosition.getX() + 1));
+        double dy = gap(p.y, Math.min(origin.getY(), this.worldPosition.getY()), Math.max(origin.getY() + dims.getY(), this.worldPosition.getY() + 1));
+        double dz = gap(p.z, Math.min(origin.getZ(), this.worldPosition.getZ()), Math.max(origin.getZ() + sz, this.worldPosition.getZ() + 1));
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    private static double gap(double at, double min, double max) {
+        return Math.max(0, Math.max(min - at, at - max));
+    }
 
     public BlockPos getPreviewOffset() { return this.previewOffset; }
     public Rotation getPreviewRotation() { return this.previewRotation; }
