@@ -85,7 +85,7 @@ public abstract class DroneStationEvent extends Event {
         public boolean isResuming() { return this.resuming; }
         /** An OP override build: no network, power or items involved. */
         public boolean isOpOverride() { return this.opOverride; }
-        /** What happens to blocks in the way: STOP ("Don't build"), BUILD_AROUND or CLEAR. */
+        /** What happens to blocks in the way: STOP ("Don't build"), BUILD_AROUND, CLEAR or CLEAR_CONFLICTS. */
         public ObstacleMode getObstacleMode() { return this.obstacleMode; }
         public String getCancelMessage() { return this.cancelMessage; }
         /** What the player is told if the build is cancelled. */

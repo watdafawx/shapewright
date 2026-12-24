@@ -143,7 +143,7 @@ public final class StationConfig {
 
         b.comment("What builds may do and how much work they do per tick.").push("building");
         ALLOW_CLEAR_MODE = b
-            .comment("Allow \"Blocks in the way: Clear them\", which breaks blocks inside the build area. Default true.")
+            .comment("Allow \"Blocks in the way: Clear everything\" and \"Clear conflicts\", which break blocks inside the build area. Default true.")
             .define("allowClearMode", true);
         MAX_EDGE_WIDTH = b
             .comment("Widest \"Edges: Slope\" a build may ask for: the natural ground this many blocks round a cleared build",

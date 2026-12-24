@@ -81,7 +81,7 @@ public final class ClientConfig {
         b.pop();
         b.comment("The Drone Station screen's build options, remembered between sessions.").push("build");
         OBSTACLE_MODE = b
-            .comment("Blocks in the way: STOP (don't build), BUILD_AROUND or CLEAR. Default BUILD_AROUND.")
+            .comment("Blocks in the way: STOP (don't build), BUILD_AROUND, CLEAR or CLEAR_CONFLICTS. Default BUILD_AROUND.")
             .defineEnum("obstacleMode", io.github.watdafawx.shapewright.drones.construction.ObstacleMode.BUILD_AROUND);
         DRAIN_FLUIDS = b
             .comment("Drain water, lava, oil... from the build area into the ME network. Off: fluids stay. Default true.")
@@ -91,7 +91,7 @@ public final class ClientConfig {
             .define("moveMobs", true);
         EDGE_WIDTH = b
             .comment("Edges: shape the natural ground this many blocks round a cleared build into a slope; 0 leaves it sharp.",
-                "Only with \"Blocks in the way: Clear them\". Default 8.")
+                "Only with \"Blocks in the way: Clear everything\". Default 8.")
             .defineInRange("edgeWidth", 8, 0, 64);
         b.pop();
         SPEC = b.build();

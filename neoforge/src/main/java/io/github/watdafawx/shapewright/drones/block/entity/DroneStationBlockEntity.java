@@ -1669,6 +1669,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IUpgradeable
         int volume = blueprint.volume();
         boolean clearing = this.obstacleMode == ObstacleMode.CLEAR;
         boolean draining = this.drainFluids;
+        boolean clearingConflicts = this.obstacleMode == ObstacleMode.CLEAR_CONFLICTS; // only where a block goes
         boolean visitAll = clearing || draining; // air in the schematic may hold something to clear or drain
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         int budget = StationConfig.surveyCellsPerTick(), lookups = StationConfig.surveyLookupsPerTick();
@@ -1712,7 +1713,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IUpgradeable
             // Fluids follow their own option (flowing ones included: with no updates they'd sit inside the finished
             // build), everything else "Blocks in the way".
             boolean fluid = existing.getBlock() instanceof LiquidBlock;
-            if ((fluid ? draining : clearing) && !existing.isAir() && !right && !BuildGeometry.isSecondaryHalf(existing)) {
+            if ((fluid ? draining : clearing || clearingConflicts && target) && !existing.isAir() && !right && !BuildGeometry.isSecondaryHalf(existing)) {
                 this.toClear.set(cell); // the other half of a door/bed goes with its primary half
             }
             if (target) surveyPlacement(level, blueprint, placement, cell, p, existing, pos);
@@ -1744,7 +1745,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IUpgradeable
             return;
         }
 
-        if (this.obstacleMode != ObstacleMode.CLEAR
+        if (!this.obstacleMode.breaks()
                 && (isObstructed(existing, wanted) || (partnerExisting != null && isObstructed(partnerExisting, partnerWanted)))) {
             if (this.surveyObstructed++ == 0) this.surveyFirstObstructed = pos.immutable();
             return; // "Don't build": the build won't start. "Build around them": left out.
@@ -1940,7 +1941,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IUpgradeable
     private String obstructionMessage() {
         BlockPos first = this.surveyFirstObstructed;
         return this.surveyObstructed + " block(s) are in the way" + (first == null ? "" : " (first at " + first.toShortString() + ")")
-            + ". Remove them, or set \"Blocks in the way\" to Build around them or Clear them.";
+            + ". Remove them, or set \"Blocks in the way\" to Build around them or Clear conflicts.";
     }
 
     /** Is something solid (that isn't the target already) sitting where we want to place? */
@@ -2202,7 +2203,7 @@ public class DroneStationBlockEntity extends BlockEntity implements IUpgradeable
         if (!isObstructed(existing, target)) return null;
         if (DroneSecurity.isProtectedBlock(level, pos, existing)) return SKIP_PROTECTED;
         return switch (this.obstacleMode) {
-            case CLEAR -> breakAsBuilder(level, builder, pos);
+            case CLEAR, CLEAR_CONFLICTS -> breakAsBuilder(level, builder, pos);
             case BUILD_AROUND -> SKIP_OBSTRUCTED;
             case STOP -> REFUSED_OBSTRUCTED + " (\"Blocks in the way\" is set to Don't build)";
         };

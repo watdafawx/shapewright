@@ -12,7 +12,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
  * Server handler for {@link StartBuildPacket}: checks the player may use the station, that the server config allows
- * what they asked for (OP override, "Clear them"), and that they may use OP override at all, then asks the station to
+ * what they asked for (OP override, clearing), and that they may use OP override at all, then asks the station to
  * start or resume the build. The station fires the cancellable BuildStarted event before it actually starts.
  */
 public class StartBuildHandler {
@@ -32,8 +32,8 @@ public class StartBuildHandler {
                 player.sendSystemMessage(Component.literal("No schematic loaded!").withStyle(ChatFormatting.RED));
             } else if (override && !StationConfig.allowOpOverride()) {
                 player.sendSystemMessage(Component.literal("OP override is turned off on this server.").withStyle(ChatFormatting.RED));
-            } else if (!resuming && packet.obstacles() == ObstacleMode.CLEAR && !StationConfig.allowClearMode()) {
-                player.sendSystemMessage(Component.literal("\"Clear them\" is turned off on this server. Pick another \"Blocks in the way\" setting.")
+            } else if (!resuming && packet.obstacles().breaks() && !StationConfig.allowClearMode()) {
+                player.sendSystemMessage(Component.literal("Clearing is turned off on this server. Pick another \"Blocks in the way\" setting.")
                     .withStyle(ChatFormatting.RED));
             } else if (override && !StationAccess.mayOverride(player)) {
                 player.sendSystemMessage(Component.literal(resuming

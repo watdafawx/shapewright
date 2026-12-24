@@ -12,6 +12,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import io.github.watdafawx.shapewright.Constants;
+import io.github.watdafawx.shapewright.clipboard.Materials;
 import io.github.watdafawx.shapewright.compat.FramedCompat;
 import io.github.watdafawx.shapewright.compat.ae2.CableCompat;
 import io.github.watdafawx.shapewright.compat.create.CreateGlue;
@@ -75,7 +76,10 @@ public class UndoManager {
         /** What the new block cost. */
         List<Item> price() {
             if (CableCompat.isBus(newState)) return with == null ? List.of(itemOf(newState)) : List.of(with);
-            return with == null ? List.of(itemOf(newState)) : List.of(itemOf(newState), with);
+            // Two slabs, four candles; nothing for the upper half of a door
+            List<Item> paid = new ArrayList<>(worth(newState));
+            if (with != null) paid.add(with);
+            return paid;
         }
     }
 
@@ -229,6 +233,17 @@ public class UndoManager {
     }
 
     /**
+     * A placement that is still going on: the entry keeps these very maps, which the builder goes on filling. Records
+     * it only if the history doesn't hold it already.
+     */
+    public static void recordLive(ServerPlayer player, ResourceKey<Level> dimension,
+                                  Map<BlockPos, BlockChange> changes, Map<Item, Integer> networkDebit) {
+        Deque<UndoEntry> stack = undoStacks.get(player.getUUID());
+        if (stack != null) for (UndoEntry kept : stack) if (kept.changes() == changes) return;
+        record(player, new UndoEntry(dimension, changes, false, networkDebit, System.currentTimeMillis(), null, false));
+    }
+
+    /**
      * Record an operation that reverts itself. {@code changes} is only what the history shows.
      * Clears the redo stack.
      */
@@ -324,6 +339,7 @@ public class UndoManager {
         UndoEntry entry = newest(undoStack, scope);
         if (entry == null) return -1;
         remove(undoStack, entry);
+        if (ArrayBuild.Holder.get() != null) ArrayBuild.Holder.get().undone(entry.changes());
         ServerLevel level = player.server.getLevel(entry.dimension());
         if (level == null) {
             Constants.LOG.warn("[Shapewright] Cannot undo: dimension {} no longer loaded", entry.dimension());
@@ -375,7 +391,7 @@ public class UndoManager {
             }
         } else {
             Budget budget = Budget.take(player, todo, change -> switch (Kind.of(change)) {
-                case BREAK, REPLACE -> List.of(itemOf(change.oldState()));
+                case BREAK, REPLACE -> worth(change.oldState());
                 default -> List.of();
             });
             Map<Item, Integer> refunds = new HashMap<>();
@@ -389,13 +405,13 @@ public class UndoManager {
                         for (Item item : change.price()) refunds.merge(item, 1, Integer::sum);
                     }
                     case BREAK -> {
-                        if (!budget.spend(itemOf(change.oldState()))) continue;
+                        if (!budget.spend(worth(change.oldState()))) continue;
                         restore(player, spread, level, pos, change.oldState(), change.oldData());
                         restoredPlacements.add(pos);
                     }
                     case REPLACE -> {
                         for (Item item : change.price()) refunds.merge(item, 1, Integer::sum);
-                        boolean paid = budget.spend(itemOf(change.oldState()));
+                        boolean paid = budget.spend(worth(change.oldState()));
                         restore(player, spread, level, pos, paid ? change.oldState() : Blocks.AIR.defaultBlockState(), paid ? change.oldData() : null);
                         if (paid) restoredPlacements.add(pos);
                     }
@@ -472,7 +488,7 @@ public class UndoManager {
                 BlockChange change = e.getValue();
                 Kind kind = Kind.of(change);
                 if ((kind == Kind.PLACE || kind == Kind.REPLACE) && !budget.spend(change.price())) continue;
-                if (kind == Kind.BREAK || kind == Kind.REPLACE) returned.merge(itemOf(change.oldState()), 1, Integer::sum);
+                if (kind == Kind.BREAK || kind == Kind.REPLACE) for (Item item : worth(change.oldState())) returned.merge(item, 1, Integer::sum);
                 if (kind == Kind.PLACE || kind == Kind.REPLACE) placedAgain.add(pos);
                 restore(player, spread, level, pos, change.newState(), change.newData());
                 reapplied++;
@@ -531,6 +547,11 @@ public class UndoManager {
      */
     private static boolean stillOurs(BlockState current, BlockState placed) {
         return current.equals(placed) || !placed.isAir() && current.is(placed.getBlock());
+    }
+
+    /** The items a block is made of: two slabs, four candles, nothing for the upper half of a door. */
+    private static List<Item> worth(BlockState state) {
+        return Collections.nCopies(Materials.cost(state), itemOf(state));
     }
 
     private static Item itemOf(BlockState state) {

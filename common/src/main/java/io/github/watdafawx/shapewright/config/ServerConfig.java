@@ -9,6 +9,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import net.minecraft.world.entity.player.Player;
+import io.github.watdafawx.shapewright.utilities.ArrayBuild;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -26,6 +27,8 @@ public class ServerConfig {
     public static final ServerConfig INSTANCE = new ServerConfig();
 
     // --- Survival settings ---
+    /** Most blocks one Personal Drone Array build takes in survival; 0 turns those builds off. */
+    public int arrayMaxBlocks = 1_048_576;
     public int survivalReach = 32;
     public int survivalMaxBlocksPlaced = 2000;
     /** The same limit for the {@link ThemedRooms} in survival, where every block of one is still paid for. */
@@ -81,7 +84,9 @@ public class ServerConfig {
 
     /** The limit for building {@code shape} (null for anything that is not a shape). */
     public int getMaxBlocksPlaced(Player player, @Nullable ShapeParams shape) {
-        return getMaxBlocksPlaced(player.isCreative(), shape);
+        int max = getMaxBlocksPlaced(player.isCreative(), shape);
+        // A Drone Array build is paid for as it goes, so the survival cap on one click doesn't apply
+        return shape != null && ArrayBuild.Holder.active(player) ? Math.max(max, arrayMaxBlocks) : max;
     }
 
     public int getMaxBlocksPlaced(boolean creative, @Nullable ShapeParams shape) {
@@ -100,7 +105,8 @@ public class ServerConfig {
      * for in blocks is not limited by it).
      */
     public int getMaxBlocksPerAxis(Player player, @Nullable ShapeParams shape) {
-        return getMaxBlocksPerAxis(player.isCreative(), shape);
+        int max = getMaxBlocksPerAxis(player.isCreative(), shape);
+        return shape != null && ArrayBuild.Holder.active(player) ? Math.max(max, creativeMaxBlocksPerAxis) : max;
     }
 
     public int getMaxBlocksPerAxis(boolean creative, @Nullable ShapeParams shape) {
@@ -128,6 +134,7 @@ public class ServerConfig {
     // --- Mutators (with clamping) ---
 
     public void clampAll() {
+        arrayMaxBlocks = Math.clamp(arrayMaxBlocks, 0, (int) SchematicLibrary.MAX_BLOCKS);
         survivalReach = Math.clamp(survivalReach, 1, 1000);
         survivalMaxBlocksPlaced = Math.clamp(survivalMaxBlocksPlaced, 1, (int) SchematicLibrary.MAX_BLOCKS);
         survivalMaxRoomBlocks = Math.clamp(survivalMaxRoomBlocks, 1, (int) SchematicLibrary.MAX_BLOCKS);
@@ -149,6 +156,7 @@ public class ServerConfig {
     }
 
     public void copyFrom(ServerConfig other) {
+        this.arrayMaxBlocks = other.arrayMaxBlocks;
         this.survivalReach = other.survivalReach;
         this.survivalMaxBlocksPlaced = other.survivalMaxBlocksPlaced;
         this.survivalMaxRoomBlocks = other.survivalMaxRoomBlocks;
@@ -203,6 +211,7 @@ public class ServerConfig {
         obj.addProperty("blocksPerTick", blocksPerTick);
         obj.addProperty("animateBuilds", animateBuilds);
         obj.addProperty("editorEnabled", editorEnabled);
+        obj.addProperty("arrayMaxBlocks", arrayMaxBlocks);
         obj.addProperty("editorMaxBlocks", editorMaxBlocks);
         obj.addProperty("editorBlocksPerTick", editorBlocksPerTick);
 
@@ -238,6 +247,7 @@ public class ServerConfig {
             if (obj.has("blocksPerTick")) config.blocksPerTick = obj.get("blocksPerTick").getAsInt();
             if (obj.has("animateBuilds")) config.animateBuilds = obj.get("animateBuilds").getAsBoolean();
             if (obj.has("editorEnabled")) config.editorEnabled = obj.get("editorEnabled").getAsBoolean();
+            if (obj.has("arrayMaxBlocks")) config.arrayMaxBlocks = obj.get("arrayMaxBlocks").getAsInt();
             if (obj.has("editorMaxBlocks")) config.editorMaxBlocks = obj.get("editorMaxBlocks").getAsInt();
             if (obj.has("editorBlocksPerTick")) config.editorBlocksPerTick = obj.get("editorBlocksPerTick").getAsInt();
 

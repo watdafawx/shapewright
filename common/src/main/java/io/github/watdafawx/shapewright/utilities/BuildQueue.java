@@ -195,14 +195,20 @@ public final class BuildQueue {
             ServerPlayer player = server.getPlayerList().getPlayer(e.getKey());
             if (job.isEmpty()) {
                 it.remove();
-                if (player != null && job.total > limit) {
+                if (player != null && job.total > limit && !arrayBusy(e.getKey())) {
                     player.displayClientMessage(Component.translatable("shapewright.message.build_done", job.total), true);
                 }
-            } else if (player != null && job.total > limit && server.getTickCount() % 10 == 0) {
+            } else if (player != null && job.total > limit && server.getTickCount() % 10 == 0 && !arrayBusy(e.getKey())) {
                 int percent = (int) (100L * job.done / Math.max(1, job.total));
                 player.displayClientMessage(Component.translatable("shapewright.message.building", percent, job.done, job.total), true);
             }
         }
+    }
+
+    /** A Drone Array build reports its own progress. */
+    private static boolean arrayBusy(UUID player) {
+        ArrayBuild array = ArrayBuild.Holder.get();
+        return array != null && array.busy(player);
     }
 
     private static void land(Job job, List<Step> steps) {

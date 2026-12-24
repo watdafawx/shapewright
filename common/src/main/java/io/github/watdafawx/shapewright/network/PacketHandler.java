@@ -1,5 +1,10 @@
 package io.github.watdafawx.shapewright.network;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import org.jetbrains.annotations.Nullable;
+import io.github.watdafawx.shapewright.clipboard.Materials;
+import io.github.watdafawx.shapewright.utilities.ArrayBuild;
 import net.minecraft.core.BlockPos;
 import io.github.watdafawx.shapewright.shape.SchematicLibrary;
 import io.github.watdafawx.shapewright.shape.SchematicUploader;
@@ -247,13 +252,24 @@ public class PacketHandler {
         // Blocks without their own item use the held block.
         boolean perBlockItems = held.getItem() instanceof RandomizerToolItem
                 || blockSet.values().stream().anyMatch(e -> isBuildItem(e.item));
+        // With the Drone Array on, a shape in survival is built over time, as its materials arrive
+        ArrayBuild array = ArrayBuild.Holder.get();
+        boolean plainBlock = held.getItem() instanceof BlockItem && held.getComponentsPatch().isEmpty();
+        if (array != null && shape != null && array.active(player) && shape.getInt(ShapeType.SUPER_GLUE) != 1
+                && (perBlockItems || plainBlock)) {
+            Item fallback = plainBlock && BuildPipeline.isBuildTriggerItem(held) ? held.getItem() : null;
+            array.start(player, level, arrayCells(packet, player, blockSet, fallback, offHand), packet.firstPos(), replaceMode);
+            if (!undoChanges.isEmpty()) UndoManager.recordOperation(player, level.dimension(), undoChanges, networkDebit);
+            return;
+        }
+
         if (perBlockItems) {
             Item fallback = held.getItem() instanceof BlockItem && BuildPipeline.isBuildTriggerItem(held) ? held.getItem() : null;
             Map<Item, Integer> required = new LinkedHashMap<>();
             for (var mapEntry : blockSet.validEntries()) {
                 if (!BuildSettings.canPlaceAt(level, mapEntry.getKey(), replaceMode, offHand)) continue;
                 Item item = mapEntry.getValue().item != null ? mapEntry.getValue().item : fallback;
-                if (isBuildItem(item)) required.merge(item, 1, Integer::sum);
+                if (isBuildItem(item)) required.merge(item, units(blockSet, mapEntry.getKey(), mapEntry.getValue()), Integer::sum);
             }
 
             Map<Item, Integer> available = new HashMap<>();
@@ -275,12 +291,18 @@ public class PacketHandler {
 
             Map<Item, Integer> used = new HashMap<>();
             double yFrac = packet.hitLocation().y - Math.floor(packet.hitLocation().y);
-            for (var mapEntry : blockSet.validEntries()) {
+            // Second halves last, so each knows whether its first half went down
+            var ordered = new ArrayList<>(blockSet.validEntries());
+            ordered.sort(Comparator.comparing(e -> secondHalfOf(blockSet, e.getKey(), e.getValue()) != null));
+            for (var mapEntry : ordered) {
                 BlockPos pos = mapEntry.getKey();
                 BlockEntry entry = mapEntry.getValue();
                 Item item = entry.item != null ? entry.item : fallback;
                 if (!isBuildItem(item)) continue;
-                if (!creative && used.getOrDefault(item, 0) >= available.getOrDefault(item, 0)) continue;
+                BlockPos primary = secondHalfOf(blockSet, pos, entry);
+                if (primary != null && !undoChanges.containsKey(primary)) continue;
+                int units = units(blockSet, pos, entry);
+                if (!creative && used.getOrDefault(item, 0) + units > available.getOrDefault(item, 0)) continue;
                 if (!BuildSettings.canPlaceAt(level, pos, replaceMode, offHand)) continue;
 
                 BlockState oldState = level.getBlockState(pos);
@@ -321,7 +343,7 @@ public class PacketHandler {
                 });
                 recordChange(undoChanges, pos, new UndoManager.BlockChange(oldState, state, oldData, null,
                         CableCompat.isCable(item) ? item : FramedCompat.camoItem(camo)));
-                used.merge(item, 1, Integer::sum);
+                used.merge(item, units, Integer::sum);
                 placed++;
             }
 
@@ -509,6 +531,45 @@ public class PacketHandler {
         if (item == net.minecraft.world.item.Items.AIR || !AE2Integration.hasLinkedTerminal(player)) return;
         AE2Integration.NetworkInfo info = AE2Integration.queryNetworkInfo(player, item);
         sendToClient(player, new SyncAE2CountS2CPacket(item, info.count(), info.craftable(), info.crafting()));
+    }
+
+    /** How many of its item a position takes: two for a double slab, nothing for a second half built with its first. */
+    private static int units(BlockSet blocks, BlockPos pos, BlockEntry entry) {
+        if (secondHalfOf(blocks, pos, entry) != null) return 0;
+        return entry.exactState && entry.blockState != null ? Math.max(1, Materials.cost(entry.blockState)) : 1;
+    }
+
+    /** For a saved upper door half or bed head whose first half is in the build too, where that is. */
+    private static @Nullable BlockPos secondHalfOf(BlockSet blocks, BlockPos pos, BlockEntry entry) {
+        if (!entry.exactState || entry.blockState == null) return null;
+        BlockPos primary = ArrayBuild.primaryOf(pos, entry.blockState);
+        if (primary == null) return null;
+        BlockEntry first = blocks.get(primary);
+        return first != null && first.isValid() ? primary : null;
+    }
+
+    /** The shape's positions as a Drone Array job takes them. */
+    private static List<ArrayBuild.Cell> arrayCells(PlaceBuildModePacket packet, ServerPlayer player, BlockSet blockSet,
+                                                    @Nullable Item fallback, ItemStack offHand) {
+        ServerLevel level = player.serverLevel();
+        double yFrac = packet.hitLocation().y - Math.floor(packet.hitLocation().y);
+        List<ArrayBuild.Cell> cells = new ArrayList<>();
+        for (var mapEntry : blockSet.validEntries()) {
+            BlockPos pos = mapEntry.getKey();
+            BlockEntry entry = mapEntry.getValue();
+            Item item = entry.item != null ? entry.item : fallback;
+            if (item == null || !isBuildItem(item) || !BuildSettings.canPlaceAt(level, pos, packet.replaceMode(), offHand)) continue;
+            BlockState state = entry.exactState && entry.blockState != null ? entry.blockState : null;
+            if (state == null && item instanceof BlockItem blockItem) {
+                Vec3 localHit = new Vec3(packet.hitLocation().x, pos.getY() + yFrac, packet.hitLocation().z);
+                state = blockItem.getBlock().getStateForPlacement(new OpenBlockPlaceContext(level, player,
+                        InteractionHand.MAIN_HAND, new ItemStack(item), new BlockHitResult(localHit, packet.hitFace(), pos, false)));
+                if (state == null) state = blockItem.getBlock().defaultBlockState();
+            }
+            if (state == null) continue;
+            cells.add(new ArrayBuild.Cell(pos.immutable(), entry.applyTransforms(state), item, entry.camo));
+        }
+        return cells;
     }
 
     /** What a position can be built with: a block's item, or an AE2 cable. */

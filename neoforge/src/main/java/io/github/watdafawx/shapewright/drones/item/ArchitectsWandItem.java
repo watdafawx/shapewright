@@ -109,6 +109,12 @@ public class ArchitectsWandItem extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
+        // Unlinked and sneaking: pause or resume the Drone Array's build
+        if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer && player.isShiftKeyDown()
+                && linkedStation(stack) == null && io.github.watdafawx.shapewright.drones.init.DroneItems.ARRAY != null
+                && io.github.watdafawx.shapewright.drones.array.ArrayJobs.togglePause(serverPlayer)) {
+            return InteractionResultHolder.success(stack);
+        }
         if (level.isClientSide() && !player.isShiftKeyDown() && clientUse.getAsBoolean()) {
             return InteractionResultHolder.success(stack);
         }

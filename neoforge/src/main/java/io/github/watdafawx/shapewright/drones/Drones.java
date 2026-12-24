@@ -46,6 +46,9 @@ public final class Drones {
 			DroneItems.registerArray();
 			io.github.watdafawx.shapewright.utilities.BuildQueue.placementEffect =
 				io.github.watdafawx.shapewright.drones.network.ArrayFlightPacket::launch;
+			io.github.watdafawx.shapewright.utilities.ArrayBuild.Holder.set(io.github.watdafawx.shapewright.drones.array.ArrayJobs.HOOK);
+			net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(io.github.watdafawx.shapewright.drones.array.ArrayJobs::onServerTick);
+			net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(io.github.watdafawx.shapewright.drones.array.ArrayJobs::onRegisterCommands);
 		}
 		DroneItems.REGISTRY.register(modBus);
 		// The guide book is a Patchouli book; its recipe (and the class that names Patchouli) only exist with Patchouli.

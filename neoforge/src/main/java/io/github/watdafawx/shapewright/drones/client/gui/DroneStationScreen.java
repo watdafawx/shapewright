@@ -334,7 +334,7 @@ public class DroneStationScreen extends Screen implements KitScaled {
     protected void init() {
         super.init();
         this.tooltipArmed = null;
-        if (!isAllowed(obstacleChoice)) obstacleChoice = ObstacleMode.BUILD_AROUND; // the server turned "Clear them" off
+        if (!isAllowed(obstacleChoice)) obstacleChoice = ObstacleMode.BUILD_AROUND; // the server turned clearing off
         int left = left();
         DroneStationBlockEntity station = getStation();
 
@@ -720,9 +720,9 @@ public class DroneStationScreen extends Screen implements KitScaled {
         updateButtons();
     }
 
-    /** "Clear them" can be switched off in the server config; the button then skips it. */
+    /** Clearing can be switched off in the server config; the button then skips it. */
     private static boolean isAllowed(ObstacleMode mode) {
-        return mode != ObstacleMode.CLEAR || StationConfig.allowClearMode();
+        return !mode.breaks() || StationConfig.allowClearMode();
     }
 
     private static ObstacleMode nextAllowed(ObstacleMode mode) {
@@ -760,7 +760,7 @@ public class DroneStationScreen extends Screen implements KitScaled {
             : "The natural ground within " + edgeChoice + " blocks of the build is cut down or filled up (dirt from the network) "
                 + "into a slope that meets the build. Stations, cables, chests and anything built are left alone, with the "
                 + "ground under them.")
-            + "\nOnly with \"Blocks in the way: Clear them\".\nClick to change."));
+            + "\nOnly with \"Blocks in the way: Clear everything\".\nClick to change."));
     }
 
     private static Component mobsLabel() {

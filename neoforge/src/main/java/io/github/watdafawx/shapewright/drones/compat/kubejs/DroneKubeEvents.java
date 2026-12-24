@@ -66,7 +66,7 @@ public final class DroneKubeEvents {
 
         public boolean isResuming() { return this.started.isResuming(); }
         public boolean isOpOverride() { return this.started.isOpOverride(); }
-        /** "STOP", "BUILD_AROUND" or "CLEAR". */
+        /** "STOP", "BUILD_AROUND", "CLEAR" or "CLEAR_CONFLICTS". */
         public String getObstacleMode() { return this.started.getObstacleMode().name(); }
         /** What the player is told when a script cancels the build. */
         public void setCancelMessage(String message) { this.started.setCancelMessage(message); }

@@ -27,11 +27,16 @@ public class InventoryHelper {
         Inventory inv = player.getInventory();
         for (int i = 0; i < inv.getContainerSize(); i++) {
             ItemStack stack = inv.getItem(i);
-            if (stack.is(item)) {
+            if (isPlain(stack, item)) {
                 total += stack.getCount();
             }
         }
         return total;
+    }
+
+    /** A stack of {@code item} with nothing of its own on it (no contents, name or other data to lose). */
+    private static boolean isPlain(ItemStack stack, Item item) {
+        return stack.is(item) && stack.getComponentsPatch().isEmpty();
     }
 
     /**
@@ -47,7 +52,7 @@ public class InventoryHelper {
 
         // Drain main hand first
         ItemStack mainHand = player.getMainHandItem();
-        if (mainHand.is(item)) {
+        if (isPlain(mainHand, item)) {
             int take = Math.min(remaining, mainHand.getCount());
             mainHand.shrink(take);
             remaining -= take;
@@ -57,7 +62,7 @@ public class InventoryHelper {
         // Then search the rest of inventory
         for (int i = 0; i < inv.getContainerSize(); i++) {
             ItemStack stack = inv.getItem(i);
-            if (stack.is(item)) {
+            if (isPlain(stack, item)) {
                 int take = Math.min(remaining, stack.getCount());
                 stack.shrink(take);
                 remaining -= take;

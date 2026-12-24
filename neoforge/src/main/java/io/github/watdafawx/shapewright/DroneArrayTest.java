@@ -1,5 +1,15 @@
 package io.github.watdafawx.shapewright;
 
+import io.github.watdafawx.shapewright.buildmode.BuildModeEnum;
+import io.github.watdafawx.shapewright.buildmode.BuildSettings;
+import io.github.watdafawx.shapewright.buildmode.ModeOptions;
+import io.github.watdafawx.shapewright.drones.array.ArrayJobs;
+import io.github.watdafawx.shapewright.network.PacketHandler;
+import io.github.watdafawx.shapewright.network.PlaceBuildModePacket;
+import io.github.watdafawx.shapewright.shape.ShapeParams;
+import io.github.watdafawx.shapewright.shape.ShapeType;
+import io.github.watdafawx.shapewright.utilities.UndoManager;
+import net.minecraft.world.phys.Vec3;
 import appeng.api.config.Actionable;
 import appeng.api.ids.AEComponents;
 import appeng.api.implementations.blockentities.IWirelessAccessPoint;
@@ -172,6 +182,87 @@ final class DroneArrayTest {
           })
           .waitTicks(5).check("array-removed", () -> PersonalArray.worn(mc.player, false)
               ? List.of("array still active") : List.of());
+    }
+
+    /**
+     * A shape bigger than the survival cap, with the array on: what the network holds is placed, the job waits for
+     * the rest (through a pause and a save and reload), finishes when it arrives, and undo gives it all back.
+     */
+    static SelfTest.Seq jobScenario() {
+        BlockPos at = BASE.offset(0, 0, -30);
+        int[] size = {0, 0};
+        int[] savedCap = {0};
+        return new SelfTest.Seq("drone-array-job").onServerRun(p -> {
+            SelfTest.clearPlayer(p);
+            p.setGameMode(GameType.SURVIVAL);
+            p.teleportTo(p.serverLevel(), 9400.5, -60, 9696.5, 180, 0);
+        }).waitTicks(40).onServerRun(p -> {
+            var level = p.serverLevel();
+            for (BlockPos pos : BlockPos.betweenClosed(at.offset(-12, 0, -12), at.offset(12, 2, 12)))
+                level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(BASE, AEBlocks.CREATIVE_ENERGY_CELL.block().defaultBlockState());
+            level.setBlockAndUpdate(BASE.east(), AEBlocks.DRIVE.block().defaultBlockState());
+            level.setBlockAndUpdate(BASE.above(), AEBlocks.WIRELESS_ACCESS_POINT.block().defaultBlockState()
+                .setValue(BlockStateProperties.FACING, Direction.UP));
+            var cell = ((DriveBlockEntity) level.getBlockEntity(BASE.east())).getInternalInventory();
+            cell.setItemDirect(0, AEItems.ITEM_CELL_64K.stack());
+            CuriosApi.getCuriosInventory(p).orElseThrow().setEquippedCurio("drone_array", 0, DroneItems.ARRAY.toStack());
+        }).waitTicks(80).onServerRun(p -> {
+            p.getInventory().setItem(0, new ItemStack(Items.STONE, 1));
+            p.getInventory().selected = 0;
+            p.getInventory().setItem(2, linked(p, AEItems.WIRELESS_TERMINAL.stack()));
+            var grid = ((IWirelessAccessPoint) p.level().getBlockEntity(BASE.above())).getGrid();
+            var storage = grid.getStorageService().getInventory();
+            var key = AEItemKey.of(Items.STONE);
+            storage.extract(key, Long.MAX_VALUE, Actionable.MODULATE, IActionSource.empty());
+            storage.insert(key, 39, Actionable.MODULATE, IActionSource.empty()); // 40 with the one in hand
+            savedCap[0] = ServerConfig.INSTANCE.survivalMaxBlocksPlaced;
+            ServerConfig.INSTANCE.survivalMaxBlocksPlaced = 10;
+            PacketHandler.handlePlaceBuildMode(new PlaceBuildModePacket(BuildModeEnum.SHAPE, at, at, null, Direction.UP,
+                Vec3.atCenterOf(at), ModeOptions.ActionEnum.FULL, ModeOptions.ActionEnum.CUBE_FULL,
+                ModeOptions.ActionEnum.SHORT_EDGE, ModeOptions.ActionEnum.CIRCLE_START_CORNER,
+                BuildSettings.ReplaceMode.ONLY_AIR, true,
+                ShapeParams.defaults(ShapeType.FLOOR).withSize(10).with("length", 10), null), p);
+            size[0] = ArrayJobs.remaining(p);
+        }).check("array-job-client-cap", () -> {
+            var floor = ShapeParams.defaults(ShapeType.FLOOR);
+            int got = ServerConfig.INSTANCE.getMaxBlocksPlaced(Minecraft.getInstance().player, floor);
+            return got >= ServerConfig.INSTANCE.arrayMaxBlocks ? List.of() : List.of("the client still caps the preview at " + got);
+        }).waitTicks(60).check("array-job-waits", () -> SelfTest.onServer(p -> {
+            size[1] = stoneAt(p, at);
+            return size[0] > 40 && size[1] == 40 && ArrayJobs.remaining(p) == size[0] - 40 ? List.of()
+                : List.of("shape " + size[0] + ", placed " + size[1] + ", remaining " + ArrayJobs.remaining(p));
+        })).onServerRun(p -> {
+            ArrayJobs.togglePause(p);
+            ArrayJobs.reloadForTest(p.server);
+            var grid = ((IWirelessAccessPoint) p.level().getBlockEntity(BASE.above())).getGrid();
+            grid.getStorageService().getInventory().insert(AEItemKey.of(Items.STONE), size[0], Actionable.MODULATE, IActionSource.empty());
+        }).waitTicks(60).check("array-job-paused", () -> SelfTest.onServer(p -> stoneAt(p, at) == 40
+            ? List.of() : List.of("placed " + stoneAt(p, at) + " while paused")))
+          .onServerRun(ArrayJobs::togglePause)
+          .waitUntil(() -> SelfTest.onServer(p -> ArrayJobs.remaining(p) == 0), 300, "the job never finished")
+          .waitTicks(40)
+          .check("array-job-finished", () -> SelfTest.onServer(p -> stoneAt(p, at) == size[0]
+              && AE2Integration.countOnNetwork(p, Items.STONE) == 10 ? List.of()
+              : List.of("placed " + stoneAt(p, at) + " of " + size[0] + ", network has " + AE2Integration.countOnNetwork(p, Items.STONE))))
+          // The reload dropped the first 40 from the history, as a restart does; the rest is one entry
+          .onServerRun(p -> UndoManager.undo(p))
+          .waitTicks(40)
+          .check("array-job-undo", () -> SelfTest.onServer(p -> stoneAt(p, at) == 40 ? List.of()
+              : List.of(stoneAt(p, at) + " left after undo")))
+          .onServerRun(p -> {
+              ServerConfig.INSTANCE.survivalMaxBlocksPlaced = savedCap[0];
+              CuriosApi.getCuriosInventory(p).orElseThrow().setEquippedCurio("drone_array", 0, ItemStack.EMPTY);
+              SelfTest.clearPlayer(p);
+              p.setGameMode(GameType.CREATIVE);
+          });
+    }
+
+    private static int stoneAt(ServerPlayer p, BlockPos at) {
+        int n = 0;
+        for (BlockPos pos : BlockPos.betweenClosed(at.offset(-12, 0, -12), at.offset(12, 2, 12)))
+            if (p.serverLevel().getBlockState(pos).is(Blocks.STONE)) n++;
+        return n;
     }
 
     private static final int VIDEO_FPS = 30;

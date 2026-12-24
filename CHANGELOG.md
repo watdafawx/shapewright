@@ -1,3 +1,14 @@
+## 5.19.75
+
+Update the server and the client.
+
+- Wright's Hammer has a new 3D model: a copper-bound mallet with a pulsing blueprint core.
+- **Drone Station: "Clear conflicts"**, a new "Blocks in the way" setting. It removes only what stands where the schematic puts a block and leaves the world alone where the schematic has air. "Clear them" is now called "Clear everything": it empties the whole box. (In Shape mode, "Replace Blocks And Air" already clears only conflicts.)
+- **The Personal Drone Array builds like a station.** With it worn in survival, a shape or schematic becomes a job: it takes materials from your inventory and, through your wireless terminal, your ME network, asks AE2 to craft what is missing and places blocks as they arrive. The 2,000-block survival cap doesn't apply (the server's `arrayMaxBlocks`, 1,048,576 by default; 0 turns these builds off).
+- Progress shows above the hotbar. Sneak + right-click an unlinked Architect's Wand to pause or resume; `/shapewright array stop` cancels; undo takes back what was built. The job is saved with the world and carries on when you are back.
+- Fixed: a double slab, candles, pickles and the like were charged as one, and undoing a broken double slab gave a second slab away.
+- Fixed: a build could use up a filled shulker box, or another stack with its own data, as a plain block.
+
 ## 5.19.74
 
 Update the server and the client.

@@ -127,10 +127,12 @@ public final class SelfTest {
         if (net.neoforged.fml.ModList.get().isLoaded("ae2") && DroneHologramTest.present()) out.add(DroneHologramTest.scenario());
         if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(DronePickerTest.scenario());
         if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(DroneReplaceTest.scenario());
+        if (net.neoforged.fml.ModList.get().isLoaded("ae2")) out.add(DroneReplaceTest.conflictsScenario());
         if (net.neoforged.fml.ModList.get().isLoaded("ae2")) {
             out.add(DroneWandTest.scenario());
             if (net.neoforged.fml.ModList.get().isLoaded("curios")) {
                 out.add(DroneArrayTest.scenario());
+                out.add(DroneArrayTest.jobScenario());
                 if ("drone-array-video".equals(System.getProperty("eb.selftest.only", "")))
                     out.add(DroneArrayTest.videoScenario());
             }

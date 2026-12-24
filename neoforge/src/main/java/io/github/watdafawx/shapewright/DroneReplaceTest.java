@@ -3,6 +3,7 @@ package io.github.watdafawx.shapewright;
 import io.github.watdafawx.shapewright.drones.block.entity.DroneStationBlockEntity;
 import io.github.watdafawx.shapewright.drones.client.gui.DroneStationScreen;
 import io.github.watdafawx.shapewright.drones.client.renderer.StationGhosts;
+import io.github.watdafawx.shapewright.drones.construction.ObstacleMode;
 import io.github.watdafawx.shapewright.drones.init.DroneBlocks;
 import io.github.watdafawx.shapewright.drones.security.StationSessions;
 import io.github.watdafawx.shapewright.screen.BlockPickerScreen;
@@ -106,6 +107,62 @@ final class DroneReplaceTest {
     // The station screen's layout: a 280 wide panel, from y = 56 (search, actions, then the list) down to the footer
     private static int left() { return (Minecraft.getInstance().screen.width - 280) / 2; }
     private static int listBottom() { return 56 + Minecraft.getInstance().screen.height - 56 - 128; }
+
+    /** Stone, air, stone over three dirt blocks: "Clear conflicts" replaces the outer two and leaves the middle. */
+    static SelfTest.Seq conflictsScenario() {
+        BlockPos at = STATION.east(40);
+        return new SelfTest.Seq("drone-conflicts")
+                .onServerRun(p -> {
+                    SelfTest.clearPlayer(p);
+                    p.setGameMode(GameType.CREATIVE);
+                    p.teleportTo(p.serverLevel(), at.getX() + 0.5, at.getY() + 4, at.getZ() - 4.5, 0, 30);
+                })
+                .waitTicks(40)
+                .onServerRun(p -> {
+                    var level = p.serverLevel();
+                    level.setBlockAndUpdate(at, DroneBlocks.DRONE_STATION.get().defaultBlockState());
+                    for (int x = 0; x < 3; x++) level.setBlockAndUpdate(at.offset(x, 0, 3), net.minecraft.world.level.block.Blocks.DIRT.defaultBlockState());
+                    StationSessions.grant(p, at);
+                    var station = (DroneStationBlockEntity) level.getBlockEntity(at);
+                    station.replaceBlueprint("Gap.schem", gap());
+                })
+                .waitTicks(40)
+                .onServerRun(p -> {
+                    var station = (DroneStationBlockEntity) p.serverLevel().getBlockEntity(at);
+                    station.setPreviewOffset(new BlockPos(0, 0, 3));
+                    station.requestBuild(p, ObstacleMode.CLEAR_CONFLICTS, true);
+                })
+                .waitUntil(() -> SelfTest.onServer(p -> p.serverLevel().getBlockEntity(at) instanceof DroneStationBlockEntity s && !s.isBuilding),
+                        600, "the build never finished")
+                .check("drone-conflicts", () -> SelfTest.onServer(p -> {
+                    var level = p.serverLevel();
+                    var got = java.util.stream.IntStream.range(0, 3).mapToObj(x -> level.getBlockState(at.offset(x, 0, 3)).getBlock()).toList();
+                    var want = List.of(net.minecraft.world.level.block.Blocks.STONE, net.minecraft.world.level.block.Blocks.DIRT,
+                            net.minecraft.world.level.block.Blocks.STONE);
+                    return got.equals(want) ? List.of() : List.of("got " + got);
+                }))
+                .onServerRun(p -> p.serverLevel().removeBlock(at, false));
+    }
+
+    private static byte[] gap() {
+        CompoundTag palette = new CompoundTag();
+        palette.putInt("minecraft:air", 0);
+        palette.putInt("minecraft:stone", 1);
+        CompoundTag root = new CompoundTag();
+        root.putInt("Version", 2);
+        root.putInt("DataVersion", SharedConstants.getCurrentVersion().getDataVersion().getVersion());
+        root.putShort("Width", (short) 3);
+        root.putShort("Height", (short) 1);
+        root.putShort("Length", (short) 1);
+        root.put("Palette", palette);
+        root.putByteArray("BlockData", new byte[] {1, 0, 1});
+        try (var out = new ByteArrayOutputStream()) {
+            NbtIo.writeCompressed(root, out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
 
     static SelfTest.Seq scenario() {
         int[] savedScale = {0};

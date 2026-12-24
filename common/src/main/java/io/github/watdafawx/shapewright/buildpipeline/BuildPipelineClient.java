@@ -1111,7 +1111,9 @@ public class BuildPipelineClient {
             ClipboardClient.paste(a.firstPos()); // the server's answer decides what happens to the anchor
             return;
         }
-        boolean limited = !player.getAbilities().instabuild && !a.big();
+        // A Drone Array job waits for materials, so nothing is kept back for later
+        boolean limited = !player.getAbilities().instabuild && !a.big()
+                && !(a.shape() != null && io.github.watdafawx.shapewright.utilities.ArrayBuild.Holder.active(player));
         if (limited && ITEM_USAGE.total.isEmpty() && !BuildPipeline.isBuildTriggerItem(player.getMainHandItem())) {
             // Nothing to build with: keep the anchor
             BuildHud.toast(Component.translatable("shapewright.hud.anchor_hold"), HudModel.Tone.BAD);
