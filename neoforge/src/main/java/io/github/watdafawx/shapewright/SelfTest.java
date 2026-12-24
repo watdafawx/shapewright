@@ -133,6 +133,7 @@ public final class SelfTest {
             if (net.neoforged.fml.ModList.get().isLoaded("curios")) {
                 out.add(DroneArrayTest.scenario());
                 out.add(DroneArrayTest.jobScenario());
+                out.add(DroneArrayTest.awayScenario());
                 if ("drone-array-video".equals(System.getProperty("eb.selftest.only", "")))
                     out.add(DroneArrayTest.videoScenario());
             }

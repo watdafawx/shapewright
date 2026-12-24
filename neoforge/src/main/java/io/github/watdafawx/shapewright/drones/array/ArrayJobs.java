@@ -7,7 +7,11 @@ import io.github.watdafawx.shapewright.compat.FramedCompat;
 import io.github.watdafawx.shapewright.compat.ae2.AE2Integration;
 import io.github.watdafawx.shapewright.compat.ae2.CableCompat;
 import io.github.watdafawx.shapewright.config.ServerConfig;
+import io.github.watdafawx.shapewright.drones.Drones;
 import io.github.watdafawx.shapewright.drones.PersonalArray;
+import io.github.watdafawx.shapewright.drones.config.StationConfig;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import io.github.watdafawx.shapewright.drones.security.DroneSecurity;
 import io.github.watdafawx.shapewright.network.RequestAE2CraftC2SPacket;
 import io.github.watdafawx.shapewright.utilities.ArrayBuild;
@@ -34,6 +38,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -42,6 +47,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.neoforged.neoforge.common.world.chunk.TicketController;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
@@ -60,8 +66,8 @@ import java.util.UUID;
 
 /**
  * The Personal Drone Array's build jobs: a shape built in survival the way a Drone Station builds, from the inventory
- * and the ME network in reach of the wireless terminal, waiting for what is missing while AE2 crafts it. Unlike a
- * station it only works while its player is there with the array on; it is saved with the world until then.
+ * and the ME network in reach of the wireless terminal, waiting for what is missing while AE2 crafts it. It keeps its
+ * own chunks loaded, but only works while its player is online with the array on; it is saved with the world until then.
  */
 public final class ArrayJobs extends SavedData implements ArrayBuild {
 
@@ -72,6 +78,16 @@ public final class ArrayJobs extends SavedData implements ArrayBuild {
     /** Passes over blocks with nothing to stand on or hang from before they are placed regardless. */
     private static final int PATIENCE = 3;
     private static final String FILE = "shapewright_array_jobs";
+
+    /** A running job's chunk tickets, owned by its player. None outlives the server: a job asks again. */
+    public static final TicketController CHUNKS = new TicketController(
+            ResourceLocation.fromNamespaceAndPath(Drones.MODID, "drone_array"),
+            (level, tickets) -> tickets.getEntityTickets().keySet().forEach(tickets::removeAllTickets));
+
+    /** Ticks a job's chunks stay loaded after it lets go: released as the building ended, the server could not stop. */
+    private static final int LINGER = 100;
+
+    private record Leaving(ResourceKey<Level> dimension, UUID owner, long chunk, int at) {}
 
     /** A position, with the other half of a door or bed placed along with it. */
     private record Spot(BlockPos pos, BlockState state, Item item, @Nullable String camo,
@@ -105,6 +121,9 @@ public final class ArrayJobs extends SavedData implements ArrayBuild {
         Map<Item, Integer> debit = new HashMap<>();
         /** Who an order is out for; one who relogged is someone else, so their lost answer blocks nothing. */
         @Nullable ServerPlayer crafting;
+        /** Chunks held for this job, and those still to ask for (null until it runs). */
+        final LongOpenHashSet held = new LongOpenHashSet();
+        @Nullable LongArrayList toLoad;
 
         boolean finished() {
             return pending.isEmpty() && waiting.isEmpty() && later.isEmpty();
@@ -118,6 +137,7 @@ public final class ArrayJobs extends SavedData implements ArrayBuild {
     }
 
     private final Map<UUID, Deque<Job>> jobs = new HashMap<>();
+    private final List<Leaving> leaving = new ArrayList<>();
 
     // ------------------------------------------------------------------ the hook
 
@@ -207,7 +227,11 @@ public final class ArrayJobs extends SavedData implements ArrayBuild {
     public void undone(Map<BlockPos, UndoManager.BlockChange> changes) {
         for (Iterator<Deque<Job>> it = jobs.values().iterator(); it.hasNext(); ) {
             Deque<Job> queue = it.next();
-            if (queue.removeIf(job -> job.changes == changes)) setDirty();
+            if (queue.removeIf(job -> {
+                if (job.changes != changes) return false;
+                release(ServerLifecycleHooks.getCurrentServer(), job);
+                return true;
+            })) setDirty();
             if (queue.isEmpty()) it.remove();
         }
     }
@@ -241,6 +265,7 @@ public final class ArrayJobs extends SavedData implements ArrayBuild {
     public static void reloadForTest(MinecraftServer server) {
         ArrayJobs all = get(server);
         ArrayJobs read = load(all.save(new CompoundTag(), server.registryAccess()), server.registryAccess());
+        all.jobs.values().forEach(queue -> queue.forEach(job -> all.release(server, job)));
         all.jobs.clear();
         all.jobs.putAll(read.jobs);
     }
@@ -268,6 +293,7 @@ public final class ArrayJobs extends SavedData implements ArrayBuild {
             case "resume" -> all.setPaused(player, job, false);
             case "status" -> player.sendSystemMessage(all.status(player, job));
             default -> {
+                all.release(player.server, job);
                 if (what.equals("stop all")) queue.clear();
                 else queue.poll();
                 if (queue.isEmpty()) all.jobs.remove(player.getUUID());
@@ -284,14 +310,24 @@ public final class ArrayJobs extends SavedData implements ArrayBuild {
         MinecraftServer server = event.getServer();
         if (server.getTickCount() % 2 != 0) return;
         ArrayJobs all = get(server);
+        all.unload(server);
         for (UUID owner : new ArrayList<>(all.jobs.keySet())) {
             ServerPlayer player = server.getPlayerList().getPlayer(owner);
-            if (player == null || !player.isAlive()) continue;
             Deque<Job> queue = all.jobs.get(owner);
             Job job = queue.peek();
+            if (player == null || !player.isAlive()) {
+                all.release(server, job);
+                continue;
+            }
             boolean second = server.getTickCount() % 20 == 0;
-            if (blocked(player, job) == null) all.step(player, job, server.getTickCount());
+            if (blocked(player, job) == null) {
+                hold(player.serverLevel(), job);
+                all.step(player, job, server.getTickCount());
+            } else if (!BuildQueue.isRestoring(owner)) {
+                all.release(server, job);
+            }
             if (job.finished()) {
+                all.release(server, job);
                 queue.poll();
                 if (queue.isEmpty()) all.jobs.remove(owner);
                 all.setDirty();
@@ -302,6 +338,61 @@ public final class ArrayJobs extends SavedData implements ArrayBuild {
                 player.displayClientMessage(all.status(player, job), true);
             }
         }
+    }
+
+    /** Loads what is left to build, a few chunks at a time. */
+    private static void hold(ServerLevel level, Job job) {
+        if (!StationConfig.keepBuildAreaLoaded()) return;
+        if (job.toLoad == null) {
+            LongOpenHashSet wanted = new LongOpenHashSet();
+            List<Deque<Spot>> rest = new ArrayList<>(job.waiting.values());
+            rest.add(job.pending);
+            rest.add(job.later);
+            for (Deque<Spot> spots : rest) {
+                for (Spot spot : spots) {
+                    wanted.add(ChunkPos.asLong(spot.pos()));
+                    if (spot.partnerPos() != null) wanted.add(ChunkPos.asLong(spot.partnerPos()));
+                }
+            }
+            job.toLoad = new LongArrayList(wanted);
+        }
+        for (int loads = 0; loads < StationConfig.chunkLoadsPerTick() && !job.toLoad.isEmpty(); loads++) {
+            long key = job.toLoad.popLong();
+            CHUNKS.forceChunk(level, job.owner, ChunkPos.getX(key), ChunkPos.getZ(key), true, false);
+            job.held.add(key);
+        }
+    }
+
+    private void release(MinecraftServer server, Job job) {
+        job.toLoad = null;
+        for (long key : job.held) leaving.add(new Leaving(job.dimension, job.owner, key, server.getTickCount() + LINGER));
+        job.held.clear();
+    }
+
+    private void unload(MinecraftServer server) {
+        for (Iterator<Leaving> it = leaving.iterator(); it.hasNext(); ) {
+            Leaving gone = it.next();
+            if (gone.at() > server.getTickCount()) continue;
+            it.remove();
+            Deque<Job> queue = jobs.get(gone.owner());
+            // Taken up again since
+            if (queue != null && queue.stream().anyMatch(j -> j.dimension == gone.dimension() && j.held.contains(gone.chunk()))) continue;
+            ServerLevel level = server.getLevel(gone.dimension());
+            if (level != null) {
+                CHUNKS.forceChunk(level, gone.owner(), ChunkPos.getX(gone.chunk()), ChunkPos.getZ(gone.chunk()), false, false);
+            }
+        }
+    }
+
+    /** How many chunks the player's current job holds loaded. For tests. */
+    public static int heldChunks(ServerPlayer player) {
+        Deque<Job> queue = get(player.server).jobs.get(player.getUUID());
+        return queue == null ? 0 : queue.peek().held.size();
+    }
+
+    /** How many chunks are on their way out. For tests. */
+    public static int leavingChunks(MinecraftServer server) {
+        return get(server).leaving.size();
     }
 
     private static @Nullable String blocked(ServerPlayer player, Job job) {
@@ -338,7 +429,7 @@ public final class ArrayJobs extends SavedData implements ArrayBuild {
             if (job.later.isEmpty() || tick % 20 != 0) return;
             job.pending.addAll(job.later);
             job.later = new ArrayDeque<>();
-            job.idlePasses++;
+            if (job.toLoad == null || job.toLoad.isEmpty()) job.idlePasses++;
         }
 
         // What can be placed now, by what it takes

@@ -258,6 +258,51 @@ final class DroneArrayTest {
           });
     }
 
+    /** The player leaves; the job loads its own chunks and finishes. */
+    static SelfTest.Seq awayScenario() {
+        BlockPos at = BASE.offset(0, 0, -60);
+        return new SelfTest.Seq("drone-array-away").onServerRun(p -> {
+            SelfTest.clearPlayer(p);
+            p.setGameMode(GameType.SURVIVAL);
+            p.teleportTo(p.serverLevel(), at.getX() + 0.5, -60, at.getZ() + 8.5, 180, 0);
+        }).waitTicks(40).onServerRun(p -> {
+            for (BlockPos pos : BlockPos.betweenClosed(at.offset(-12, 0, -12), at.offset(12, 2, 12)))
+                p.serverLevel().setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+            CuriosApi.getCuriosInventory(p).orElseThrow().setEquippedCurio("drone_array", 0, DroneItems.ARRAY.toStack());
+        }).waitTicks(20).onServerRun(p -> {
+            for (int slot = 0; slot < 9; slot++) p.getInventory().setItem(slot, new ItemStack(Items.STONE, 64));
+            p.getInventory().selected = 0;
+            PacketHandler.handlePlaceBuildMode(new PlaceBuildModePacket(BuildModeEnum.SHAPE, at, at, null, Direction.UP,
+                Vec3.atCenterOf(at), ModeOptions.ActionEnum.FULL, ModeOptions.ActionEnum.CUBE_FULL,
+                ModeOptions.ActionEnum.SHORT_EDGE, ModeOptions.ActionEnum.CIRCLE_START_CORNER,
+                BuildSettings.ReplaceMode.ONLY_AIR, true,
+                ShapeParams.defaults(ShapeType.FLOOR).withSize(10).with("length", 10), null), p);
+            ArrayJobs.togglePause(p);
+            p.teleportTo(p.serverLevel(), at.getX() + 2000.5, -60, at.getZ() + 0.5, 180, 0);
+        }).waitUntil(() -> SelfTest.onServer(p -> !p.serverLevel().isLoaded(at)), 600, "the build area never unloaded")
+          .onServerRun(ArrayJobs::togglePause)
+          .waitUntil(() -> SelfTest.onServer(p -> ArrayJobs.remaining(p) == 0), 300, "the job never finished while away")
+          .waitTicks(10)
+          .check("array-job-away", () -> SelfTest.onServer(p -> {
+              int placed = stoneAt(p, at);
+              return placed > 192 && ArrayJobs.heldChunks(p) == 0 ? List.of() : List.of("placed " + placed + ", chunks held " + ArrayJobs.heldChunks(p));
+          }))
+          // Past the chunks' release, so the game then has to shut down without them
+          .waitTicks(200)
+          .check("array-job-away-unloaded", () -> SelfTest.onServer(p -> ArrayJobs.leavingChunks(p.server) == 0
+              && !p.serverLevel().getForcedChunks().contains(net.minecraft.world.level.ChunkPos.asLong(at))
+              ? List.of() : List.of(ArrayJobs.leavingChunks(p.server) + " chunk(s) still leaving")))
+          .run(() -> Minecraft.getInstance().setScreen(new io.github.watdafawx.shapewright.screen.ServerConfigScreen()))
+          .waitTicks(20)
+          .screenshotStep("array-server-settings")
+          .run(() -> Minecraft.getInstance().setScreen(null))
+          .onServerRun(p -> {
+              CuriosApi.getCuriosInventory(p).orElseThrow().setEquippedCurio("drone_array", 0, ItemStack.EMPTY);
+              SelfTest.clearPlayer(p);
+              p.setGameMode(GameType.CREATIVE);
+          });
+    }
+
     private static int stoneAt(ServerPlayer p, BlockPos at) {
         int n = 0;
         for (BlockPos pos : BlockPos.betweenClosed(at.offset(-12, 0, -12), at.offset(12, 2, 12)))

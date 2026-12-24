@@ -43,6 +43,7 @@ public class ServerConfigScreen extends Screen implements KitScaled {
     private static final String[] SURVIVAL_TOOLTIP_KEYS = {
         "shapewright.config.reach.tooltip",
         "shapewright.config.max_blocks_placed.tooltip",
+        "shapewright.config.array_max_blocks.tooltip",
         "shapewright.config.survival_max_room_blocks.tooltip",
         "shapewright.config.max_blocks_per_axis.tooltip",
         "shapewright.config.max_mirror_size.tooltip",
@@ -83,6 +84,7 @@ public class ServerConfigScreen extends Screen implements KitScaled {
     private EditBox survReachField;
     private EditBox survMaxPlacedField;
     private EditBox survMaxRoomField;
+    private EditBox arrayMaxField;
     private EditBox survAxisField;
     private EditBox survMirrorSizeField;
     private EditBox survArrayCountField;
@@ -171,6 +173,7 @@ public class ServerConfigScreen extends Screen implements KitScaled {
 
         survReachField = addIntField(fieldX, fieldW, scratch.survivalReach); y += ROW_H;
         survMaxPlacedField = addIntField(fieldX, fieldW, scratch.survivalMaxBlocksPlaced); y += ROW_H;
+        arrayMaxField = addIntField(fieldX, fieldW, scratch.arrayMaxBlocks); y += ROW_H;
         survMaxRoomField = addIntField(fieldX, fieldW, scratch.survivalMaxRoomBlocks); y += ROW_H;
         survAxisField = addIntField(fieldX, fieldW, scratch.survivalMaxBlocksPerAxis); y += ROW_H;
         survMirrorSizeField = addIntField(fieldX, fieldW, scratch.survivalMaxMirrorSize); y += ROW_H;
@@ -276,8 +279,8 @@ public class ServerConfigScreen extends Screen implements KitScaled {
         // Survival header
         y += ROW_H;
 
-        // 7 int fields + 4 toggles + 1 float field = 12 widgets
-        for (int n = 0; n < 12; n++) { setPos(i++, fieldX, y); y += ROW_H; }
+        // 8 int fields + 4 toggles + 1 float field = 13 widgets
+        for (int n = 0; n < 13; n++) { setPos(i++, fieldX, y); y += ROW_H; }
 
         y += SECTION_GAP;
 
@@ -303,6 +306,7 @@ public class ServerConfigScreen extends Screen implements KitScaled {
     private void save() {
         scratch.survivalReach = parseOrDefault(survReachField.getValue(), 20);
         scratch.survivalMaxBlocksPlaced = parseOrDefault(survMaxPlacedField.getValue(), 200);
+        scratch.arrayMaxBlocks = parseOrDefault(arrayMaxField.getValue(), 1_048_576);
         scratch.survivalMaxRoomBlocks = parseOrDefault(survMaxRoomField.getValue(), ServerConfig.DEFAULT_ROOM_BLOCKS);
         scratch.survivalMaxBlocksPerAxis = parseOrDefault(survAxisField.getValue(), 12);
         scratch.survivalMaxMirrorSize = parseOrDefault(survMirrorSizeField.getValue(), 32);
@@ -382,6 +386,7 @@ public class ServerConfigScreen extends Screen implements KitScaled {
         y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.reach"); y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.max_blocks_placed"); y += ROW_H;
+        drawLabel(graphics, labelX + 8, y, "shapewright.config.array_max_blocks"); y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.max_room_blocks"); y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.max_blocks_per_axis"); y += ROW_H;
         drawLabel(graphics, labelX + 8, y, "shapewright.config.max_mirror_size"); y += ROW_H;

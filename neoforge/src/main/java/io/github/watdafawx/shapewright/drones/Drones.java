@@ -62,6 +62,8 @@ public final class Drones {
 		subscribe(modBus, io.github.watdafawx.shapewright.drones.ae2.Ae2VersionCheck.class);
 		subscribe(modBus, io.github.watdafawx.shapewright.drones.construction.DropCapture.class);
 		subscribe(modBus, io.github.watdafawx.shapewright.drones.construction.StationChunkLoader.class);
+		modBus.addListener((net.neoforged.neoforge.common.world.chunk.RegisterTicketControllersEvent e) ->
+				e.register(io.github.watdafawx.shapewright.drones.array.ArrayJobs.CHUNKS));
 		subscribe(modBus, io.github.watdafawx.shapewright.drones.network.BlueprintTransfers.class);
 		subscribe(modBus, io.github.watdafawx.shapewright.drones.network.DroneNetwork.class);
 		subscribe(modBus, io.github.watdafawx.shapewright.drones.network.ServerInteractionHandler.class);

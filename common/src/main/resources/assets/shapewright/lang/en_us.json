@@ -541,6 +541,8 @@
   "shapewright.config.reach.tooltip": "How far away you can place and break blocks with build modes.",
   "shapewright.config.max_blocks_placed": "Max Blocks Placed At Once",
   "shapewright.config.max_blocks_placed.tooltip": "Maximum number of blocks placed in a single action.",
+  "shapewright.config.array_max_blocks": "Drone Array Block Limit",
+  "shapewright.config.array_max_blocks.tooltip": "Most blocks in one Personal Drone Array build.\nReplaces the survival limit while the array is worn.\n0 turns these builds off.",
   "shapewright.config.max_room_blocks": "Max Blocks Per Themed Room",
   "shapewright.config.max_room_blocks.tooltip": "Largest themed room or base that may be built in one action.",
   "shapewright.config.survival_max_room_blocks.tooltip": "Largest themed room or base a survival player may build in one action. Every block is still paid for.",
