@@ -11,13 +11,16 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * What the Shape Generator remembers about its player between sessions, client side, in
  * {@code <gameDir>/config/shapewright-shape-library.json}: the shapes, designs and templates they starred, the last ones
- * they picked, the presets they saved for a shape and whether they work in Basic or Advanced mode.
+ * they picked, the presets they saved for a shape, the block swaps they made in each schematic and whether they work in Basic or Advanced mode.
  * <p>
  * Entries are named by a key: {@code type:TOWER}, {@code design:lighthouse}, {@code starter:tower}, {@code template:My name}.
  */
@@ -32,10 +35,13 @@ public final class ShapeUserState {
     public static final int MAX_RECENT = 12;
     /** How many presets one player can keep. */
     public static final int MAX_PRESETS = 64;
+    /** How many schematics keep their block swaps; the one swapped longest ago goes first. */
+    public static final int MAX_SWAPPED = 256;
 
     private static final LinkedHashSet<String> favourites = new LinkedHashSet<>();
     private static final List<String> recents = new ArrayList<>();
     private static final List<Preset> presets = new ArrayList<>();
+    private static final LinkedHashMap<String, Map<String, String>> swaps = new LinkedHashMap<>();
     private static boolean advanced;
     private static boolean loaded;
     private static boolean persist = true;
@@ -127,6 +133,39 @@ public final class ShapeUserState {
         save();
     }
 
+    // ---- block swaps ----
+
+    /** Keeps the swaps made in a schematic; none forgets it. */
+    public static synchronized void rememberSwaps(String schematic, Map<String, String> chosen) {
+        ensureLoaded();
+        if (schematic.isEmpty()) return;
+        swaps.remove(schematic);
+        if (!chosen.isEmpty()) swaps.put(schematic, Map.copyOf(chosen));
+        while (swaps.size() > MAX_SWAPPED) swaps.pollFirstEntry();
+        save();
+    }
+
+    public static synchronized Map<String, String> swaps(String schematic) {
+        ensureLoaded();
+        return swaps.getOrDefault(schematic, Map.of());
+    }
+
+    /** The design pointed at another schematic: the last one's remembered swaps are taken off, the new one's put on. */
+    public static ShapeParams switchSchematic(ShapeParams design, String schematic) {
+        TreeMap<String, String> next = new TreeMap<>(design.substitutions());
+        swaps(design.schematic()).forEach(next::remove);
+        next.putAll(swaps(schematic));
+        return design.withSchematic(schematic).withSubstitutions(next);
+    }
+
+    /** The design with its schematic's remembered swaps on top of its own. */
+    public static ShapeParams withSwaps(ShapeParams design) {
+        if (design.type() != ShapeType.SCHEMATIC) return design;
+        TreeMap<String, String> next = new TreeMap<>(design.substitutions());
+        next.putAll(swaps(design.schematic()));
+        return design.withSubstitutions(next);
+    }
+
     // ---- mode ----
 
     public static synchronized boolean advanced() {
@@ -153,6 +192,7 @@ public final class ShapeUserState {
             favourites.clear();
             recents.clear();
             presets.clear();
+            swaps.clear();
         }
     }
 
@@ -161,6 +201,7 @@ public final class ShapeUserState {
         favourites.clear();
         recents.clear();
         presets.clear();
+        swaps.clear();
         advanced = false;
         loaded = false;
     }
@@ -180,6 +221,13 @@ public final class ShapeUserState {
                     JsonObject o = e.getAsJsonObject();
                     ShapeParams shape = ShapeTemplateStorage.fromJson(o.getAsJsonObject("shape"));
                     if (shape != null) presets.add(new Preset(o.get("name").getAsString(), shape));
+                }
+            }
+            if (root.has("swaps")) {
+                for (var e : root.getAsJsonObject("swaps").entrySet()) {
+                    Map<String, String> chosen = new TreeMap<>();
+                    for (var s : e.getValue().getAsJsonObject().entrySet()) chosen.put(s.getKey(), s.getValue().getAsString());
+                    swaps.put(e.getKey(), chosen);
                 }
             }
         } catch (IOException | RuntimeException e) {
@@ -205,6 +253,13 @@ public final class ShapeUserState {
             list.add(o);
         }
         root.add("presets", list);
+        JsonObject swapped = new JsonObject();
+        swaps.forEach((schematic, chosen) -> {
+            JsonObject o = new JsonObject();
+            chosen.forEach(o::addProperty);
+            swapped.add(schematic, o);
+        });
+        root.add("swaps", swapped);
         try {
             Files.createDirectories(FILE.getParent());
             Files.writeString(FILE, GSON.toJson(root));

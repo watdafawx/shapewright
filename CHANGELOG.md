@@ -1,3 +1,9 @@
+## 5.19.76
+
+Update the client.
+
+- Block swaps made in the Shape Generator's Materials tab are now remembered per schematic, so they are still there after you rejoin and pick the schematic again. "Reset swaps" forgets them.
+
 ## 5.19.75
 
 Update the server and the client.

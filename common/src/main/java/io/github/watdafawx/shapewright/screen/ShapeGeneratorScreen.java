@@ -620,6 +620,7 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
                                 @Override
                                 public void setSubstitutions(Map<String, String> subs) {
                                     params = params.withSubstitutions(subs);
+                                    if (params.type() == ShapeType.SCHEMATIC) ShapeUserState.rememberSwaps(params.schematic(), subs);
                                     refresh();
                                 }
                                 @Override
@@ -870,7 +871,7 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
 
     /** A themed room picked for editing becomes the design. */
     private void adoptRoom(ShapeParams room, String name) {
-        params = room;
+        params = ShapeUserState.withSwaps(room);
         templateName = null;
         editing = -1;
         setName(name);
@@ -887,7 +888,7 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
 
     /** What the Surface Designer hands back: the schematic it saved becomes the design. */
     void adoptDesignedSchematic(String name) {
-        params = ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic(name);
+        params = ShapeUserState.withSwaps(ShapeParams.defaults(ShapeType.SCHEMATIC).withSchematic(name));
         templateName = null;
         setName(name);
         preview.layer = -1;
@@ -1913,7 +1914,7 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
     private Node schematicControl() {
         List<String> names = SchematicLibrary.list();
         String name = current().schematic().isEmpty() && !names.isEmpty() ? names.getFirst() : current().schematic();
-        if (!name.equals(current().schematic())) setCurrent(current().withSchematic(name));
+        if (!name.equals(current().schematic())) setCurrent(ShapeUserState.switchSchematic(current(), name));
         if (names.isEmpty()) {
             return fittedLabel(I18n.get("shapewright.screen.no_schematics"), WellParts.MUTED, fieldW);
         }
@@ -1926,7 +1927,7 @@ public class ShapeGeneratorScreen extends Screen implements KitScaled {
             templateName = null;
             nameDraft = null;
         }
-        setCurrent(current().withSchematic(name));
+        setCurrent(ShapeUserState.switchSchematic(current(), name));
     }
 
     /** A button showing the current choice; clicking opens a menu with every option. */
