@@ -182,6 +182,20 @@ final class KitScreensTest {
             addEntry(seq, new Entry("editor-" + which, () -> io.github.watdafawx.shapewright.editor.client.EditorSession.listForTest(which)), 2);
         seq.run(() -> io.github.watdafawx.shapewright.editor.client.EditorSession.close());
 
+        // Our screens hide the HUD; another mod's Fox UI screen keeps it
+        seq.onServerRun(p -> p.setGameMode(GameType.SURVIVAL)).waitTicks(5)
+                .run(() -> mc().setScreen(new ModifiersScreen())).waitTicks(8)
+                .check("hud-hidden-own-screen", () -> KitWorld.hidesHud(screen()) ? List.of() : List.of("the HUD is drawn behind our own screen"))
+                .waitTicks(8)
+                .run(() -> mc().setScreen(new io.github.watdafawx.kitprobe.ForeignKitScreen())).waitTicks(8)
+                .check("hud-kept-foreign-screen", () -> {
+                    List<String> f = new ArrayList<>();
+                    if (KitWorld.hidesHud(screen())) f.add("the HUD is hidden behind another mod's Fox UI screen");
+                    if (KitWorld.blurs(screen())) f.add("the world is blurred behind another mod's Fox UI screen");
+                    return f;
+                }).waitTicks(8)
+                .run(() -> mc().setScreen(null));
+
         seq.run(() -> {
             KitTheme.setMode(GuiKitTheme.Mode.AUTO);
             RadialMenu.keepOpen = false;

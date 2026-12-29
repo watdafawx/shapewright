@@ -1,3 +1,9 @@
+## 5.19.77
+
+Update the client.
+
+- Fixed: Shapewright hid the hotbar, health and XP bar behind other mods' screens that use Fox UI (for example Fox's Tweaks' Item Magnet and Magnetar screens), and could blur the world behind them. Only Shapewright's own screens do that now.
+
 ## 5.19.76
 
 Update the client.

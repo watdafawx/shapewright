@@ -22,14 +22,22 @@ public final class KitWorld {
     private KitWorld() {
     }
 
-    /** Every kit screen is a {@link KitScaled}; the HUD would only show through or around it. */
+    /**
+     * One of this mod's kit screens. {@link KitScaled} alone is not enough: it is Fox UI's, and one copy of Fox UI serves every
+     * mod that uses it, so their screens are {@code KitScaled} too and must be left alone.
+     */
+    private static boolean ours(@Nullable Screen screen) {
+        return screen instanceof KitScaled && screen.getClass().getName().startsWith("io.github.watdafawx.shapewright.");
+    }
+
+    /** The HUD would only show through or around one of our kit screens. */
     public static boolean hidesHud(@Nullable Screen screen) {
-        return screen instanceof KitScaled;
+        return ours(screen);
     }
 
     /** Whether the world behind this screen is blurred: a kit screen that does not work in the world, with Frosted Glass on. */
     public static boolean blurs(Screen screen) {
-        return screen instanceof KitScaled kit && kit.blursWorld() && KitTheme.glass();
+        return ours(screen) && ((KitScaled) screen).blursWorld() && KitTheme.glass();
     }
 
     public static void beforeScreen(Screen screen, GuiGraphics g, float partialTick) {
